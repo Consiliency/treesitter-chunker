@@ -314,6 +314,16 @@ file there with no `RECORD` entry needs a pin like any other local grammar.
 `{"dependencies": [], "dependencies_status": "retired"}` without running any
 tool: `ldd` can execute an unapproved library's code through the dynamic loader.
 `GrammarAnalyzer` reads symbols and versions only from the admitted snapshot.
+
+For admitted grammars, `get_grammar_capabilities` includes a `symbol_analysis`
+object. Its `status` is `complete`, `deadline_expired`, `unavailable` (Windows
+or missing `nm`), or `failed`. The object also includes `deadline_seconds`
+(the deadline for each `nm` run, five seconds by default) and a human-readable
+`detail`. Check the status before interpreting a zero `symbols_count` or empty
+`features`. The report prints the status below the count, and JSON exports
+include the object at `grammars.<language>.capabilities.symbol_analysis`.
+Capabilities omit this field when the grammar fails admission.
+
 **Retired legacy loaders.** `chunker.grammar.TreeSitterGrammarValidator`
 (treesitter-chunker#400) raises `ValidationError` naming its replacement,
 `chunker.grammar_management.core.GrammarValidator(cache_dir,

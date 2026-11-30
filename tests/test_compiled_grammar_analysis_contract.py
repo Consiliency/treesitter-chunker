@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 
@@ -799,6 +800,7 @@ def test_local_baml_grammar_capabilities_and_missing_language(
     assert capabilities["supported"] is True
     assert capabilities["version"] == grammar.version
     assert capabilities["file_size"] == grammar_path.stat().st_size
+    assert capabilities["symbol_analysis"] == analyses[-1]["analysis"]
     _assert_symbols_found(confirm, analyses[-1], capabilities["symbols_count"])
     assert (
         capabilities["artifact_sha256"]
@@ -809,6 +811,7 @@ def test_local_baml_grammar_capabilities_and_missing_language(
     missing = analyzer.get_grammar_capabilities("missing")
     assert missing["supported"] is False
     assert missing["version"] is None
+    assert "symbol_analysis" not in missing
     assert missing["symbols_count"] == 0
     assert missing["file_size"] == 0
     assert missing["validation_reason"] == "missing"
@@ -819,7 +822,9 @@ def test_local_baml_grammar_capabilities_and_missing_language(
     assert f"Version: {grammar.version}" in report
     assert f"Symbols Count: {report_count}" in report
     _assert_symbols_found(confirm, analyses[-1], report_count)
-    assert "Status: Not Supported" in analyzer.generate_grammar_report("missing")
+    missing_report = analyzer.generate_grammar_report("missing")
+    assert "Status: Not Supported" in missing_report
+    assert "Symbol Analysis:" not in missing_report
 
     export_path = tmp_path / "analysis.json"
     analyzer.export_analysis_data(export_path)
@@ -838,6 +843,50 @@ def test_local_baml_grammar_capabilities_and_missing_language(
         .parse(source)
         .root_node.has_error
     )
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Analyzer inspects ELF .so symbols")
+@pytest.mark.timeout(150)
+def test_public_symbol_analysis_after_expiry_and_completion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library = _compile_probe_fixture(tmp_path, [SOURCE / "parser.c"]).rename(
+        tmp_path / "baml.so"
+    )
+    analyzer = GrammarAnalyzer(tmp_path, trusted_artifacts=trusted_artifacts(library))
+    analyze_symbols = analyzer.analyze_grammar_symbols
+    export_path = tmp_path / "analysis.json"
+    # An expiry is transient. All three surfaces must report it, then recover
+    # on the same grammar once the real nm has time to finish.
+    for deadline, status, detail in [
+        (1e-9, "deadline_expired", "nm exceeded the 1e-09-second deadline"),
+        (LOAD_TOLERANT_DEADLINE_SECONDS, "complete", "nm completed"),
+    ]:
+        monkeypatch.setattr(
+            analyzer,
+            "analyze_grammar_symbols",
+            partial(analyze_symbols, timeout=deadline),
+        )
+        expected = {"status": status, "deadline_seconds": deadline, "detail": detail}
+        capabilities = analyzer.get_grammar_capabilities("baml")
+        assert capabilities["supported"] is True
+        assert capabilities["symbol_analysis"] == expected
+        count = capabilities["symbols_count"]
+        if status == "complete":
+            assert count > 0
+        else:
+            assert count == 0
+
+        # Public callers may edit their result. A settled inspector record can
+        # be reused by other calls and must keep the original status.
+        capabilities["symbol_analysis"]["status"] = "caller edit"
+        report = analyzer.generate_grammar_report("baml")
+        assert f"Symbols Count: {count}\nSymbol Analysis: {status}\n" in report
+        analyzer.export_analysis_data(export_path)
+        exported = json.loads(export_path.read_text(encoding="utf-8"))
+        assert (
+            exported["grammars"]["baml"]["capabilities"]["symbol_analysis"] == expected
+        )
 
 
 @pytest.mark.skipif(
@@ -939,6 +988,9 @@ def test_analyzer_rejects_partial_inspection_and_preserves_failure_export(
     analyzer.export_analysis_data(export_path)
     exported = json.loads(export_path.read_text(encoding="utf-8"))
     assert exported["grammars"] == {}
+    assert (
+        "symbol_analysis" not in exported["validation_failures"]["baml"]["capabilities"]
+    )
     assert (
         exported["validation_failures"]["baml"]["validation_reason"] == "inspect_failed"
     )
