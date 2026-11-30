@@ -138,17 +138,25 @@ def module_layout(path: str | Path) -> tuple[bool, tuple[str, ...] | None]:
 
 
 def extensionless_siblings(
-    root: Path, facts: Sequence[dict[str, Any]]
-) -> tuple[str, ...]:
+    root: str | Path, files: Sequence[Path]
+) -> tuple[str, ...] | None:
     """Snapshot possible exact-file shadows when the alias inventory is unavailable.
 
     Only the stem of a collected implementation or the containing directory
     of an index implementation can be selected by an extensionless request.
-    Probe native paths once per base, without reading file contents.
+    Use native paths from collect_source_files so a lossy display path can
+    invalidate the snapshot. Probe once per base without reading file contents.
     """
+    root = Path(root)
     bases: set[str] = set()
-    for fact in facts:
-        stem, extension = posixpath.splitext(fact["path"])
+    if root.is_file():
+        root = root.parent
+    for file_path in files:
+        path = file_path.relative_to(root).as_posix()
+        if "\\" in path:
+            # Boundary display paths turn a literal POSIX backslash into "/".
+            return None
+        stem, extension = posixpath.splitext(path)
         if extension.lower() not in JS_EXTENSION_LANGUAGES:
             continue
         if not posixpath.splitext(stem)[1]:
@@ -156,8 +164,6 @@ def extensionless_siblings(
         directory, _, name = stem.rpartition("/")
         if name == "index" and directory and not posixpath.splitext(directory)[1]:
             bases.add(directory)
-    if bases and root.is_file():
-        root = root.parent
     blocked = []
     for base in sorted(bases):
         try:
@@ -1069,7 +1075,7 @@ def extract_symbol_graph(
         directory_symlinks=links,
         variant_paths=variants,
         extensionless_paths=(
-            extensionless_siblings(root, facts) if variants is None else None
+            extensionless_siblings(root, files) if variants is None else None
         ),
     )
 

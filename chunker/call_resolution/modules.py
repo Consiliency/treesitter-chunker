@@ -461,6 +461,9 @@ def resolve_specifier(
     if target.lower().endswith(".d.ts"):
         return None, "dts-target"
     if not posixpath.splitext(requested)[1]:
+        if specifier != specifier.strip(_C0_AND_SPACE) or _URL_NOISE.search(specifier):
+            # Node URL resolution can discard these characters before lookup.
+            return None, "unknown-variant"
         if index.extensionless_paths is None:
             return None, "unknown-variant"
         if _fold(requested) in index.extensionless_paths:
@@ -726,7 +729,7 @@ def build_module_run(
     # Keep namespace safety verification above on the original candidate index.
     extensionless = (
         frozenset(_fold(path) for path in disk_paths if not posixpath.splitext(path)[1])
-        if disk_paths is not None
+        if disk_paths is not None and not any("\\" in path for path in disk_paths)
         else None
     )
     return ModuleRun(
