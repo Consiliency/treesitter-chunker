@@ -17,8 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scripts enabled, so dependencies may download again. npm 12 still requires
   per-dependency approval, and blocked hooks are reported. A failed update
   stays retryable at the same revision, and overlapping operations on one
-  checkout are refused. Grammars split into npm workspaces have a known gap,
-  tracked in Consiliency/treesitter-chunker#790. (Consiliency/treesitter-chunker#641)
+  checkout are refused. The trusted retry also clears `node_modules` in npm
+  workspaces. (Consiliency/treesitter-chunker#641,
+  Consiliency/treesitter-chunker#790)
+- Grammar install and update now compile the grammar's C sources and publish
+  only that fresh build, after its approved SHA-256 check. A library committed
+  to the grammar repository is never published. These commands need a C
+  compiler when they build. (Consiliency/treesitter-chunker#642)
 
 ### Added
 
@@ -38,7 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   any analysis uncertainty: `nonlocal`/`global`, reassignment, `del`,
   duplicate or conditional definitions, direct `eval`, decorators in the body,
   and `arguments` aliasing. Across the 16 reference roots, 183 resolved calls
-  move to the correct declaration and 840 more calls resolve. Scope fact
+  move to the correct declaration and 840 more calls resolve. The roots
+  overlap, so some calls are counted more than once. Scope fact
   versions advance to Python 45 and JS-family 31. Two shared corrections come
   with it in all modes:
   - `(/* note */ eval)(src)` is recognised as a direct eval, so some lexical
@@ -46,6 +52,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `export default f<T>` exports `f`.
 
   (Consiliency/treesitter-chunker#685)
+
+- **Experimental**, Python `call_resolution="imports"`: an ordinary module's
+  same-file calls keep the target that `structural` proves, even when another
+  file writes or exposes that module. Package initializers, files that mention
+  `__path__`, and files with uncertain parsing or a local evaluator keep the
+  previous checks. Across eight overlapping Python roots, 1,504 more calls
+  resolve and none changes target. Python scope-fact version 46 refreshes
+  persisted facts. (Consiliency/treesitter-chunker#706, Consiliency/treesitter-chunker#725, Consiliency/treesitter-chunker#783, Consiliency/treesitter-chunker#784)
+- JavaScript, TypeScript and TSX callable-return expressions such as `f()()`
+  report the outer call as its own unresolved call site. Existing call IDs and
+  edges are unchanged, and JS-family scope-fact version 32 refreshes persisted
+  facts. (Consiliency/treesitter-chunker#602)
+- `GrammarAnalyzer` capabilities and JSON exports include `symbol_analysis`,
+  and reports print its status, so an expired `nm` deadline is distinguishable
+  from an empty symbol table. (Consiliency/treesitter-chunker#575)
+- Python symbol lookup can return the single plain, unconditional `global`
+  write that creates a module name. The function may never run. (Consiliency/treesitter-chunker#779)
 
 ### Changed
 
@@ -55,8 +78,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tree. Run-time replacement and build-tool remapping are out of scope.
   Existing edges already followed this contract. (Consiliency/treesitter-chunker#684)
 
+- JS/TS `imports` mode withholds a cross-file proof when Node could load an
+  extensionless file beside the selected one. Callers assembling stored facts
+  must supply a complete filename inventory or the extensionless-sibling
+  snapshot to prove these imports. Explicit paths such as `./svc.js` are
+  unaffected. (Consiliency/treesitter-chunker#732)
+- For Python, import-path settings outside the source (`PYTHONPATH`, `.pth`
+  files, pytest path settings, plugins) are outside the call-resolution
+  contract. Code that edits `sys.path` still withholds. (Consiliency/treesitter-chunker#734)
+- Fresh canonical grammar compatibility checks report missing parse samples as
+  `unknown` instead of `compatible`. (Consiliency/treesitter-chunker#588)
+
 ### Fixed
 
+- Dockerfile CRLF continuations keep whole instructions in mmap and VFS
+  streaming, the Dockerfile plugin and enhanced chunking, with content and
+  offsets on the physical bytes. (Consiliency/treesitter-chunker#661)
+- The grammar registry and Click commands find `.dll` grammars on Windows and
+  `.dylib` grammars on macOS, and still prefer existing `.so` selections.
+  (Consiliency/treesitter-chunker#117)
+- `grammar list` reports admitted health for each displayed library, so rows
+  and summary counts agree. (Consiliency/treesitter-chunker#120)
+- Grammar validation failures name the requested grammar symbol and the
+  applicable trust or policy guidance. (Consiliency/treesitter-chunker#128)
+- Restore keeps the publication failure in its message when a late link check
+  refuses, and explains recovery for a linked grammar priority directory.
+  (Consiliency/treesitter-chunker#637, Consiliency/treesitter-chunker#638)
+- Svelte semantic each-block records include simple iterable and item names,
+  including `$rows`, when the grammar exposes them. Each opener yields one
+  record for LF, CRLF, CR and U+2028. Inline and multiline records carry the
+  opener text. (Consiliency/treesitter-chunker#265)
 - Call resolution, `"imports"` mode (experimental): a Python file in which any
   token spells a namespace-reaching name (`globals`, `locals`, `vars`,
   `f_globals`, `f_locals`, `f_builtins`, `__globals__`, `__import__`,
