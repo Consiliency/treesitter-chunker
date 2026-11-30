@@ -90,15 +90,15 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     ),
     (
         "nested-python-source-hazard",
-        CR + "py_scope.py",
-        '        module_bindings["unparsed"]\n',
-        "        False\n",
+        CR + "py_modules.py",
+        'bindings.get("unparsed") or CAUSE_EVALUATOR',
+        "False or CAUSE_EVALUATOR",
     ),
     (
         "nested-python-evaluator-hazard",
-        CR + "py_scope.py",
-        '        or py_modules.CAUSE_EVALUATOR in module_bindings["shutoff"]\n',
-        "",
+        CR + "py_modules.py",
+        'or CAUSE_EVALUATOR in bindings.get("shutoff", ())',
+        "or False",
     ),
     (
         "nested-ts-instantiation-eval",

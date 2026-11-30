@@ -12,8 +12,8 @@ tests write, because a committed tree would change the off-mode baseline
   limit) and member chains;
 - other files' writes to a module's globals (treesitter-chunker#697): an
   imported module object may appear only in a closed list of uses; every
-  other use taints it, and a taint makes every proof of the written name
-  fail closed, the module's own Tier 1 proofs included;
+  other use taints it for import proofs and for same-file proofs in packages
+  and files with uncertain parsing or an evaluator;
 - run-wide causes (routes that can load or write any module), the
   unparsed-file classification, and owner decision O-2 (scope by caller).
 
@@ -541,10 +541,8 @@ def test_member_calls_other_than_module_chains_are_not_eligible(tmp_path: Path) 
 
 # ---------------------------------------------------------------------------
 # treesitter-chunker#697: another run file writing a module's globals. Each
-# route is written in ``w.py`` (production). ``use.py``'s Tier 2 edge and
-# ``svc.py``'s own Tier 1 edge (``run`` -> ``t``) keep their off-mode form in
-# ``imports`` mode; ``structural`` still resolves ``svc.py``'s edge, as on
-# main.
+# route is written in w.py. It invalidates the importer's proof while the
+# written module keeps its own lexical declaration edge.
 
 ROUTES_697: dict[str, tuple[dict[str, str], str]] = {
     "attribute-write": ({"w.py": "import svc\n\nsvc.t = len\n"}, "reassigned"),
@@ -685,13 +683,167 @@ def test_other_files_writes_fail_closed(tmp_path: Path, route: str) -> None:
     off, structural, on, label = _run(root, "use.py", "t")
     assert on == off, route
     assert label == f"none({reason})", route
-    # The written module's own Tier 1 proof: resolved by ``structural`` (as on
-    # main), failed closed by ``imports`` (#697).
     written = "pkg/svc.py" if extra.get("svc.py") == "" else "svc.py"
-    own_off, own_structural, own_on, own_label = _run(root, written, "t")
-    assert own_structural["resolution"] == "resolved", route
-    assert own_on == own_off, route
-    assert own_label == f"none({reason})", route
+    _off, own_structural, own_on, own_label = _run(root, written, "t")
+    assert own_on["resolution"] == "resolved" and own_label == "local", route
+    assert own_on["to"] == own_structural["to"], route
+    assert _target(own_on, root) == written, route
+
+
+@pytest.mark.parametrize(
+    ("caller", "package_setup", "driver_setup", "submodule"),
+    [
+        ("pkg/__init__.py", "", "", "pkg/t/data.txt"),
+        (
+            "pkg/__init__.py",
+            "from pkgutil import extend_path\n__path__ = extend_path(__path__, __name__)\n",
+            'sys.path.insert(0, str(root / "vendor"))\n',
+            "vendor/pkg/t.py",
+        ),
+        (
+            "pkg/__init__.py",
+            "",
+            "",
+            "vendor/t.py",
+        ),
+        ("pkg.py", '__path__ = [str(root / "vendor")]\n', "", "vendor/t.py"),
+    ],
+    ids=[
+        "namespace-sibling",
+        "extend-path",
+        "external-package-path",
+        "own-package-path",
+    ],
+)
+def test_package_alias_preserves_main_result(
+    tmp_path: Path, caller: str, package_setup: str, driver_setup: str, submodule: str
+) -> None:
+    preamble = "from pathlib import Path\nroot = Path(__file__).parent\n"
+    driver = preamble + "import sys\n" + driver_setup + "import pkg\nalias = pkg\n"
+    if caller.endswith("__init__.py") and submodule == "vendor/t.py":
+        driver += 'pkg.__path__.append(str(root / "vendor"))\n'
+    driver += (
+        "import pkg.t\n"
+        "try:\n    pkg.run()\nexcept TypeError:\n    print(pkg.t.__spec__.name)\n"
+    )
+    root = _write(
+        tmp_path,
+        {
+            caller: preamble + package_setup + SVC,
+            submodule: "",
+            "main.py": driver,
+            **OTHER,
+        },
+    )
+    assert _cpython(root) == "pkg.t"
+    off, structural, on, label = _run(root, caller, "t")
+    assert structural["resolution"] == "resolved"
+    assert on == off and label == "none(module-escape)"
+
+
+@pytest.mark.parametrize(
+    ("own_source", "label"),
+    [
+        ("", "local"),
+        ("# __path__\n", "none(module-escape)"),
+        ('note = "__pa" "th__"\n', "none(module-escape)"),
+    ],
+)
+def test_ordinary_module_uses_own_source_for_package_exclusion(
+    tmp_path: Path, own_source: str, label: str
+) -> None:
+    root = _write(
+        tmp_path,
+        {
+            "svc.py": own_source + SVC,
+            "writer.py": "import svc\nalias = svc\nsvc.__path__ = []\n",
+            **OTHER,
+        },
+    )
+    off, structural, on, reason = _run(root, "svc.py", "t")
+    assert reason == label
+    if label == "local":
+        assert on["to"] == structural["to"] and _target(on, root) == "svc.py"
+    else:
+        assert on == off
+
+
+@pytest.mark.parametrize(
+    ("encoding", "unparsed", "runtime"),
+    [("utf-7", True, "other 2"), ("utf-8", False, "svc 1")],
+)
+def test_source_encoding_controls_local_taint_recovery(
+    tmp_path: Path, encoding: str, unparsed: bool, runtime: str
+) -> None:
+    # UTF-7 decodes +AAo- into a newline. CPython then parses a top-level
+    # import that Tree-sitter saw inside a comment. In UTF-8 it stays a comment.
+    root = _write(
+        tmp_path,
+        {
+            "svc.py": f"# coding: {encoding}\n" + SVC + "# +AAo-from other import t\n",
+            "main.py": "import svc\nalias = svc\nprint(svc.t.__module__, svc.run())\n",
+            **OTHER,
+        },
+    )
+    assert _cpython(root) == runtime
+    facts = extract_symbol_facts_for_file(
+        root / "svc.py", root, "python", call_resolution=MODE
+    )
+    scope = facts["scope_facts"]
+    assert scope["supported"] and scope["module_bindings"]["unparsed"] is unparsed
+    off, structural, on, label = _run(root, "svc.py", "t")
+    assert structural["resolution"] == "resolved"
+    if unparsed:
+        assert on == off and label == "none(module-escape)"
+    else:
+        assert on["to"] == structural["to"] and _target(on, root) == "svc.py"
+
+
+@pytest.mark.parametrize("own_evaluator", [True, False])
+def test_evaluator_exception_belongs_to_the_caller(
+    tmp_path: Path, own_evaluator: bool
+) -> None:
+    evaluate = "def evaluate(source):\n    exec(source)\n"
+    driver = "import svc\nalias = svc\nprint(svc.run())\n"
+    root = _write(
+        tmp_path,
+        {
+            "svc.py": SVC + (evaluate if own_evaluator else ""),
+            "main.py": driver + ("" if own_evaluator else evaluate),
+            **OTHER,
+        },
+    )
+    assert _cpython(root) == "1"
+    _facts, _graph, context = _context(root)
+    modules = context.py_modules
+    assert py_modules.CAUSE_EVALUATOR in modules.shutoff
+    assert modules.files["svc.py"].keep_local_taints is own_evaluator
+    off, structural, on, _label = _run(root, "svc.py", "t")
+    if own_evaluator:
+        assert on == off
+    else:
+        assert on["to"] == structural["to"] and _target(on, root) == "svc.py"
+
+
+def test_file_wide_hazard_preserves_preexisting_untainted_proof(tmp_path: Path) -> None:
+    root = _write(tmp_path, {"svc.py": "# coding: latin-1\n" + SVC, **OTHER})
+    _off, structural, on, label = _run(root, "svc.py", "t")
+    assert label == "local" and on["to"] == structural["to"]
+
+
+def test_untainted_extended_package_keeps_main_resolution(tmp_path: Path) -> None:
+    root = _write(
+        tmp_path,
+        {
+            "pkg/__init__.py": "from pkgutil import extend_path\n"
+            "__path__ = extend_path(__path__, __name__)\n" + SVC,
+            "writer.py": "import sys\nsys.path.insert(0, 'vendor')\nimport pkg.t\n",
+            "vendor/pkg/t.py": "",
+            **OTHER,
+        },
+    )
+    _off, structural, on, label = _run(root, "pkg/__init__.py", "t")
+    assert label == "local" and on["to"] == structural["to"]
 
 
 def test_a_write_through_another_dotted_name_is_another_module(tmp_path: Path) -> None:
@@ -1394,6 +1546,8 @@ def test_module_bindings_are_well_formed(tmp_path: Path) -> None:
     }
     bindings = facts["use.py"]["module_bindings"]
     assert valid_py_module_bindings(bindings)
+    assert bindings["mentions_package_path"] is False
+    assert not valid_py_module_bindings({**bindings, "mentions_package_path": 1})
     assert ["svc", "write", "x"] in bindings["uses"]
     assert ["svc", "*"] in bindings["taints"]
     assert bindings["stars"] == ["os"]
@@ -1700,7 +1854,7 @@ FOLD2_BLOCKING: dict[str, tuple[dict[str, str], tuple[str, str], str, str, str]]
         {"patch.py": "import svc\n" + PATCHER + "svc.t.__code__ = o.__code__\n"},
         ("use.py", "t"),
         # Fold 3 (N-1): a ``__code__`` write is a run-wide cause first; the
-        # E6-6 chain taint still fails ``svc.py``'s own Tier 1 proof.
+        # E6-6 chain taint still applies to imported bindings.
         "run-tainted:module-object",
         "import patch, use; print(use.u())",
         "2 (other.t's code runs)",
@@ -1760,21 +1914,14 @@ def test_fold2_blocking_cases_keep_their_off_mode_edge(
         "e6-5-patch-multiple",
     ],
 )
-def test_fold2_written_module_loses_its_own_tier1_proof(
+def test_fold2_written_module_keeps_its_own_declaration(
     tmp_path: Path, case: str
 ) -> None:
-    """The written module's own module-scope proof (``svc.py`` ``run`` ->
-    ``t``) fails closed too where ``svc.t`` is written (E6-2, E6-6); for
-    E6-1 the written module is ``use.py``, whose ``u`` -> ``t`` is a Tier 2
-    proof, so ``svc.py`` stays resolved."""
     extra = FOLD2_BLOCKING[case][0]
     root = _write(tmp_path, {"svc.py": SVC, "use.py": USE, **OTHER, **extra})
-    _off, structural, on, _label = _run(root, "svc.py", "t")
-    assert structural["resolution"] == "resolved"
-    if case == "e6-1-name-write":
-        assert on["resolution"] == "resolved"
-    else:
-        assert on["resolution"] == "ambiguous", case
+    _off, structural, on, label = _run(root, "svc.py", "t")
+    assert on["resolution"] == "resolved" and label == "local"
+    assert on["to"] == structural["to"] and _target(on, root) == "svc.py"
 
 
 FOLD2_CONTROLS: dict[str, tuple[dict[str, str], tuple[str, str], str]] = {
@@ -2554,8 +2701,8 @@ def test_fold3_conftest_basedir_reaches_the_writer_side(tmp_path: Path) -> None:
     """#705 P6-4, writer side: ``import helpers; helpers.h = o`` in
     ``tests/unit/test_w.py`` writes ``tests/helpers.py`` when
     ``tests/conftest.py`` exists (pytest on CPython 3.14: ``tests/`` is on
-    ``sys.path`` first, ``helpers.run()`` returns 2), so that file's own
-    Tier 1 proof of ``h`` fails closed for test callers."""
+    ``sys.path`` first, ``helpers.run()`` returns 2). Test callers see the
+    write when importing h; helpers.run still refers to its declaration."""
     root = _write(
         tmp_path,
         {
@@ -2571,8 +2718,9 @@ def test_fold3_conftest_basedir_reaches_the_writer_side(tmp_path: Path) -> None:
     )
     _off, structural, on, label = _run(root, "tests/helpers.py", "h")
     assert structural["resolution"] == "resolved"
-    assert on["resolution"] != "resolved"
-    assert label == "none(reassigned)"
+    assert on["to"] == structural["to"] and label == "local"
+    run = _context(root)[2].py_modules
+    assert run.taint_reason("tests/helpers.py", "tests/helpers.py", "h") == "reassigned"
 
 
 # ---------------------------------------------------------------------------
@@ -5485,6 +5633,16 @@ def _ns_probe(root: Path) -> str:
     )
 
 
+def _assert_namespace_taint(root: Path, file: str, expected: str | None) -> None:
+    # A run-wide shutoff can mask the module-specific reason on an import.
+    # Check that reason directly and independently check the lexical edge.
+    run = _context(root)[2].py_modules
+    assert run.taint_reason(file, file, "t") == expected
+    _off, structural, on, label = _run(root, file, "t")
+    assert on["resolution"] == "resolved" and label == "local"
+    assert on["to"] == structural["to"] and _target(on, root) == file
+
+
 @pytest.mark.parametrize(
     "case",
     sorted([*NAMESPACE_HANDOUT, *(f"token:{name}" for name in NAMESPACE_TOKENS)]),
@@ -5498,8 +5656,7 @@ def test_namespace_reader_hands_out_its_import_bindings(
     in any constant spelling, a bare ``eval``/``exec`` or an import of
     ``__main__`` hands out every import binding, and a package hands out its
     submodules, so the imported module is tainted wholly. CPython 3.14 runs
-    the replacement in each tree; ``svc.py``'s ``t`` keeps its off-mode
-    edge."""
+    the replacement in each tree; the lexical edge still names its declaration."""
     files = (
         NAMESPACE_TOKENS[case.removeprefix("token:")]
         if case.startswith("token:")
@@ -5507,10 +5664,7 @@ def test_namespace_reader_hands_out_its_import_bindings(
     )
     root = _write(tmp_path, {**_NS_BASE, **files})
     assert _cpython(root) == "OTHER.t", case
-    off, structural, on, label = _run(root, _ns_probe(root), "t")
-    assert structural["resolution"] == "resolved", case
-    assert on == off and on["resolution"] == "ambiguous", case
-    assert label == "none(module-escape)", case
+    _assert_namespace_taint(root, _ns_probe(root), "module-escape")
 
 
 @pytest.mark.parametrize("case", sorted(NAMESPACE_MODULE_SYSTEM))
@@ -5537,13 +5691,10 @@ def test_namespace_token_rule_precision_cost(tmp_path: Path, case: str) -> None:
     object's ``.globals``, a binding of the file's own named ``locals``,
     ``__import__`` of a constant and a frame read by a key that names no
     import binding all hand out every binding. CPython 3.14 runs
-    ``svc.py``'s own ``t``; the edge keeps its off-mode result."""
+    ``svc.py``'s own ``t``; the lexical edge names that declaration."""
     root = _write(tmp_path, {**_NS_BASE, **NAMESPACE_TOKEN_COST[case]})
     assert _cpython(root) == "SVC.t", case
-    off, structural, on, label = _run(root, "svc.py", "t")
-    assert structural["resolution"] == "resolved", case
-    assert on == off and on["resolution"] == "ambiguous", case
-    assert label == "none(module-escape)", case
+    _assert_namespace_taint(root, "svc.py", "module-escape")
 
 
 @pytest.mark.parametrize("case", sorted(NAMESPACE_CONTROLS))
@@ -5555,9 +5706,7 @@ def test_namespace_controls_keep_their_proof(tmp_path: Path, case: str) -> None:
     resolved."""
     root = _write(tmp_path, {**_NS_BASE, **NAMESPACE_CONTROLS[case]})
     assert _cpython(root) == "SVC.t", case
-    _off, _structural, on, label = _run(root, "svc.py", "t")
-    assert on["resolution"] == "resolved", (case, label)
-    assert _target(on, root) == "svc.py"
+    _assert_namespace_taint(root, "svc.py", None)
 
 
 @pytest.mark.parametrize("case", sorted(NAMESPACE_EXEMPT))
@@ -5569,10 +5718,7 @@ def test_namespace_exempt_shapes_keep_their_proof(tmp_path: Path, case: str) -> 
     ``svc.py``'s own ``t``; the edge matches ``structural``."""
     root = _write(tmp_path, {**_NS_BASE, **NAMESPACE_EXEMPT[case]})
     assert _cpython(root) == "SVC.t", case
-    _off, structural, on, label = _run(root, "svc.py", "t")
-    assert on["resolution"] == "resolved", (case, label)
-    assert on["to"] == structural["to"], case
-    assert _target(on, root) == "svc.py"
+    _assert_namespace_taint(root, "svc.py", None)
 
 
 @pytest.mark.parametrize("case", sorted(NAMESPACE_EXEMPT_PINS))
@@ -5584,13 +5730,10 @@ def test_namespace_exempt_shape_aimed_at_own_module_hands_out(
     ``for`` or parameter receiver, a fake or patched factory, a shadowed
     ``exec`` or ``__import__``, an extra argument, ``__import__`` of
     ``__name__``, ``sys``, ``importlib`` or ``gc``) stay triggers. CPython
-    3.14 runs the replacement; ``svc.py``'s ``t`` keeps its off-mode edge."""
+    3.14 runs the replacement; ``svc.py``'s ``t`` still names its declaration."""
     root = _write(tmp_path, {**_NS_BASE, **NAMESPACE_EXEMPT_PINS[case]})
     assert _cpython(root) == "OTHER.t", case
-    off, structural, on, label = _run(root, "svc.py", "t")
-    assert structural["resolution"] == "resolved", case
-    assert on == off and on["resolution"] == "ambiguous", case
-    assert label == "none(module-escape)", case
+    _assert_namespace_taint(root, "svc.py", "module-escape")
 
 
 _FRESH = "\n\n\ndef f(code, spec):\n"

@@ -117,23 +117,55 @@ receiver with a computed target counts as a patcher. See the
 [Boundary IR specification](interface-boundary-spec.md#call-resolution-extension-experimental)
 for the exact rules.
 
-In Python, `imports` also checks for recognized writes to a known module's
-globals across the run. A write or an escape, such as passing an imported
-module to a helper, can also invalidate that module's own Tier 1 module-scope
-proofs. For example, after `import svc; helper(globals())`, the helper can
-write `d["svc"].t` through the dictionary it received. The resolver treats
-the file's imports as exposed when it finds a namespace-reaching name such
-as `globals`, `f_locals` or `__spec__`, including in a constant string.
-A constant-key frame lookup can limit exposure to a single imported name.
-The resolver can prove a fresh module for a function local constructed with
-`types.ModuleType`. With `importlib.util.module_from_spec`, the loader can
-return an existing module, including the importer itself.
-Python can therefore resolve fewer calls in `imports` than in
-`structural`. The tool does not detect cross-file closure-cell writes or
-writes to a caller's frame locals for Tier 1 proofs. If such a write replaces
-the callable, a Tier 1 edge still names the declaration in both modes.
+In Python, a write such as `svc.t = replacement` in another file leaves
+the lexical declaration of `t` inside an ordinary `svc.py` intact. In
+`imports` mode, the call `t()` inside that file can therefore resolve to
+its own declaration even when an importer calling `svc.t()` is withheld.
+The same rule applies if another file returns an imported module, assigns
+it to an alias, or exposes it through a namespace. Same-file rebinding,
+dynamic scope, and unsupported files retain their existing checks.
+
+For import proofs, a namespace handout such as `helper(globals())` can
+expose every imported module. Namespace-reaching tokens such as
+`f_locals` and `__spec__` count even in constant strings. A constant-key
+frame lookup can limit exposure to one imported name. The resolver can
+prove a fresh function-local module constructed with `types.ModuleType`.
+A `module_from_spec` loader can return an existing module.
+
+Package initializers (`__init__.py` and `__init__.pyi` where analyzed)
+and files whose own source binds or mentions `__path__` retain the
+previous checks for external writes, escapes and package/submodule conflicts.
+Loading a submodule binds its name in the package, and a resource-only
+namespace directory or extended search path can supply a submodule absent
+from the Python source inventory. An existing package proof can still miss
+such a collision. Setting `mod.__path__` from another file to turn an
+ordinary module into a package is runtime replacement.
+
+The previous checks also apply when the caller’s own module facts mark
+the source `unparsed` or record an `evaluator` cause (R5-X1-4). For
+example, CPython can decode an encoded newline inside a UTF-7 comment
+and see a new binding there. A UTF-8 declaration still permits recovery
+when the file passes the other checks. An evaluator in a different file
+continues to affect import proofs.
+
+Python import lookup uses the source tree. Under R5-EDGE-3, external
+`PYTHONPATH`, `.pth` files, pytest path settings, and configured plugins
+are outside the declaration contract. Code that edits `sys.path` itself
+still withholds import proofs for the affected callers.
+
+Refresh persisted Python `imports` graphs to pick up recovered edges.
+Python fact version 46 records whether the source mentions `__path__`.
 
 ### Reference corpus results
+
+On the eight overlapping Python reference roots, `imports` resolved
+106,244 calls, up from 104,740. The 1,504 gains comprise 1,333
+production and 171 test observations. Every gain matched the
+`structural` target for that call site and the declaration identified by
+an independent CPython source census. The package exclusion cost zero
+gains. The file-wide uncertainty checks covered 85 non-package file
+observations and also cost zero gains. Counts include repeated files
+and call sites from overlapping roots.
 
 These frozen reference roots use the previous gain-table filters. Each row compares the same call sites in `imports` mode before and after treesitter-chunker#684. The Python rows use the Python filter. The JS/TS projections use automatic language detection. Subroots overlap their parent roots.
 
@@ -199,12 +231,6 @@ describes the exact rules.
 The proofs depend on the collected source and the binding and loading rules
 the tool models. Runtime behavior outside those rules can change which
 callable executes.
-
-### Not yet covered (fixes planned)
-
-| Route | Example | Tracked in |
-| --- | --- | --- |
-| Python helpers that return imported modules | Returning an import already counts as exposing it to other code. More precise tracking is planned for which module a helper returns and how the caller uses it. | [treesitter-chunker#706](https://github.com/Consiliency/treesitter-chunker/issues/706) |
 
 ### Runtime behavior the source scan can miss
 
