@@ -720,6 +720,17 @@
             "run": "20261006-completion-record-r2"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "cb425fa6efc80e6967d964a5b36dd391650cf709",
+            "merged_pr": "Consiliency/treesitter-chunker#387",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -727,10 +738,10 @@
       "reflection_ref": null,
       "roadmap_ref": null,
       "slug": "completion-record-20261006",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Reconcile accepted cleanup lifecycle and current open issue inventory",
       "type": "detailed",
-      "updated_at": "2026-10-06T13:57:18Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -754,6 +765,17 @@
             "registration_after_initial_source_edits": true
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "0a8cfcc6e556c4b3c932b2434cf64a79cb134932",
+            "merged_pr": "Consiliency/treesitter-chunker#390",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -761,10 +783,10 @@
       "reflection_ref": null,
       "roadmap_ref": null,
       "slug": "windows-download-tempfile-386",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Close download staging handles for treesitter-chunker#386",
       "type": "detailed",
-      "updated_at": "2026-10-06T16:49:18Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -788,6 +810,17 @@
             "plan": "plans/detailed-auxiliary-isolation-177.md"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:25Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "593cd055711169a252922da780cbae7973c92fff",
+            "merged_pr": "Consiliency/treesitter-chunker#385",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -795,10 +828,10 @@
       "reflection_ref": null,
       "roadmap_ref": null,
       "slug": "auxiliary-isolation-177",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Isolated truthful auxiliary self-tests for treesitter-chunker#177",
       "type": "detailed",
-      "updated_at": "2026-10-06T12:26:38Z"
+      "updated_at": "2026-11-30T06:09:25Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -821,6 +854,17 @@
             "owner_authorized_roadmap_execution": true
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "7932e535afe26ecfb6fbebaeedfa11fed8fd3557",
+            "merged_pr": "Consiliency/treesitter-chunker#391",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -828,10 +872,10 @@
       "reflection_ref": null,
       "roadmap_ref": null,
       "slug": "cli-cache-flag-384",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Honor ComprehensiveGrammarCLI cache flag for treesitter-chunker#384",
       "type": "detailed",
-      "updated_at": "2026-10-06T16:59:19Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -854,6 +898,17 @@
             "owner_authorized_roadmap_execution": true
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:25Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "d699a245bbb63fb5aa213338d510c1d8e27a06ee",
+            "merged_pr": "Consiliency/treesitter-chunker#393",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -861,10 +916,10 @@
       "reflection_ref": null,
       "roadmap_ref": null,
       "slug": "benchmark-api-379",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Truthful full benchmark execution for treesitter-chunker#379",
       "type": "detailed",
-      "updated_at": "2026-10-06T17:11:54Z"
+      "updated_at": "2026-11-30T06:09:25Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -887,6 +942,17 @@
             "owner_authorized_roadmap_execution": true
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "cd67b3ce9b0b31c177d5acdeb0bc390abd10fb93",
+            "merged_pr": "Consiliency/treesitter-chunker#394",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -894,10 +960,10 @@
       "reflection_ref": null,
       "roadmap_ref": null,
       "slug": "database-lifetime-388",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Explicit SQLite operation lifetimes for treesitter-chunker#388",
       "type": "detailed",
-      "updated_at": "2026-10-06T17:29:31Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -924,6 +990,17 @@
             "run_id": "20261006-config-lookup-contract-397"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "9cb56b81735be5f583a4b89a625d14138801da09",
+            "merged_pr": "Consiliency/treesitter-chunker#398",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -931,10 +1008,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-config-lookup-contract-397/20261006-config-lookup-contract-397.md",
       "roadmap_ref": null,
       "slug": "config-lookup-contract-397",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Replace simulated configuration lookup timing with real fixture contracts (treesitter-chunker#397)",
       "type": "detailed",
-      "updated_at": "2026-10-06T18:34:42Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -957,6 +1034,17 @@
             "owner_authorized_roadmap_execution": true
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "ad6dafe7d6f196c3b2a3ae8c6b1bc365a0ef751b",
+            "merged_pr": "Consiliency/treesitter-chunker#396",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -964,10 +1052,10 @@
       "reflection_ref": null,
       "roadmap_ref": null,
       "slug": "plugin-replacement-360",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Activate replacement plugin hooks for treesitter-chunker#360",
       "type": "detailed",
-      "updated_at": "2026-10-06T17:45:11Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -991,6 +1079,17 @@
             "shared_module_predecessor": "treesitter-chunker#394 merged"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "c0fea5ef0c23affb4283edb4ed0881193d23b3dc",
+            "merged_pr": "Consiliency/treesitter-chunker#401",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -998,10 +1097,10 @@
       "reflection_ref": null,
       "roadmap_ref": null,
       "slug": "helper-cache-root-136",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Confine compatibility helper caches for treesitter-chunker#136",
       "type": "detailed",
-      "updated_at": "2026-10-06T18:20:03Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1028,6 +1127,17 @@
             "run_id": "20261006-parser-config-rejection-355"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "ccd64976e309f8e2cee3d83f376f70d50ea784e5",
+            "merged_pr": "Consiliency/treesitter-chunker#403",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1035,10 +1145,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-parser-config-rejection-355/20261006-parser-config-rejection-355.md",
       "roadmap_ref": null,
       "slug": "parser-config-rejection-355",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Reject unsupported parser timeout/logger requests (treesitter-chunker#355)",
       "type": "detailed",
-      "updated_at": "2026-10-06T18:48:03Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1064,6 +1174,17 @@
             "run_id": "20261006-positive-timing-baseline-345"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "0df02e2122828981980bba026ee04bc1193aef76",
+            "merged_pr": "Consiliency/treesitter-chunker#404",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1071,10 +1192,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-positive-timing-baseline-345/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "positive-timing-baseline-345",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Preserve independent compatibility findings with unavailable timing",
       "type": "detailed",
-      "updated_at": "2026-10-06T19:48:02Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1100,6 +1221,17 @@
             "run_id": "20261006-cli-failure-semantics-359"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "4e6d67b957420ec316e81c49249529361b90a2bb",
+            "merged_pr": "Consiliency/treesitter-chunker#405",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1107,10 +1239,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-cli-failure-semantics-359/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "cli-failure-semantics-359",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Repair treesitter-chunker#359 CLI failure status and structured output",
       "type": "detailed",
-      "updated_at": "2026-10-06T19:24:16Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1136,6 +1268,17 @@
             "run_id": "20261006-config-contention-contract-200"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "f9ffbc20f831548bb9530f4434d7937c4b88628a",
+            "merged_pr": "Consiliency/treesitter-chunker#407",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1143,10 +1286,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-config-contention-contract-200/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "config-contention-contract-200",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Observe actual concurrent configuration reads and parsed fixture results (treesitter-chunker#200)",
       "type": "detailed",
-      "updated_at": "2026-10-06T20:24:52Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1175,6 +1318,17 @@
             "run_id": "20261006-nullable-history-135"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "3b8f7b1e57358c191d87d71d0d56242590825af4",
+            "merged_pr": "Consiliency/treesitter-chunker#408",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1182,10 +1336,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-nullable-compatibility-history-135/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "nullable-compatibility-history-135",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Reconcile nullable compatibility records without losing legacy rows",
       "type": "detailed",
-      "updated_at": "2026-10-06T20:30:36Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1211,6 +1365,17 @@
             "run_id": "20261006-baml-auto-detection-402"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:25Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "2ae155745426c39f7182308c844d938d5890b70c",
+            "merged_pr": "Consiliency/treesitter-chunker#411",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1218,10 +1383,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-baml-auto-detection-402/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "baml-auto-detection-402",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Repair treesitter-chunker#402 canonical BAML detection",
       "type": "detailed",
-      "updated_at": "2026-10-06T19:35:06Z"
+      "updated_at": "2026-11-30T06:09:25Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1247,6 +1412,17 @@
             "run_id": "20261006-file-hash-contract-342"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "bcb691d58965f127c5a541a9573a4809aba2e5e9",
+            "merged_pr": "Consiliency/treesitter-chunker#409",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1254,10 +1430,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-file-hash-contract-342/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "file-hash-contract-342",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Replace noisy file-hash timing gate with real SHA-256 byte-completeness contracts for treesitter-chunker#342",
       "type": "detailed",
-      "updated_at": "2026-10-06T20:56:02Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1283,6 +1459,17 @@
             "run_id": "20261006-parallel-cache-contract-194"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "86537898b2b5ec6a8b374b212194523a45d4a5c9",
+            "merged_pr": "Consiliency/treesitter-chunker#422",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1290,10 +1477,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-parallel-cache-contract-194/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "parallel-cache-contract-194",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Repair treesitter-chunker#194 with an observable actual cached parallel contract",
       "type": "detailed",
-      "updated_at": "2026-10-06T22:33:13Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1319,6 +1506,17 @@
             "run_id": "20261006-live-compatibility-upserts-149"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "1cfa6b54f8bc2d207517ed536c9a2ef6ef2e1f8a",
+            "merged_pr": "Consiliency/treesitter-chunker#413",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1326,10 +1524,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-live-compatibility-upserts-149/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "live-compatibility-upserts-149",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Keep successful language and grammar database upserts consistent live and after reopen",
       "type": "detailed",
-      "updated_at": "2026-10-06T21:28:20Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1355,6 +1553,17 @@
             "run_id": "20261006-boundary-schema-contract-412"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:25Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "d56cdf628ffd1d1faf13a5c0e6163678c0581e85",
+            "merged_pr": "Consiliency/treesitter-chunker#415",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1362,10 +1571,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-boundary-schema-contract-412/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "boundary-schema-contract-412",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Align skipped-file schema and current Boundary IR guide with emitted 2.x contracts",
       "type": "detailed",
-      "updated_at": "2026-10-06T21:37:46Z"
+      "updated_at": "2026-11-30T06:09:25Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1391,6 +1600,17 @@
             "run_id": "20261006-slow-compatibility-classification-406"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "e400298d021510673dd061026e1f8d86cb1866e2",
+            "merged_pr": "Consiliency/treesitter-chunker#417",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1398,10 +1618,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-slow-compatibility-classification-406/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "slow-compatibility-classification-406",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Make very-slow metadata classification reachable without overriding independent incompatibility",
       "type": "detailed",
-      "updated_at": "2026-10-06T21:56:25Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1427,6 +1647,17 @@
             "run_id": "20261006-benchmark-examples-392"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:25Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "8d306528f502e238db55e836a88942d309a59a9e",
+            "merged_pr": "Consiliency/treesitter-chunker#420",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1434,10 +1665,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-benchmark-examples-392/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "benchmark-examples-392",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Repair supported imports and explicit isolated cache observations for treesitter-chunker#392",
       "type": "detailed",
-      "updated_at": "2026-10-06T21:11:27Z"
+      "updated_at": "2026-11-30T06:09:25Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1463,6 +1694,17 @@
             "run_id": "20261006-sample-validation-precedence-416"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "2c548e2c5900cf115ebfb200641290d0ad903c89",
+            "merged_pr": "Consiliency/treesitter-chunker#428",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1470,10 +1712,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-sample-validation-precedence-416/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "sample-validation-precedence-416",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Preserve independent validation failure through actual partial-success sample classification for treesitter-chunker#416",
       "type": "detailed",
-      "updated_at": "2026-10-06T23:47:39Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1499,6 +1741,17 @@
             "run_id": "20261006-mypy-complete-diagnostics-426"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "e131493a29d1f0b9520622339161aab79e4c3394",
+            "merged_pr": "Consiliency/treesitter-chunker#430",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1506,10 +1759,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-mypy-complete-diagnostics-426/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "mypy-complete-diagnostics-426",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Compare complete coded real-mypy diagnostics and explicitly migrate unchanged-base debt for treesitter-chunker#426",
       "type": "detailed",
-      "updated_at": "2026-10-06T23:53:49Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1535,6 +1788,17 @@
             "run_id": "20261006-go-version-order-142"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "19fca9300b952d43d0b1099623a67f8e2b29fd95",
+            "merged_pr": "Consiliency/treesitter-chunker#418",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1542,10 +1806,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-go-version-order-142/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "go-version-order-142",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Repair treesitter-chunker#142 numeric Go build-version ordering",
       "type": "detailed",
-      "updated_at": "2026-10-06T22:20:07Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1571,6 +1835,17 @@
             "run_id": "20261006-python-project-requires-138"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "4a0547a1315741637d79ba5f13ce83db71e4e096",
+            "merged_pr": "Consiliency/treesitter-chunker#421",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1578,10 +1853,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-python-project-requires-138/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "python-project-requires-138",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Repair treesitter-chunker#138 PEP621 Python requirement preference",
       "type": "detailed",
-      "updated_at": "2026-10-06T22:24:08Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1607,6 +1882,17 @@
             "run_id": "20261006-rust-cargo-export-141"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "f3a0529d4b61771425ad47046b2862f7398f7fd2",
+            "merged_pr": "Consiliency/treesitter-chunker#423",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1614,10 +1900,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-rust-cargo-export-141/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "rust-cargo-export-141",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Repair treesitter-chunker#141 Cargo requirement export",
       "type": "detailed",
-      "updated_at": "2026-10-06T22:31:18Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1643,6 +1929,17 @@
             "run_id": "20261006-cli-sigint-readiness-322"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "2bfcc9489910bc25d2796412430a010f435153de",
+            "merged_pr": "Consiliency/treesitter-chunker#433",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1650,10 +1947,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-cli-sigint-readiness-322/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "cli-sigint-readiness-322",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Observe real regular-file parsing, bound the signal pause and drain/reap the CLI for treesitter-chunker#322",
       "type": "detailed",
-      "updated_at": "2026-10-07T00:39:36Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1679,6 +1976,17 @@
             "run_id": "20261006-cpp-standard-order-146"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "c9e79e1427fc8dfb2cf90dedf947429d93cc37fb",
+            "merged_pr": "Consiliency/treesitter-chunker#425",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1686,10 +1994,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-cpp-standard-order-146/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "cpp-standard-order-146",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Resolve treesitter-chunker#146 using existing C++ release chronology",
       "type": "detailed",
-      "updated_at": "2026-10-06T22:54:55Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1715,6 +2023,17 @@
             "run_id": "20261006-large-file-functional-gates-195"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "f81283facd98766d81f06b7e28ecd0a71a829944",
+            "merged_pr": "Consiliency/treesitter-chunker#427",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1722,10 +2041,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-large-file-functional-gates-195/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "large-file-functional-gates-195",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Resolve treesitter-chunker#195 with complete real export checks and explicit retained performance limits",
       "type": "detailed",
-      "updated_at": "2026-10-06T23:24:11Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1751,6 +2070,17 @@
             "run_id": "20261006-missing-grammar-diagnostic-429"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "d2ad55a6c1739ef97ee89a7827092c2962313787",
+            "merged_pr": "Consiliency/treesitter-chunker#432",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1758,10 +2088,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-missing-grammar-diagnostic-429/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "missing-grammar-diagnostic-429",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Bounded actionable invalid-path validation repair for treesitter-chunker#429",
       "type": "detailed",
-      "updated_at": "2026-10-07T00:32:20Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1787,6 +2117,17 @@
             "run_id": "20261006-mypy-message-normalization-431"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "969fe63e36fe47d5a4bc48a681248c09826d255a",
+            "merged_pr": "Consiliency/treesitter-chunker#434",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1794,10 +2135,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-mypy-message-normalization-431/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "mypy-message-normalization-431",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Preserve complete diagnostic literal messages while normalizing locations for treesitter-chunker#431",
       "type": "detailed",
-      "updated_at": "2026-10-07T00:52:25Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1823,6 +2164,17 @@
             "run_id": "20261006-go-conjunction-hints-419"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "fd1a46765240bd1a563c840e3e27e799e3b31946",
+            "merged_pr": "Consiliency/treesitter-chunker#436",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1830,10 +2182,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-go-conjunction-hints-419/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "go-conjunction-hints-419",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Repair treesitter-chunker#419 positive Go conjunction extraction",
       "type": "detailed",
-      "updated_at": "2026-10-07T01:21:51Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1859,6 +2211,17 @@
             "run_id": "20261007-cpp-keyword-boundary-424"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "b62a8fd08ecc6d21b8040a9109af1404c6209470",
+            "merged_pr": "Consiliency/treesitter-chunker#440",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1866,10 +2229,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-cpp-keyword-boundary-424/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "cpp-keyword-boundary-424",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Plan treesitter-chunker#424 constexpr identifier boundary after chronology",
       "type": "detailed",
-      "updated_at": "2026-10-07T02:13:58Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1895,6 +2258,17 @@
             "run_id": "20261006-cpp-sibling-keywords-441"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "79df0a6247a140894351f83f1226b6db3f5c735d",
+            "merged_pr": "Consiliency/treesitter-chunker#442",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1902,10 +2276,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-cpp-sibling-keywords-441/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "cpp-sibling-keywords-441",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Bounded six C++ keyword identifier controls and real parsing mutations for treesitter-chunker#441, dependent on accepted treesitter-chunker#440",
       "type": "detailed",
-      "updated_at": "2026-10-07T03:28:32Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1933,6 +2307,17 @@
             "task_summary": "treesitter-chunker#167 and treesitter-chunker#445 identity/parent-alias repair"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "0bc2942cf6503387099cde635a50c4fb6f18fe4b",
+            "merged_pr": "Consiliency/treesitter-chunker#443",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1940,10 +2325,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-graph-identity-167/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "graph-identity-167",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Detailed graph occurrence identity and legacy-parent migration contract for treesitter-chunker#167 under EC-EXPORT-1; design review required before execution",
       "type": "detailed",
-      "updated_at": "2026-10-07T03:34:44Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -1970,6 +2355,17 @@
             "task_summary": "Implement bounded deliberate XML1.0 character rejection after accepted treesitter-chunker#443; preserve canonical rows and separate key/whitespace defects."
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "8257a782c0121200049f08cd1cd5d61b884dd53c",
+            "merged_pr": "Consiliency/treesitter-chunker#447",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -1977,10 +2373,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-graphml-xml-characters-168/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "graphml-xml-characters-168",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Plan treesitter-chunker#168 XML character rejection after accepted treesitter-chunker#443",
       "type": "detailed",
-      "updated_at": "2026-10-07T07:22:17Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -2007,6 +2403,17 @@
             "task_summary": "Implement treesitter-chunker#169 after accepted treesitter-chunker#443 and treesitter-chunker#447; preserve current canonical rows and explicit6.0.0structural-key migration."
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "d40aca59a44028cbaceacd98e260926200d8574c",
+            "merged_pr": "Consiliency/treesitter-chunker#449",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2014,10 +2421,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-graphml-label-keys-169/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "graphml-label-keys-169",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Plan treesitter-chunker#169 disjoint structural label keys after accepted identity and XML character repairs",
       "type": "detailed",
-      "updated_at": "2026-10-07T08:07:05Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -2044,6 +2451,17 @@
             "task_summary": "Implement treesitter-chunker#448 after accepted treesitter-chunker#449; preserve53canonicalrows and explicitly separate treesitter-chunker#454."
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "c9c6aca910e3fc9e51fbeb46238ae4592b620698",
+            "merged_pr": "Consiliency/treesitter-chunker#455",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2051,10 +2469,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-neo4j-csv-whitespace-448/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "neo4j-csv-whitespace-448",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Bounded real-parser CSV field-whitespace preservation for treesitter-chunker#448; implementation waits for accepted treesitter-chunker#449",
       "type": "detailed",
-      "updated_at": "2026-10-07T09:01:43Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 4,
@@ -2080,6 +2498,17 @@
             "run_id": "20261007-neo4j-csv-newlines-454"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "89939013e53d4eb608c65073f41de1d6f1d130b8",
+            "merged_pr": "Consiliency/treesitter-chunker#456",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2087,10 +2516,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-neo4j-csv-newlines-454/20261007-neo4j-csv-newlines-454.md",
       "roadmap_ref": null,
       "slug": "neo4j-csv-newlines-454",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Preserve embedded LF/CR/CRLF in direct Neo4j CSV files on actual Windows and Linux for treesitter-chunker#454",
       "type": "detailed",
-      "updated_at": "2026-10-07T09:27:37Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 4,
@@ -2116,6 +2545,17 @@
             "run_id": "20261007-neo4j-import-script-457"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "502b8e54082b77557aee1b3580cc957e45ca94f9",
+            "merged_pr": "Consiliency/treesitter-chunker#459",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2123,10 +2563,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-neo4j-import-script-457/20261007-neo4j-import-script-457.md",
       "roadmap_ref": null,
       "slug": "neo4j-import-script-457",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Preserve generated Neo4j import Bash script LF syntax for treesitter-chunker#457",
       "type": "detailed",
-      "updated_at": "2026-10-07T09:56:30Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 4,
@@ -2151,6 +2591,17 @@
             "run_id": "20261007-neo4j-import-arguments-460"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "24589252d12a6661615b874c2154dfc1335aeaf9",
+            "merged_pr": "Consiliency/treesitter-chunker#461",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2158,10 +2609,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/neo4j-import-arguments-460/20261007-neo4j-import-arguments-460-plan.md",
       "roadmap_ref": null,
       "slug": "neo4j-import-arguments-460",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Preserve exact Bash import filename arguments for treesitter-chunker#460 after treesitter-chunker#459.",
       "type": "detailed",
-      "updated_at": "2026-10-07T10:18:21Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 4,
@@ -2186,6 +2637,17 @@
             "run_id": "20261007-neo4j-cypher-newlines-458"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "e6ee50e194a4f30e6613222bf3d38b60b748288d",
+            "merged_pr": "Consiliency/treesitter-chunker#462",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2193,10 +2655,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/neo4j-cypher-newlines-458/20261007-neo4j-cypher-newlines-458-plan.md",
       "roadmap_ref": null,
       "slug": "neo4j-cypher-newlines-458",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Preserve direct Cypher file UTF8 bytes for treesitter-chunker#458 after treesitter-chunker#461.",
       "type": "detailed",
-      "updated_at": "2026-10-07T10:34:59Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 4,
@@ -2222,6 +2684,17 @@
             "run_id": "20261007-windows-fixture-contract-465"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "c48ee1a5031107ffd5edcb8771d42fc9705e80d9",
+            "merged_pr": "Consiliency/treesitter-chunker#467",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2229,10 +2702,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/810488d22a3f/codex-windows-fixture-contract-465/20261007-windows-fixture-contract-465.md",
       "roadmap_ref": null,
       "slug": "windows-fixture-contract-465",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Repair treesitter-chunker#465 Unicode fixture and POSIX-only permission test contract",
       "type": "detailed",
-      "updated_at": "2026-10-07T11:26:56Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 4,
@@ -2261,6 +2734,17 @@
             "scope": "Non-BAML valid UTF8 read branch only; selector and cache separate."
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "8fda40a60994aa66efa10730ace29b650cbc389b",
+            "merged_pr": "Consiliency/treesitter-chunker#469",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2268,10 +2752,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-raw-file-newlines-464/20261007-raw-file-newlines-464.md",
       "roadmap_ref": null,
       "slug": "raw-file-newlines-464",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Preserve valid UTF8 raw file LF/CRLF spans and identities for treesitter-chunker#464; selector treesitter-chunker#446 separate.",
       "type": "detailed",
-      "updated_at": "2026-10-07T12:00:42Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 4,
@@ -2297,6 +2781,17 @@
             "run_id": "20261007-python-lambda-selection-446"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "5c738d072990fd5a6bbc914bd05b69bc3265ecff",
+            "merged_pr": "Consiliency/treesitter-chunker#463",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2304,10 +2799,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/python-lambda-selection-446/20261007-python-lambda-selection-446-plan.md",
       "roadmap_ref": null,
       "slug": "python-lambda-selection-446",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Exclude unnamed Python keyword chunks in regular/streaming APIs for treesitter-chunker#446 after treesitter-chunker#462.",
       "type": "detailed",
-      "updated_at": "2026-10-07T11:09:47Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -2333,6 +2828,17 @@
             "run_id": "20261007-streaming-ignore-boundaries-466"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "8a8313fab058305c25f47304b5836ce472321e43",
+            "merged_pr": "Consiliency/treesitter-chunker#472",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2340,10 +2846,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-streaming-ignore-boundaries-466/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "streaming-ignore-boundaries-466",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Honor existing configured streaming ignored subtrees with real Python JS TS and VFS contracts, named mutations and exact manual code review gates",
       "type": "detailed",
-      "updated_at": "2026-10-07T13:13:29Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -2369,6 +2875,17 @@
             "run_id": "20261007-julia-unicode-fixture-468"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "3166177de7304bb2c75f5b7fb3f663523893a1fc",
+            "merged_pr": "Consiliency/treesitter-chunker#474",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2376,10 +2893,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-julia-unicode-fixture-468/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "julia-unicode-fixture-468",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Give the existing real Julia Unicode fixture explicit UTF-8, reproduce platform-default mutation on actual Windows and retain parsing assertions for treesitter-chunker#468",
       "type": "detailed",
-      "updated_at": "2026-10-07T14:19:36Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -2405,6 +2922,17 @@
             "run_id": "20261007-dot-caller-identities-444"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "bf49eb83bfc5d8ef9141d697083b6165ff555b84",
+            "merged_pr": "Consiliency/treesitter-chunker#475",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2412,10 +2940,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-dot-caller-identities-444/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "dot-caller-identities-444",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Preserve distinct caller DOT identities and directed compiled endpoints with real parser fixtures and a named punctuation-collapse mutation",
       "type": "detailed",
-      "updated_at": "2026-10-07T14:56:41Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -2441,6 +2969,17 @@
             "run_id": "20261006-dot-relationship-labels-473"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "4db6bb4ec08e0987674bd88491ef501bbf671754",
+            "merged_pr": "Consiliency/treesitter-chunker#477",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2448,10 +2987,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-dot-relationship-labels-473/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "dot-relationship-labels-473",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Preserve direct DOT relationship label text with actual parser/compiler contracts and two named mutations",
       "type": "detailed",
-      "updated_at": "2026-10-07T15:53:24Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -2477,6 +3016,17 @@
             "run_id": "20261007-dot-label-tabs-476"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "b9be38a3b8159dd24497963314028a1630608b19",
+            "merged_pr": "Consiliency/treesitter-chunker#480",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2484,10 +3034,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-dot-label-tabs-476/20261006-planning.md",
       "roadmap_ref": null,
       "slug": "dot-label-tabs-476",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Bounded treesitter-chunker#476 real-parser Graphviz tab text contracts and named mutation",
       "type": "detailed",
-      "updated_at": "2026-10-07T16:51:35Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -2514,6 +3064,17 @@
             "run_id": "20261011-graphml-pretty-450"
           },
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "5605121bc9feae2572d3c1daa97387e4b2fe4ae9",
+            "merged_pr": "Consiliency/treesitter-chunker#482",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "codex-plan-detailed",
@@ -2521,10 +3082,10 @@
       "reflection_ref": "/home/viperjuice/.codex/skills/codex-plan-detailed/reflections/656e829d044008e0/codex-graphml-pretty-450/20261008-planning.md",
       "roadmap_ref": null,
       "slug": "graphml-pretty-whitespace-450",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Bounded treesitter-chunker#450 pretty GraphML attribute whitespace and source-site mutations",
       "type": "detailed",
-      "updated_at": "2026-10-11T16:01:00Z"
+      "updated_at": "2026-11-30T06:09:26Z"
     },
     {
       "acceptance_criteria_count": 3,
@@ -3023,6 +3584,17 @@
           "by": "delegated-wheel-implementation",
           "metadata": {},
           "transition": "executing"
+        },
+        {
+          "at": "2026-11-30T06:09:26Z",
+          "by": "records-reconciliation-361",
+          "metadata": {
+            "merge_commit": "b3c43b6c006e944fe01d05e6f59b1e521bb7b4f3",
+            "merged_pr": "Consiliency/treesitter-chunker#506",
+            "reconciliation_only": true,
+            "verification_scope": "Published source acceptance; no runner execution performed by this audit."
+          },
+          "transition": "completed"
         }
       ],
       "owner_skill": "delegated-wheel-implementation",
@@ -3030,10 +3602,10 @@
       "reflection_ref": null,
       "roadmap_ref": null,
       "slug": "wheel-integrity-successor-180-20261021",
-      "status": "executing",
+      "status": "completed",
       "task_summary": "Implement Astra-approved structural wheel integrity successor to treesitter-chunker#180",
       "type": "detailed",
-      "updated_at": "2026-10-21T21:20:40.055478+00:00"
+      "updated_at": "2026-11-30T06:09:26Z"
     }
   ],
   "schema_version": 1

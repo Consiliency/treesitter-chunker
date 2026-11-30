@@ -5,6 +5,10 @@ automation:
 
 # Detailed plan: observable coverage contracts for treesitter-chunker#69
 
+## Status on 2026-11-30
+
+Slices 15 and 17 are runnable on `d0afb3db`. Their production dependencies merged, and both public contracts passed local controls. Each still needs its reviewed test-only mutation case. Slice 16 is retired. The [tracker reconciliation](../docs/development/traceability-matrix.md#coverage-tracker-disposition) identifies the successor PRs and outstanding acceptance. The measurements below retain their original baselines.
+
 ## Task and baseline
 
 Plan independently landable test and code-review slices for treesitter-chunker#69.
