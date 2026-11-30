@@ -158,12 +158,14 @@ Python fact version 46 records whether the source mentions `__path__`.
 
 ### Reference corpus results
 
-On the eight overlapping Python reference roots, retaining ordinary modules'
-same-file proofs raised the resolved `imports` count from 104,740 to 106,244.
-The 1,504 gains comprise 1,333 production and 171 test observations. Each
-matched the same-site `structural` target and an independent CPython source
-census. Preserving package checks cost zero additional resolutions on these
-roots. Counts include repeated sites from overlapping roots.
+On the eight overlapping Python reference roots, `imports` resolved
+106,244 calls, up from 104,740. The 1,504 gains comprise 1,333
+production and 171 test observations. Every gain matched the
+`structural` target for that call site and the declaration identified by
+an independent CPython source census. The package exclusion cost zero
+gains. The file-wide uncertainty checks covered 85 non-package file
+observations and also cost zero gains. Counts include repeated files
+and call sites from overlapping roots.
 
 These frozen reference roots use the previous gain-table filters. Each row compares the same call sites in `imports` mode before and after treesitter-chunker#684. The Python rows use the Python filter. The JS/TS projections use automatic language detection. Subroots overlap their parent roots.
 
