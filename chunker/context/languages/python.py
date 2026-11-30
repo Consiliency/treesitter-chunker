@@ -34,6 +34,9 @@ _IMPLICIT_MODULE_NAMES = (
     "__path__",
     "__spec__",
 )
+_IMPLICIT_CLASS_CELLS = frozenset(
+    {"__class__", "__classdict__", "__conditional_annotations__"}
+)
 _IMPLICIT_CLASS_NAMES = frozenset(
     {"__doc__", "__firstlineno__", "__module__", "__qualname__"}
 )
@@ -293,6 +296,14 @@ def _under_control_flow(site: Node) -> bool:
 
 def _type_parameter_shadows(owner: Node) -> set[str]:
     params = owner.child_by_field_name("type_parameters")
+    if owner.type == "type_alias_statement":
+        # ``type A[T] = ...`` keeps its parameters in the aliased name.
+        alias = owner.child_by_field_name("left")
+        while alias is not None and alias.type in {"type", "generic_type"}:
+            params = next(
+                (c for c in alias.named_children if c.type == "type_parameter"), None
+            )
+            alias = alias.named_child(0)
     names: set[str] = set()
     if params is not None:
         for param in params.named_children:
@@ -341,6 +352,10 @@ class _GlobalWriteIndex:
             for node in _scope_candidates(owner):
                 if node.type in _LOOKUP_SCOPES:
                     owners.append(node)
+                if node.type == "type_alias_statement":
+                    alias_params = _type_parameter_shadows(node)
+                    if alias_params:
+                        self.type_parameters[node] = alias_params
                 if node.type == "global_statement":
                     declared.update(
                         _private_name(n.text.decode(), owner)
@@ -388,7 +403,7 @@ class _GlobalWriteIndex:
 
         # Methods skip the class namespace but can close over its type
         # parameters and implicit cells. Explicit globals bypass these.
-        class_cell = key in {"__class__", "__classdict__"}
+        class_cell = key in _IMPLICIT_CLASS_CELLS
         if self.type_parameters or class_cell:
             nested_scope = False
             # Defaults run outside the function that declares them.

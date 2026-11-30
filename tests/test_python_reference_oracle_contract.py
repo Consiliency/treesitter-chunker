@@ -222,6 +222,10 @@ def test_779_type_parameter_boundaries_follow_cpython() -> None:
         b"def annotated[T](value: (lambda: T)): pass\n"
         b"def outer[T]():\n"
         b"    def inner(callback=lambda: T): pass\n"
+        b"type alias[T] = (lambda: T)\n"
+        b"type bounded[T: int, *Ts, **P] = (lambda: T)\n"
+        b"type bound[U: (lambda: U)] = (lambda: T)\n"
+        b"type plain_alias = (lambda: T)\n"
         b"class Plain:\n"
         b"    value = __type_params__\n"
         b"class Generic[U]:\n"
@@ -229,10 +233,14 @@ def test_779_type_parameter_boundaries_follow_cpython() -> None:
     )
     root = get_parser("python").parse(source).root_node
     assert not root.has_error
-    scopes = {
-        node.child_by_field_name("name").text.decode(): node
-        for node in root.named_children
-    }
+    scopes = {}
+    for node in root.named_children:
+        if node.type == "type_alias_statement":
+            node = node.child_by_field_name("right")
+            name = node.parent.child_by_field_name("left").text.decode()
+            scopes[name.partition("[")[0]] = node
+        else:
+            scopes[node.child_by_field_name("name").text.decode()] = node
     resolver = ContextFactory.create_symbol_resolver("python")
 
     def innermost_lambda(node):
@@ -249,9 +257,39 @@ def test_779_type_parameter_boundaries_follow_cpython() -> None:
         node = resolver.find_symbol_definition(name, scope, root)
         return None if node is None else node.start_point[0]
 
-    for name in ("plain_default", "typed_default", "nested_default"):
+    for name in (
+        "plain_default",
+        "typed_default",
+        "nested_default",
+        "bound",
+        "plain_alias",
+    ):
         assert find("T", innermost_lambda(scopes[name])) == 2, name
-    for name in ("body", "annotated", "outer"):
+    for name in ("body", "annotated", "outer", "alias", "bounded"):
         assert find("T", innermost_lambda(scopes[name])) is None, name
     assert find("__type_params__", scopes["Plain"]) == 3
     assert find("__type_params__", scopes["Generic"]) is None
+
+
+def test_779_implicit_class_cells_are_not_global_writes() -> None:
+    """Functions in a class body close over cells that CPython creates there."""
+    for name in (b"__class__", b"__classdict__", b"__conditional_annotations__"):
+        source = (
+            b"def initialize():\n    global NAME\n    NAME = 1\n"
+            b"class Owner:\n    value = lambda: NAME\n"
+            b"outside = lambda: NAME\n"
+        ).replace(b"NAME", name)
+        root = get_parser("python").parse(source).root_node
+        resolver = ContextFactory.create_symbol_resolver("python")
+        inside, outside = (
+            root.descendant_for_point_range(point, point)
+            for point in ((4, 12), (5, 10))
+        )
+        while inside.type != "lambda":
+            inside = inside.parent
+        while outside.type != "lambda":
+            outside = outside.parent
+        symbol = name.decode()
+        assert resolver.find_symbol_definition(symbol, inside, root) is None
+        found = resolver.find_symbol_definition(symbol, outside, root)
+        assert found is not None and found.start_point[0] == 2
