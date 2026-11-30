@@ -375,10 +375,11 @@ class TestUserGrammarTools:
             if args[0][1:] == ["rev-parse", "HEAD"]:
                 return Mock(stdout="same")
             if "tree-sitter" in args[0] and "generate" in args[0]:
-                # Create the .so file that tree-sitter generate would create
-                target_dir = tools.grammars_dir / "tree-sitter-test_lang"
-                so_file = target_dir / "test_lang.so"
-                so_file.write_bytes(b"mock_so_content")
+                src = tools.grammars_dir / "tree-sitter-test_lang/src"
+                src.mkdir()
+                (src / "parser.c").touch()
+            if args[0][0] == "gcc":
+                Path(args[0][args[0].index("-o") + 1]).write_bytes(b"mock_so_content")
                 return Mock(returncode=0)
             return Mock(returncode=0)
 
@@ -490,22 +491,32 @@ class TestUserGrammarTools:
         # Mock git commands. SUPPLY hardening re-validates the stored origin
         # (git remote get-url origin → validate_grammar_source) before fetching,
         # so the first call now reads an allowlisted (github.com) remote URL.
-        mock_run.side_effect = [
-            Mock(stdout=str(source_dir / ".git")),
-            Mock(
-                returncode=0,
-                stdout="https://github.com/tree-sitter/tree-sitter-test_lang\n",
-            ),  # git remote get-url origin
-            Mock(returncode=0),  # git fetch
-            Mock(returncode=0, stdout=b"old_commit\n"),  # git rev-parse HEAD
-            Mock(returncode=0, stdout=b"new_commit\n"),  # git rev-parse origin/main
-            Mock(returncode=0),  # git update-ref (pending revision)
-            Mock(returncode=0),  # git checkout --detach new_commit
-            Mock(returncode=0),  # tree-sitter generate
-        ]
+        git_and_generate = iter(
+            [
+                Mock(stdout=str(source_dir / ".git")),
+                Mock(
+                    returncode=0,
+                    stdout="https://github.com/tree-sitter/tree-sitter-test_lang\n",
+                ),  # git remote get-url origin
+                Mock(returncode=0),  # git fetch
+                Mock(returncode=0, stdout=b"old_commit\n"),  # git rev-parse HEAD
+                Mock(returncode=0, stdout=b"new_commit\n"),  # git rev-parse origin/main
+                Mock(returncode=0),  # git update-ref (pending revision)
+                Mock(returncode=0),  # git checkout --detach new_commit
+                Mock(returncode=0),  # tree-sitter generate
+            ]
+        )
 
-        # Create mock .so file after generation
-        (source_dir / "test_lang.so").touch()
+        (source_dir / "src").mkdir()
+        (source_dir / "src/parser.c").touch()
+
+        def run(argv, **kwargs):
+            if argv[0] == "gcc":
+                Path(argv[argv.index("-o") + 1]).touch()
+                return Mock(returncode=0)
+            return next(git_and_generate)
+
+        mock_run.side_effect = run
         installed = build_dir / "test_lang.so"
         installed.write_bytes(b"previous library")
 

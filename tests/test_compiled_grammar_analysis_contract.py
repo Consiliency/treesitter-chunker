@@ -559,6 +559,8 @@ def test_real_repository_install_reports_failed_native_admission(
     repository = tmp_path / "fixture-repository"
     repository.mkdir()
     (repository / "baml.so").write_bytes(library.read_bytes())
+    (repository / "src").mkdir()
+    (repository / "src/parser.c").touch()
     (repository / "declarations.baml").write_bytes(FIXTURE.read_bytes())
     real_run = subprocess.run
     for args in (
@@ -582,14 +584,10 @@ def test_real_repository_install_reports_failed_native_admission(
         if Path(args[0]).stem == "git" and args[1] == "clone":
             args = [*args[:-2], str(repository), args[-1]]
         elif Path(args[0]).stem == "tree-sitter" and args[1:] == ["generate"]:
-            # This boundary supplies a precompiled real grammar, not a claim
-            # about the external generator's compilation behavior.
-            args = [
-                sys.executable,
-                "-I",
-                "-c",
-                "from pathlib import Path; assert Path('baml.so').is_file()",
-            ]
+            return subprocess.CompletedProcess(args, 0)
+        elif Path(args[0]).stem == "gcc":
+            shutil.copyfile(library, args[args.index("-o") + 1])
+            return subprocess.CompletedProcess(args, 0)
         return real_run(args, **kwargs)
 
     from chunker.grammar_management import _build_tools
@@ -599,8 +597,8 @@ def test_real_repository_install_reports_failed_native_admission(
         _build_tools,
         "resolve_tool",
         lambda name: (
-            str(tmp_path / "tree-sitter")
-            if name == "tree-sitter"
+            str(tmp_path / name)
+            if name in {"gcc", "tree-sitter"}
             else real_resolve(name)
         ),
     )

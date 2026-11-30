@@ -1,11 +1,12 @@
 """User-friendly tools for managing tree-sitter grammars."""
 
+import json
 import logging
 import os
 import shutil
 import stat
 import subprocess
-from chunker.grammar_management import _build_tools
+from chunker.grammar_management import _build_recipe, _build_tools
 import sys
 import tempfile
 from contextlib import ExitStack
@@ -82,19 +83,65 @@ def _retry_readonly_removal(
     remove(path)
 
 
+def _npm_package_roots(npm: str, checkout: Path) -> set[Path]:
+    roots = {checkout}
+    manifest = json.loads((checkout / "package.json").read_text(encoding="utf-8-sig"))
+    if not manifest.get("workspaces"):
+        return roots
+
+    # Let npm expand its own workspace patterns, even when node_modules and
+    # the lockfile are absent. The script shell is our interpreter: npm runs
+    # only this constant Python expression in each selected package.
+    env = {**os.environ, "PYTHONSAFEPATH": "1"}
+    env.pop("PYTHONPATH", None)
+    command = [
+        npm,
+        "exec",
+        "--workspaces",
+        "--include-workspace-root",
+        "--offline",
+        "--ignore-scripts",
+        "--yes=false",
+        f"--script-shell={sys.executable}",
+        "--call=import json,os; print(json.dumps(os.environ['npm_package_json']))",
+    ]
+    found = subprocess.run(
+        command, cwd=checkout, env=env, capture_output=True, text=True, check=False
+    )
+    if found.returncode:
+        raise ValueError(f"Could not enumerate npm workspaces: {found.stderr.strip()}")
+    manifests = [Path(json.loads(line)) for line in found.stdout.splitlines()]
+    if checkout / "package.json" not in manifests:
+        raise ValueError("npm workspace listing did not include the grammar checkout")
+    for path in manifests:
+        if path.name != "package.json" or not path.is_relative_to(checkout):
+            raise ValueError(f"Unexpected npm workspace manifest: {path}")
+        current = checkout
+        for part in path.parent.relative_to(checkout).parts:
+            current /= part
+            if (
+                part.casefold() in {"..", ".git", "node_modules"}
+                or current.is_symlink()
+                or current.is_junction()
+            ):
+                raise ValueError(f"Unsafe npm workspace path: {current}")
+        roots.add(path.parent)
+    return roots
+
+
 def _install_npm_dependencies(
     npm: str, source_dir: Path, warnings: list[str], *, allow_npm_scripts: bool
 ) -> None:
     scripts_option = "--ignore-scripts"
     if allow_npm_scripts:
-        # Resolve the checkout, leaving the final entry itself available to unlink.
-        modules = source_dir.resolve() / "node_modules"
-        if modules.is_symlink():
-            modules.unlink()
-        elif modules.is_junction():
-            modules.rmdir()
-        elif modules.is_dir():
-            shutil.rmtree(modules, onexc=_retry_readonly_removal)
+        for root in _npm_package_roots(npm, source_dir.resolve()):
+            modules = root / "node_modules"
+            if modules.is_symlink():
+                modules.unlink()
+            elif modules.is_junction():
+                modules.rmdir()
+            elif modules.is_dir():
+                shutil.rmtree(modules, onexc=_retry_readonly_removal)
         scripts_option = "--ignore-scripts=false"
     completed = subprocess.run(
         [npm, "install", scripts_option, "--json=false", "--loglevel=warn"],
@@ -267,6 +314,36 @@ class UserGrammarTools:
             return False
         return True
 
+    def _build_and_publish(
+        self,
+        language: str,
+        source_dir: Path,
+        tools: _build_tools.ToolSelection,
+        result: dict[str, Any],
+    ) -> bool:
+        if self._refuse_shadowed_legacy_copy(language, result):
+            return False
+        try:
+            compiler = tools.optional("gcc") or tools.require("cc")
+            with tempfile.TemporaryDirectory() as scratch:
+                library = Path(scratch) / f"{language}.so"
+                command = _build_recipe.individual_c_argv(compiler, source_dir, library)
+                subprocess.run(
+                    command, cwd=source_dir, capture_output=True, text=True, check=True
+                )
+                if library.is_symlink() or not library.is_file():
+                    raise ValueError("Compiler produced no regular grammar library")
+                return self._publish_library(language, library, result)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            detail = (
+                error.stderr
+                if isinstance(error, subprocess.CalledProcessError)
+                else str(error)
+            )
+            result["errors"].append(f"Failed to compile grammar: {detail or error}")
+            result["status"] = "error"
+            return False
+
     def _refuse_shipped_target(self, language: str, result: dict[str, Any]) -> bool:
         """Record an error if ``<language>.so`` here is a shipped RECORD entry."""
         target = self.build_dir / f"{language}.so"
@@ -432,21 +509,11 @@ class UserGrammarTools:
                 result["status"] = "error"
                 return result
 
-            # Step 4: Copy .so file to build directory
-            so_files = list(target_dir.glob("*.so"))
-            if so_files:
-                if self._refuse_shadowed_legacy_copy(language, result):
-                    return result
-                for so_file in so_files:
-                    if not self._publish_library(language, so_file, result):
-                        return result
-                    result["steps_completed"].append(
-                        f"Copied {so_file.name} to build directory",
-                    )
-            else:
-                result["errors"].append("No .so files found after generation")
-                result["status"] = "error"
+            if not self._build_and_publish(
+                language, target_dir, selected_tools, result
+            ):
                 return result
+            result["steps_completed"].append(f"Compiled and published {language}.so")
 
             # Step 5: Validate installation
             health = self.manager.diagnose_grammar_issues(language)
@@ -629,19 +696,11 @@ class UserGrammarTools:
                 result["errors"].append(f"Failed to regenerate grammar: {e}")
                 return result
 
-            # Copy new .so file
-            so_files = list(source_dir.glob("*.so"))
-            if so_files:
-                if self._refuse_shadowed_legacy_copy(language, result):
-                    return result
-                for so_file in so_files:
-                    if not self._publish_library(language, so_file, result):
-                        return result
-                    result["steps_completed"].append("Updated compiled grammar library")
-            else:
-                result["status"] = "error"
-                result["errors"].append("No .so files found after regeneration")
+            if not self._build_and_publish(
+                language, source_dir, selected_tools, result
+            ):
                 return result
+            result["steps_completed"].append("Updated compiled grammar library")
 
             health = self.manager.diagnose_grammar_issues(language)
             if health.status == "healthy":

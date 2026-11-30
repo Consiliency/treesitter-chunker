@@ -300,7 +300,7 @@ sources.
 
 For a grammar built by `grammar install` (`GrammarInstaller`), compute the pin
 from your own build with the installer's recipe: see
-[Producing a pin for `grammar install`](#producing-a-pin-for-grammar-install).
+[Producing a pin for `GrammarInstaller`](#producing-a-pin-for-grammarinstaller).
 
 **One trust rule for package-supplied grammars** (maintainer decision,
 2026-11-01). The grammar commands use the same RECORD check as parsing: a
@@ -332,7 +332,7 @@ build inputs separately. A symlink at the destination or any other invalid
 destination yields `False` for that language. Fetch preserves the path and
 continues with the other languages.
 
-#### Producing a pin for `grammar install`
+#### Producing a pin for `GrammarInstaller`
 
 `GrammarInstaller` builds a grammar to the same bytes wherever its source is
 cloned and built (treesitter-chunker#621, treesitter-chunker#607), so a pin
@@ -559,8 +559,11 @@ grammar or its dependencies during dependency installation.
 
 If a grammar requires those hooks, review the revision and its dependencies
 before passing `--allow-npm-scripts`. The hooks run with your user permissions.
-Each opt-in dependency install removes the managed checkout's `node_modules`
-and runs `npm install --ignore-scripts=false` once. This can download
+Each opt-in dependency install removes `node_modules` from the checkout root
+and its declared npm workspaces. Workspace checkouts require npm with
+`exec --workspaces` support. A symlink or Windows junction at a selected
+`node_modules` is removed without following it. Discovery or cleanup errors
+stop the build. After cleanup the command runs `npm install --ignore-scripts=false` once. This can download
 dependencies again. npm runs the current revision's approved dependency hooks
 before the grammar's install hooks, including on retry after a default install.
 With npm 12, dependency hooks also need approval under npm's `allowScripts`
@@ -572,29 +575,26 @@ there, then retry the incomplete grammar command with `--allow-npm-scripts`.
 Python callers can pass `allow_npm_scripts=True` to
 `UserGrammarTools.install_grammar` or `UserGrammarTools.update_grammar`.
 
-**Example:**
+After generation, install and update compile canonical C grammars with
+`gcc` (or `cc` when gcc is unavailable). The checkout must have
+`src/parser.c` and may have `src/scanner.c`. C++ scanners and additional
+C sources require another build route. The compiler writes a fresh
+`<language>.so` in a private directory on every platform. Publication checks
+its bytes against the approved SHA-256 pin. A failed compile or admission
+leaves any previously installed library in place.
+
+To produce the pin independently, use the compiler, relative inputs and
+platform flags in [the compiler recipe](#producing-a-pin-for-grammarinstaller).
+For this command use `<language>.so` as the output basename and, on macOS,
+`-Wl,-install_name,@rpath/<language>.so`. Review the resulting digest and
+supply it in your trusted artifacts file.
+
 ```bash
-python -m chunker.cli grammar install typescript https://github.com/tree-sitter/tree-sitter-typescript.git
+python -m chunker.cli grammar --trusted-artifacts pins.json install json https://github.com/tree-sitter/tree-sitter-json.git --branch master
 ```
 
-**Output:**
-```
-🚀 Installing grammar for typescript...
-   Repository: https://github.com/tree-sitter/tree-sitter-typescript.git
-   Branch: main
-
-📋 Installation Result:
-   Status: success
-
-✅ Steps completed:
-   - Cloned repository
-   - Installed npm dependencies
-   - Generated grammar
-   - Copied typescript.so to build directory
-   - Validated grammar installation
-
-🎉 Successfully installed typescript grammar!
-```
+After a successful build the CLI reports `Compiled and published json.so`
+and `Validated grammar installation`.
 
 ### `grammar update <language> [--allow-npm-scripts]`
 Updates an existing grammar to the latest version. To enable required hooks for
@@ -1143,7 +1143,7 @@ normalization, automatic repinning or `native_probe.v1` change is performed.
 | Installer make, then tree-sitter build | `lib<language>.so` | uncontrolled | Compatibility fallbacks; tree-sitter is last |
 | Windows BuildSystem | `my-languages.dll` | existing MSVC | Excluded from reproducibility guarantee |
 | Individual C++/noncanonical compatibility | existing filenames | existing compiler and command | Uncontrolled; no retry after a controlled failure |
-| UserGrammarTools install/update | existing root `*.so` | generation/publication only | Excluded; does not itself compile a library |
+| UserGrammarTools install/update | `<language>.so` | gcc then cc / no added standard | Canonical C parser and optional C scanner; publication requires approved pin |
 
 Every controlled route links undefined symbols strictly on Linux (`-Wl,-z,defs`),
 without adding `-lm`. Combined macOS builds no longer use dynamic lookup.
