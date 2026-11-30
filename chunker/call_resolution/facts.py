@@ -323,7 +323,8 @@ logger = logging.getLogger(__name__)
 # JS 30 combines both branches. Python facts are unchanged from version 45.
 # JS 31 omits nested_name when the owning function body contains a decorator.
 # js "32": callable-return sites add callee spans to the bindings map.
-CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "32", "python": "45"}
+# Python 46 records own-source __path__ mentions for package-local proofs.
+CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "32", "python": "46"}
 
 ANALYZED_LANGUAGES = frozenset({"python", "javascript", "typescript", "tsx"})
 # Extensions that make a JavaScript/TypeScript file an ES module.
@@ -787,6 +788,7 @@ _PY_MODULE_BINDING_KEYS = frozenset(
         "chains",
         "module_imports",
         "own_submodules",
+        "mentions_package_path",
     }
 )
 _PY_USE_POSITIONS = frozenset({"write", "call", "value"})
@@ -842,6 +844,7 @@ def valid_py_module_bindings(value: object) -> bool:
             _is_span_key(key) and _strings(items) and bool(items)
             for key, items in chains.items()
         )
+        and type(value["mentions_package_path"]) is bool
         and _strings(value["own_submodules"])
         and isinstance(value["module_imports"], dict)
         and all(

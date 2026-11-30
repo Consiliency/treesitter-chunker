@@ -181,6 +181,7 @@ def build_run_context(
     language_filter: str | None = None,
     directory_symlinks: bool | None = None,
     variant_paths: Sequence[str] | None = None,
+    extensionless_paths: Sequence[str] | None = None,
 ) -> RunContext:
     """Index every file's scope facts by its display path."""
     facts = list(facts)
@@ -216,7 +217,12 @@ def build_run_context(
         for name in file_context.script_globals:
             declarers[name].add(path)
     modules = (
-        build_module_run(facts, language_filter, directory_symlinks)
+        build_module_run(
+            facts,
+            language_filter,
+            directory_symlinks,
+            variant_paths if variant_paths is not None else extensionless_paths,
+        )
         if mode == MODE_IMPORTS
         else None
     )
@@ -351,8 +357,7 @@ def proof(
             return frozenset(), outcome, ()
         if python_run:
             assert context is not None and context.py_modules is not None
-            # ``imports`` mode: another file may write the module global the
-            # proof names (#697), or a run-wide cause applies (PR 6).
+            # Packages and files with uncertain local proofs keep the taint checks.
             reason = py_modules.tier1_reason(
                 context.py_modules, file_context.path, outcome.get("proof") or ()
             )

@@ -127,9 +127,9 @@ def boundary(
             "the LEGB scope chain (never a redefinition). "
             "'imports' also resolves JS/TS calls through relative import "
             "bindings, and Python calls through import bindings and module "
-            "member chains, to the one definition they prove; for Python it "
-            "can resolve fewer calls than 'structural' where other files may "
-            "write a module's globals. See docs/call-resolution.md for details."
+            "member chains, to the one definition they prove. Python keeps "
+            "eligible same-file proofs across external writes. "
+            "See docs/call-resolution.md for details."
         ),
     ),
     quiet: bool = typer.Option(

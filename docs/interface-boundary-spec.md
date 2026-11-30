@@ -403,9 +403,13 @@ through, compared with `is`, or written by name; a named write (or a constant
 `mock.patch('m.t')`-style string) makes that name unprovable, and any other
 use (passed to a function, aliased, returned, `__dict__`, `vars(m)`, a
 literal `import_module('m')` or `sys.modules['m']`) makes the whole module,
-and every module it exposes, unprovable. That also applies to the written
-module's own module-level `"structural"` proofs, so `"imports"` can resolve
-fewer Python calls than `"structural"`. A Python file that may load or write
+and every module it exposes, unprovable for import lookup. The same write
+checks apply to package-local proofs in initializers and files whose own source
+mentions `__path__`. They also apply when the caller's own module facts mark
+its source `unparsed` or record the `evaluator` shutoff. Other modules retain
+their own lexical proofs across external writes.
+Python imports facts record the own-source flag `mentions_package_path`
+(Python fact version 46). A Python file that may load or write
 any module (`exec`, `eval`, `compile`, any of the string-code triggers
 above, a code object or closure such as `f.__code__` (reads included), a
 non-literal loader, other `importlib` uses, `runpy`, `sys.modules` other

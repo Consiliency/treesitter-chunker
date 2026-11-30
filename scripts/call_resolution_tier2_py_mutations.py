@@ -134,10 +134,34 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
         "    reason = None",
     ),
     (
-        "taint-in-tier1",
+        "taint-in-own-binding",
         PYM,
         "    reason = run.taint_reason(caller, caller, name)\n    if reason is not None:\n        return reason\n    file = run.files.get(caller)",
         "    file = run.files.get(caller)",
+    ),
+    (
+        "x1-old-local-taint",
+        PYM,
+        "    if file is None or not file.keep_local_taints:",
+        "    if file is None:",
+    ),
+    (
+        "x1-ignore-initializer",
+        PYM,
+        "                    package\n                    or bindings.get",
+        "                    False\n                    or bindings.get",
+    ),
+    (
+        "x1-ignore-own-path",
+        PYM,
+        '                    or bindings.get("mentions_package_path", True)\n',
+        "",
+    ),
+    (
+        "x1-ignore-file-hazard",
+        PYM,
+        "                    or file_wide_proof_hazard(bindings)\n",
+        "",
     ),
     (
         "write-position",

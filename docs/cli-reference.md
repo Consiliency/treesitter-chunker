@@ -130,8 +130,9 @@ and its exports lead to one proven definition (`t2.import`, `t2.namespace`);
 more than one file variant leaves the edge unchanged. Python calls bound by an
 import (`from m import t`, `m.t()`) resolve when the module name resolves from
 the extraction root to exactly one file and leads to one proven definition;
-other files' writes to a module's globals make it unprovable, so for Python
-`imports` can resolve fewer calls than `structural`, and a file that may load
+writes from other files can withhold imported bindings and same-file proofs
+in packages or files with uncertain parsing or an evaluator. Other Python
+modules keep their same-file declarations. A file that may load
 or write any module (`exec`, `compile`, `pickle.loads`, a code object such
 as `f.__code__`, heap walking with `gc`, a frame's `f_locals`, a `.patch`
 call with a computed target, a non-literal `import_module`, `sys.path`

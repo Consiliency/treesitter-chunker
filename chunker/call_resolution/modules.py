@@ -166,6 +166,10 @@ class ModuleIndex:
     # JS/TS files collected through a symlink (E5-5).
     symlinks: frozenset[str] = frozenset()
 
+    # Populated on the final proof index, after namespace write analysis.
+    # None means the caller could not rule out an exact extensionless file.
+    extensionless_paths: frozenset[str] | None = frozenset()
+
     # Present only for the stricter renamed-import proof.
     alias_disk_paths: Mapping[str, frozenset[str]] = field(default_factory=dict)
     alias_blocked: frozenset[str] | None = None
@@ -456,6 +460,14 @@ def resolve_specifier(
         return None, "unknown-variant"
     if target.lower().endswith(".d.ts"):
         return None, "dts-target"
+    if not posixpath.splitext(requested)[1]:
+        if specifier != specifier.strip(_C0_AND_SPACE) or _URL_NOISE.search(specifier):
+            # Node URL resolution can discard these characters before lookup.
+            return None, "unknown-variant"
+        if index.extensionless_paths is None:
+            return None, "unknown-variant"
+        if _fold(requested) in index.extensionless_paths:
+            return None, "ambiguous-extension"
     return target, None
 
 
@@ -584,6 +596,7 @@ def build_module_run(
     facts: Sequence[Mapping[str, Any]],
     language_filter: str | None,
     directory_symlinks: bool | None = None,
+    disk_paths: Sequence[str] | None = None,
 ) -> ModuleRun:
     """Index the run's JS/TS files, the tainted modules and the run-wide
     causes (E5-1, E5-3, E5-4), scoped by the caller (O-2)."""
@@ -712,8 +725,15 @@ def build_module_run(
                 path,
                 "production" if in_production else "test-scoped",
             )
+    # An uncertain call target does not imply a new write to a known export.
+    # Keep namespace safety verification above on the original candidate index.
+    extensionless = (
+        frozenset(_fold(path) for path in disk_paths if not posixpath.splitext(path)[1])
+        if disk_paths is not None and not any("\\" in path for path in disk_paths)
+        else None
+    )
     return ModuleRun(
-        index,
+        replace(index, extensionless_paths=extensionless),
         files,
         frozenset(tainted[True]),
         dict(shutoff[True]),

@@ -28,6 +28,7 @@ REFS_ISSUES = {
     "python": {
         "treesitter-chunker#544",
         "treesitter-chunker#554",
+        "treesitter-chunker#779",
         "treesitter-chunker#555",
         "treesitter-chunker#274",
         "treesitter-chunker#278",
@@ -86,6 +87,8 @@ def _python_defines(node: Node, name: str, tree: ast.Module) -> bool:
             continue
         if tuple(node.start_point) != (syntax.lineno - 1, syntax.col_offset):
             continue
+        if isinstance(syntax, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return syntax.name == name
         if node.type == "identifier":
             if isinstance(syntax, ast.Name) and isinstance(syntax.ctx, ast.Store):
                 return syntax.id == name
@@ -176,11 +179,12 @@ def test_oracle_anchors_resolve_on_real_parse(oracle_path) -> None:
     for entry in oracle.get("parent_context", []):
         assert entry["issue"] in declared
         _check_parents(case, entry)
-    if "treesitter-chunker#554" in declared:
+    python_bindings = {"treesitter-chunker#554", "treesitter-chunker#779"}
+    if python_bindings & declared:
         compile(case.source, case.oracle["fixture"], "exec")
         tree = ast.parse(case.source)
     for entry in oracle.get("definitions", []):
-        if entry["expect"] == "found" and entry["issue"] == "treesitter-chunker#554":
+        if entry["expect"] == "found" and entry["issue"] in python_bindings:
             assert _python_defines(case.node(entry), entry["name"], tree), entry
         elif entry["expect"] == "found":
             assert _defines(case.node(entry), entry["name"]), entry

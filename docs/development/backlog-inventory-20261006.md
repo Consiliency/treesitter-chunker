@@ -2,6 +2,8 @@
 
 > Maintainer/internal documentation. This page is intentionally omitted from public navigation.
 
+The [November reconciliation](traceability-matrix.md#current-main-records-reconciliation) updates the plan dispositions, streaming residuals and held coverage slices. The October snapshot follows.
+
 ## Audit scope and evidence
 
 Audited Consiliency/treesitter-chunker’s open issues and PRs, their bodies/comments, exact draft heads/checks, merged repair history, current source, tracked plans/roadmaps, active specs and historical residual inventories. Primary main was clean at `d11186b9b97ce63eeb665885a2f89e51634c425d`. Snapshot facts are audit evidence, not future acceptance pins.
