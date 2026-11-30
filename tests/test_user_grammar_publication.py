@@ -1,8 +1,8 @@
 """Staged same-directory grammar publication (treesitter-chunker#162).
 
 A real BAML grammar is compiled in two revisions. Each scenario runs in a
-fresh subprocess so a native crash fails the test instead of the runner. Only
-Git and generator commands are stubbed; every native load is real.
+fresh subprocess so a native crash fails the test instead of the runner. The stub compiler supplies these revisions at the requested output path.
+Every native load is real.
 """
 
 from __future__ import annotations
@@ -87,14 +87,18 @@ class StubSubprocess:
                 return subprocess.CompletedProcess(command, 0, commit + "\n", "")
             return subprocess.CompletedProcess(command, 0, "", "")
         if Path(command[0]).stem == "tree-sitter" and command[1:] == ["generate"]:
-            shutil.copyfile(current["artifact"], Path(cwd) / "baml.so")
+            (Path(cwd) / "src").mkdir(exist_ok=True)
+            (Path(cwd) / "src/parser.c").touch()
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if Path(command[0]).stem == "gcc":
+            shutil.copyfile(current["artifact"], command[command.index("-o") + 1])
             return subprocess.CompletedProcess(command, 0, "", "")
         return real_run(command, cwd=cwd, **kwargs)
 
 
 tools_module.subprocess = StubSubprocess
 real_resolve = tools_module._build_tools.resolve_tool
-tools_module._build_tools.resolve_tool = lambda name: str(root / name) if name in {"git", "tree-sitter"} else real_resolve(name)
+tools_module._build_tools.resolve_tool = lambda name: str(root / name) if name in {"git", "tree-sitter", "gcc"} else real_resolve(name)
 
 
 def pin(path):
@@ -427,3 +431,155 @@ def test_probe_failure_reasons_are_explained(
         f"Native admission failed for baml.so: {reason} ({explanation}); the "
         "installed library is unchanged."
     ]
+
+
+@pytest.mark.parametrize("operation", ["install", "update"])
+@pytest.mark.parametrize(
+    "files", [("committed.so",), ("one.so", "two.so", "x.dll", "x.dylib")]
+)
+@pytest.mark.parametrize("compiler", ["no-output", "failed"])
+def test_repository_libraries_are_never_build_outputs(
+    tmp_path, monkeypatch, operation, files, compiler
+):
+    from chunker.grammar_management import _build_tools
+
+    url = "https://github.com/example/tree-sitter-fixture"
+    sources = tmp_path / "sources"
+    build = tmp_path / "build"
+    build.mkdir()
+    installed = build / "fixture.so"
+    installed.write_bytes(b"previous install")
+    checkout = sources / "tree-sitter-fixture"
+    repository = tmp_path / "repository"
+    repository.mkdir()
+
+    def git(*args, cwd=repository):
+        subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+    git("init", "-b", "main")
+    git(
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=f@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "old",
+    )
+    if operation == "update":
+        git("clone", str(repository), str(checkout))
+        git("remote", "set-url", "origin", url, cwd=checkout)
+    (repository / "src").mkdir()
+    (repository / "src/parser.c").touch()
+    for name in files:
+        (repository / name).write_bytes(b"pinned repository bytes")
+    git("add", "-f", ".")
+    git(
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=f@example.invalid",
+        "commit",
+        "-m",
+        "sources and binaries",
+    )
+    real_run = subprocess.run
+    real_resolve = _build_tools.resolve_tool
+
+    def run(argv, **kwargs):
+        if argv[1] == "clone":
+            argv = [*argv[:-2], str(repository), argv[-1]]
+        elif argv[1:3] == ["fetch", "origin"]:
+            argv = [argv[0], "fetch", str(repository), "main:refs/remotes/origin/main"]
+        elif argv[1:] == ["generate"]:
+            return subprocess.CompletedProcess(argv, 0)
+        elif argv[1] == "-shared":
+            output = Path(argv[argv.index("-o") + 1])
+            assert not output.exists() and not output.is_relative_to(checkout)
+            if compiler == "failed":
+                output.write_bytes(b"partial")
+                raise subprocess.CalledProcessError(1, argv, stderr="compile failed")
+            return subprocess.CompletedProcess(argv, 0)
+        return real_run(argv, **kwargs)
+
+    monkeypatch.setattr(
+        _build_tools,
+        "resolve_tool",
+        lambda name: name if name in {"tree-sitter", "gcc"} else real_resolve(name),
+    )
+    monkeypatch.setattr(subprocess, "run", run)
+    tools = UserGrammarTools(
+        build,
+        sources,
+        trusted_artifacts={"fixture": {"sha256": _digest(repository / files[0])}},
+    )
+    monkeypatch.setattr(
+        tools,
+        "_publish_library",
+        lambda *a: pytest.fail("no completed compiler output to publish"),
+    )
+    result = (
+        tools.install_grammar("fixture", url)
+        if operation == "install"
+        else tools.update_grammar("fixture")
+    )
+    assert result["status"] == "error"
+    assert result["errors"] == [
+        "Failed to compile grammar: "
+        + (
+            "compile failed"
+            if compiler == "failed"
+            else "Compiler produced no regular grammar library"
+        )
+    ]
+    assert installed.read_bytes() == b"previous install"
+
+
+def test_canonical_c_build_matches_independent_pin(tmp_path):
+    import shutil
+    from chunker.grammar_management import _build_tools
+
+    compiler = shutil.which("gcc") or shutil.which("cc")
+    if not compiler:
+        pytest.skip("gcc or cc required for controlled C build")
+    checkout = tmp_path / "checkout"
+    shutil.copytree(SOURCE / "tree_sitter", checkout / "src/tree_sitter")
+    shutil.copyfile(SOURCE / "parser.c", checkout / "src/parser.c")
+    independent = tmp_path / "baml.so"
+    flags = {
+        "linux": ["-Wl,-z,defs"],
+        "darwin": ["-Wl,-install_name,@rpath/baml.so"],
+        "win32": ["-Wl,--no-insert-timestamp", "-Wl,--disable-auto-image-base"],
+    }
+    subprocess.run(
+        [
+            compiler,
+            "-shared",
+            "-fPIC",
+            "-O2",
+            "-I",
+            "src",
+            "src/parser.c",
+            "-o",
+            str(independent),
+            *flags.get(sys.platform, []),
+        ],
+        cwd=checkout,
+        check=True,
+        capture_output=True,
+    )
+    tools = UserGrammarTools(
+        tmp_path / "build",
+        tmp_path / "sources",
+        trusted_artifacts={"baml": {"sha256": _digest(independent)}},
+    )
+    tools.build_dir.mkdir(exist_ok=True)
+    (checkout / "committed.so").write_bytes(b"repository library")
+    result = {"errors": [], "status": "unknown"}
+    assert tools._build_and_publish(
+        "baml", checkout, _build_tools.ToolSelection(), result
+    ), result
+    installed = tools.build_dir / "baml.so"
+    assert _digest(installed) == _digest(independent)
+    assert _fresh_load(installed) == {"version": [0, 1, 0], "ok": True}

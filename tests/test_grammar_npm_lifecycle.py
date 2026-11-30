@@ -138,7 +138,7 @@ def test_npm_postinstall(
         monkeypatch.setattr(sys, "argv", args)
         assert main() == 1  # stub generator produces no library
         output = capsys.readouterr().out
-        assert "No .so files found" in output
+        assert "Failed to compile grammar" in output
         step = (
             "Installed npm dependencies"
             if operation == "install"
@@ -237,7 +237,10 @@ def test_failed_update_retries_current_revision(
             builds.append("generate")
             if not marker.exists():
                 raise subprocess.CalledProcessError(1, argv)
-            (checkout / "fixture.so").touch()
+            (checkout / "src").mkdir(exist_ok=True)
+            (checkout / "src/parser.c").touch()
+        elif argv[0] == "gcc":
+            Path(argv[argv.index("-o") + 1]).touch()
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(_build_tools, "resolve_tool", lambda name: name)
@@ -300,3 +303,95 @@ def test_failed_update_retries_current_revision(
     finally:
         if os.name == "posix":
             sources.chmod(source_mode)
+
+
+@pytest.mark.parametrize("missing_root", [False, True])
+def test_workspace_dependency_hook_on_trusted_retry(
+    tmp_path, monkeypatch, missing_root
+):
+    from chunker._internal.user_grammar_tools import _install_npm_dependencies
+
+    npm = shutil.which("npm")
+    if not npm or not shutil.which("node"):
+        pytest.skip("npm and node required")
+    for key in list(os.environ):
+        if key.lower().startswith("npm_config_"):
+            monkeypatch.delenv(key)
+    for key, value in {
+        "offline": "true",
+        "audit": "false",
+        "cache": str(tmp_path / "cache"),
+        "userconfig": str(tmp_path / "npmrc"),
+        "globalconfig": str(tmp_path / "global"),
+    }.items():
+        monkeypatch.setenv(f"npm_config_{key}", value)
+
+    checkout = tmp_path / "grammar"
+    checkout.mkdir()
+    fixture = Path(__file__).parent / "fixtures/npm_lifecycle"
+    local = Path("packages/b/node_modules/backend")
+    (checkout / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "grammar",
+                "private": True,
+                "workspaces": ["packages/*"],
+                "allowScripts": {"file:dep1.tgz": True, "file:dep2.tgz": True},
+                "scripts": {"postinstall": "node consume.cjs"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (checkout / "consume.cjs").write_text(
+        "require('fs').appendFileSync('root.marker', require('fs').readFileSync("
+        "'packages/b/node_modules/backend/postinstall.marker'));",
+        encoding="utf-8",
+    )
+    for version, name in enumerate(("a", "b"), 1):
+        workspace = checkout / "packages" / name
+        workspace.mkdir(parents=True)
+        (workspace / "package.json").write_text(
+            json.dumps(
+                {
+                    "name": name,
+                    "version": "1.0.0",
+                    "dependencies": {"backend": f"file:../../dep{version}.tgz"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        manifest = tmp_path / "dep.json"
+        manifest.write_text(
+            json.dumps(
+                {
+                    "name": "backend",
+                    "version": f"{version}.0.0",
+                    "scripts": {"postinstall": "node postinstall.cjs"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        with tarfile.open(checkout / f"dep{version}.tgz", "w:gz") as archive:
+            archive.add(manifest, "package/package.json")
+            archive.add(fixture / "postinstall.cjs", "package/postinstall.cjs")
+
+    unrelated = checkout / "examples/demo"
+    (unrelated / "node_modules").mkdir(parents=True)
+    (unrelated / "package.json").write_text('{"name":"demo"}', encoding="utf-8")
+    keep = unrelated / "node_modules/keep"
+    keep.write_bytes(b"keep")
+    _install_npm_dependencies(npm, checkout, [], allow_npm_scripts=False)
+    assert (
+        json.loads((checkout / local / "package.json").read_text())["version"]
+        == "2.0.0"
+    )
+    assert not (checkout / local / "postinstall.marker").exists()
+    assert not (checkout / "root.marker").exists()
+    if missing_root:
+        shutil.rmtree(checkout / "node_modules")
+    _install_npm_dependencies(npm, checkout, [], allow_npm_scripts=True)
+    assert (checkout / "root.marker").read_bytes() == b"ran\n"
+    assert (
+        checkout / "node_modules/backend/postinstall.marker"
+    ).read_bytes() == b"ran\n"
+    assert keep.read_bytes() == b"keep"
