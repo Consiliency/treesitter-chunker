@@ -1,6 +1,7 @@
 """Python-specific context extraction implementation."""
 
 from collections.abc import Iterator
+from unicodedata import normalize
 
 from tree_sitter import Node
 
@@ -19,6 +20,7 @@ _COMPREHENSION_SCOPES = frozenset(
     }
 )
 _FUNCTION_SCOPES = frozenset({"function_definition", "lambda"})
+_LOOKUP_SCOPES = _FUNCTION_SCOPES | _COMPREHENSION_SCOPES | {"class_definition"}
 _DEFAULT_PARAMETERS = frozenset({"default_parameter", "typed_default_parameter"})
 _PARAMETER_LISTS = frozenset({"parameters", "lambda_parameters"})
 _SPLAT_PATTERNS = frozenset({"list_splat_pattern", "dictionary_splat_pattern"})
@@ -80,21 +82,25 @@ def _header_expressions(node: Node) -> Iterator[Node]:
 
 
 def _escaping_walruses(node: Node) -> Iterator[Node]:
-    if node.type == "named_expression":
-        yield node
-    children = (
-        _header_expressions(node)
-        if node.type in _FUNCTION_SCOPES or node.type == "class_definition"
-        else node.named_children
-    )
-    for child in children:
-        yield from _escaping_walruses(child)
+    pending = [node]
+    while pending:
+        node = pending.pop()
+        if node.type == "named_expression":
+            yield node
+        children = (
+            list(_header_expressions(node))
+            if node.type in _FUNCTION_SCOPES or node.type == "class_definition"
+            else node.named_children
+        )
+        pending.extend(reversed(children))
 
 
 def _scope_candidates(scope: Node) -> Iterator[Node]:
     """Traverse this owner's bindings in syntax order, pruning nested bodies."""
 
-    def visit(node: Node) -> Iterator[Node]:
+    pending = [scope]
+    while pending:
+        node = pending.pop()
         if node != scope:
             if (
                 node.type != "named_expression"
@@ -105,11 +111,11 @@ def _scope_candidates(scope: Node) -> Iterator[Node]:
                 if scope.type not in _COMPREHENSION_SCOPES:
                     for expr in _header_expressions(node):
                         yield from _escaping_walruses(expr)
-                return
+                continue
             if node.type in _COMPREHENSION_SCOPES:
                 if scope.type not in _COMPREHENSION_SCOPES:
                     yield from _escaping_walruses(node)
-                return
+                continue
         default = (
             node.child_by_field_name("value")
             if node.type in _DEFAULT_PARAMETERS
@@ -120,11 +126,224 @@ def _scope_candidates(scope: Node) -> Iterator[Node]:
             if node.type == "class_definition"
             else None
         )
-        for child in node.named_children:
+        for child in reversed(node.named_children):
             if child != default and child != bases:
-                yield from visit(child)
+                pending.append(child)
 
-    yield from visit(scope)
+
+def _case_targets(node: Node) -> Iterator[Node]:
+    if node.type == "identifier" and node.text:
+        yield node
+    elif node.type == "dotted_name":
+        if len(node.named_children) == 1 and node.text == node.named_children[0].text:
+            yield from _case_targets(node.named_children[0])
+    elif node.type == "class_pattern":
+        for child in node.named_children:
+            if child.type == "case_pattern":
+                yield from _case_targets(child)
+    elif node.type == "dict_pattern":
+        for child in node.named_children:
+            if child.type in {"case_pattern", "splat_pattern"}:
+                yield from _case_targets(child)
+    elif node.type == "keyword_pattern":
+        value = node.children[-1]
+        if value.is_named:
+            yield from _case_targets(value)
+    elif node.type in {
+        "case_pattern",
+        "list_pattern",
+        "tuple_pattern",
+        "union_pattern",
+        "splat_pattern",
+        "as_pattern",
+    }:
+        for child in node.named_children:
+            yield from _case_targets(child)
+
+
+def _target_names(target: Node | None) -> Iterator[Node]:
+    if target is None:
+        return
+    if target.type == "identifier":
+        yield target
+    elif target.type in {
+        "pattern_list",
+        "tuple_pattern",
+        "list_pattern",
+        "tuple",
+        "list",
+        "list_splat_pattern",
+        "list_splat",
+        "parenthesized_expression",
+        "expression_list",
+        "as_pattern_target",
+    }:
+        for child in target.named_children:
+            yield from _target_names(child)
+
+
+def _write_sites(node: Node) -> Iterator[tuple[Node, Node | None]]:
+    """Yield each bound spelling and, for plain writes, its lookup result."""
+    if node.type in {"function_definition", "class_definition", "named_expression"}:
+        name = node.child_by_field_name("name")
+        if name is not None:
+            yield name, node if node.type != "named_expression" else None
+    elif node.type in {
+        "assignment",
+        "augmented_assignment",
+        "for_statement",
+        "for_in_clause",
+    }:
+        plain = (
+            node.type == "assignment" and node.child_by_field_name("right") is not None
+        )
+        for name in _target_names(node.child_by_field_name("left")):
+            yield name, node if plain else None
+    elif node.type in {
+        "import_statement",
+        "import_from_statement",
+        "future_import_statement",
+    }:
+        for item in node.children_by_field_name("name"):
+            name = item.child_by_field_name("alias")
+            if name is None and item.type == "dotted_name":
+                name = item.named_child(0)
+            if name is not None:
+                yield name, node
+    elif node.type in _PARAMETER_LISTS:
+        for param in node.named_children:
+            target: Node | None = param
+            if param.type in _DEFAULT_PARAMETERS or param.type == "typed_parameter":
+                target = param.child_by_field_name("name") or param.named_child(0)
+            if target is not None and target.type in _SPLAT_PATTERNS:
+                target = target.named_child(0)
+            if target is not None and target.type == "identifier":
+                yield target, None
+    elif node.type == "as_pattern_target":
+        for name in _target_names(node):
+            yield name, None
+    elif node.type == "case_clause":
+        for pattern in node.named_children:
+            if pattern.type == "case_pattern":
+                for name in _case_targets(pattern):
+                    yield name, None
+    elif node.type == "type_alias_statement":
+        target = node.child_by_field_name("left")
+        while target is not None and target.type in {"type", "generic_type"}:
+            target = target.named_child(0)
+        if target is not None and target.type == "identifier":
+            yield target, None
+
+
+def _private_name(name: str, scope: Node) -> str:
+    """Python's private spelling inherits the nearest class body."""
+    name = normalize("NFKC", name) if not name.isascii() else name
+    if name.startswith("__") and not name.endswith("__"):
+        parent = scope
+        while parent.parent is not None:
+            if parent.type == "class_definition":
+                class_name = parent.child_by_field_name("name")
+                if class_name is not None and class_name.text:
+                    prefix = normalize("NFKC", class_name.text.decode()).lstrip("_")
+                    if prefix:
+                        return "_" + prefix + name
+                break
+            parent = parent.parent
+    return name
+
+
+def _under_control_flow(site: Node) -> bool:
+    parent = site.parent
+    while parent is not None:
+        if parent.type in {
+            "if_statement",
+            "for_statement",
+            "while_statement",
+            "try_statement",
+            "match_statement",
+        }:
+            return True
+        parent = parent.parent
+    return False
+
+
+def _type_parameter_shadows(owner: Node) -> set[str]:
+    params = owner.child_by_field_name("type_parameters")
+    names: set[str] = set()
+    if params is not None:
+        for param in params.named_children:
+            head: Node | None = param
+            while head is not None and head.type in {
+                "type",
+                "constrained_type",
+                "splat_type",
+            }:
+                head = head.named_child(0)
+            if head is not None and head.type == "identifier" and head.text:
+                names.add(_private_name(head.text.decode(), owner))
+    return names
+
+
+class _GlobalWriteIndex:
+    """Creation sites and shadowing bindings for the last module searched."""
+
+    def __init__(self, module: Node):
+        self.module = module
+        self.definitions: dict[str, Node | None] = {}
+        self.shadows: dict[Node, set[str]] = {}
+        self.type_parameters: dict[Node, set[str]] = {}
+        if (
+            module.type != "module"
+            or module.has_error
+            or b"global" not in (module.text or b"")
+        ):
+            return
+        owners = [module]
+        while owners:
+            owner = owners.pop()
+            params = _type_parameter_shadows(owner)
+            if params:
+                self.type_parameters[owner] = params
+            declared: set[str] = set()
+            writes = []
+            shadows: set[str] = set()
+            for node in _scope_candidates(owner):
+                if node.type in _LOOKUP_SCOPES:
+                    owners.append(node)
+                if node.type == "global_statement":
+                    declared.update(
+                        _private_name(n.text.decode(), owner)
+                        for n in node.named_children
+                        if n.text
+                    )
+                # A deletion makes this a local even if no assignment is present.
+                if owner != module and node.type == "delete_statement":
+                    for target in node.named_children:
+                        shadows.update(
+                            _private_name(n.text.decode(), owner)
+                            for n in _target_names(target)
+                            if n.text
+                        )
+                for name_node, site in _write_sites(node):
+                    if name_node.text:
+                        writes.append(
+                            (_private_name(name_node.text.decode(), owner), site)
+                        )
+            for name, site in writes:
+                if name not in declared or owner == module:
+                    shadows.add(name)
+                    continue
+                if (
+                    name in self.definitions
+                    or owner.type != "function_definition"
+                    or site is None
+                    or _under_control_flow(site)
+                ):
+                    self.definitions[name] = None
+                else:
+                    self.definitions[name] = site
+            if shadows:
+                self.shadows[owner] = shadows - declared if owner != module else shadows
 
 
 class PythonContextExtractor(BaseContextExtractor):
@@ -324,6 +543,7 @@ class PythonSymbolResolver(BaseSymbolResolver):
     def __init__(self):
         """Initialize Python symbol resolver."""
         super().__init__("python")
+        self._global_writes: _GlobalWriteIndex | None = None
 
     @staticmethod
     def _get_node_type_map() -> dict[str, str]:
@@ -409,6 +629,9 @@ class PythonSymbolResolver(BaseSymbolResolver):
     def _lookup_definition(
         self, symbol_name: str, scope_node: Node, ast: Node
     ) -> Node | None:
+        global_owner = None
+        allow_fallback = True
+        searched = []
         current: Node | None = scope_node
         while current is not None:
             first = None
@@ -438,8 +661,33 @@ class PythonSymbolResolver(BaseSymbolResolver):
                         return first
             if directive is None and first is not None:
                 return first
+            if directive == "global_statement":
+                global_owner = current
+            if directive == "nonlocal_statement":
+                # A nonlocal query must find an enclosing function binding.
+                allow_fallback = False
+            if directive is None:
+                searched.append(current)
             if current == ast:
-                return None
+                if not allow_fallback:
+                    return None
+                index = self._global_writes
+                if index is None or index.module != ast:
+                    index = self._global_writes = _GlobalWriteIndex(ast)
+                if not index.definitions:
+                    return None
+                key = _private_name(symbol_name, scope_node)
+                if any(key in index.shadows.get(owner, ()) for owner in searched):
+                    return None
+                if index.type_parameters:
+                    # Methods skip a class namespace, but can close over its
+                    # type parameters. An explicit global ends lexical lookup.
+                    parent: Node | None = scope_node
+                    while parent is not None and parent != global_owner:
+                        if key in index.type_parameters.get(parent, ()):
+                            return None
+                        parent = parent.parent
+                return index.definitions.get(key)
             current = (
                 ast
                 if directive == "global_statement"
@@ -658,38 +906,6 @@ class PythonScopeAnalyzer(BaseScopeAnalyzer):
             elif node.type in {"type", "generic_type"} and node.named_children:
                 collect_targets(node.named_children[0])
 
-        def collect_case_bindings(node: Node) -> None:
-            if node.type == "identifier" and node.text:
-                names.add(node.text.decode("utf-8"))
-            elif node.type == "dotted_name":
-                if (
-                    len(node.named_children) == 1
-                    and node.text == node.named_children[0].text
-                ):
-                    collect_case_bindings(node.named_children[0])
-            elif node.type == "class_pattern":
-                for child in node.named_children:
-                    if child.type == "case_pattern":
-                        collect_case_bindings(child)
-            elif node.type == "dict_pattern":
-                for child in node.named_children:
-                    if child.type in {"case_pattern", "splat_pattern"}:
-                        collect_case_bindings(child)
-            elif node.type == "keyword_pattern":
-                value = node.children[-1]
-                if value.is_named:
-                    collect_case_bindings(value)
-            elif node.type in {
-                "case_pattern",
-                "list_pattern",
-                "tuple_pattern",
-                "union_pattern",
-                "splat_pattern",
-                "as_pattern",
-            }:
-                for child in node.named_children:
-                    collect_case_bindings(child)
-
         def collect_parameter_defaults(function: Node) -> None:
             parameters = function.child_by_field_name("parameters")
             for parameter in parameters.named_children if parameters else ():
@@ -750,7 +966,11 @@ class PythonScopeAnalyzer(BaseScopeAnalyzer):
             elif node.type == "case_clause":
                 for pattern in node.named_children:
                     if pattern.type == "case_pattern":
-                        collect_case_bindings(pattern)
+                        names.update(
+                            n.text.decode("utf-8")
+                            for n in _case_targets(pattern)
+                            if n.text
+                        )
             for child in node.children:
                 collect_imports(child, depth + 1)
 

@@ -178,6 +178,8 @@ assert statement.type == "import_statement" and statement.start_byte == 0
 
 Import and unpacking results span their statement. Loop, with, exception, walrus and splat targets span the bound identifier. The companion `get_symbol_type` inspects a node's parent and can return `unknown` for a statement result. Reference lookup searches by spelling across the supplied tree and excludes unpacking targets, splat parameters and walrus targets.
 
+If the module has no binding for a name, Python lookup can return the assignment, function definition, class definition, or import statement in a function that declares the name `global`. The site must be the only explicit binding of that module name in the file and must lie outside conditionals, loops, `try`, and `match`. Multiple writes, even within one function, give `None`. A result identifies where calling the function could create the name. The function may never run.
+
 ### JavaScript reference lookup
 
 The resolver returned by `ContextFactory.create_symbol_resolver("javascript")` finds references by spelling across the supplied tree. It excludes declared binding targets in parameters, catch clauses, loop declarations and destructuring. A bare loop write such as `for (x of xs)` remains a reference to `x`. So do rest writes such as `[...x] = xs` and renamed property writes such as `({key: x} = obj)`.

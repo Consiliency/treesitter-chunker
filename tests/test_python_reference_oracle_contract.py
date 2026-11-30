@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from chunker.context.factory import ContextFactory
 from chunker.parser import get_parser
 from tests.reference_oracle import reference_case
@@ -120,11 +122,18 @@ def test_278_walrus_and_default_scopes_match_oracle() -> None:
     assert mismatches == []
 
 
-def test_554_definitions_match_owning_scope_and_node() -> None:
+@pytest.mark.parametrize(
+    ("fixture", "issue"),
+    [
+        ("lookup_bindings", "treesitter-chunker#554"),
+        ("global_writes", "treesitter-chunker#779"),
+    ],
+)
+def test_definitions_match_owning_scope_and_node(fixture: str, issue: str) -> None:
     resolver = ContextFactory.create_symbol_resolver("python")
     for _ in range(2):
-        case = reference_case("python", "lookup_bindings")
-        entries = case.entries("definitions", "treesitter-chunker#554")
+        case = reference_case("python", fixture)
+        entries = case.entries("definitions", issue)
         assert entries
         for entry in entries:
             expected = case.node(entry) if entry["expect"] == "found" else None
