@@ -244,15 +244,15 @@ class CompatibilityChecker:
                 result.warnings.extend(validation_result.warnings)
                 result.score = 0.0
             else:
+                grammar_info = {
+                    **grammar_info,
+                    "validation": {
+                        "errors": validation_result.errors,
+                        "warnings": validation_result.warnings,
+                    },
+                }
                 if grammar_path is not None:
-                    grammar_info = {
-                        **grammar_info,
-                        "path": str(grammar_path),
-                        "validation": {
-                            "errors": validation_result.errors,
-                            "warnings": validation_result.warnings,
-                        },
-                    }
+                    grammar_info["path"] = str(grammar_path)
                 # Perform detailed compatibility analysis
                 result = self._perform_detailed_compatibility_check(
                     result,

@@ -819,11 +819,24 @@ project_root/
     └── ...
 ```
 
-> **Platform-native extensions:** Compiled grammar libraries use the extension appropriate for
-> the current platform — `.so` on Linux, `.dylib` on macOS, and `.dll` on Windows. Both the
-> registry scanner and the legacy grammar tools choose that extension; the legacy tools also
-> accept `<language>.so` when no native library is present. Examples in this guide show `.so`
-> for brevity.
+The exported `GrammarRegistry` and the Click grammar commands recognize
+`lib<language>` and `tree_sitter_<language>` with a `.so` extension on every
+platform. They also recognize `.dylib` on macOS and `.dll` on Windows.
+Within each directory, existing `.so` names take precedence, and `lib` takes
+precedence over `tree_sitter_` for the same extension. The separate legacy
+grammar tools use the unprefixed native filename and fall back to `<language>.so`.
+
+For compiled grammars, the Click `list` summary and each row report admission
+for the displayed file under the command’s approved pins or verified package
+record. With `--all`, each shadowed file has its own status. The structured
+`ComprehensiveGrammarCLI.list_grammars` output includes `status` and
+`validation_reason` for compiled entries. On a load failure, `validate`
+identifies the requested symbol to check.
+
+A fresh canonical compatibility check reports the STANDARD validator’s
+missing-sample warning. A grammar without built-in or caller samples receives
+an `unknown` assessment with score 0.3. Database-backed canonical checks can
+reuse an existing version-matched assessment within its normal expiry period.
 
 ## Best Practices
 
