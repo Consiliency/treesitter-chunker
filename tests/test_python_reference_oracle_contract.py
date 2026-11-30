@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from chunker.context.factory import ContextFactory
 from chunker.parser import get_parser
 from tests.reference_oracle import reference_case
@@ -120,11 +122,18 @@ def test_278_walrus_and_default_scopes_match_oracle() -> None:
     assert mismatches == []
 
 
-def test_554_definitions_match_owning_scope_and_node() -> None:
+@pytest.mark.parametrize(
+    ("fixture", "issue"),
+    [
+        ("lookup_bindings", "treesitter-chunker#554"),
+        ("global_writes", "treesitter-chunker#779"),
+    ],
+)
+def test_definitions_match_owning_scope_and_node(fixture: str, issue: str) -> None:
     resolver = ContextFactory.create_symbol_resolver("python")
     for _ in range(2):
-        case = reference_case("python", "lookup_bindings")
-        entries = case.entries("definitions", "treesitter-chunker#554")
+        case = reference_case("python", fixture)
+        entries = case.entries("definitions", issue)
         assert entries
         for entry in entries:
             expected = case.node(entry) if entry["expect"] == "found" else None
@@ -157,3 +166,130 @@ def test_544_and_555_binding_targets_and_reads() -> None:
             assert ((name, node) in extracted) == expected, entry
     assert not resolver.find_symbol_references("field", case.root)
     assert all(name != "field" for name, _ in extracted)
+
+
+def test_779_implicit_names_are_not_created_by_global_writes() -> None:
+    """CPython binds these names itself, so no function's write creates them."""
+    source = (
+        b"def initialize():\n"
+        b"    global __name__, __module__, __qualname__, created\n"
+        b"    __name__ = __module__ = 1\n"
+        b"    __qualname__ = 2\n"
+        b"    created = 3\n"
+        b"class Plain:\n"
+        b"    value = __module__, __qualname__\n"
+        b"    def method(self):\n"
+        b"        return __qualname__\n"
+        b"class Declared:\n"
+        b"    global __qualname__\n"
+        b"    value = __qualname__\n"
+    )
+    root = get_parser("python").parse(source).root_node
+    assert not root.has_error
+    initialize, plain, declared = root.named_children
+    method = plain.child_by_field_name("body").named_children[-1]
+    statements = initialize.child_by_field_name("body").named_children
+    resolver = ContextFactory.create_symbol_resolver("python")
+
+    def find(name, scope):
+        found = resolver.find_symbol_definition(name, scope, root)
+        return None if found is None else found.start_point[0]
+
+    assert statements[2].start_point[0] == 3
+    for scope in (root, plain, method):
+        assert find("__name__", scope) is None
+    # The class body has its own binding; its methods and an explicit global
+    # declaration reach the module instead.
+    assert find("__qualname__", plain) is None
+    assert find("__module__", plain) is None
+    assert find("__qualname__", method) == 3
+    assert find("__qualname__", declared) == 3
+    assert find("created", plain) == 4
+
+
+def test_779_type_parameter_boundaries_follow_cpython() -> None:
+    """Defaults run outside a generic function; only generic classes bind params."""
+    source = (
+        b"def initialize():\n"
+        b"    global T, __type_params__\n"
+        b"    T = 1\n"
+        b"    __type_params__ = 2\n"
+        b"def plain_default[T](callback=lambda: T): pass\n"
+        b"def typed_default[T](callback: int = lambda: T): pass\n"
+        b"def nested_default[T](callback=lambda inner=(lambda: T): inner): pass\n"
+        b"def body[T]():\n"
+        b"    return lambda: T\n"
+        b"def annotated[T](value: (lambda: T)): pass\n"
+        b"def outer[T]():\n"
+        b"    def inner(callback=lambda: T): pass\n"
+        b"type alias[T] = (lambda: T)\n"
+        b"type bounded[T: int, *Ts, **P] = (lambda: T)\n"
+        b"type bound[U: (lambda: U)] = (lambda: T)\n"
+        b"type plain_alias = (lambda: T)\n"
+        b"class Plain:\n"
+        b"    value = __type_params__\n"
+        b"class Generic[U]:\n"
+        b"    value = __type_params__\n"
+    )
+    root = get_parser("python").parse(source).root_node
+    assert not root.has_error
+    scopes = {}
+    for node in root.named_children:
+        if node.type == "type_alias_statement":
+            node = node.child_by_field_name("right")
+            name = node.parent.child_by_field_name("left").text.decode()
+            scopes[name.partition("[")[0]] = node
+        else:
+            scopes[node.child_by_field_name("name").text.decode()] = node
+    resolver = ContextFactory.create_symbol_resolver("python")
+
+    def innermost_lambda(node):
+        found = None
+        pending = [node]
+        while pending:
+            current = pending.pop()
+            if current.type == "lambda":
+                found = current
+            pending.extend(current.named_children)
+        return found
+
+    def find(name, scope):
+        node = resolver.find_symbol_definition(name, scope, root)
+        return None if node is None else node.start_point[0]
+
+    for name in (
+        "plain_default",
+        "typed_default",
+        "nested_default",
+        "bound",
+        "plain_alias",
+    ):
+        assert find("T", innermost_lambda(scopes[name])) == 2, name
+    for name in ("body", "annotated", "outer", "alias", "bounded"):
+        assert find("T", innermost_lambda(scopes[name])) is None, name
+    assert find("__type_params__", scopes["Plain"]) == 3
+    assert find("__type_params__", scopes["Generic"]) is None
+
+
+def test_779_implicit_class_cells_are_not_global_writes() -> None:
+    """Functions in a class body close over cells that CPython creates there."""
+    for name in (b"__class__", b"__classdict__", b"__conditional_annotations__"):
+        source = (
+            b"def initialize():\n    global NAME\n    NAME = 1\n"
+            b"class Owner:\n    value = lambda: NAME\n"
+            b"outside = lambda: NAME\n"
+        ).replace(b"NAME", name)
+        root = get_parser("python").parse(source).root_node
+        resolver = ContextFactory.create_symbol_resolver("python")
+        inside, outside = (
+            root.descendant_for_point_range(point, point)
+            for point in ((4, 12), (5, 10))
+        )
+        while inside.type != "lambda":
+            inside = inside.parent
+        while outside.type != "lambda":
+            outside = outside.parent
+        symbol = name.decode()
+        assert resolver.find_symbol_definition(symbol, inside, root) is None
+        found = resolver.find_symbol_definition(symbol, outside, root)
+        assert found is not None and found.start_point[0] == 2
