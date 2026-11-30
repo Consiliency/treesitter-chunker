@@ -172,6 +172,7 @@ class GrammarAnalyzer:
                     len(value) if isinstance(value, list) else 0
                     for value in symbols.values()
                 ),
+                "symbol_analysis": symbols["analysis"].copy(),
                 "file_size": captured["file_size"],
             }
         )
@@ -461,6 +462,9 @@ class GrammarAnalyzer:
                 report.append(f"Version: {capabilities['version']}")
                 report.append(f"File Size: {capabilities['file_size']:,} bytes")
                 report.append(f"Symbols Count: {capabilities['symbols_count']}")
+                report.append(
+                    f"Symbol Analysis: {capabilities['symbol_analysis']['status']}"
+                )
                 report.append(
                     f"Language Version Range: {capabilities['min_language_version']} - "
                     f"{capabilities['max_language_version'] or 'latest'}",
