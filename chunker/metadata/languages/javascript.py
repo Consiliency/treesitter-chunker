@@ -519,6 +519,11 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         elif func_node.type == "member_expression":
             name = self._extract_member_name(func_node, source)
             call_type = "method"
+        elif self._is_call_result(
+            func_node
+        ) and func_node == call_node.child_by_field_name("function"):
+            # Keep the full callee spelling, including parentheses and comments.
+            name = self._get_node_text(func_node, source)
         elif func_node.type == "super":
             name = "super"
             call_type = "super"
@@ -538,6 +543,19 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             "callee_start": func_node.start_byte,
             "callee_end": func_node.end_byte,
         }
+
+    @staticmethod
+    def _is_call_result(node: Node) -> bool:
+        while node.type == "parenthesized_expression":
+            expressions = [
+                child
+                for child in node.named_children
+                if child.type not in {"comment", "html_comment"}
+            ]
+            if len(expressions) != 1:
+                return False
+            node = expressions[0]
+        return node.type == "call_expression"
 
     def _extract_member_name(self, member_node: Node, source: bytes) -> str | None:
         """Extract the full name from a member expression."""

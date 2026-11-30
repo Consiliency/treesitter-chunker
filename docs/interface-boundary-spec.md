@@ -219,10 +219,12 @@ Previously emitted graph/IR resolution annotations and derived digests can chang
 consumers must qualify the corrected source profile and recapture affected outputs
 rather than reinterpret historical captures.
 
-In Python, the outer call of a callable-return expression is its own syntax
-`calls` fact (treesitter-chunker#516). This covers `getattr(obj, 'audit')()`,
-`f()()` (one fact per call level) and a parenthesized inner call such as
-`(f())()`. Its `reference` is the raw callee: the inner call expression's
+In Python and JavaScript/TypeScript, the outer call of a callable-return
+expression is its own syntax `calls` fact (treesitter-chunker#516,
+treesitter-chunker#602). This covers `getattr(obj, 'audit')()`,
+`f()()()` (one fact per call level), and parenthesized calls such as
+`(f())()`. JavaScript/TypeScript examples include `obj.make()()` and
+`f()?.()`. The outer site's `reference` preserves the inner expression's
 exact source bytes, with any parentheses or comments. `location` spans the
 whole outer call. In the symbol-graph output (`calls` relationships and
 `call_facts`), `callee_byte_start` and `callee_byte_end` span the callee
@@ -235,8 +237,9 @@ counts, memberships, aggregates and digests, because one `calls` edge is added
 per outer site. Other complex callees are not emitted as outer sites, for
 example subscript callees (`h['a']()`), parenthesized names (`(f)()`),
 parenthesized `await` or conditional expressions (`(await f())()`,
-`(a() if c else b())()`), and the JavaScript equivalents
-(treesitter-chunker#602).
+`(a() if c else b())()`), and their JavaScript equivalents. When re-extracting
+affected JS/TS sources with a same-version development build in default
+(`name`) mode, use a fresh Boundary IR cache directory.
 
 Per-site calls can increase edge counts, node memberships, clustering weights
 and dependency aggregates. Regenerate affected graph/IR outputs and their
