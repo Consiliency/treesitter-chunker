@@ -296,3 +296,98 @@ def test_crlf_chunks_match_lf_chunks(lf_source):
             crlf_chunk.content.encode("utf-8")
             == raw[crlf_chunk.byte_start : crlf_chunk.byte_end]
         )
+
+
+def _continued_dockerfile(endings, package="café"):
+    lines = [
+        "FROM alpine",
+        f"RUN install {package} \\",
+        "    liba \\",
+        "    libb",
+        "CMD done",
+    ]
+    physical = [line + end for line, end in zip(lines, (*endings, ""), strict=True)]
+    source = "".join(physical).encode()
+    expected = [
+        ("from_instruction", 1, 1, lines[0]),
+        ("run_instruction", 2, 4, physical[1] + physical[2] + lines[3]),
+        ("cmd_instruction", 5, 5, lines[4]),
+    ]
+    return source, expected
+
+
+def _assert_instructions(chunks, raw, expected):
+    assert [
+        (c.node_type, c.start_line, c.end_line, c.content) for c in chunks
+    ] == expected
+    for chunk in chunks:
+        encoded = chunk.content.encode()
+        start = raw.index(encoded)
+        assert (chunk.byte_start, chunk.byte_end) == (start, start + len(encoded))
+
+
+@pytest.mark.parametrize("route", ["mmap", "vfs_streaming", "plugin", "enhanced"])
+def test_continued_instruction_routes(tmp_path, route):
+    from chunker.performance.enhanced_chunker import EnhancedChunker
+    from chunker.streaming import chunk_file_streaming
+    from chunker.vfs import LocalFileSystem
+    from chunker.vfs_chunker import VFSChunker
+
+    path = tmp_path / "Dockerfile"
+    lf_chunks = None
+    for endings in [("\n",) * 4, ("\r\n",) * 4, ("\n", "\r\n", "\n", "\r\n")]:
+        raw, expected = _continued_dockerfile(endings)
+        path.write_bytes(raw)
+        if route == "mmap":
+            chunks = list(chunk_file_streaming(path, "dockerfile"))
+        elif route == "vfs_streaming":
+            vfs = VFSChunker(LocalFileSystem(tmp_path))
+            chunks = list(vfs.chunk_file(path.name, streaming=True))
+        elif route == "plugin":
+            chunks = DockerfilePlugin().chunk_file(path)
+        else:
+            chunks = EnhancedChunker().chunk_file(path, "dockerfile")
+        _assert_instructions(chunks, raw, expected)
+        normalized = [
+            (c.node_type, c.start_line, c.end_line, c.content.replace("\r\n", "\n"))
+            for c in chunks
+        ]
+        if lf_chunks is None:
+            lf_chunks = normalized
+        else:
+            assert normalized == lf_chunks
+
+
+def test_enhanced_incremental_dockerfile_line_ending_changes(tmp_path):
+    from chunker.performance.enhanced_chunker import EnhancedChunker
+
+    chunker = EnhancedChunker()
+    path = tmp_path / "Dockerfile"
+    for ending, package in [("\n", "first"), ("\r\n", "café"), ("\n", "latest")]:
+        raw, expected = _continued_dockerfile((ending,) * 4, package)
+        path.write_bytes(raw)
+        chunks = chunker.chunk_file_incremental(path, "dockerfile")
+        _assert_instructions(chunks, raw, expected)
+
+    # The only remaining CRLF is a blank line. Replacing it with an instruction
+    # changes no old chunk, so reusing the edited tree can miss the new chunk.
+    path.write_bytes(b"FROM alpine\n\r\nCMD done")
+    _assert_instructions(
+        chunker.chunk_file_incremental(path, "dockerfile"),
+        path.read_bytes(),
+        [
+            ("from_instruction", 1, 1, "FROM alpine"),
+            ("cmd_instruction", 3, 3, "CMD done"),
+        ],
+    )
+    raw = b"FROM alpine\nRUN added\nCMD done"
+    path.write_bytes(raw)
+    _assert_instructions(
+        chunker.chunk_file_incremental(path, "dockerfile"),
+        raw,
+        [
+            ("from_instruction", 1, 1, "FROM alpine"),
+            ("run_instruction", 2, 2, "RUN added"),
+            ("cmd_instruction", 3, 3, "CMD done"),
+        ],
+    )
