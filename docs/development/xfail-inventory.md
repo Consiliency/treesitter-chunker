@@ -121,7 +121,9 @@ below (kept for provenance):
    Fix direction: carry a running byte cursor (the `TextPositionIndex` already
    built) instead of re-summing prefixes.
 
-## SCALE follow-up: streaming special-case node adjustments (panel-found, tracked)
+## SCALE follow-up: streaming special-case node adjustments (release snapshot)
+
+Current parser fixtures and exact regular/streamed results are in the [traceability matrix](traceability-matrix.md#confirmed-streaming-differences). R and Svelte can return no streamed chunks for declarations present in regular output.
 
 SL-2 made `chunker/streaming.py` derive its chunkable-node PREDICATE per-language
 from the shared `core.resolve_chunk_predicates`, so streaming now matches
@@ -144,8 +146,7 @@ silent-empty streaming output (which yielded NOTHING for any non-Python
 language), not a regression. Fix direction: factor `_walk`'s post-selection
 adjustment pass into a shared helper (like `resolve_chunk_predicates`) and apply
 it in the streaming walk, OR route these four languages' streaming through
-`core.chunk_file`. Not blocking: mainstream-language streaming is exact, and the
-divergence never drops chunks — it only changes span granularity for 4 langs.
+`core.chunk_file`. The mainstream fixtures above retain exact spans. See the current comparison for the four special cases.
 
 ## IFACE residual: CLI-stack + parquet-exporter consolidation (internal, low-risk)
 

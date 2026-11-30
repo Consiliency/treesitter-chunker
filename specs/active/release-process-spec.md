@@ -19,8 +19,8 @@
   main version. The scheduled CI full tier, push and pull-request CI, and the
   distribution build also run on 3.14 (maintainer decision, 2026-11-01;
   treesitter-chunker#502)
-- The supported minimum is 3.14 (`requires-python = ">=3.14"`) from the next
-  major release (7.0); 3.12 and 3.13 are no longer supported
+- The supported minimum is 3.14 (`requires-python = ">=3.14"`) since
+  [7.0.0](https://github.com/Consiliency/treesitter-chunker/releases/tag/v7.0.0); 3.12 and 3.13 are no longer supported
   (treesitter-chunker#599). Every main-package job, including Linux
   platform-core and the installed-wheel acceptance below, runs on 3.14. Only the
   BAML companion's `source` and `wheel` jobs (`baml-grammar-wheels.yml`) run on

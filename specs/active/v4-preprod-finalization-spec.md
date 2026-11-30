@@ -1,8 +1,8 @@
 ## v4 Consistency Cleanup Spec
 
-- **File**: `specs/v4-preprod-finalization-spec.md`
+- **File**: `specs/active/v4-preprod-finalization-spec.md`
 - **Owner**: Core Chunker Team
-- **Status**: Active cleanup backlog
+- **Status**: Historical proposals. See the [current dispositions](../../docs/development/traceability-matrix.md#other-residuals) for implemented JSON migrations and compatibility-sensitive follow-ups.
 - **Scope**:
   - Finish remaining consistency work from earlier cleanup specs on the live codebase.
   - Tighten failure semantics for configs and data paths.
