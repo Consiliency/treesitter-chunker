@@ -133,6 +133,7 @@ class SveltePlugin(LanguagePlugin, ExtendedLanguagePluginContract):
     def get_semantic_chunks(node: Node, source: bytes) -> list[dict[str, any]]:
         """Extract semantic chunks specific to Svelte."""
         chunks = []
+        each_openers: dict[int, list[dict[str, object]]] = {}
 
         def extract_chunks(n: Node, in_script: bool = False, script_content: str = ""):
             if n.type == "script_element":
@@ -204,7 +205,26 @@ class SveltePlugin(LanguagePlugin, ExtendedLanguagePluginContract):
                 elif 'lang="less"' in content[:50] or "lang='less'" in content[:50]:
                     chunk["preprocessor"] = "less"
                 chunks.append(chunk)
-            elif n.type in {"if_block", "each_block", "await_block", "key_block"}:
+            elif n.type == "each_start_expr":
+                start_line = n.start_point[0] + 1
+                record = {
+                    "type": "each_block",
+                    "start_line": start_line,
+                    "end_line": n.end_point[0] + 1,
+                    "content": safe_decode_bytes(source[n.start_byte : n.end_byte]),
+                }
+                parts = {
+                    child.type: safe_decode_bytes(
+                        source[child.start_byte : child.end_byte]
+                    ).strip()
+                    for child in n.named_children
+                }
+                array = parts.get("raw_text_each", "")
+                item = parts.get("raw_text_expr", "")
+                if array.isidentifier() and item.isidentifier():
+                    record.update(array=array, item=item)
+                each_openers.setdefault(start_line, []).append(record)
+            elif n.type in {"if_block", "await_block", "key_block"}:
                 content = source[n.start_byte : n.end_byte].decode(
                     "utf-8",
                     errors="replace",
@@ -215,12 +235,7 @@ class SveltePlugin(LanguagePlugin, ExtendedLanguagePluginContract):
                     "end_line": n.end_point[0] + 1,
                     "content": content,
                 }
-                if n.type == "each_block":
-                    match = re.search(r"{#each\\s+(\\w+)\\s+as\\s+(\\w+)", content)
-                    if match:
-                        chunk["array"] = match.group(1)
-                        chunk["item"] = match.group(2)
-                elif n.type == "await_block":
+                if n.type == "await_block":
                     chunk["has_then"] = "{:then" in content
                     chunk["has_catch"] = "{:catch" in content
                 chunks.append(chunk)
@@ -252,6 +267,12 @@ class SveltePlugin(LanguagePlugin, ExtendedLanguagePluginContract):
             lines = text.splitlines()
             for i, line in enumerate(lines, start=1):
                 stripped = line.strip()
+                openers = each_openers.get(i, [])
+                for record in openers:
+                    # Preserve the existing line record for standalone markers.
+                    if record["content"] == stripped:
+                        record["content"] = line
+                    chunks.append(record)
                 if stripped.startswith("{#if"):
                     chunks.append(
                         {
@@ -261,7 +282,7 @@ class SveltePlugin(LanguagePlugin, ExtendedLanguagePluginContract):
                             "content": line,
                         },
                     )
-                elif stripped.startswith("{#each"):
+                elif stripped.startswith("{#each") and not openers:
                     chunks.append(
                         {
                             "type": "each_block",

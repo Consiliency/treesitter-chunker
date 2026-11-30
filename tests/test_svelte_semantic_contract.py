@@ -36,5 +36,28 @@ def test_svelte_semantic_records_preserve_script_context_and_source() -> None:
 
     each = [record for record in records if record["type"] == "each_block"]
     assert len(each) == 1
+    assert (each[0]["array"], each[0]["item"]) == ("items", "item")
     assert each[0]["start_line"] == 8
     assert each[0]["content"] == "{#each items as item}"
+
+
+def test_inline_each_metadata_comes_from_parsed_opener() -> None:
+    source = b"<section>{#each rows as row}{row}{/each}</section>"
+    root = get_parser("svelte").parse(source).root_node
+    assert not root.has_error
+    section = root.named_children[0]
+    statement = next(n for n in section.named_children if n.type == "each_statement")
+    opener = statement.named_children[0]
+    assert opener.type == "each_start_expr"
+    assert opener.text == b"{#each rows as row}"
+
+    assert SveltePlugin.get_semantic_chunks(root, source) == [
+        {
+            "type": "each_block",
+            "start_line": 1,
+            "end_line": 1,
+            "content": "{#each rows as row}",
+            "array": "rows",
+            "item": "row",
+        }
+    ]
