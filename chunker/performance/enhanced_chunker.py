@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from chunker._internal.chunk_parse import parse_chunk_source
 from chunker.core import _walk
 from chunker.parser import get_parser
 from chunker.types import CodeChunk
@@ -172,6 +173,12 @@ class EnhancedChunker:
 
             # Detect changes
             old_source = old_state["source"]
+            if language == "dockerfile" and (
+                b"\r\n" in old_source or b"\r\n" in new_source
+            ):
+                # The CRLF workaround edits the LF tree back to physical spans.
+                # Incremental edits require a tree parsed directly from its source.
+                return self.chunk_file(path, language, force_reparse=True)
             old_tree = old_state["tree"]
 
             with self._monitor.measure("detect_changes"):
@@ -247,7 +254,7 @@ class EnhancedChunker:
 
         # Parse with timing
         op_id = self._monitor.start_operation("parse_file")
-        tree = parser.parse(source)
+        tree = parse_chunk_source(parser, source, language)
         parse_time_ms = self._monitor.end_operation(op_id)
 
         logger.debug("Parsed %s in %.2fms", file_path, parse_time_ms)

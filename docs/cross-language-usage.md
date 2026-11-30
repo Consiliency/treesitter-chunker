@@ -230,6 +230,13 @@ chunk_types = ["function_definition", "class_definition"]
 
 ## Dockerfile line endings
 
-`chunk_file(path, "dockerfile")` and `chunk_text(text, "dockerfile")` support
-backslash continuations with LF or CRLF line endings. Returned content and
-byte spans refer to the original source, including its physical CRLF bytes.
+Dockerfile instructions continued with a backslash can use LF or CRLF line
+endings. This applies to `chunk_file`, `chunk_text`, `chunk_file_streaming`,
+standard and streaming `VFSChunker`, `DockerfilePlugin.chunk_file`, and
+`EnhancedChunker`. For example, a three-line `RUN` remains one instruction.
+Its content and byte span include the original line endings between its lines.
+
+Streaming parses LF Dockerfiles directly from the mapped file. For a Dockerfile
+containing CRLF, parsing needs a temporary LF copy to recognize continuations.
+When either version of a changed Dockerfile contains CRLF,
+`EnhancedChunker.chunk_file_incremental` reparses the whole file.

@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ._internal.chunk_parse import parse_chunk_source
 from ._internal.file_utils import FileMetadata as _CacheFileMetadata
 from .core import (
     _build_retrieval_metadata,
@@ -259,10 +260,9 @@ class StreamingChunker:
         # CR-only Python parses a CR->LF copy with identical offsets; the
         # walk still slices the raw mapped bytes (treesitter-chunker#471).
         parse_copy = _lone_cr_parse_copy(mmap_data, self.language)
-        if parse_copy is None:
-            tree = self.parser.parse(mmap_data)
-        else:
-            tree = self.parser.parse(parse_copy)
+        tree = parse_chunk_source(
+            self.parser, mmap_data if parse_copy is None else parse_copy, self.language
+        )
         root = tree.root_node
         config = language_config_registry.get(self.language)
         if config and config.strict_parse and root.has_error:

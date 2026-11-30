@@ -37,6 +37,7 @@ _REQUIRED_WHEEL_PAYLOAD = frozenset(
         "chunker/__init__.py",
         "chunker/_internal/__init__.py",
         "chunker/_internal/cache.py",
+        "chunker/_internal/chunk_parse.py",
         "chunker/_internal/error_handling.py",
         "chunker/_internal/factory.py",
         "chunker/_internal/file_utils.py",
