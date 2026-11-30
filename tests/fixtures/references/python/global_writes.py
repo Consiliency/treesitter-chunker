@@ -120,3 +120,23 @@ def guarded(values):
             via_match = value
     while values:
         via_loop = values.pop()
+
+
+def setup_class_names():
+    global __class__, __classdict__, __base, _Derived__base
+    __class__ = 7
+    __classdict__ = 8
+    __base = list
+    _Derived__base = dict
+
+
+setup_class_names()
+
+
+class Derived((lambda: __base)()):  # noqa: PLC3002
+    def cells(self):
+        return __class__, __classdict__
+
+    def explicit(self):
+        global __class__  # noqa: PLW0602
+        return __class__

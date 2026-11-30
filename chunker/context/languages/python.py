@@ -240,15 +240,23 @@ def _private_name(name: str, scope: Node) -> str:
     name = normalize("NFKC", name) if not name.isascii() else name
     if name.startswith("__") and not name.endswith("__"):
         parent = scope
+        child = None
         while parent.parent is not None:
             if parent.type == "class_definition":
+                if child is not None and child != parent.child_by_field_name("body"):
+                    # Bases run outside the new class. Generic classes evaluate
+                    # them in a fresh type-parameter scope.
+                    if parent.child_by_field_name("type_parameters") is not None:
+                        break
+                    child, parent = parent, parent.parent
+                    continue
                 class_name = parent.child_by_field_name("name")
                 if class_name is not None and class_name.text:
                     prefix = normalize("NFKC", class_name.text.decode()).lstrip("_")
                     if prefix:
                         return "_" + prefix + name
                 break
-            parent = parent.parent
+            child, parent = parent, parent.parent
     return name
 
 
@@ -344,6 +352,45 @@ class _GlobalWriteIndex:
                     self.definitions[name] = site
             if shadows:
                 self.shadows[owner] = shadows - declared if owner != module else shadows
+
+    def lookup(
+        self, name: str, scope: Node, searched: list[Node], global_owner: Node | None
+    ) -> Node | None:
+        if not self.definitions:
+            return None
+        key = _private_name(name, scope)
+        site = self.definitions.get(key)
+        if site is None or any(
+            key in self.shadows.get(owner, ()) for owner in searched
+        ):
+            return None
+
+        # Methods skip the class namespace but can close over its type
+        # parameters and implicit cells. Explicit globals bypass these.
+        class_cell = key in {"__class__", "__classdict__"}
+        if self.type_parameters or class_cell:
+            nested_scope = False
+            child = None
+            current: Node | None = scope
+            while current is not None and current != global_owner:
+                if key in self.type_parameters.get(current, ()):
+                    return None
+                if (
+                    class_cell
+                    and nested_scope
+                    and current.type == "class_definition"
+                    and child == current.child_by_field_name("body")
+                ):
+                    return None
+                if current.type in {
+                    "function_definition",
+                    "class_definition",
+                    "lambda",
+                    "generator_expression",
+                }:
+                    nested_scope = True
+                child, current = current, current.parent
+        return site
 
 
 class PythonContextExtractor(BaseContextExtractor):
@@ -674,20 +721,7 @@ class PythonSymbolResolver(BaseSymbolResolver):
                 index = self._global_writes
                 if index is None or index.module != ast:
                     index = self._global_writes = _GlobalWriteIndex(ast)
-                if not index.definitions:
-                    return None
-                key = _private_name(symbol_name, scope_node)
-                if any(key in index.shadows.get(owner, ()) for owner in searched):
-                    return None
-                if index.type_parameters:
-                    # Methods skip a class namespace, but can close over its
-                    # type parameters. An explicit global ends lexical lookup.
-                    parent: Node | None = scope_node
-                    while parent is not None and parent != global_owner:
-                        if key in index.type_parameters.get(parent, ()):
-                            return None
-                        parent = parent.parent
-                return index.definitions.get(key)
+                return index.lookup(symbol_name, scope_node, searched, global_owner)
             current = (
                 ast
                 if directive == "global_statement"
