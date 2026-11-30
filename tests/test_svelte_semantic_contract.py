@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from chunker import get_parser
 from chunker.languages.svelte import SveltePlugin
 
@@ -61,3 +63,44 @@ def test_inline_each_metadata_comes_from_parsed_opener() -> None:
             "item": "row",
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("separator", "parser_line"),
+    [(b"\n", 2), (b"\r\n", 2), (b"\r", 1), ("\u2028".encode(), 1)],
+    ids=["lf", "crlf", "cr", "unicode-line-separator"],
+)
+def test_line_leading_each_preserves_one_source_line(separator, parser_line):
+    line = b"  {#each rows as row}<b>{row}</b>{/each}"
+    source = separator.join([b"<p>before</p>", line, b"<p>after</p>"])
+    root = get_parser("svelte").parse(source).root_node
+    assert not root.has_error
+    each = [
+        record
+        for record in SveltePlugin.get_semantic_chunks(root, source)
+        if record["type"] == "each_block"
+    ]
+    assert len(each) == 1
+    assert each[0] == {
+        "type": "each_block",
+        "start_line": parser_line,
+        "end_line": parser_line,
+        "content": line.decode(),
+        "array": "rows",
+        "item": "row",
+    }
+
+
+def test_each_store_binding_on_same_line_as_another_opener():
+    first = "{#each $rows as row}"
+    second = "{#each more as row}"
+    line = f"  {first}{{row}}{{/each}} {second}{{row}}{{/each}}"
+    source = line.encode()
+    root = get_parser("svelte").parse(source).root_node
+    assert not root.has_error
+    records = SveltePlugin.get_semantic_chunks(root, source)
+    assert [(r["array"], r["item"]) for r in records] == [
+        ("$rows", "row"),
+        ("more", "row"),
+    ]
+    assert [r["content"] for r in records] == [line, second]
