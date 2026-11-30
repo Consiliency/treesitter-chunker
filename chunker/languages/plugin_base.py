@@ -11,6 +11,7 @@ import subprocess
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, cast
 
+from chunker._internal.chunk_parse import parse_chunk_source
 from chunker.types import CodeChunk
 
 from .base import PluginConfig
@@ -220,7 +221,9 @@ class LanguagePlugin(ABC):
     def chunk_file(self, file_path: Path) -> list[CodeChunk]:
         """Parse a file and return chunks."""
         source = file_path.read_bytes()
-        tree = self._thread_safe_parser().parse(source)
+        tree = parse_chunk_source(
+            self._thread_safe_parser(), source, cast("str", self.language_name)
+        )
         return self.walk_tree(tree.root_node, source, str(file_path))
 
     def _thread_safe_parser(self) -> Parser:
