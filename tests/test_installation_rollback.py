@@ -116,10 +116,10 @@ def revisions(tmp_path_factory) -> tuple[Path, Path]:
     return rev_a, rev_b
 
 
-def _pair(cache: Path) -> tuple[str | None, bytes | None]:
+def _pair(cache: Path, priority: str = "") -> tuple[str | None, bytes | None]:
     metadata = cache / "grammars" / "baml_install_info.json"
     return (
-        _sha(cache / "grammars" / "libbaml.so"),
+        _sha(cache / "grammars" / priority / "libbaml.so"),
         metadata.read_bytes() if metadata.is_file() else None,
     )
 
@@ -643,12 +643,12 @@ def test_upper_case_pin_records_lower_case_digest(tmp_path, shim, caplog):
 # --- restore branches (direct) --------------------------------------------------
 
 
-def _published_pair(root: Path, rev_a: Path, rev_b: Path):
+def _published_pair(root: Path, rev_a: Path, rev_b: Path, *, priority: str = ""):
     """A published at A, a real rollback point, then B really published."""
     root.mkdir()
     _transactions.open_cache_root(root)
-    destination = root / "grammars" / "libbaml.so"
-    destination.parent.mkdir()
+    destination = root / "grammars" / priority / "libbaml.so"
+    destination.parent.mkdir(parents=True)
     assert publish_native_grammar(
         rev_a, destination, "baml", provenance=_pin(rev_a)
     ).supported
@@ -660,14 +660,14 @@ def _published_pair(root: Path, rev_a: Path, rev_b: Path):
             "install_path": str(destination),
             "source_url": URL,
             "source_commit": None,
-            "priority": "USER",
+            "priority": priority.upper() or "USER",
             "dependencies": [],
             "metadata": {},
             "artifact_sha256": _sha(path),
         }
 
     _transactions.publish_installation_metadata(root, "baml", document("a", rev_a))
-    pair_a = _pair(root)
+    pair_a = _pair(root, priority)
     point = _transactions.create_rollback_point(
         root,
         language="baml",
@@ -679,7 +679,7 @@ def _published_pair(root: Path, rev_a: Path, rev_b: Path):
     assert publish_native_grammar(
         rev_b, destination, "baml", provenance=_pin(rev_b)
     ).supported
-    pair_b = _pair(root)
+    pair_b = _pair(root, priority)
     assert pair_b[0] == _sha(rev_b) != pair_a[0]
     return point, pair_a, pair_b
 
@@ -1563,6 +1563,102 @@ def test_restore_linked_grammars_root_has_recovery_steps(tmp_path, revisions):
     assert grammars.is_symlink()
     assert _sha(real / point.artifact.name) == pair_b[0]
     assert (real / point.metadata.name).read_bytes() == pair_b[1]
+    assert (point.path / "rollback.json").is_file()
+
+
+@pytest.mark.parametrize("failure", ["oserror", "wrong_pin"])
+def test_restore_late_refusal_preserves_publication_error(
+    tmp_path, revisions, monkeypatch, failure
+):
+    rev_a, rev_b = revisions
+    cache = tmp_path / "cache"
+    point, _, pair_b = _published_pair(cache, rev_a, rev_b)
+
+    def barrier(name, context):
+        if name == "json.after_read":
+            _metadata_link(cache, tmp_path)
+
+    def publish(*args, **kwargs):
+        # Model a non-participant changing metadata during this attempt.
+        _transactions.update_json_records(cache, "validation_cache.json", dict)
+        if failure == "oserror":
+            raise OSError("injected staging failure")
+        return publish_native_grammar(*args, **kwargs)
+
+    monkeypatch.setattr(_transactions, "_BARRIER", barrier)
+    monkeypatch.setattr(user_grammar_tools, "publish_native_grammar", publish)
+    with pytest.raises(_transactions.ContainmentError) as raised:
+        _transactions.restore(point, provenance=_pin(rev_b), invalidate=lambda _: None)
+    reason = (
+        "injected staging failure"
+        if failure == "oserror"
+        else "the previous artifact was not admitted (integrity_mismatch)"
+    )
+    message = str(raised.value)
+    assert f"Artifact was not restored: {reason}" in message
+    assert f"delete {point.metadata} (" in message
+    assert "publication may already have changed the artifact" in message
+    assert str(point.path / "rollback.json") in message
+    assert point.metadata.is_symlink()
+    assert point.metadata.samefile(tmp_path / "outside.json")
+    assert (tmp_path / "outside.json").read_bytes() == b"sentinel"
+    assert _sha(point.artifact) == pair_b[0]
+    assert (point.path / "rollback.json").is_file()
+
+
+@pytest.mark.parametrize(
+    ("when", "component"),
+    [
+        ("before_call", "user"),
+        ("restore.before_artifact", "package"),
+        ("json.after_read", "fallback"),
+    ],
+)
+def test_restore_linked_priority_has_recovery_steps(
+    tmp_path, revisions, monkeypatch, when, component
+):
+    rev_a, rev_b = revisions
+    cache = tmp_path / "cache"
+    point, pair_a, pair_b = _published_pair(cache, rev_a, rev_b, priority=component)
+    priority = point.artifact.parent
+    outside = tmp_path / "priority-real"
+    late = when == "json.after_read"
+    both = when == "restore.before_artifact"
+
+    def swap():
+        priority.rename(outside)
+        priority.symlink_to(outside, target_is_directory=True)
+        if both:
+            _metadata_link(cache, tmp_path)
+
+    if when == "before_call":
+        swap()
+    else:
+        monkeypatch.setattr(
+            _transactions, "_BARRIER", lambda name, _: swap() if name == when else None
+        )
+
+    def invalidate(_path):
+        _transactions.update_json_records(cache, "validation_cache.json", dict)
+
+    with pytest.raises(_transactions.ContainmentError) as raised:
+        _transactions.restore(point, provenance=_pin(rev_a), invalidate=invalidate)
+    message = str(raised.value)
+    paths = f"{priority} and {point.metadata}" if both else str(priority)
+    assert f"delete {paths} (" in message
+    assert (
+        f"recreate grammars/{component}/ as a real directory and recover its contents manually"
+        in message
+    )
+    assert str(point.path / "rollback.json") in message
+    assert not isinstance(raised.value, _transactions._LinkedInstallationError)
+    assert ("neither installation file was touched" in message) == (not late)
+    assert ("publication may already have changed the artifact" in message) == late
+    assert "Publication also reported" not in message
+    assert priority.is_symlink() and priority.samefile(outside)
+    assert _sha(outside / point.artifact.name) == (pair_a if late else pair_b)[0]
+    assert point.metadata.read_bytes() == (b"sentinel" if both else pair_b[1])
+    assert point.metadata.is_symlink() == both
     assert (point.path / "rollback.json").is_file()
 
 

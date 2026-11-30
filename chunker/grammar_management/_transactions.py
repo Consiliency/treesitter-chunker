@@ -2259,7 +2259,11 @@ def _observe(rootdir: _Dir, point: RollbackPoint) -> tuple[str | None, str | Non
 
 
 def _refuse_linked_installation(
-    rootdir: _Dir, point: RollbackPoint, *, publication_attempted: bool = False
+    rootdir: _Dir,
+    point: RollbackPoint,
+    *,
+    publication_attempted: bool = False,
+    publication_errors: Sequence[str] = (),
 ) -> None:
     """Refuse a link or other non-regular file at an installation name.
 
@@ -2270,10 +2274,22 @@ def _refuse_linked_installation(
     found: list[Path] = []
     st = rootdir.lstat(GRAMMARS_DIR)
     bad_root = st is not None and (_is_link(st) or not stat.S_ISDIR(st.st_mode))
-    if bad_root:
-        found.append(rootdir.path / GRAMMARS_DIR)
+    bad_directory = rootdir.path / GRAMMARS_DIR if bad_root else None
+    if bad_directory is not None:
+        found.append(bad_directory)
     else:
         for subdirs, name in ((parts[1:-1], parts[-1]), ((), point.metadata.name)):
+            if subdirs:
+                grammars = _grammar_dir(rootdir, (), create=False)
+                if grammars is None:
+                    continue
+                with grammars:
+                    priority = subdirs[0]
+                    st = grammars.lstat(priority)
+                    if st is not None and _is_link(st):
+                        bad_directory = grammars.path / priority
+                        found.append(bad_directory)
+                        continue
             directory = _grammar_dir(rootdir, subdirs, create=False)
             if directory is None:
                 continue
@@ -2287,7 +2303,7 @@ def _refuse_linked_installation(
     each = "it is" if len(found) == 1 else "each is"
     error_type = (
         ContainmentError
-        if bad_root or publication_attempted
+        if bad_directory is not None or publication_attempted
         else _LinkedInstallationError
     )
     progress = (
@@ -2295,17 +2311,21 @@ def _refuse_linked_installation(
         if publication_attempted
         else "neither installation file was touched. "
     )
-    root_recovery = (
-        "recreate grammars/ as a real directory and recover its contents manually, then "
-        if bad_root
-        else ""
-    )
+    directory_recovery = ""
+    if bad_directory is not None:
+        relative = bad_directory.relative_to(rootdir.path).as_posix()
+        directory_recovery = (
+            f"recreate {relative}/ as a real directory and recover its contents "
+            "manually, then "
+        )
+    if publication_errors:
+        progress += f"Publication also reported: {'; '.join(publication_errors)}. "
     raise error_type(
         f"Restore refused {paths}: {each} a link or other non-regular file, "
         "which restore never follows or replaces; "
         f"{progress}Rollback point retained: {point.path}. To recover, with "
         f"no grammar command running: delete {paths} (a link's target is left "
-        f"unchanged), then {root_recovery}finish from "
+        f"unchanged), then {directory_recovery}finish from "
         f"{point.path / ROLLBACK_MANIFEST_NAME} "
         "with the procedure for a retained rollback point in "
         "https://github.com/Consiliency/treesitter-chunker/blob/"
@@ -2399,7 +2419,10 @@ def restore(
                                     f"was not admitted ({result.reason})"
                                 )
                         _refuse_linked_installation(
-                            rootdir, point, publication_attempted=True
+                            rootdir,
+                            point,
+                            publication_attempted=True,
+                            publication_errors=errors,
                         )
                         artifact_restored = _observe(rootdir, point)[0] == ap
                 if artifact_restored and not superseded:
