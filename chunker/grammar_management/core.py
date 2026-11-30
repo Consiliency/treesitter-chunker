@@ -51,6 +51,11 @@ from chunker.grammar._native_policy import (
 )
 from chunker.grammar.source_validation import validate_grammar_source
 from chunker.grammar_management import _build_recipe, _build_tools, _transactions
+from chunker.grammar_management._local_grammar import (
+    admitted_health,
+    discover_libraries,
+    legacy_health_status as legacy_health_status,  # noqa: PLC0414 - public re-export
+)
 
 logger = logging.getLogger(__name__)
 
@@ -133,22 +138,6 @@ class GrammarValidationError(GrammarManagementError):
 
 class GrammarRegistryError(GrammarManagementError):
     """Exception for grammar registry operations."""
-
-
-#: Legacy health status for each ``probe_native_grammar`` reason (contract,
-#: "Results and consumer compatibility").
-_LEGACY_HEALTH = {
-    "ok": "healthy",
-    "missing": "missing",
-    "empty": "corrupted",
-    "load_failed": "corrupted",
-    "parse_failed": "corrupted",
-}
-
-
-def legacy_health_status(reason: str) -> str:
-    """Map a native admission reason to the legacy health status."""
-    return _LEGACY_HEALTH.get(reason, "incompatible")
 
 
 def load_compiled_grammar(grammar_path: Path, language: str) -> Parser:
@@ -1913,13 +1902,8 @@ class GrammarRegistry:
             return
 
         # Look for supported compiled grammar filenames
-        for prefix in ("lib", "tree_sitter_"):
-            for grammar_file in directory.glob(f"{prefix}*.so"):
-                language = grammar_file.stem[len(prefix) :]
-                if language not in grammars:
-                    grammars[language] = []
-
-                grammars[language].append((grammar_file, priority))
+        for language, grammar_file in discover_libraries(directory):
+            grammars.setdefault(language, []).append((grammar_file, priority))
 
         # Also look in subdirectories for different priorities
         for subdir in directory.iterdir():
@@ -2133,8 +2117,6 @@ class GrammarManager:
         ``status`` is ``healthy``, ``missing``, ``corrupted`` or
         ``incompatible``.
         """
-        from chunker._internal.native_admission import admit_native_candidate
-
         located = self._registry.get_grammar_path(language)
         if located is None:
             return {
@@ -2145,36 +2127,7 @@ class GrammarManager:
                 "path": None,
                 "issues": [f"Grammar for {language} not found"],
             }
-        path = Path(located[0]).absolute()
-        result, _ = admit_native_candidate(path, language, self._trusted_artifacts)
-        status = legacy_health_status(result.reason)
-        issues = (
-            [] if result.supported else [f"Native admission failed: {result.reason}"]
-        )
-        from chunker._internal.package_supplier import MISMATCH, package_supplied_digest
-
-        if (
-            result.reason == "integrity_mismatch"
-            and package_supplied_digest(path)[0] == MISMATCH
-        ):
-            # No pin can override a RECORD mismatch (one trust rule).
-            issues.append(
-                f"The installed package grammar {path} differs from the "
-                "treesitter-chunker package RECORD; reinstall the package"
-            )
-        elif result.reason in {"untrusted", "integrity_mismatch"}:
-            issues.append(
-                f"Supply an approved SHA-256 pin for {language} via "
-                "--trusted-artifacts or the user-config pin file"
-            )
-        return {
-            "language": language,
-            "status": status,
-            "validation_reason": result.reason,
-            "artifact_sha256": result.artifact_sha256,
-            "path": str(path),
-            "issues": issues,
-        }
+        return admitted_health(located[0], language, self._trusted_artifacts)
 
     def list_installed_grammars(self) -> dict[str, dict[str, Any]]:
         """List all installed grammars with their information.

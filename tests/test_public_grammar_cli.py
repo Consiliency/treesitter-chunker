@@ -1233,3 +1233,156 @@ def test_click_build_preserves_compiled_local_grammar_without_build_tools(
         not load_compiled_grammar(compiled, "baml").parse(fixture).root_node.has_error
     )
     assert not home.exists()
+
+
+@pytest.fixture(scope="module")
+def reviewed_baml(tmp_path_factory):
+    from tests.test_compiled_grammar_analysis_contract import (
+        SOURCE,
+        _compile_probe_fixture,
+    )
+
+    return _compile_probe_fixture(
+        tmp_path_factory.mktemp("reviewed-baml"), [SOURCE / "parser.c"]
+    )
+
+
+@pytest.mark.parametrize("simulated_suffix", [None, ".dll", ".dylib"])
+def test_native_registry_names(tmp_path, monkeypatch, reviewed_baml, simulated_suffix):
+    from chunker.grammar_management import (
+        GrammarPriority,
+        GrammarRegistry,
+        _local_grammar,
+    )
+
+    suffix = simulated_suffix or reviewed_baml.suffix
+    if simulated_suffix:
+        monkeypatch.setattr(
+            _local_grammar, "native_library_suffix", lambda: simulated_suffix
+        )
+    user = tmp_path / "user"
+    package = tmp_path / "package"
+    user.mkdir()
+    package.mkdir()
+    native = user / f"tree_sitter_baml{suffix}"
+    other = user / f"libother{suffix}"
+    legacy = user / "libbaml.so"
+    foreign = ".dll" if suffix != ".dll" else ".dylib"
+    for path in (native, other, user / f"libforeign{foreign}", package / "libbaml.so"):
+        shutil.copyfile(reviewed_baml, path)
+
+    def registry():
+        return GrammarRegistry(user, package, tmp_path / "cache")
+
+    assert registry().get_grammar_path("baml") == (native, GrammarPriority.USER)
+    assert registry().get_grammar_path("other") == (other, GrammarPriority.USER)
+    assert registry().get_grammar_path("foreign") is None
+    shutil.copyfile(reviewed_baml, legacy)
+    assert registry().get_grammar_path("baml") == (legacy, GrammarPriority.USER)
+
+
+@pytest.mark.usefixtures("native_policy_environment")
+def test_click_reports_admission_for_each_displayed_candidate(
+    tmp_path, reviewed_baml, capsys, monkeypatch
+):
+    from chunker.grammar_management import cli as cli_module
+
+    cache = tmp_path / "cache"
+    reviewed_pin = {"sha256": hashlib.sha256(reviewed_baml.read_bytes()).hexdigest()}
+    pins = {"baml": reviewed_pin, "python": reviewed_pin}
+    tool = ComprehensiveGrammarCLI(cache, trusted_artifacts=pins)
+    leaf = f"libbaml{reviewed_baml.suffix}"
+    selected = tool.user_grammars_dir / leaf
+    shadowed = tool.package_grammars_dir / leaf
+    wrong = tool.user_grammars_dir / f"libpython{reviewed_baml.suffix}"
+    for path in (selected, wrong):
+        shutil.copyfile(reviewed_baml, path)
+    shadowed.write_bytes(reviewed_baml.read_bytes() + b"changed")
+    observed = []
+    admit = cli_module.admitted_health
+
+    def record(path, language, trusted_artifacts):
+        observed.append(path)
+        return admit(path, language, trusted_artifacts)
+
+    monkeypatch.setattr(cli_module, "admitted_health", record)
+    assert tool.list_grammars("baml", show_all=True, output_format="json") == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert sorted(observed) == sorted([selected, shadowed])
+    assert (
+        rows[str(selected)]["status"],
+        rows[str(selected)]["validation_reason"],
+    ) == ("healthy", "ok")
+    assert (
+        rows[str(shadowed)]["status"],
+        rows[str(shadowed)]["validation_reason"],
+    ) == ("incompatible", "integrity_mismatch")
+
+    pin_file = tmp_path / "pins.json"
+    pin_file.write_text(
+        json.dumps({"schema": "chunker.trusted_artifacts.v1", "artifacts": pins}),
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+    cmd = ["--cache-dir", str(cache), "--trusted-artifacts", str(pin_file)]
+    table = runner.invoke(grammar_cli, [*cmd, "list"])
+    assert table.exit_code == 0, table.output
+    for expected in ("Healthy: 1", "Issues: 1", "baml (healthy)", "python (corrupted)"):
+        assert expected in table.output
+    valid = runner.invoke(grammar_cli, [*cmd, "validate", "baml"])
+    assert valid.exit_code == 0 and "baml: healthy" in valid.output
+    invalid = runner.invoke(grammar_cli, [*cmd, "validate", "python"])
+    assert invalid.exit_code == 1 and "tree_sitter_python" in invalid.output
+    empty_pins = tmp_path / "empty-pins.json"
+    empty_pins.write_text(
+        json.dumps({"schema": "chunker.trusted_artifacts.v1", "artifacts": {}}),
+        encoding="utf-8",
+    )
+    untrusted = runner.invoke(
+        grammar_cli,
+        [
+            "--cache-dir",
+            str(cache),
+            "--trusted-artifacts",
+            str(empty_pins),
+            "validate",
+            "baml",
+        ],
+    )
+    assert (
+        untrusted.exit_code == 1
+        and "Supply an approved SHA-256 pin" in untrusted.output
+    )
+    observed.clear()
+    bulk = runner.invoke(grammar_cli, [*cmd, "validate"])
+    assert bulk.exit_code == 1, bulk.output
+    assert sorted(observed) == sorted([selected, wrong])
+    assert "python: corrupted" in bulk.output and "tree_sitter_python" in bulk.output
+
+
+@pytest.mark.usefixtures("native_policy_environment")
+def test_fresh_canonical_compatibility_reports_missing_baml_samples(
+    tmp_path, reviewed_baml
+):
+    from chunker.grammar_management.compatibility import (
+        CompatibilityChecker,
+        CompatibilityLevel,
+    )
+    from chunker.grammar_management.core import GrammarManager
+
+    pins = {"baml": {"sha256": hashlib.sha256(reviewed_baml.read_bytes()).hexdigest()}}
+    manager = GrammarManager(
+        tmp_path / "user",
+        tmp_path / "package",
+        tmp_path / "cache",
+        trusted_artifacts=pins,
+    )
+    library = tmp_path / "user" / f"libbaml{reviewed_baml.suffix}"
+    shutil.copyfile(reviewed_baml, library)
+    checker = CompatibilityChecker(manager)
+    for candidate in (None, library):
+        result = checker.check_compatibility("baml", grammar_path=candidate)
+        assert result.warnings == ["No test samples available for baml"]
+        assert result.level == CompatibilityLevel.UNKNOWN
+        assert result.score == pytest.approx(0.3)
+        assert result.test_results is None
