@@ -5,6 +5,7 @@ Support for Svelte language (Single File Components).
 from __future__ import annotations
 
 import re
+from collections import deque
 from typing import TYPE_CHECKING
 
 from chunker.contracts.language_plugin_contract import ExtendedLanguagePluginContract
@@ -131,8 +132,16 @@ class SveltePlugin(LanguagePlugin, ExtendedLanguagePluginContract):
 
     @staticmethod
     def get_semantic_chunks(node: Node, source: bytes) -> list[dict[str, any]]:
-        """Extract semantic chunks specific to Svelte."""
+        """Extract semantic records using the configured Svelte grammar.
+
+        The pinned and configured parsers expose each_start_expr. The alternate
+        each_start shape has only the line-scanner fallback. For a parsed
+        opener, start/end lines use Tree-sitter rows (LF advances the row).
+        A line-leading, single-line opener retains the complete source line;
+        inline and multiline openers carry the exact opener text.
+        """
         chunks = []
+        each_openers: deque[tuple[int, int, dict[str, object]]] = deque()
 
         def extract_chunks(n: Node, in_script: bool = False, script_content: str = ""):
             if n.type == "script_element":
@@ -204,7 +213,29 @@ class SveltePlugin(LanguagePlugin, ExtendedLanguagePluginContract):
                 elif 'lang="less"' in content[:50] or "lang='less'" in content[:50]:
                     chunk["preprocessor"] = "less"
                 chunks.append(chunk)
-            elif n.type in {"if_block", "each_block", "await_block", "key_block"}:
+            elif n.type == "each_start_expr":
+                start_line = n.start_point[0] + 1
+                record = {
+                    "type": "each_block",
+                    "start_line": start_line,
+                    "end_line": n.end_point[0] + 1,
+                    "content": safe_decode_bytes(source[n.start_byte : n.end_byte]),
+                }
+                parts = {
+                    child.type: safe_decode_bytes(
+                        source[child.start_byte : child.end_byte]
+                    ).strip()
+                    for child in n.named_children
+                }
+                array = parts.get("raw_text_each", "")
+                item = parts.get("raw_text_expr", "")
+                if (
+                    array.replace("$", "_").isidentifier()
+                    and item.replace("$", "_").isidentifier()
+                ):
+                    record.update(array=array, item=item)
+                each_openers.append((n.start_byte, n.end_byte, record))
+            elif n.type in {"if_block", "await_block", "key_block"}:
                 content = source[n.start_byte : n.end_byte].decode(
                     "utf-8",
                     errors="replace",
@@ -215,12 +246,7 @@ class SveltePlugin(LanguagePlugin, ExtendedLanguagePluginContract):
                     "end_line": n.end_point[0] + 1,
                     "content": content,
                 }
-                if n.type == "each_block":
-                    match = re.search(r"{#each\\s+(\\w+)\\s+as\\s+(\\w+)", content)
-                    if match:
-                        chunk["array"] = match.group(1)
-                        chunk["item"] = match.group(2)
-                elif n.type == "await_block":
+                if n.type == "await_block":
                     chunk["has_then"] = "{:then" in content
                     chunk["has_catch"] = "{:catch" in content
                 chunks.append(chunk)
@@ -248,10 +274,28 @@ class SveltePlugin(LanguagePlugin, ExtendedLanguagePluginContract):
         extract_chunks(node)
         # Fallback: scan raw source for control-flow markers when tree nodes aren't exposed
         try:
-            text = source.decode("utf-8", errors="replace")
-            lines = text.splitlines()
-            for i, line in enumerate(lines, start=1):
+            # Keep the scanner's physical lines, including CR and Unicode
+            # separators. Match nodes by byte offset, independent of how the
+            # parser numbers rows. surrogateescape preserves invalid bytes
+            # when calculating offsets; public content uses replacement.
+            text = source.decode("utf-8", errors="surrogateescape")
+            line_end = 0
+            for i, segment in enumerate(text.splitlines(keepends=True), start=1):
+                raw = segment.encode("utf-8", errors="surrogateescape")
+                line_start = line_end
+                line_end += len(raw)
+                line = raw.decode("utf-8", errors="replace").splitlines()[0]
                 stripped = line.strip()
+                leading_each = stripped.startswith("{#each")
+                if leading_each:
+                    marker_start = line_start + raw.index(b"{#each")
+                while each_openers and each_openers[0][0] < line_end:
+                    start, end, record = each_openers.popleft()
+                    if leading_each and start == marker_start:
+                        if end <= line_end:
+                            record["content"] = line
+                        leading_each = False
+                    chunks.append(record)
                 if stripped.startswith("{#if"):
                     chunks.append(
                         {
@@ -261,7 +305,7 @@ class SveltePlugin(LanguagePlugin, ExtendedLanguagePluginContract):
                             "content": line,
                         },
                     )
-                elif stripped.startswith("{#each"):
+                elif leading_each:
                     chunks.append(
                         {
                             "type": "each_block",
