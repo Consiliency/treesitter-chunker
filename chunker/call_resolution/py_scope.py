@@ -5890,10 +5890,7 @@ def analyze(
     exports, module_bindings = py_modules.module_facts(
         analysis, groups, chains, own_ref
     )
-    if (
-        module_bindings["unparsed"]
-        or py_modules.CAUSE_EVALUATOR in module_bindings["shutoff"]
-    ):
+    if py_modules.file_wide_proof_hazard(module_bindings):
         for outcome in bindings.values():
             outcome.pop("nested_name", None)
     return {

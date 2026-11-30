@@ -142,20 +142,26 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "x1-old-local-taint",
         PYM,
-        "    if file is None or not (file.package or file.mentions_package_path):",
+        "    if file is None or not file.keep_local_taints:",
         "    if file is None:",
     ),
     (
         "x1-ignore-initializer",
         PYM,
-        "    if file is None or not (file.package or file.mentions_package_path):",
-        "    if file is None or not file.mentions_package_path:",
+        "                    package\n                    or bindings.get",
+        "                    False\n                    or bindings.get",
     ),
     (
         "x1-ignore-own-path",
         PYM,
-        "    if file is None or not (file.package or file.mentions_package_path):",
-        "    if file is None or not file.package:",
+        '                    or bindings.get("mentions_package_path", True)\n',
+        "",
+    ),
+    (
+        "x1-ignore-file-hazard",
+        PYM,
+        "                    or file_wide_proof_hazard(bindings)\n",
+        "",
     ),
     (
         "write-position",

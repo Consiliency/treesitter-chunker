@@ -141,6 +141,13 @@ from the Python source inventory. An existing package proof can still miss
 such a collision. Setting `mod.__path__` from another file to turn an
 ordinary module into a package is runtime replacement.
 
+The previous checks also apply when the caller’s own module facts mark
+the source `unparsed` or record an `evaluator` cause (R5-X1-4). For
+example, CPython can decode an encoded newline inside a UTF-7 comment
+and see a new binding there. A UTF-8 declaration still permits recovery
+when the file passes the other checks. An evaluator in a different file
+continues to affect import proofs.
+
 Python import lookup uses the source tree. Under R5-EDGE-3, external
 `PYTHONPATH`, `.pth` files, pytest path settings, and configured plugins
 are outside the declaration contract. Code that edits `sys.path` itself

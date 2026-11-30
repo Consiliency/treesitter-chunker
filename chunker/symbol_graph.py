@@ -975,8 +975,8 @@ def extract_symbol_graph(
     ``m.t()``, ``pkg.mod.t()``) resolves when the module resolves from the
     root to one file whose binding proves one definition; two or more imports
     of the name narrow to their group. Cross-file writes and escapes can
-    withhold import proofs and package-local proofs. Ordinary Python modules
-    keep their same-file declaration proofs.
+    withhold import proofs and same-file proofs in packages or files with
+    uncertain parsing or an evaluator. Other modules keep their own proofs.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"

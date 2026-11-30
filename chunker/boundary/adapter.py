@@ -1133,7 +1133,8 @@ def extract_boundary_ir(
     specifier leaves the edge unchanged. Python calls bound by an import or a
     module member chain resolve to the one definition the target module
     proves. Cross-file writes and escapes can withhold imported bindings and
-    package-local proofs. Ordinary Python modules keep their same-file proofs.
+    same-file proofs in packages or files with uncertain parsing or an evaluator.
+    Other Python modules keep their same-file proofs.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"

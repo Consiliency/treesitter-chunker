@@ -69,8 +69,8 @@ def setup_symbol_parser(subparsers: argparse._SubParsersAction) -> None:
             "'imports' also resolves JS/TS calls through relative import "
             "bindings, and Python calls through import bindings and module "
             "member chains, to the one definition they prove. Python keeps "
-            "ordinary modules' same-file proofs across external writes. "
-            "See docs/call-resolution.md for package and import rules."
+            "eligible same-file proofs across external writes. "
+            "See docs/call-resolution.md for details."
         ),
     )
     extract_parser.set_defaults(func=cmd_extract_symbols)

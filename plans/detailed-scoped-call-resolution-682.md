@@ -3298,6 +3298,8 @@ module-resolution rules.” R5-EDGE-1 applies that rule to Python: “Python
 `imports` stops discarding same-file (Tier 1) proofs because another file
 may or does write the module, visible writes included”. Under R5-X1-3,
 package initializers and files mentioning `__path__` retain PR 6 behavior.
+R5-X1-4 also preserves that behavior for a caller whose own module facts
+mark it `unparsed` or record the `evaluator` cause.
 Run-wide causes continue to apply to Tier 2 import selection (R5-EDGE-2).
 
 R4-EDGE-3 sets the JS/TS target to “the file that standard Node/TypeScript
@@ -3346,13 +3348,13 @@ column identifies the tracking record. See the
 | P23. A formatting callback cuts `__main__` out of a larger component, such as a format spec containing `x__main__` | (b) | Documented limit (R-698-1) | treesitter-chunker#699 |
 | P23. A name joined across a replacement field, such as `f'{P():__ma{""}in__}'` | (b) | Documented limit (R-698-2) | treesitter-chunker#699 |
 | A file exposes its import bindings through its own namespace, for example through `globals()` or `locals()` | (a) | Handled by namespace handout tracking for import edges and package-local proofs. | treesitter-chunker#724 |
-| A helper returns an imported module and code writes through the result | (a) | Settled for ordinary same-file edges by R5-EDGE-1. The escape still withholds import proofs. | treesitter-chunker#706, treesitter-chunker#725 |
+| A helper returns an imported module and code writes through the result | (a) | Settled for eligible same-file edges by R5-EDGE-1 and R5-X1-3/4. The escape still withholds import proofs. | treesitter-chunker#706, treesitter-chunker#725 |
 | A function's body is replaced through `__code__` | (b) | The definition can still be the right binding. Spelled writes of `__code__`, `__closure__`, `__defaults__` and `__kwdefaults__` already cause Tier 2 shutoff (PR 6, N-1). | treesitter-chunker#699 |
 | Cross-file submodule rebinding, including loading by a computed name in `__init__.py`, and cross-file builtin injection outside recognized triggers | (c) | Documented package selection limit. Package initializers and own-source `__path__` mentions retain the existing checks (R5-X1-3). Runtime builtin injection is outside R4-EDGE-1. | treesitter-chunker#734 |
 | Modules loaded under a loader-chosen name or acquired by configured plugins | (c) | Settled. Loader replacement (R4-EDGE-1) and externally configured plugin paths (R5-EDGE-3) are outside the contract. | treesitter-chunker#734 |
 | Startup hooks, `.pth` files, debuggers or tracing hooks installed outside the run, native access invisible to the scan, and extension or `.pyc`-only modules shadowing `.py` | (b) | Documented limit (R7) | treesitter-chunker#699 |
 | Pytest `pythonpath`, `rootdir`, `python_files` and import-mode settings | (c) | Settled for configuration. Source edits to the search path still withhold import proofs (R5-EDGE-3). | treesitter-chunker#734 |
-| Non-ASCII writer with no usable facts | (b) | Settled for the ordinary module's own declaration. The unparsed writer still inhibits Tier 2. | treesitter-chunker#730 |
+| Non-ASCII writer with no usable facts | (b) | Settled for a separate eligible module's own declaration. An unparsed caller keeps PR 6 local checks (R5-X1-4). The unparsed writer still inhibits Tier 2. | treesitter-chunker#730 |
 | A package star import rebinds a submodule that name mode already resolved | Baseline | Outside the remove-only pass (PR 6, P6-8) | treesitter-chunker#685 |
 
 #### TypeScript and JavaScript

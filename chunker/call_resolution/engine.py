@@ -351,7 +351,7 @@ def proof(
             return frozenset(), outcome, ()
         if python_run:
             assert context is not None and context.py_modules is not None
-            # A package global may also name an imported submodule.
+            # Packages and files with uncertain local proofs keep the taint checks.
             reason = py_modules.tier1_reason(
                 context.py_modules, file_context.path, outcome.get("proof") or ()
             )

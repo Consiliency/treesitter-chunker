@@ -12,7 +12,8 @@ tests write, because a committed tree would change the off-mode baseline
   limit) and member chains;
 - other files' writes to a module's globals (treesitter-chunker#697): an
   imported module object may appear only in a closed list of uses; every
-  other use taints it for import proofs and for package-local proofs;
+  other use taints it for import proofs and for same-file proofs in packages
+  and files with uncertain parsing or an evaluator;
 - run-wide causes (routes that can load or write any module), the
   unparsed-file classification, and owner decision O-2 (scope by caller).
 
@@ -765,6 +766,69 @@ def test_ordinary_module_uses_own_source_for_package_exclusion(
         assert on["to"] == structural["to"] and _target(on, root) == "svc.py"
     else:
         assert on == off
+
+
+@pytest.mark.parametrize(
+    ("encoding", "unparsed", "runtime"),
+    [("utf-7", True, "other 2"), ("utf-8", False, "svc 1")],
+)
+def test_source_encoding_controls_local_taint_recovery(
+    tmp_path: Path, encoding: str, unparsed: bool, runtime: str
+) -> None:
+    # UTF-7 decodes +AAo- into a newline. CPython then parses a top-level
+    # import that Tree-sitter saw inside a comment. In UTF-8 it stays a comment.
+    root = _write(
+        tmp_path,
+        {
+            "svc.py": f"# coding: {encoding}\n" + SVC + "# +AAo-from other import t\n",
+            "main.py": "import svc\nalias = svc\nprint(svc.t.__module__, svc.run())\n",
+            **OTHER,
+        },
+    )
+    assert _cpython(root) == runtime
+    facts = extract_symbol_facts_for_file(
+        root / "svc.py", root, "python", call_resolution=MODE
+    )
+    scope = facts["scope_facts"]
+    assert scope["supported"] and scope["module_bindings"]["unparsed"] is unparsed
+    off, structural, on, label = _run(root, "svc.py", "t")
+    assert structural["resolution"] == "resolved"
+    if unparsed:
+        assert on == off and label == "none(module-escape)"
+    else:
+        assert on["to"] == structural["to"] and _target(on, root) == "svc.py"
+
+
+@pytest.mark.parametrize("own_evaluator", [True, False])
+def test_evaluator_exception_belongs_to_the_caller(
+    tmp_path: Path, own_evaluator: bool
+) -> None:
+    evaluate = "def evaluate(source):\n    exec(source)\n"
+    driver = "import svc\nalias = svc\nprint(svc.run())\n"
+    root = _write(
+        tmp_path,
+        {
+            "svc.py": SVC + (evaluate if own_evaluator else ""),
+            "main.py": driver + ("" if own_evaluator else evaluate),
+            **OTHER,
+        },
+    )
+    assert _cpython(root) == "1"
+    _facts, _graph, context = _context(root)
+    modules = context.py_modules
+    assert py_modules.CAUSE_EVALUATOR in modules.shutoff
+    assert modules.files["svc.py"].keep_local_taints is own_evaluator
+    off, structural, on, _label = _run(root, "svc.py", "t")
+    if own_evaluator:
+        assert on == off
+    else:
+        assert on["to"] == structural["to"] and _target(on, root) == "svc.py"
+
+
+def test_file_wide_hazard_preserves_preexisting_untainted_proof(tmp_path: Path) -> None:
+    root = _write(tmp_path, {"svc.py": "# coding: latin-1\n" + SVC, **OTHER})
+    _off, structural, on, label = _run(root, "svc.py", "t")
+    assert label == "local" and on["to"] == structural["to"]
 
 
 def test_untainted_extended_package_keeps_main_resolution(tmp_path: Path) -> None:

@@ -76,7 +76,8 @@ process a dotted name is one module object, and the same file imported under
 another name (another root) is a separate object a write does not reach. A
 taint withholds import proofs for the written names. It also withholds a
 package file's own module-scope proofs because loading a submodule may
-bind a package global.
+bind a package global. Files with uncertain module parsing or a local
+evaluator cause keep the same taint checks.
 
 **Run-wide causes (E5-3 analog).** Routes that can obtain or write any
 module: ``evaluator`` (code run from a string, a payload or an annotation,
@@ -94,8 +95,8 @@ methods; treesitter-chunker#699 S2), ``dynamic-loader`` (a non-literal ``import_
 ``getmodule``, ``pythonapi``, the ``builtins`` module, ``__main__``; a
 ``__main__`` string is classified by the one rule Tier 1 uses, #698),
 ``unparsed-file`` and ``unresolvable-writer``. As for TS/JS (PR 5), a cause
-shuts off Tier 2 for the callers it applies to; Tier 1 proofs keep their
-``structural`` result except where a taint names their module global.
+shuts off Tier 2 for the callers it applies to; a taint can still withhold a
+Tier 1 proof in a package or a file with a file-wide proof hazard.
 A write of a function's ``__code__``, ``__closure__``, ``__defaults__`` or
 ``__kwdefaults__`` in any file makes a proven definition run other code: a
 ``module-object`` cause (#705 N-1). Since treesitter-chunker#699 B-1
@@ -2442,6 +2443,13 @@ def member_chain(node: Any, head: Any, source: bytes) -> list[str] | None:
 # The assembly half
 
 
+def file_wide_proof_hazard(bindings: Mapping[str, Any]) -> bool:
+    """Source uncertainty that prevents recovering a local proof anywhere in a file."""
+    return bool(
+        bindings.get("unparsed") or CAUSE_EVALUATOR in bindings.get("shutoff", ())
+    )
+
+
 @dataclass(frozen=True)
 class PyFile:
     """What Tier 2 reads from one Python file's scope facts."""
@@ -2463,7 +2471,7 @@ class PyFile:
     exported: Mapping[tuple[str, int, int], frozenset[str]] = field(
         default_factory=dict
     )
-    mentions_package_path: bool = True
+    keep_local_taints: bool = True
 
 
 def dotted_name(path: str) -> tuple[str, bool]:
@@ -2572,7 +2580,11 @@ class _Builder:
                 path=path,
                 dotted=dotted,
                 package=package,
-                mentions_package_path=bindings.get("mentions_package_path", True),
+                keep_local_taints=(
+                    package
+                    or bindings.get("mentions_package_path", True)
+                    or file_wide_proof_hazard(bindings)
+                ),
                 supported=supported and bool(bindings) and not bindings.get("unparsed"),
                 exports=exports,
                 missing=str(bindings.get("missing") or "export-not-found"),
@@ -3302,10 +3314,9 @@ def resolve_import(
 def tier1_reason(
     run: PyModuleRun, caller: str, proof: Sequence[Sequence[Any]]
 ) -> str | None:
-    """Check package globals that loading a submodule can rebind. Ordinary
-    modules keep their same-file binding proofs across external writes."""
+    """Keep the existing local checks in packages and files with a file-wide proof hazard."""
     file = run.files.get(caller)
-    if file is None or not (file.package or file.mentions_package_path):
+    if file is None or not file.keep_local_taints:
         return None
     for declaration in proof:
         key = (str(declaration[0]), int(declaration[1]), int(declaration[2]))
