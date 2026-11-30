@@ -20,6 +20,7 @@ from chunker.symbol_graph import (
     _collected_through_symlink,
     assemble_symbol_graph,
     collect_source_files,
+    extensionless_siblings,
     extract_symbol_facts_for_file,
     extract_symbol_graph,
     module_layout,
@@ -913,6 +914,7 @@ def _assemble_boundary_ir(
     file_records: list[dict[str, Any]],
     node_records: list[dict[str, Any]],
     symbol_facts: list[dict[str, Any]],
+    files: list[Path],
     diagnostics: list[dict[str, Any]],
     parse_failures: int,
     metadata_failures: int,
@@ -937,6 +939,9 @@ def _assemble_boundary_ir(
         language_filter=language,
         directory_symlinks=links,
         variant_paths=variants,
+        extensionless_paths=(
+            extensionless_siblings(root, files) if variants is None else None
+        ),
     )
     _add_duration(timing_spans, "graph_assembly_ms", started_at)
     diagnostics.extend(
@@ -1619,6 +1624,7 @@ def _extract_boundary_ir_incremental(
         file_records=[record.file_record for record in records],
         node_records=[node for record in records for node in record.node_records],
         symbol_facts=[record.symbol_facts for record in records],
+        files=files,
         diagnostics=[
             diagnostic for record in records for diagnostic in record.diagnostics
         ],

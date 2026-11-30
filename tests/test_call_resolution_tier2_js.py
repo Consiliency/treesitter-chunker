@@ -23,11 +23,13 @@ nothing (6.3). Each near-miss keeps its off-mode edge exactly.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from chunker.boundary import extract_boundary_ir
 from chunker.call_resolution import engine, modules
 from chunker.call_resolution.facts import (
     KNOWN_NONE_REASONS,
@@ -39,6 +41,7 @@ from chunker.symbol_graph import (
     SKIP_PARTS,
     assemble_symbol_graph,
     collect_source_files,
+    extensionless_siblings,
     extract_symbol_facts_for_file,
     extract_symbol_graph,
     has_directory_symlink,
@@ -76,13 +79,15 @@ def _run(
     root: Path, file: str, reference: str, language: str | None = None
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], str | None]:
     """``(off edge, structural edge, imports edge, imports outcome label)``."""
+    files = collect_source_files(root, language)
     facts = [
         extract_symbol_facts_for_file(path, root, language, call_resolution=MODE)
-        for path in collect_source_files(root, language)
+        for path in files
     ]
     for item in facts:
         assert valid_scope_facts(item["scope_facts"], item["language"])
     links, variants = module_layout(root)
+    siblings = extensionless_siblings(str(root), files) if variants is None else None
     graph = assemble_symbol_graph(
         facts,
         total_files=len(facts),
@@ -90,6 +95,7 @@ def _run(
         language_filter=language,
         directory_symlinks=links,
         variant_paths=variants,
+        extensionless_paths=siblings,
     )
     context = engine.build_run_context(
         facts,
@@ -98,6 +104,7 @@ def _run(
         language_filter=language,
         directory_symlinks=links,
         variant_paths=variants,
+        extensionless_paths=siblings,
     )
     off = extract_symbol_graph(root, language)
     structural = extract_symbol_graph(root, language, call_resolution="structural")
@@ -2060,6 +2067,200 @@ def _symlink_or_skip(link: Path, target: str) -> None:
         pytest.skip("symbolic links are not available")
     if not link.exists():
         pytest.skip("the symbolic link does not resolve on this host")
+
+
+@pytest.mark.parametrize("importer", ["use.js", "use.ts", "use.tsx"])
+def test_extensionless_exact_file_withholds_import(
+    tmp_path: Path, importer: str
+) -> None:
+    root = _write(tmp_path, {**OTHERS, importer: USE, "svc.js": SVC, "svc": SVC})
+    assert root / "svc" not in collect_source_files(root)
+    off, _, on, label = _run(root, importer, "t")
+    assert on == off
+    assert on["resolution"] == "ambiguous"
+    assert label == "none(ambiguous-extension)"
+
+
+@pytest.mark.parametrize("alias_scan_blocked", [False, True])
+def test_extensionless_directory_and_explicit_controls(
+    tmp_path: Path, alias_scan_blocked: bool
+) -> None:
+    root = _write(
+        tmp_path,
+        {
+            **OTHERS,
+            "svc.js": SVC,
+            "use.js": USE,
+            "other/svc": SVC,
+            "explicit.js": USE.replace("./svc", "./svc.js"),
+            "ns.js": "import * as ns from './svc'; export function run(){ return ns.t(); }",
+        },
+    )
+    if alias_scan_blocked:
+        (root / "config").write_text("moduleSuffixes", encoding="utf-8")
+    assert (module_layout(root)[1] is None) == alias_scan_blocked
+    (root / "svc").mkdir()
+    _, _, on, _ = _run(root, "use.js", "t")
+    assert _resolved_file(on, root) == "svc.js"
+    (root / "svc").rmdir()
+    (root / "svc").write_text(SVC, encoding="utf-8")
+    for file, reference in [("use.js", "t"), ("ns.js", "ns.t")]:
+        off, _, on, label = _run(root, file, reference)
+        assert on == off
+        assert label == "none(ambiguous-extension)"
+    _, _, explicit, _ = _run(root, "explicit.js", "t")
+    assert _resolved_file(explicit, root) == "svc.js"
+
+
+def test_extensionless_case_insensitive_fallback(tmp_path: Path) -> None:
+    root = _write(
+        tmp_path,
+        {**OTHERS, "svc.js": SVC, "use.js": USE, "SVC": SVC, "config": "rootDirs"},
+    )
+    if not (root / "svc").exists():
+        pytest.skip("requires a case-insensitive filesystem")
+    _, _, on, label = _run(root, "use.js", "t")
+    assert on["resolution"] == "ambiguous"
+    assert label == "none(ambiguous-extension)"
+
+
+def test_extensionless_file_symlink_through_reexport(tmp_path: Path) -> None:
+    root = _write(
+        tmp_path,
+        {
+            **OTHERS,
+            "use.js": USE.replace("./svc", "./barrel.js"),
+            "barrel.js": "export {t} from './svc';",
+            "svc.js": SVC,
+            "payload": SVC,
+        },
+    )
+    _symlink_or_skip(root / "svc", "payload")
+    off, _, on, label = _run(root, "use.js", "t")
+    assert on == off
+    assert label == "none(ambiguous-extension)"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="fixture requires POSIX filenames")
+@pytest.mark.parametrize("blocked_scan", [False, True])
+@pytest.mark.parametrize("route", ["tab", "backslash"])
+def test_extensionless_lossy_paths(
+    tmp_path: Path, route: str, blocked_scan: bool
+) -> None:
+    directory = tmp_path / r"sub\dir" if route == "backslash" else tmp_path
+    stem = "s\tvc" if route == "tab" else "svc"
+    specifier = r"./s\tvc" if route == "tab" else "./svc"
+    _write(
+        directory,
+        {
+            **OTHERS,
+            "use.js": USE.replace("./svc", specifier),
+            stem + ".js": SVC,
+            "svc": SVC,
+        },
+    )
+    if blocked_scan:
+        _write(tmp_path, {"config": "rootDirs"})
+    importer = "sub/dir/use.js" if route == "backslash" else "use.js"
+    off, _, on, label = _run(tmp_path, importer, "t")
+    assert on == off
+    assert on["resolution"] == "ambiguous"
+    assert label == "none(unknown-variant)"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="fixture requires POSIX filenames")
+def test_extensionless_colliding_display_directories(tmp_path: Path) -> None:
+    # Both native directories display as sub/dir. Only the one containing
+    # the importer has Node's exact target; the other supplies the JS candidate.
+    root = _write(
+        tmp_path,
+        {
+            **OTHERS,
+            "config": "rootDirs",
+            "sub/dir/use.js": USE,
+            "sub/dir/svc": SVC,
+            r"sub\dir/svc.js": SVC,
+        },
+    )
+    off, _, on, _ = _run(root, "sub/dir/use.js", "t")
+    assert on == off
+    assert on["resolution"] == "ambiguous"
+
+
+def test_extensionless_unreadable_candidate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _write(
+        tmp_path, {**OTHERS, "use.js": USE, "svc.js": SVC, "config": "rootDirs"}
+    )
+    original = Path.stat
+
+    def stat(path: Path, *, follow_symlinks: bool = True):
+        if path == root / "svc":
+            raise PermissionError(path)
+        return original(path, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    off, _, on, label = _run(root, "use.js", "t")
+    assert on == off
+    assert label == "none(ambiguous-extension)"
+
+
+def test_extensionless_stored_mjs_import(tmp_path: Path) -> None:
+    root = _write(tmp_path / "src", {"use.mjs": USE, "svc.js": SVC, "other.js": SVC})
+    files = collect_source_files(root)
+    assert root / "use.mjs" not in files
+    facts = [
+        extract_symbol_facts_for_file(path, root, "javascript", call_resolution=MODE)
+        for path in [*files, root / "use.mjs"]
+    ]
+    root.rename(tmp_path / "detached")
+
+    def decision(**layout: Any) -> tuple[dict[str, Any], str | None]:
+        graph = assemble_symbol_graph(facts, call_resolution=MODE, **layout)
+        edge = next(
+            e
+            for e in graph["relationships"]
+            if e["type"] == "calls" and e["file"] == "use.mjs"
+        )
+        context = engine.build_run_context(
+            facts, graph["symbol_lookup"], MODE, **layout
+        )
+        return edge, _label(engine.decide(context, edge).outcome)
+
+    missing, label = decision()
+    assert missing["resolution"] == "ambiguous"
+    assert label == "none(unknown-variant)"
+    clean, _ = decision(extensionless_paths=())
+    assert clean["provenance"]["call_rules"] == ["t2.import"]
+    collision, label = decision(
+        variant_paths=["SVC", "svc.js", "other.js", "use.mjs"], extensionless_paths=()
+    )
+    assert collision == missing
+    assert label == "none(ambiguous-extension)"
+
+
+def test_extensionless_sibling_refreshes_cached_boundary(tmp_path: Path) -> None:
+    root = _write(
+        tmp_path / "src", {**OTHERS, "use.js": USE, "svc.js": SVC, "config": "rootDirs"}
+    )
+
+    def edge(incremental: bool) -> dict[str, Any]:
+        graph = extract_boundary_ir(
+            root,
+            call_resolution=MODE,
+            incremental=incremental,
+            cache_dir=tmp_path / "cache",
+        )
+        return next(
+            e for e in graph["edges"] if e["type"] == "calls" and e["reference"] == "t"
+        )
+
+    assert edge(True)["provenance"]["call_rules"] == ["t2.import"]
+    (root / "svc").write_text(SVC, encoding="utf-8")
+    warm = edge(True)
+    assert warm["resolution"] == "ambiguous"
+    assert warm == edge(False)
 
 
 @pytest.mark.parametrize("which", ["importer", "target", "writer"])

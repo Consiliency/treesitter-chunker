@@ -229,7 +229,7 @@ callable executes.
 | Python loading and rebinding | Importing `pkg.X` from another file can replace a binding on `pkg`. A sibling module can inject a builtin, a loader can choose a different module name, and a configured plugin can supply a module at runtime. Pytest path and import settings can also change what a test loads. |
 | JS/TS aliases into the run | A bare specifier can refer back into the project through a package self-reference, a workspace symlink or tsconfig `paths`. |
 | External resolution settings | A `package.json` `browser` or `exports` map, a bundler alias or extension list, or tsconfig `rootDirs` or `moduleSuffixes` can redirect a source import. A test runner can also supply a mock through its own module mappings. |
-| Files missing from the run | A writer in an uncollected `.mjs`, `.cjs`, `.mts` or `.cts` file, or a file omitted by a language filter, can change a module the tool analyzed. For an extensionless import, Node can also select an uncollected extensionless file ahead of its collected JS sibling. |
+| Files missing from the run | A writer in an uncollected `.mjs`, `.cjs`, `.mts` or `.cts` file, or a file omitted by a language filter, can change a module the tool analyzed. For an extensionless JS/TS import, a cross-file proof requires a filename snapshot that rules out a competing extensionless file at the requested path. |
 
 For the edge format, binding rules and exact list of recognized triggers,
 see the [Boundary IR specification](interface-boundary-spec.md#call-resolution-extension-experimental).
