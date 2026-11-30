@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import posixpath
 import re
 import stat
 from bisect import bisect_left
@@ -17,6 +18,7 @@ from typing import Any
 from .auto import ZeroConfigAPI
 from ._internal.registry import baml_companion_available
 from .call_resolution import engine as call_resolution_engine
+from .call_resolution.modules import JS_EXTENSION_LANGUAGES
 from .call_resolution.facts import (
     compute_scope_facts,
     unsupported_scope_facts,
@@ -133,6 +135,41 @@ def module_layout(path: str | Path) -> tuple[bool, tuple[str, ...] | None]:
         # A partial inventory invalidates only the JS alias proof.
         return linked, None
     return linked, tuple(variants)
+
+
+def extensionless_siblings(
+    root: Path, facts: Sequence[dict[str, Any]]
+) -> tuple[str, ...]:
+    """Snapshot possible exact-file shadows when the alias inventory is unavailable.
+
+    Only the stem of a collected implementation or the containing directory
+    of an index implementation can be selected by an extensionless request.
+    Probe native paths once per base, without reading file contents.
+    """
+    bases: set[str] = set()
+    for fact in facts:
+        stem, extension = posixpath.splitext(fact["path"])
+        if extension.lower() not in JS_EXTENSION_LANGUAGES:
+            continue
+        if not posixpath.splitext(stem)[1]:
+            bases.add(stem)
+        directory, _, name = stem.rpartition("/")
+        if name == "index" and directory and not posixpath.splitext(directory)[1]:
+            bases.add(directory)
+    if bases and root.is_file():
+        root = root.parent
+    blocked = []
+    for base in sorted(bases):
+        try:
+            if stat.S_ISDIR((root / base).stat().st_mode):
+                continue
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            # An unreadable candidate cannot prove the exact path is absent.
+            pass
+        blocked.append(base)
+    return tuple(blocked)
 
 
 def has_directory_symlink(path: str | Path) -> bool:
@@ -745,6 +782,7 @@ def assemble_symbol_graph(
     language_filter: str | None = None,
     directory_symlinks: bool | None = None,
     variant_paths: Sequence[str] | None = None,
+    extensionless_paths: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Assemble public symbol graph output from per-file facts.
 
@@ -758,7 +796,10 @@ def assemble_symbol_graph(
     ``language_filter`` is the run's ``language`` argument; the run's file
     set comes from the facts. Supply the complete filename snapshot from module_layout in
     ``variant_paths``, or None if the inventory is incomplete. Assembly does
-    no filesystem access.
+    no filesystem access. When variant_paths is None, extensionless_paths
+    supplies a complete snapshot of potential exact-file shadows for these
+    facts (root-relative POSIX paths, e.g. from extensionless_siblings).
+    An empty sequence proves absence; None withholds extensionless proofs.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"
@@ -914,6 +955,7 @@ def assemble_symbol_graph(
                 language_filter=language_filter,
                 directory_symlinks=directory_symlinks,
                 variant_paths=variant_paths,
+                extensionless_paths=extensionless_paths,
             ),
         )
 
@@ -1026,6 +1068,9 @@ def extract_symbol_graph(
         language_filter=language,
         directory_symlinks=links,
         variant_paths=variants,
+        extensionless_paths=(
+            extensionless_siblings(root, facts) if variants is None else None
+        ),
     )
 
 

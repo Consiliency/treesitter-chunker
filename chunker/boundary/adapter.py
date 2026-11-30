@@ -20,6 +20,7 @@ from chunker.symbol_graph import (
     _collected_through_symlink,
     assemble_symbol_graph,
     collect_source_files,
+    extensionless_siblings,
     extract_symbol_facts_for_file,
     extract_symbol_graph,
     module_layout,
@@ -937,6 +938,9 @@ def _assemble_boundary_ir(
         language_filter=language,
         directory_symlinks=links,
         variant_paths=variants,
+        extensionless_paths=(
+            extensionless_siblings(root, symbol_facts) if variants is None else None
+        ),
     )
     _add_duration(timing_spans, "graph_assembly_ms", started_at)
     diagnostics.extend(

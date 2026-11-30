@@ -181,6 +181,7 @@ def build_run_context(
     language_filter: str | None = None,
     directory_symlinks: bool | None = None,
     variant_paths: Sequence[str] | None = None,
+    extensionless_paths: Sequence[str] | None = None,
 ) -> RunContext:
     """Index every file's scope facts by its display path."""
     facts = list(facts)
@@ -216,7 +217,12 @@ def build_run_context(
         for name in file_context.script_globals:
             declarers[name].add(path)
     modules = (
-        build_module_run(facts, language_filter, directory_symlinks)
+        build_module_run(
+            facts,
+            language_filter,
+            directory_symlinks,
+            variant_paths if variant_paths is not None else extensionless_paths,
+        )
         if mode == MODE_IMPORTS
         else None
     )
