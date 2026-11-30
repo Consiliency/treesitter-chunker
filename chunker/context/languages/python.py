@@ -313,9 +313,7 @@ class _GlobalWriteIndex:
 
     def __init__(self, module: Node):
         self.module = module
-        self.definitions: dict[str, Node | None] = dict.fromkeys(
-            _IMPLICIT_MODULE_NAMES
-        )
+        self.definitions: dict[str, Node | None] = dict.fromkeys(_IMPLICIT_MODULE_NAMES)
         self.shadows: dict[Node, set[str]] = {}
         self.type_parameters: dict[Node, set[str]] = {}
         if (
