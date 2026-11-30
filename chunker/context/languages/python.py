@@ -21,6 +21,22 @@ _COMPREHENSION_SCOPES = frozenset(
 )
 _FUNCTION_SCOPES = frozenset({"function_definition", "lambda"})
 _LOOKUP_SCOPES = _FUNCTION_SCOPES | _COMPREHENSION_SCOPES | {"class_definition"}
+# Names that exist before any explicit binding, so a global write in a function
+# does not create them and a class body does not read them from the module.
+_IMPLICIT_MODULE_NAMES = (
+    "__builtins__",
+    "__cached__",
+    "__doc__",
+    "__file__",
+    "__loader__",
+    "__name__",
+    "__package__",
+    "__path__",
+    "__spec__",
+)
+_IMPLICIT_CLASS_NAMES = frozenset(
+    {"__doc__", "__firstlineno__", "__module__", "__qualname__", "__type_params__"}
+)
 _DEFAULT_PARAMETERS = frozenset({"default_parameter", "typed_default_parameter"})
 _PARAMETER_LISTS = frozenset({"parameters", "lambda_parameters"})
 _SPLAT_PATTERNS = frozenset({"list_splat_pattern", "dictionary_splat_pattern"})
@@ -297,7 +313,9 @@ class _GlobalWriteIndex:
 
     def __init__(self, module: Node):
         self.module = module
-        self.definitions: dict[str, Node | None] = {}
+        self.definitions: dict[str, Node | None] = dict.fromkeys(
+            _IMPLICIT_MODULE_NAMES
+        )
         self.shadows: dict[Node, set[str]] = {}
         self.type_parameters: dict[Node, set[str]] = {}
         if (
@@ -314,7 +332,9 @@ class _GlobalWriteIndex:
                 self.type_parameters[owner] = params
             declared: set[str] = set()
             writes = []
-            shadows: set[str] = set()
+            shadows: set[str] = set(
+                _IMPLICIT_CLASS_NAMES if owner.type == "class_definition" else ()
+            )
             for node in _scope_candidates(owner):
                 if node.type in _LOOKUP_SCOPES:
                     owners.append(node)
@@ -356,8 +376,6 @@ class _GlobalWriteIndex:
     def lookup(
         self, name: str, scope: Node, searched: list[Node], global_owner: Node | None
     ) -> Node | None:
-        if not self.definitions:
-            return None
         key = _private_name(name, scope)
         site = self.definitions.get(key)
         if site is None or any(

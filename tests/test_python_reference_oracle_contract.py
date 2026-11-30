@@ -166,3 +166,42 @@ def test_544_and_555_binding_targets_and_reads() -> None:
             assert ((name, node) in extracted) == expected, entry
     assert not resolver.find_symbol_references("field", case.root)
     assert all(name != "field" for name, _ in extracted)
+
+
+def test_779_implicit_names_are_not_created_by_global_writes() -> None:
+    """CPython binds these names itself, so no function's write creates them."""
+    source = (
+        b"def initialize():\n"
+        b"    global __name__, __module__, __qualname__, created\n"
+        b"    __name__ = __module__ = 1\n"
+        b"    __qualname__ = 2\n"
+        b"    created = 3\n"
+        b"class Plain:\n"
+        b"    value = __module__, __qualname__\n"
+        b"    def method(self):\n"
+        b"        return __qualname__\n"
+        b"class Declared:\n"
+        b"    global __qualname__\n"
+        b"    value = __qualname__\n"
+    )
+    root = get_parser("python").parse(source).root_node
+    assert not root.has_error
+    initialize, plain, declared = root.named_children
+    method = plain.child_by_field_name("body").named_children[-1]
+    statements = initialize.child_by_field_name("body").named_children
+    resolver = ContextFactory.create_symbol_resolver("python")
+
+    def find(name, scope):
+        found = resolver.find_symbol_definition(name, scope, root)
+        return None if found is None else found.start_point[0]
+
+    assert statements[2].start_point[0] == 3
+    for scope in (root, plain, method):
+        assert find("__name__", scope) is None
+    # The class body has its own binding; its methods and an explicit global
+    # declaration reach the module instead.
+    assert find("__qualname__", plain) is None
+    assert find("__module__", plain) is None
+    assert find("__qualname__", method) == 3
+    assert find("__qualname__", declared) == 3
+    assert find("created", plain) == 4
