@@ -2168,6 +2168,25 @@ def test_extensionless_lossy_paths(
     assert label == "none(unknown-variant)"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="fixture requires POSIX filenames")
+def test_extensionless_colliding_display_directories(tmp_path: Path) -> None:
+    # Both native directories display as sub/dir. Only the one containing
+    # the importer has Node's exact target; the other supplies the JS candidate.
+    root = _write(
+        tmp_path,
+        {
+            **OTHERS,
+            "config": "rootDirs",
+            "sub/dir/use.js": USE,
+            "sub/dir/svc": SVC,
+            r"sub\dir/svc.js": SVC,
+        },
+    )
+    off, _, on, _ = _run(root, "sub/dir/use.js", "t")
+    assert on == off
+    assert on["resolution"] == "ambiguous"
+
+
 def test_extensionless_unreadable_candidate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -149,7 +149,7 @@ def extensionless_siblings(
     """
     root = Path(root)
     bases: set[str] = set()
-    if root.is_file():
+    if len(files) == 1 and files[0] == root:
         root = root.parent
     for file_path in files:
         path = file_path.relative_to(root).as_posix()
