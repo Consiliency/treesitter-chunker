@@ -974,10 +974,9 @@ def extract_symbol_graph(
     edge unchanged. A Python call bound by an import (``from m import t``,
     ``m.t()``, ``pkg.mod.t()``) resolves when the module resolves from the
     root to one file whose binding proves one definition; two or more imports
-    of the name narrow to their group. Other files' potential writes to a
-    module's globals make the written names unprovable, the module's own
-    ``"structural"`` proofs included, so Python ``"imports"`` can resolve
-    fewer calls than ``"structural"``.
+    of the name narrow to their group. Cross-file writes and escapes can
+    withhold import proofs and package-local proofs. Ordinary Python modules
+    keep their same-file declaration proofs.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"

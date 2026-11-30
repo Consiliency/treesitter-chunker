@@ -74,9 +74,9 @@ in the writer's own directory (a script or pytest's ``rootdir`` insertion
 puts it first on ``sys.path``). No other module can be meant: within one
 process a dotted name is one module object, and the same file imported under
 another name (another root) is a separate object a write does not reach. A
-taint makes every proof of that name in that module fail closed, the
-module's own Tier 1 module-scope proofs included (``imports`` mode only:
-``structural`` stays as it was).
+taint withholds import proofs for the written names. It also withholds a
+package file's own module-scope proofs because loading a submodule may
+bind a package global.
 
 **Run-wide causes (E5-3 analog).** Routes that can obtain or write any
 module: ``evaluator`` (code run from a string, a payload or an annotation,
@@ -472,6 +472,7 @@ class _Facts:
     stars: set[str] = field(default_factory=set)
     strings: set[str] = field(default_factory=set)
     shutoff: set[str] = field(default_factory=set)
+    mentions_package_path: bool = False
 
 
 def module_facts(
@@ -490,7 +491,7 @@ def module_facts(
     from . import py_scope as ps
 
     source = analysis.source
-    facts = _Facts()
+    facts = _Facts(mentions_package_path=bool(re.search(rb"\b__path__\b", source)))
     exports = {
         name: analysis._module_lookup(name)
         for name in sorted(analysis.module.bindings)
@@ -573,6 +574,7 @@ def module_facts(
             name: module_imports[name] for name in sorted(module_imports)
         },
         "own_submodules": own_submodules,
+        "mentions_package_path": facts.mentions_package_path,
     }
     return exports, module_bindings
 
@@ -1169,6 +1171,8 @@ def _scan_causes(
             words = set(ps._TOKEN_WORDS.split(value))
             if parts & (_MODULE_OBJECT_NAMES - {"__main__", "__mp_main__"}):
                 facts.shutoff.add(CAUSE_MODULE_OBJECT)
+            if "__path__" in words:
+                facts.mentions_package_path = True
             if words & _FRAME_READERS:
                 facts.shutoff.add(CAUSE_MODULE_OBJECT)
             if _CELL_CONTENTS in words:
@@ -2459,6 +2463,7 @@ class PyFile:
     exported: Mapping[tuple[str, int, int], frozenset[str]] = field(
         default_factory=dict
     )
+    mentions_package_path: bool = True
 
 
 def dotted_name(path: str) -> tuple[str, bool]:
@@ -2567,6 +2572,7 @@ class _Builder:
                 path=path,
                 dotted=dotted,
                 package=package,
+                mentions_package_path=bindings.get("mentions_package_path", True),
                 supported=supported and bool(bindings) and not bindings.get("unparsed"),
                 exports=exports,
                 missing=str(bindings.get("missing") or "export-not-found"),
@@ -3296,12 +3302,10 @@ def resolve_import(
 def tier1_reason(
     run: PyModuleRun, caller: str, proof: Sequence[Sequence[Any]]
 ) -> str | None:
-    """Why a Tier 1 proof in ``caller`` fails closed in ``imports`` mode:
-    another file's write of the module global the proof names (#697). Run-wide
-    causes shut off Tier 2 only, as for TS/JS (PR 5); a write they may make
-    is the same plan risk R10/R12 as in ``structural`` mode."""
+    """Check package globals that loading a submodule can rebind. Ordinary
+    modules keep their same-file binding proofs across external writes."""
     file = run.files.get(caller)
-    if file is None:
+    if file is None or not (file.package or file.mentions_package_path):
         return None
     for declaration in proof:
         key = (str(declaration[0]), int(declaration[1]), int(declaration[2]))

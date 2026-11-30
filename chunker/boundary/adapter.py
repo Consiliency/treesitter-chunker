@@ -1132,10 +1132,8 @@ def extract_boundary_ir(
     (``t2.import``, ``t2.namespace``); more than one file variant of the
     specifier leaves the edge unchanged. Python calls bound by an import or a
     module member chain resolve to the one definition the target module
-    proves; other files' potential writes to a module's globals make the
-    written names unprovable (also for that module's own ``"structural"``
-    proofs), so Python ``"imports"`` can resolve fewer calls than
-    ``"structural"``.
+    proves. Cross-file writes and escapes can withhold imported bindings and
+    package-local proofs. Ordinary Python modules keep their same-file proofs.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"

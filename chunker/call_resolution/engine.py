@@ -351,8 +351,7 @@ def proof(
             return frozenset(), outcome, ()
         if python_run:
             assert context is not None and context.py_modules is not None
-            # ``imports`` mode: another file may write the module global the
-            # proof names (#697), or a run-wide cause applies (PR 6).
+            # A package global may also name an imported submodule.
             reason = py_modules.tier1_reason(
                 context.py_modules, file_context.path, outcome.get("proof") or ()
             )
