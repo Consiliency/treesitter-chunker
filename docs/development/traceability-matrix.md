@@ -145,6 +145,7 @@ The published percentage describes that historical tree. A current representativ
 ### Plan, roadmap and spec inventory
 
 All 114 base paths in `git ls-tree -r --name-only d0afb3db -- plans specs` appear once below. A completed row refers to the bounded plan's product or records outcome. Successor implementation and partial roadmap evidence are identified separately.
+
 | Record | Disposition | Evidence and scope |
 | --- | --- | --- |
 | `plans/P20-pypi-install.md` | completed | [treesitter-chunker#51](https://github.com/Consiliency/treesitter-chunker/issues/51), [treesitter-chunker#52](https://github.com/Consiliency/treesitter-chunker/pull/52) · Fresh-install integration; current providers and prefetch behavior follow the release spec. |
