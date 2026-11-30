@@ -1386,3 +1386,50 @@ def test_fresh_canonical_compatibility_reports_missing_baml_samples(
         assert result.level == CompatibilityLevel.UNKNOWN
         assert result.score == pytest.approx(0.3)
         assert result.test_results is None
+
+
+@pytest.mark.usefixtures("native_policy_environment")
+def test_suffixed_source_directory_and_shadowed_compiled_candidate(
+    tmp_path, reviewed_baml, monkeypatch
+):
+    from chunker.grammar_management import _local_grammar
+
+    monkeypatch.setattr(_local_grammar, "native_library_suffix", lambda: ".dll")
+    cache = tmp_path / "cache"
+    tool = ComprehensiveGrammarCLI(cache)
+    src = BAML_FIXTURE.parents[2] / "src"
+    checkout = tool.user_grammars_dir / "libbaml.dll"
+    (checkout / "src").mkdir(parents=True)
+    shutil.copyfile(src / "grammar.js", checkout / "grammar.js")
+    shutil.copyfile(src / "parser.c", checkout / "src/parser.c")
+    library = tool.package_grammars_dir / "libbaml.so"
+    shutil.copyfile(reviewed_baml, library)
+    pins = {"baml": {"sha256": hashlib.sha256(reviewed_baml.read_bytes()).hexdigest()}}
+    pin_file = tmp_path / "pins.json"
+    pin_file.write_text(
+        json.dumps({"schema": "chunker.trusted_artifacts.v1", "artifacts": pins}),
+        encoding="utf-8",
+    )
+
+    assert tool.grammar_manager._registry.get_grammar_path("baml")[0] == library
+    runner = CliRunner()
+    cmd = ["--cache-dir", str(cache), "--trusted-artifacts", str(pin_file), "validate"]
+    for language in (["libbaml.dll"], ["baml"], []):
+        result = runner.invoke(grammar_cli, [*cmd, *language])
+        assert result.exit_code == 0, result.output
+        if language != ["baml"]:
+            assert "libbaml.dll: healthy" in result.output
+        if language != ["libbaml.dll"]:
+            assert "✅ baml: healthy" in result.output
+
+
+def test_native_admission_can_import_before_grammar_management():
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from chunker._internal.native_admission import admit_native_candidate; "
+            "from chunker.grammar_management import GrammarManager, grammar_cli",
+        ],
+        check=True,
+    )

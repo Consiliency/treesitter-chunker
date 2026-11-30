@@ -7,9 +7,6 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from chunker._internal.native_admission import admit_native_candidate
-from chunker._internal.package_supplier import MISMATCH, package_supplied_digest
-
 
 def native_library_suffix(platform: str | None = None) -> str:
     return {"darwin": ".dylib", "win32": ".dll"}.get(
@@ -36,7 +33,8 @@ def library_names(language: str) -> Iterator[str]:
 def discover_libraries(directory: Path) -> Iterator[tuple[str, Path]]:
     for prefix, suffix in _library_patterns():
         for path in directory.glob(f"{prefix}*{suffix}"):
-            yield path.stem[len(prefix) :], path
+            if path.is_file():
+                yield path.stem[len(prefix) :], path
 
 
 #: Legacy health status for each ``probe_native_grammar`` reason (contract,
@@ -59,6 +57,9 @@ def admitted_health(
     path: Path, language: str, trusted_artifacts: Mapping[str, Mapping[str, Any]] | None
 ) -> dict[str, Any]:
     """Report admission for this exact candidate, including shadowed files."""
+    from chunker._internal.native_admission import admit_native_candidate
+    from chunker._internal.package_supplier import MISMATCH, package_supplied_digest
+
     path = path.absolute()
     result, _ = admit_native_candidate(path, language, trusted_artifacts)
     status = legacy_health_status(result.reason)

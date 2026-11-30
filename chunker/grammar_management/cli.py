@@ -127,6 +127,11 @@ class GrammarStatus:
     UNKNOWN = "unknown"
 
 
+def _is_source_directory(path: Path, language: str) -> bool:
+    """Source checkouts use the language name itself, including any suffix."""
+    return path.name == language and path.is_dir()
+
+
 class ProgressIndicator:
     """Progress indicator for long-running operations."""
 
@@ -352,7 +357,7 @@ class ComprehensiveGrammarCLI:
             # Check for compiled grammar
             for filename in library_names(language):
                 candidate = search_path / filename
-                if candidate.exists():
+                if candidate.is_file():
                     return (candidate, description, priority)
 
             # Check for source directory
@@ -870,7 +875,7 @@ class ComprehensiveGrammarCLI:
         if self.compatibility_manager:
             try:
                 path = Path(metadata.get("path", ""))
-                if path.exists() and path.suffix.lower() in library_suffixes():
+                if path.is_file() and path.suffix.lower() in library_suffixes():
                     is_compatible = (
                         self.compatibility_manager.check_grammar_compatibility(
                             str(path),
@@ -924,7 +929,7 @@ class ComprehensiveGrammarCLI:
             metadata.update({"size": stat_info.st_size, "modified": stat_info.st_mtime})
 
             # Basic validation
-            if grammar_path.suffix.lower() in library_suffixes():
+            if not _is_source_directory(grammar_path, language):
                 status = admitted_health(
                     grammar_path, language, self.trusted_artifacts
                 )["status"]
@@ -1741,7 +1746,7 @@ class ComprehensiveGrammarCLI:
 
             try:
                 # Try to parse the file using tree-sitter
-                if grammar_path.suffix.lower() in library_suffixes():
+                if not _is_source_directory(grammar_path, language):
                     # Use compiled grammar
                     result = self._test_compiled_grammar(
                         language,
@@ -2132,7 +2137,7 @@ class ComprehensiveGrammarCLI:
                 )
                 return result
 
-            if path.suffix.lower() in library_suffixes():
+            if not _is_source_directory(path, language):
                 # Validate compiled grammar
                 result = self._validate_compiled_grammar(language, path, fix)
             else:
