@@ -35,7 +35,7 @@ _IMPLICIT_MODULE_NAMES = (
     "__spec__",
 )
 _IMPLICIT_CLASS_NAMES = frozenset(
-    {"__doc__", "__firstlineno__", "__module__", "__qualname__", "__type_params__"}
+    {"__doc__", "__firstlineno__", "__module__", "__qualname__"}
 )
 _DEFAULT_PARAMETERS = frozenset({"default_parameter", "typed_default_parameter"})
 _PARAMETER_LISTS = frozenset({"parameters", "lambda_parameters"})
@@ -333,6 +333,11 @@ class _GlobalWriteIndex:
             shadows: set[str] = set(
                 _IMPLICIT_CLASS_NAMES if owner.type == "class_definition" else ()
             )
+            if (
+                owner.type == "class_definition"
+                and owner.child_by_field_name("type_parameters") is not None
+            ):
+                shadows.add("__type_params__")
             for node in _scope_candidates(owner):
                 if node.type in _LOOKUP_SCOPES:
                     owners.append(node)
@@ -386,10 +391,20 @@ class _GlobalWriteIndex:
         class_cell = key in {"__class__", "__classdict__"}
         if self.type_parameters or class_cell:
             nested_scope = False
+            # Defaults run outside the function that declares them.
+            from_default = False
             child = None
             current: Node | None = scope
             while current is not None and current != global_owner:
-                if key in self.type_parameters.get(current, ()):
+                if current.type in _DEFAULT_PARAMETERS:
+                    from_default = child == current.child_by_field_name("value")
+                elif current.type in _FUNCTION_SCOPES:
+                    if not from_default and key in self.type_parameters.get(
+                        current, ()
+                    ):
+                        return None
+                    from_default = False
+                elif key in self.type_parameters.get(current, ()):
                     return None
                 if (
                     class_cell

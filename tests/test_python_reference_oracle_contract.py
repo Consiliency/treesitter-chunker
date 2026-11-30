@@ -205,3 +205,53 @@ def test_779_implicit_names_are_not_created_by_global_writes() -> None:
     assert find("__qualname__", method) == 3
     assert find("__qualname__", declared) == 3
     assert find("created", plain) == 4
+
+
+def test_779_type_parameter_boundaries_follow_cpython() -> None:
+    """Defaults run outside a generic function; only generic classes bind params."""
+    source = (
+        b"def initialize():\n"
+        b"    global T, __type_params__\n"
+        b"    T = 1\n"
+        b"    __type_params__ = 2\n"
+        b"def plain_default[T](callback=lambda: T): pass\n"
+        b"def typed_default[T](callback: int = lambda: T): pass\n"
+        b"def nested_default[T](callback=lambda inner=(lambda: T): inner): pass\n"
+        b"def body[T]():\n"
+        b"    return lambda: T\n"
+        b"def annotated[T](value: (lambda: T)): pass\n"
+        b"def outer[T]():\n"
+        b"    def inner(callback=lambda: T): pass\n"
+        b"class Plain:\n"
+        b"    value = __type_params__\n"
+        b"class Generic[U]:\n"
+        b"    value = __type_params__\n"
+    )
+    root = get_parser("python").parse(source).root_node
+    assert not root.has_error
+    scopes = {
+        node.child_by_field_name("name").text.decode(): node
+        for node in root.named_children
+    }
+    resolver = ContextFactory.create_symbol_resolver("python")
+
+    def innermost_lambda(node):
+        found = None
+        pending = [node]
+        while pending:
+            current = pending.pop()
+            if current.type == "lambda":
+                found = current
+            pending.extend(current.named_children)
+        return found
+
+    def find(name, scope):
+        node = resolver.find_symbol_definition(name, scope, root)
+        return None if node is None else node.start_point[0]
+
+    for name in ("plain_default", "typed_default", "nested_default"):
+        assert find("T", innermost_lambda(scopes[name])) == 2, name
+    for name in ("body", "annotated", "outer"):
+        assert find("T", innermost_lambda(scopes[name])) is None, name
+    assert find("__type_params__", scopes["Plain"]) == 3
+    assert find("__type_params__", scopes["Generic"]) is None
