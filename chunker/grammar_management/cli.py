@@ -32,6 +32,12 @@ import shutil
 import stat
 import subprocess
 from chunker.grammar_management import _build_recipe, _build_tools
+from chunker.grammar_management._local_grammar import (
+    admitted_health,
+    discover_libraries,
+    library_names,
+    library_suffixes,
+)
 import sys
 import threading
 import time
@@ -119,6 +125,11 @@ class GrammarStatus:
     BUILDING = "building"
     DOWNLOADING = "downloading"
     UNKNOWN = "unknown"
+
+
+def _is_source_directory(path: Path, language: str) -> bool:
+    """Source checkouts use the language name itself, including any suffix."""
+    return path.name == language and path.is_dir()
 
 
 class ProgressIndicator:
@@ -344,10 +355,10 @@ class ComprehensiveGrammarCLI:
         """
         for search_path, description, priority in self._get_grammar_priority_order():
             # Check for compiled grammar
-            for filename in (f"lib{language}.so", f"tree_sitter_{language}.so"):
-                so_file = search_path / filename
-                if so_file.exists():
-                    return (so_file, description, priority)
+            for filename in library_names(language):
+                candidate = search_path / filename
+                if candidate.is_file():
+                    return (candidate, description, priority)
 
             # Check for source directory
             source_dir = search_path / language
@@ -369,20 +380,16 @@ class ComprehensiveGrammarCLI:
             if not search_path.exists():
                 continue
 
-            # Find .so files
-            for prefix in ("lib", "tree_sitter_"):
-                for so_file in search_path.glob(f"{prefix}*.so"):
-                    language = so_file.stem[len(prefix) :]
-                    key = str(so_file) if show_all else language
-                    if key not in grammars:
-                        grammars[key] = {
-                            "language": language,
-                            "path": str(so_file),
-                            "source": source,
-                            "priority": getattr(priority, "name", priority),
-                            "status": self._check_grammar_status(so_file),
-                            "type": "compiled",
-                        }
+            for language, candidate in discover_libraries(search_path):
+                key = str(candidate) if show_all else language
+                if key not in grammars:
+                    grammars[key] = {
+                        "language": language,
+                        "path": str(candidate),
+                        "source": source,
+                        "priority": getattr(priority, "name", priority),
+                        "type": "compiled",
+                    }
 
             # Find source directories
             if search_path.is_dir():
@@ -403,30 +410,6 @@ class ComprehensiveGrammarCLI:
                             }
 
         return grammars
-
-    def _check_grammar_status(self, grammar_path: Path) -> str:
-        """Check status of a compiled grammar.
-
-        Args:
-            grammar_path: Path to grammar file
-
-        Returns:
-            Status string
-        """
-        if not grammar_path.exists():
-            return GrammarStatus.MISSING
-
-        try:
-            # Basic file checks
-            if grammar_path.stat().st_size == 0:
-                return GrammarStatus.CORRUPTED
-
-            # Try to load the grammar (simplified check)
-            # In a real implementation, this would use tree-sitter to verify
-            return GrammarStatus.HEALTHY
-
-        except Exception:
-            return GrammarStatus.CORRUPTED
 
     def _check_source_status(self, source_dir: Path) -> str:
         """Check status of grammar source directory.
@@ -527,6 +510,16 @@ class ComprehensiveGrammarCLI:
                     click.echo("   treesitter-chunker grammar fetch python")
                 return 1
 
+            for grammar in grammars.values():
+                if grammar.get("type") != "source":
+                    health = admitted_health(
+                        Path(grammar["path"]),
+                        grammar["language"],
+                        self.trusted_artifacts,
+                    )
+                    grammar["status"] = health["status"]
+                    grammar["validation_reason"] = health["validation_reason"]
+
             # Output in requested format
             if output_format == "json":
                 import json
@@ -574,10 +567,7 @@ class ComprehensiveGrammarCLI:
         # Summary statistics
         total_count = len(grammars)
         healthy_count = sum(
-            1
-            for g in grammars.values()
-            if g.get("validation", {}).get("is_valid", False)
-            or g.get("status", "unknown") in ["healthy", "HEALTHY"]
+            g["status"] == GrammarStatus.HEALTHY for g in grammars.values()
         )
 
         click.echo(f"Total grammars: {total_count}")
@@ -620,19 +610,8 @@ class ComprehensiveGrammarCLI:
                 priority_groups[priority],
                 key=lambda g: g.get("language", ""),
             ):
-                # Determine status and emoji
-                is_valid: Any = grammar.get("validation", {}).get(
-                    "is_valid",
-                    grammar.get("exists", False),
-                )
-                status: Any = grammar.get("status", "unknown")
-
-                if is_valid or status in ["healthy", "HEALTHY"]:
-                    status_emoji = "✅"
-                    status_text = "healthy"
-                else:
-                    status_emoji = "❌"
-                    status_text = status or "unknown"
+                status_text = grammar["status"]
+                status_emoji = "✅" if status_text == GrammarStatus.HEALTHY else "❌"
 
                 type_indicator = "🔧"  # Default to compiled
                 if "type" in grammar and grammar["type"] == "source":
@@ -896,7 +875,7 @@ class ComprehensiveGrammarCLI:
         if self.compatibility_manager:
             try:
                 path = Path(metadata.get("path", ""))
-                if path.exists() and path.suffix == ".so":
+                if path.is_file() and path.suffix.lower() in library_suffixes():
                     is_compatible = (
                         self.compatibility_manager.check_grammar_compatibility(
                             str(path),
@@ -950,8 +929,10 @@ class ComprehensiveGrammarCLI:
             metadata.update({"size": stat_info.st_size, "modified": stat_info.st_mtime})
 
             # Basic validation
-            if grammar_path.suffix == ".so":
-                status = self._check_grammar_status(grammar_path)
+            if not _is_source_directory(grammar_path, language):
+                status = admitted_health(
+                    grammar_path, language, self.trusted_artifacts
+                )["status"]
             else:
                 status = self._check_source_status(grammar_path)
 
@@ -1633,7 +1614,7 @@ class ComprehensiveGrammarCLI:
             if user_source.exists():
                 locations_to_remove.append(("source directory", user_source))
 
-            for filename in (f"lib{language}.so", f"tree_sitter_{language}.so"):
+            for filename in library_names(language):
                 user_library = self.user_grammars_dir / filename
                 if user_library.is_file():
                     locations_to_remove.append(("user-installed grammar", user_library))
@@ -1765,7 +1746,7 @@ class ComprehensiveGrammarCLI:
 
             try:
                 # Try to parse the file using tree-sitter
-                if grammar_path.suffix == ".so":
+                if not _is_source_directory(grammar_path, language):
                     # Use compiled grammar
                     result = self._test_compiled_grammar(
                         language,
@@ -2156,7 +2137,7 @@ class ComprehensiveGrammarCLI:
                 )
                 return result
 
-            if path.suffix == ".so":
+            if not _is_source_directory(path, language):
                 # Validate compiled grammar
                 result = self._validate_compiled_grammar(language, path, fix)
             else:
@@ -2202,17 +2183,19 @@ class ComprehensiveGrammarCLI:
             )
             return result
 
-        # Admit the grammar (N5): probe only, under this command's pins.
-        # Output and exit codes keep their existing shape; the actionable
-        # treesitter-chunker#128 messages belong to ADMITFIX.
+        # Validate the exact file selected by the command, including build-dir
+        # candidates outside the manager registry.
         try:
-            from chunker._internal.native_admission import admit_native_candidate
-
-            admission, _ = admit_native_candidate(
-                grammar_path.absolute(), language, self.trusted_artifacts
-            )
-            if not admission.supported:
-                raise RuntimeError(f"native admission {admission.reason}")
+            health = admitted_health(grammar_path, language, self.trusted_artifacts)
+            if health["status"] != GrammarStatus.HEALTHY:
+                reason = health["validation_reason"]
+                result["recommendations"].extend(health["issues"][1:])
+                if reason == "load_failed":
+                    result["recommendations"].append(
+                        f"Verify that this library exports tree_sitter_{language.replace('-', '_')} "
+                        "and matches the installed Tree-sitter runtime."
+                    )
+                raise RuntimeError(f"native admission {reason}")
 
             # Admission passed
             result["valid"] = True
@@ -2374,6 +2357,14 @@ class ComprehensiveGrammarCLI:
                 grammars = self.grammar_manager.discover_available_grammars()
             else:
                 grammars = self._get_all_grammars_fallback()
+
+                for grammar in grammars.values():
+                    if grammar["type"] == "compiled":
+                        grammar["status"] = admitted_health(
+                            Path(grammar["path"]),
+                            grammar["language"],
+                            self.trusted_artifacts,
+                        )["status"]
 
             if not grammars:
                 click.echo("❌ No grammars found to export")

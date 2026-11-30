@@ -4,7 +4,9 @@ import logging
 import os
 import subprocess
 from chunker.grammar_management import _build_tools
-import sys
+from chunker.grammar_management._local_grammar import (
+    native_library_suffix as _platform_library_suffix,
+)
 from dataclasses import dataclass, field
 from collections.abc import Mapping
 from pathlib import Path
@@ -18,13 +20,6 @@ from chunker.grammar.integrity import probe_native_grammar
 logger = logging.getLogger(__name__)
 
 _INVALID_COMPONENT_CHARACTERS = ("/", "\\", ":", "\0")
-
-
-def _platform_library_suffix(platform: str | None = None) -> str:
-    """Return the native grammar library suffix for ``platform``."""
-    return {"darwin": ".dylib", "win32": ".dll"}.get(
-        sys.platform if platform is None else platform, ".so"
-    )
 
 
 def _require_language_component(language: object) -> str:

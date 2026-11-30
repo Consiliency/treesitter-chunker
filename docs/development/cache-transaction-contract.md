@@ -865,17 +865,21 @@ on GitHub, rather than citing a local documentation file: documentation is not
 in the wheel (treesitter-chunker#626). The pinned copy remains stable across
 subsequent edits; access to it requires network connectivity.
 
-Restore also checks after its publication attempt, before re-hashing. A linked
-`grammars/` root or a linked installation file found at this later check gets
-an actionable `ContainmentError` and retains the point. The late message says
-publication may already have changed the artifact; it does not claim neither
-file was touched. For a linked root, remove only the link, recreate a real
-`grammars/` directory and recover its contents manually before applying the
-retained-point procedure. Neither case adds the install re-run sentence;
-that advice remains limited to the up-front installation-file refusal
-(treesitter-chunker#627). The up-front check also refuses a linked or
-non-directory `grammars/` root with an actionable `ContainmentError` (not the
-private marker), says nothing was touched, and gives no re-run advice.
+Restore checks the installation paths again after its publication attempt, before
+re-hashing. If the grammar root, priority directory or installation file is
+linked, the error names the link and the retained point. It says publication
+may already have changed the artifact. If publication raised an OS error or
+admission refused the artifact, the error includes that detail too
+(Consiliency/treesitter-chunker#637).
+
+For a linked `grammars/` root or priority directory such as `grammars/user/`,
+remove the named link, recreate that directory as a real directory and recover
+its contents manually before applying the retained-point procedure. Restore
+gives these steps for both up-front and late refusals. An up-front refusal
+says neither installation file was touched. A non-directory `grammars/` root
+gets the same guidance. The installer suggests re-running the install only
+for an up-front refusal involving installation files alone
+(Consiliency/treesitter-chunker#627, Consiliency/treesitter-chunker#638).
 
 **Windows.** IF-0-HOTFIX-1 raises `OSError` when Windows refuses to replace a
 library that a process has loaded, and the destination is then unchanged.

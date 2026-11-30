@@ -202,6 +202,7 @@ _REQUIRED_WHEEL_PAYLOAD = frozenset(
         "chunker/grammar_management/__init__.py",
         "chunker/grammar_management/_build_recipe.py",
         "chunker/grammar_management/_build_tools.py",
+        "chunker/grammar_management/_local_grammar.py",
         "chunker/grammar_management/_transactions.py",
         "chunker/grammar_management/cli.py",
         "chunker/grammar_management/compatibility.py",

@@ -1,0 +1,199 @@
+"""Raw callable-return sites in JS/TS (Consiliency/treesitter-chunker#602)."""
+
+import pytest
+
+from chunker import chunk_file, extract_boundary_ir, get_parser
+from chunker.symbol_graph import extract_symbol_graph
+
+LANGUAGES = [("javascript", "js"), ("typescript", "ts"), ("tsx", "tsx")]
+WRAPPED = "(( /* audit */\r\n    pick('π') /* trailing */ ))"
+
+# Each statement carries its independent (callee, whole call, kind) oracle.
+# Repeated statements exercise identity at different source offsets.
+STATEMENTS = [
+    (
+        "pick()()()",
+        [
+            ("pick", "pick()", "function"),
+            ("pick()", "pick()()", "function"),
+            ("pick()()", "pick()()()", "function"),
+        ],
+    ),
+    (
+        "obj.make()()",
+        [
+            ("obj.make", "obj.make()", "method"),
+            ("obj.make()", "obj.make()()", "function"),
+        ],
+    ),
+    (
+        "factory()?.()",
+        [
+            ("factory", "factory()", "function"),
+            ("factory()", "factory()?.()", "function"),
+        ],
+    ),
+    (
+        WRAPPED + "()",
+        [("pick", "pick('π')", "function"), (WRAPPED, WRAPPED + "()", "function")],
+    ),
+    ("pick()()", [("pick", "pick()", "function"), ("pick()", "pick()()", "function")]),
+    ("pick()()", [("pick", "pick()", "function"), ("pick()", "pick()()", "function")]),
+    (
+        "tag`x`()",
+        [("tag", "tag`x`", "tagged_template"), ("tag`x`", "tag`x`()", "function")],
+    ),
+    (
+        "pick()`x`",
+        [("pick", "pick()", "function"), ("pick()", "pick()`x`", "tagged_template")],
+    ),
+    ("(pick)()", []),
+    ("obj['audit']()", []),
+    ("(0, pick())()", [("pick", "pick()", "function")]),
+    ("(obj ? pick() : audit)()", [("pick", "pick()", "function")]),
+    ("require('pkg')", [("require", "require('pkg')", "function")]),
+]
+
+
+def write_fixture(path):
+    source = bytearray(
+        b"import { factory } from './lib';\r\n"
+        b"function pick() {}\r\nfunction audit() {}\r\n"
+        b"export function caller(obj) { /* \xcf\x80 */\r\n"
+    )
+    sites = {}
+    for statement, calls in STATEMENTS:
+        encoded = statement.encode()
+        for callee, call, kind in calls:
+            start = len(source) + encoded.index(call.encode())
+            end = start + len(call.encode())
+            sites[start, end] = (callee, start + len(callee.encode()), kind)
+        source.extend(encoded + b";\r\n")
+    source.extend(b"}\r\n")
+    path.write_bytes(source)
+    return bytes(source), sites
+
+
+@pytest.mark.parametrize(("language", "ext"), LANGUAGES)
+def test_callable_return_chunk_metadata(tmp_path, language, ext):
+    path = tmp_path / f"caller.{ext}"
+    raw, expected = write_fixture(path)
+    assert not get_parser(language).parse(raw).root_node.has_error
+    chunk = next(
+        c
+        for c in chunk_file(path, language)
+        if c.node_type == "function_declaration" and "caller(" in c.content
+    )
+    spans = chunk.metadata["call_spans"]
+    assert len(spans) == len(expected)
+    assert {
+        (s["start"], s["end"]): (s["raw_reference"], s["callee_end"], s["type"])
+        for s in spans
+    } == expected
+    assert all(
+        s["callee_start"] == s["start"] and s["name"] == s["raw_reference"]
+        for s in spans
+    )
+    assert chunk.metadata["calls"] == [s["name"] for s in spans]
+    assert chunk.metadata["imports"] == ["require('pkg')"]
+
+
+@pytest.mark.parametrize(("language", "ext"), LANGUAGES)
+@pytest.mark.parametrize("resolution_mode", ["permissive", "strict"])
+@pytest.mark.parametrize("call_resolution", ["name", "structural", "imports"])
+def test_callable_return_graph_and_ir(
+    tmp_path, language, ext, resolution_mode, call_resolution
+):
+    raw, expected = write_fixture(tmp_path / f"caller.{ext}")
+    (tmp_path / f"lib.{ext}").write_bytes(b"export function factory() {}\n")
+    options = {
+        "resolution_mode": resolution_mode,
+        "call_resolution": call_resolution,
+        "fail_fast": True,
+    }
+    graph = extract_symbol_graph(tmp_path, language, **options)
+    owner = next(
+        key for key, row in graph["symbol_lookup"].items() if row["name"] == "caller"
+    )
+    ir = extract_boundary_ir(tmp_path, language, **options)
+    facts = graph["call_facts"]
+    edges = [r for r in graph["relationships"] if r["type"] == "calls"]
+    ir_edges = [r for r in ir["edges"] if r["type"] == "calls"]
+    assert len(facts) == len(edges) == len(ir_edges) == len(expected)
+    # The first pick() is the inner site of the chain. IDs captured before
+    # outer-site extraction pin its identity on identical source bytes.
+    assert (
+        facts[0]["id"]
+        == {
+            "javascript": "call:c77aa30963f6c734fc6a67ce4bb61dc5014b4b48",
+            "typescript": "call:f6b8392554f3043abd3a23556437dbb5d16713de",
+            "tsx": "call:66306b4456c8c49452adc8587a486235bc2bc1af",
+        }[language]
+    )
+    expected_deps = {"audit", "factory", "pick", "tag"}
+    if language != "javascript":
+        expected_deps.add("obj")
+    assert {
+        r["reference"] for r in graph["relationships"] if r["type"] == "dependencies"
+    } == expected_deps
+    assert [
+        r["reference"] for r in graph["relationships"] if r["type"] == "imports"
+    ] == ["require('pkg')"]
+    locations = set()
+    facts_by_id = {fact["id"]: fact for fact in facts}
+    for fact in facts:
+        loc = fact["location"]
+        start, end = loc["byte_start"], loc["byte_end"]
+        ref, callee_end, kind = expected[start, end]
+        locations.add((start, end))
+        assert (
+            fact["reference"],
+            fact["callee_byte_start"],
+            fact["callee_byte_end"],
+        ) == (ref, start, callee_end)
+        assert (fact["from"], fact["call_kind"]) == (owner, kind)
+        assert (loc["start_line"], loc["end_line"]) == (
+            raw[:start].count(b"\n") + 1,
+            raw[: end - 1].count(b"\n") + 1,
+        )
+    assert locations == expected.keys()
+    assert len(facts_by_id) == len(expected)
+    for rows, owner_key, target_key in (
+        (edges, "from", "to"),
+        (ir_edges, "source", "target"),
+    ):
+        assert {r["call_site_id"] for r in rows} == facts_by_id.keys()
+        for row in rows:
+            fact = facts_by_id[row["call_site_id"]]
+            assert row["location"] == fact["location"]
+            ref = fact["reference"]
+            assert row["reference"] == ref
+            assert row[owner_key] == owner
+            if ref in {
+                "pick()",
+                "pick()()",
+                "obj.make()",
+                "factory()",
+                WRAPPED,
+                "tag`x`",
+            }:
+                assert (row["resolution"], row["candidates"], row[target_key]) == (
+                    "unresolved",
+                    [],
+                    ref,
+                )
+            if ref in {"pick", "factory"}:
+                assert row["resolution"] == "resolved"
+                assert graph["symbol_lookup"][row[target_key]]["name"] == ref
+
+
+@pytest.mark.parametrize(("language", "ext"), LANGUAGES)
+def test_annex_b_comment_in_script_parentheses(tmp_path, language, ext):
+    path = tmp_path / f"script.{ext}"
+    reference = "( <!-- lead\nf() )"
+    path.write_bytes(f"function run() {{ {reference}(); }}".encode())
+    assert not get_parser(language).parse(path.read_bytes()).root_node.has_error
+    graph = extract_symbol_graph(path, language, fail_fast=True)
+    assert sorted(r["reference"] for r in graph["call_facts"]) == sorted(
+        ["f", reference]
+    )

@@ -342,7 +342,10 @@ def test_user_tools_parent_resolution(
             if package:
                 (clone / "package.json").write_text("{}", encoding="utf-8")
         if argv[1] == "generate":
-            (root / "fixture.so").touch()
+            (root / "src").mkdir(exist_ok=True)
+            (root / "src/parser.c").touch()
+        if Path(argv[0]).name == "gcc":
+            Path(argv[argv.index("-o") + 1]).touch()
         diagnostic = f"npm {argv[1]} warning" if Path(argv[0]).name == "npm" else ""
         return SimpleNamespace(returncode=0, stdout=stdout, stderr=diagnostic)
 
@@ -432,7 +435,7 @@ def test_user_tools_parent_resolution(
     if operation not in {"current", "info"}:
         if package:
             expected_tools.append("npm")
-        expected_tools.append("tree-sitter")
+        expected_tools.extend(["tree-sitter", "gcc"])
     assert lookups == expected_tools, "each used tool resolved exactly once"
     for argv, kwargs in calls:
         assert Path(argv[0]).is_absolute(), "every invocation must be parent-resolved"
@@ -1364,3 +1367,54 @@ def test_direct_helper_rejects_escape_before_inspecting_paths(tmp_path, monkeypa
         _build_recipe.individual_c_argv(
             "/compiler", root, tmp_path / "out.so", base=clone
         )
+
+
+@pytest.mark.parametrize("linked_ancestor", [False, True])
+def test_workspace_cleanup_preserves_link_target(
+    tmp_path, monkeypatch, linked_ancestor
+):
+    import json
+
+    from chunker._internal.user_grammar_tools import _install_npm_dependencies
+
+    checkout = tmp_path / "grammar"
+    workspace = checkout / "packages/a"
+    outside = tmp_path / "outside"
+    (checkout / "node_modules").mkdir(parents=True)
+    (checkout / "package.json").write_text('{"workspaces":["packages/*"]}')
+    if linked_ancestor:
+        link = workspace.parent
+        (outside / "a/node_modules").mkdir(parents=True)
+        keep = outside / "a/node_modules/keep"
+    else:
+        workspace.mkdir(parents=True)
+        link = workspace / "node_modules"
+        outside.mkdir()
+        keep = outside / "keep"
+    keep.write_bytes(b"preserve")
+    if sys.platform == "win32":
+        subprocess.run(
+            ["cmd", "/d", "/c", "mklink", "/J", str(link), str(outside)], check=True
+        )
+    else:
+        link.symlink_to(outside, target_is_directory=True)
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv[1])
+        paths = [checkout / "package.json", workspace / "package.json"]
+        return subprocess.CompletedProcess(
+            argv, 0, "\n".join(json.dumps(str(p)) for p in paths), ""
+        )
+
+    monkeypatch.setattr(subprocess, "run", run)
+    if linked_ancestor:
+        with pytest.raises(ValueError, match="Unsafe npm workspace path"):
+            _install_npm_dependencies("npm", checkout, [], allow_npm_scripts=True)
+        assert calls == ["exec"]
+        assert (checkout / "node_modules").is_dir()
+    else:
+        _install_npm_dependencies("npm", checkout, [], allow_npm_scripts=True)
+        assert calls == ["exec", "install"]
+        assert not link.exists()
+    assert keep.read_bytes() == b"preserve"
