@@ -163,11 +163,15 @@ class TestGrammarManager:
             target.symlink_to(source, target_is_directory=True)
         except OSError as exc:
             pytest.skip(f"directory symlinks unavailable: {exc}")
+        # Windows may report the stored target with a ``\\?\`` prefix.
+        stored_link = target.readlink()
 
         with patch("chunker.grammar_manager.subprocess.run") as run:
             assert grammar_manager.fetch_grammars(["python"]) == {"python": False}
             run.assert_not_called()
-        assert target.readlink() == source
+        assert target.is_symlink()
+        assert target.readlink() == stored_link
+        assert source.exists() is not dangling
 
     @staticmethod
     def test_fetch_grammars_unknown_language(grammar_manager):
