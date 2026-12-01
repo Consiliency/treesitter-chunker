@@ -39,6 +39,7 @@ CI_SMOKE_TESTS = [
     "tests/test_trusted_artifacts_contract.py",
     "tests/test_legacy_admission_contract.py",
     "tests/test_registry_admission_contract.py",
+    "tests/test_grammar_dependencies.py",
     "tests/test_validator_admission_contract.py",
     "tests/test_analyzer_admission_contract.py",
     "tests/test_grammar_candidate_compatibility.py",
