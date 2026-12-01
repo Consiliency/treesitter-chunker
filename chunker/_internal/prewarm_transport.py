@@ -27,6 +27,10 @@ _RELEASE_URL = "https://github.com/xberg-io/tree-sitter-language-pack/releases/d
 _MANIFEST_LIMIT = 1024 * 1024
 
 
+class _VerificationError(ValueError):
+    """A diagnostic suitable for display even when source URLs contain secrets."""
+
+
 class _Redirect(HTTPRedirectHandler):
     def redirect_request(
         self, req: Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
@@ -35,7 +39,7 @@ class _Redirect(HTTPRedirectHandler):
         if scheme not in {"http", "https"} or (
             req.type == "https" and scheme != "https"
         ):
-            raise ValueError("Refusing unsafe transport redirect")
+            raise _VerificationError("Refusing unsafe transport redirect")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -44,7 +48,9 @@ def _source(url: str, *, allow_file: bool) -> BinaryIO:
     if scheme == "file" and allow_file:
         return Path.from_uri(url).open("rb")
     if scheme not in {"http", "https"}:
-        raise ValueError("Expected an HTTP(S) source or a locally configured file URI")
+        raise _VerificationError(
+            "Expected an HTTP(S) source or a locally configured file URI"
+        )
     mode = os.environ.get("TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS", "").strip().lower()
     if mode == "webpki":
         import certifi
@@ -68,7 +74,7 @@ def _source(url: str, *, allow_file: bool) -> BinaryIO:
 def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = dict(pairs)
     if len(result) != len(pairs):
-        raise ValueError("Duplicate field in parser manifest")
+        raise _VerificationError("Duplicate field in parser manifest")
     return result
 
 
@@ -89,17 +95,17 @@ def _entry(raw: bytes, key: str, identity: str) -> tuple[str, int, str]:
                 "file",
             }
         ):
-            raise ValueError("Invalid source URL in parser manifest")
+            raise _VerificationError("Invalid source URL in parser manifest")
     canonical = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
     if hashlib.sha256(canonical).hexdigest() != identity:
-        raise ValueError("Manifest metadata differs from the pinned release")
+        raise _VerificationError("Manifest metadata differs from the pinned release")
     return url, selected["size"], selected["sha256"]
 
 
 def _read_manifest(stream: BinaryIO) -> bytes:
     data = stream.read(_MANIFEST_LIMIT + 1)
     if len(data) > _MANIFEST_LIMIT:
-        raise ValueError("Parser manifest exceeds its size limit")
+        raise _VerificationError("Parser manifest exceeds its size limit")
     return data
 
 
@@ -112,12 +118,12 @@ def _valid_archive(path: Path, size: int, digest: str) -> bool:
         sys.platform == "win32"
         and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
     ):
-        raise ValueError("Refusing non-regular cached bundle")
+        raise _VerificationError("Refusing non-regular cached bundle")
     isolated = not (path.parent.parent.stat().st_mode & 0o077) and info.st_nlink == 1
     if os.name == "posix" and (
         info.st_uid != os.getuid() or (info.st_mode & 0o022 and not isolated)
     ):
-        raise ValueError("Refusing cached bundle writable by another user")
+        raise _VerificationError("Refusing cached bundle writable by another user")
     if info.st_size != size:
         return False
     with path.open("rb") as stream:
@@ -136,11 +142,13 @@ def _download(
         while block := stream.read(min(128 * 1024, remaining + 1)):
             remaining -= len(block)
             if remaining < 0:
-                raise ValueError("Bundle exceeds pinned size")
+                raise _VerificationError("Bundle exceeds pinned size")
             checksum.update(block)
             output.write(block)
     if remaining or checksum.hexdigest() != digest:
-        raise ValueError("Bundle size or SHA-256 differs from the pinned release")
+        raise _VerificationError(
+            "Bundle size or SHA-256 differs from the pinned release"
+        )
 
 
 def _stage(root: Path, stage: Path, key: str, identity: str) -> str:
@@ -179,6 +187,7 @@ if __name__ == "__main__":
     except (URLError, HTTPException, OSError) as error:
         # Mirror, proxy and redirect URLs can contain credentials.
         sys.exit(f"Could not read release artifact ({type(error).__name__})")
-    except (TypeError, AttributeError, KeyError, ValueError, RecursionError) as error:
-        detail = str(error) if type(error) is ValueError else "Invalid parser manifest"
-        sys.exit(detail)
+    except _VerificationError as error:
+        sys.exit(str(error))
+    except (TypeError, AttributeError, KeyError, ValueError, RecursionError):
+        sys.exit("Invalid parser manifest or source URI")

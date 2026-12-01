@@ -81,6 +81,21 @@ def _cache_lock(root: Path, expires: float) -> Iterator[None]:
             raise ValueError(
                 "Verified prewarm requires a private local cache under LOCALAPPDATA on Windows"
             )
+    elif os.name == "posix":
+        # Even a user-owned version directory can be replaced through a
+        # writable ancestor. System temp directories protect entries via sticky.
+        for parent in set(base.parents) | set(base.resolve().parents):
+            try:
+                info = parent.stat()
+            except FileNotFoundError:
+                continue
+            trusted = {0, os.getuid()}
+            if (
+                parent.lstat().st_uid not in trusted
+                or info.st_uid not in trusted
+                or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX)
+            ):
+                raise ValueError(f"Cache has an untrusted parent directory: {parent}")
     root = _local_path(root)
     base = root.parent.parent
     base.mkdir(mode=0o700, parents=True, exist_ok=True)

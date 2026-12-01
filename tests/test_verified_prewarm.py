@@ -8,11 +8,13 @@ import os
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import psutil
 import pytest
@@ -99,9 +101,21 @@ class Mirror:
 
 
 @pytest.fixture
-def mirror(tmp_path, monkeypatch):
+def cache_parent(tmp_path):
+    if sys.platform == "win32" and not tmp_path.is_relative_to(
+        Path(os.environ["LOCALAPPDATA"])
+    ):
+        # CI may place pytest scratch outside the supported Windows cache root.
+        with tempfile.TemporaryDirectory(dir=os.environ["LOCALAPPDATA"]) as local:
+            yield Path(local)
+    else:
+        yield tmp_path
+
+
+@pytest.fixture
+def mirror(cache_parent, monkeypatch):
     site = Mirror()
-    site.base = tmp_path / "cache with space"
+    site.base = cache_parent / "cache with space"
     monkeypatch.setenv("TREE_SITTER_LANGUAGE_PACK_CACHE_DIR", str(site.base))
     site.root = site.base / "tree-sitter-language-pack" / "v1.20.0"
     monkeypatch.setenv("TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL", site.url + "/manifest")
@@ -139,8 +153,8 @@ def test_invalid_deadline(budget):
         api.prewarm(deadline=budget)
 
 
-def test_cli_configured_cache_and_offline_reuse(mirror, monkeypatch, tmp_path):
-    configured = tmp_path / "pack config"
+def test_cli_configured_cache_and_offline_reuse(mirror):
+    configured = mirror.base.parent / "pack config"
     # The binding retains PackConfig.cache_dir for process lifetime.
     script = """
 import json, os, sys, tree_sitter_language_pack as pack
@@ -206,6 +220,7 @@ def test_failed_acquisition_preserves_cache(mirror, failure):
         mirror.manifest["platforms"][KEY]["sha256"] = hashlib.sha256(
             b"replacement"
         ).hexdigest()
+        mirror.manifest["platforms"][KEY]["size"] = len(b"replacement")
         mirror.paths["/manifest"] = json.dumps(mirror.manifest).encode()
         mirror.paths["/bundle"] = b"replacement"
     elif failure == "duplicate":
@@ -269,6 +284,32 @@ def test_deadline_covers_redirect_headers_and_trickled_body(mirror, monkeypatch)
     # Each pause is below the scaled native budget, but the whole transfer exceeds it.
     assert api.prewarm(deadline=10).read_bytes() == CONTENT
     assert mirror.requests == ["/redirect", "/manifest", "/bundle"] * 2
+
+
+def test_healthy_transfer_past_scaled_native_ceiling(mirror, monkeypatch):
+    # Exercise the real transfer with 100 acquisition seconds per real second.
+    # Translate only the coordinator's clock and OS wait units.
+    scale = 100
+    clock = SimpleNamespace(
+        monotonic=lambda: time.monotonic() * scale, sleep=time.sleep
+    )
+
+    class ScaledWait(subprocess.Popen):
+        def communicate(self, input=None, timeout=None):
+            return super().communicate(
+                input, None if timeout is None else timeout / scale
+            )
+
+    monkeypatch.setattr(prewarm_cache, "time", clock)
+    monkeypatch.setattr(prewarm_cache.subprocess, "Popen", ScaledWait)
+    mirror.trickle = 0.10
+    start = clock.monotonic()
+    name = prewarm_cache._coordinate(mirror.root, KEY, mirror.identity, start + 600)
+    assert clock.monotonic() - start > 60
+    assert (
+        prewarm_cache._local_path(mirror.root) / "bundles" / name
+    ).read_bytes() == CONTENT
+    assert mirror.requests == ["/manifest", "/bundle"]
 
 
 def test_stalled_worker_reaped_before_timeout_returns(mirror):
@@ -478,3 +519,24 @@ def test_tls_root_policy(mirror, monkeypatch, webpki):
     else:
         assert isinstance(context, truststore.SSLContext)
     assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX mode-bit custody")
+def test_writable_cache_ancestor_refused(mirror, monkeypatch):
+    shared = mirror.base.parent / "shared"
+    shared.mkdir()
+    shared.chmod(0o777)
+    monkeypatch.setenv("TREE_SITTER_LANGUAGE_PACK_CACHE_DIR", str(shared / "base"))
+    with pytest.raises(RuntimeError, match="untrusted parent"):
+        api.prewarm()
+    assert list(shared.iterdir()) == []
+    assert mirror.requests == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows profile custody")
+def test_windows_unverified_cache_root_refused(mirror, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(mirror.base.parent / "other profile"))
+    with pytest.raises(RuntimeError, match="under LOCALAPPDATA"):
+        api.prewarm()
+    assert not mirror.base.exists()
+    assert mirror.requests == []
