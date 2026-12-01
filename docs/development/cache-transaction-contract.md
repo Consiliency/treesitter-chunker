@@ -860,7 +860,7 @@ names each such path to delete (a link's target is left unchanged), the
 retained `rollback.json` to finish from with the
 [operator procedure](#crash-states-and-operator-recovery), and the installer
 appends the `install_grammar(...)` call to re-run (treesitter-chunker#620).
-The runtime message links to the procedure at commit `10f122729f3b4bcbcc19bfefe2d18599cbe90eed`
+The runtime message links to the procedure at tag `v8.0.0`
 on GitHub, rather than citing a local documentation file: documentation is not
 in the wheel (treesitter-chunker#626). The pinned copy remains stable across
 subsequent edits; access to it requires network connectivity.

@@ -1337,7 +1337,7 @@ def test_restore_refuses_linked_metadata_with_recovery_steps(
     assert recovery_url is not None
     assert recovery_url.group() == (
         "https://github.com/Consiliency/treesitter-chunker/blob/"
-        "10f122729f3b4bcbcc19bfefe2d18599cbe90eed/"
+        "v8.0.0/"
         "docs/development/cache-transaction-contract.md#crash-states-and-operator-recovery"
     )
     assert "neither installation file was touched" in message
