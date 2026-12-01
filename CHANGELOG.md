@@ -23,13 +23,16 @@ Before upgrading, note these changes:
 - **Stricter input:** token budgets must be positive, `/graph/cut` rejects
   negative bounds, `/graph/xref` returns HTTP 400 for unknown extensions, and
   `batch` returns status 1 for a missing explicit path.
-- **Changed records:** files with lone CR line endings and token-limited chunks
-  can get new rows, spans or occurrence IDs, so rechunk them. Streaming results
-  change for Dart, R, Elixir, Svelte and Dockerfile. Existing chunk-cache
-  entries refresh on first use.
+- **Changed records:** JS/TS symbol graphs and Boundary IR list one more
+  unresolved call for each `f()()` expression, so edge counts and parity digests
+  can change. Files with lone CR line endings and token-limited chunks can get
+  new rows, spans, edge IDs or occurrence IDs, so rechunk them. Streaming
+  results change for Dart, R, Elixir, Svelte and Dockerfile. Existing
+  chunk-cache entries refresh on first use. The Boundary IR schema version is
+  unchanged (3.0).
 - **Detection:** `.raku` is no longer detected, and `.rst`, `.asm` and `.s` use
   the names `rst` and `asm`.
-- Default call resolution is unchanged.
+- Scope-aware call resolution stays off by default.
 
 ### Security
 
