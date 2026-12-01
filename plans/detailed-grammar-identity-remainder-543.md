@@ -13,6 +13,8 @@ Conflicts with: treesitter-chunker#357 shares the pack adapter, timeout injectio
 
 ## Research summary
 
+`$PROBES` below is the private planning evidence folder. Those probe commands are historical evidence; implementation does not need them.
+
 At main `6d169ec5`, loaders return a `(Language, source)` pair, and `_select` validates the parser and publishes metadata
 under a lock (`chunker/_internal/registry.py:103`, `chunker/_internal/registry.py:591`).
 treesitter-chunker#814 already proved positive cache reuse and build isolation for eligible private compiled images, including
@@ -30,7 +32,7 @@ downloads with a local manifest URI, and starts one locked interpreter per build
 type, SHA-256 prefix of fixture bytes, selected source and chunk-cache identity.
 
 ```bash
-PYTHONPATH=. .venv/bin/python -B /mnt/workspace/users/viperjuice/evidence/treesitter-chunker/wave6-plans/scratch/357/selected_rust.py
+PYTHONPATH=. .venv/bin/python -B $PROBES/357/selected_rust.py
 ```
 
 ```text
@@ -47,7 +49,7 @@ A second Linux probe replaced the file by rename while A was loaded. The retaine
 with A while the path contained B.
 
 ```bash
-.venv/bin/python -B /mnt/workspace/users/viperjuice/evidence/treesitter-chunker/wave6-plans/scratch/357/reuse.py
+.venv/bin/python -B $PROBES/357/reuse.py
 ```
 
 ```text
@@ -55,7 +57,7 @@ function_item b5bcb9cc
 function_item b5bcb9cc
 ```
 
-Through chunker's own registries, `PYTHONPATH=. .venv/bin/python -B /mnt/workspace/users/viperjuice/evidence/treesitter-chunker/wave6-plans/scratch/357-fold/held_handle_proto.py`
+Through chunker's own registries, `PYTHONPATH=. .venv/bin/python -B $PROBES/357-fold/held_handle_proto.py`
 gave `function_item` for retained A and the second registry, and `function_demo` in the fresh B process. Each reported
 source `None`. The worker produced `function_item` with cache reads and writes forbidden.
 

@@ -23,6 +23,8 @@ override belongs to the test fixture. The installer retains its production timeo
 
 ## Research summary
 
+`$PROBES` below is the private planning evidence folder. Those probe commands are historical evidence; implementation does not need them.
+
 At `tests/test_cache_entry_transactions.py:158-159`, the child assigns the requested timeout and immediately appends that same input to `commit_limits`.
 At `chunker/grammar_management/core.py:1561`, the ordinary lookup requests `min(30, self._build_timeout)`, so deleting the assignment gives the lookup **30 seconds** when the build gets 120.
 The real `GrammarInstaller._run_staged` forwards its timeout to `_transactions.run_in_staging` and raises on a timeout or unconfirmed group (`chunker/grammar_management/core.py:924`).
@@ -33,7 +35,7 @@ The parent already expects exactly one value, checks each abort reason and inspe
 ```bash
 set -o pipefail
 repo612=$(git rev-parse --show-toplevel)
-scratch612=/mnt/workspace/users/viperjuice/evidence/treesitter-chunker/wave6-plans/scratch/612
+scratch612=$PROBES/612
 file612=test_cache_entry_transactions.py
 case612=test_aborted_commit_lookup_fails_the_install
 run612() {

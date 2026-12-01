@@ -13,6 +13,8 @@ Conflicts with: treesitter-chunker#543 shares the adapter, timeout injections in
 
 ## Research summary
 
+`$PROBES` below is the private planning evidence folder. Those probe commands are historical evidence; implementation does not need them.
+
 On main `6d169ec5`, treesitter-chunker#817 shipped `prewarm(deadline=300)`, its CLI, SHA-256 and size verification, effective
 cache selection and a single monotonic budget (`chunker/prewarm.py:36`, `cli/setup_command.py:109`, `docs/packaging.md:97`).
 The ordinary pack call still takes only a name, and its timeout translation names the artifact, 60-second ceiling and recovery
@@ -21,7 +23,7 @@ Default Python and JavaScript use official wheels, so the original 5.2.0 Python 
 8.0.0.
 One recovery gap is local: ABI fallback uses the pack's separate parser getter and wraps the raw error in `ParserInitError`
 (`chunker/_internal/factory.py:219`).
-From the repo root, `PYTHONPATH=. .venv/bin/python -B /mnt/workspace/users/viperjuice/evidence/treesitter-chunker/wave6-plans/scratch/357-fold/abi_fallback_repro.py`
+From the repo root, `PYTHONPATH=. .venv/bin/python -B $PROBES/357-fold/abi_fallback_repro.py`
 exercises both ABI forms without network I/O. The recognized range ends in the raw `timeout: global`. The unrecognized
 range drops the pack error. Neither supplies a recovery command. The COBOL control reaches the direct pack parser getter.
 On 2026-12-01 the supplier issue was **open**, with a request to follow issue guidelines and no technical disposition.
@@ -32,7 +34,7 @@ server, gives a fresh process an empty private cache, rewrites the official plat
 first bundle byte.
 
 ```bash
-.venv/bin/python -B /mnt/workspace/users/viperjuice/evidence/treesitter-chunker/wave6-plans/scratch/357/slow_native.py
+.venv/bin/python -B $PROBES/357/slow_native.py
 ```
 
 ```text
@@ -49,11 +51,11 @@ lookup offline. [Supplier reproduction](https://github.com/xberg-io/tree-sitter-
 On 1.20.0 the Python instance registries `LanguageRegistry.new()` and `.default()` already offer local lookup. With
 an unreachable manifest, both miss on an empty cache (`LanguageNotFoundError`) and can load extracted Rust and TypeScript
 images when `TREE_SITTER_LANGUAGE_PACK_LIBS_DIR` names the warm libs directory before construction. Reproduce with
-`.venv/bin/python -B /mnt/workspace/users/viperjuice/evidence/treesitter-chunker/wave6-plans/scratch/357-fold/instance_registry_probe.py`.
+`.venv/bin/python -B $PROBES/357-fold/instance_registry_probe.py`.
 These instances have separate loader state, take the directory from process environment, and cannot extract a prewarmed
 bundle. In the v1.20.0 core, the global getter performs extraction. Its global `has_parser` is absent from the Python API.
 
-With a recording getter, `PYTHONPATH=. .venv/bin/python -B /mnt/workspace/users/viperjuice/evidence/treesitter-chunker/wave6-plans/scratch/357-fold/probe.py`
+With a recording getter, `PYTHONPATH=. .venv/bin/python -B $PROBES/357-fold/probe.py`
 reported `[call('typescript'), call('typescript')]` both for a successful universal parser request and for a single
 cache-enabled worker file whose metadata and extraction encountered the same injected expiry.
 
