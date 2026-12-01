@@ -13,7 +13,7 @@ Files owned: `tests/test_workflow_permissions_policy.py`.
 
 Depends on: None. Base is `6d169ec5` (8.0.0).
 
-Conflicts with: none by file. treesitter-chunker#657 owns `scripts/ci_changes.py`, `tests/test_ci_scope_policy.py`, `CONTRIBUTING.md`; treesitter-chunker#666 owns `.github/workflows/ci.yml`, `tests/test_ci_scope_policy.py`, `CONTRIBUTING.md`; treesitter-chunker#610 targets `tests/test_release_hygiene_policy.py` and contributor docs. This plan edits none of those. It adds no test file, so the shared `policy` command (`.github/workflows/ci.yml:66`), `POLICIES` (`tests/test_ci_scope_policy.py:28-37`) and `scripts/run_ci_smoke.py:102` stay untouched. Workflow-editing issues (treesitter-chunker#536, #644, #654, #666) stay compatible unless they add a local action or a respelled checkout to a write job; the #666 plan edits only the read-only `platform` job.
+Conflicts with: none by file. treesitter-chunker#657 owns `scripts/ci_changes.py`, `tests/test_ci_scope_policy.py`, `CONTRIBUTING.md`; treesitter-chunker#666 owns `.github/workflows/ci.yml`, `tests/test_ci_scope_policy.py`, `CONTRIBUTING.md`; treesitter-chunker#610 targets `tests/test_release_hygiene_policy.py` and contributor docs. This plan edits none of those. It adds no test file, so the shared `policy` command (`.github/workflows/ci.yml:66`), `POLICIES` (`tests/test_ci_scope_policy.py:28-37`) and `scripts/run_ci_smoke.py:102` stay untouched. Workflow-editing issues (treesitter-chunker#536, treesitter-chunker#644, treesitter-chunker#654, treesitter-chunker#666) stay compatible unless they add a local action or a respelled checkout to a write job; the treesitter-chunker#666 plan edits only the read-only `platform` job.
 
 For treesitter-chunker#670: (1) match `actions/checkout` whatever its spelling, (2) commit multi-step fixtures, (3) assess local composite actions in write jobs and pick a bounded contract. Keep the sibling permission checks and the fail-closed handling of malformed steps. Do not extend the rule to read-only jobs.
 
@@ -294,7 +294,7 @@ None — the rule is a CI policy test with no user-facing surface. Its scope and
 1. Insert the tests block first and run the suite command. Expect `22 failed, 61 passed`: ten `normalizes_action_spelling` cases and twelve `rejects_local_actions` cases. The other new tests pass at base; the mutations below guard them.
 2. Replace the policy block. Expect `83 passed` (42 at base plus 41).
 3. Commit, then run the verification commands and the mutations.
-4. [executive] Open the PR with `Closes #670` in the body. The PR body states that item 3 is delivered as an enforced empty allow-list (no repository-local action in a write job), that a wrapper needs the reviewed traversal described in this plan first, and that documentation only was the alternative under Owner decisions. The `policy` lane (`.github/workflows/ci.yml:66`) runs this file. No release, tag or branch-protection change is needed.
+4. [executive] Open the PR with `Closes Consiliency/treesitter-chunker#670` in the body. The PR body states that item 3 is delivered as an enforced empty allow-list (no repository-local action in a write job), that a wrapper needs the reviewed traversal described in this plan first, and that documentation only was the alternative under Owner decisions. The `policy` lane (`.github/workflows/ci.yml:66`) runs this file. No release, tag or branch-protection change is needed.
 
 ## Verification
 

@@ -21,7 +21,7 @@ The November 9 split reproduced from GitHub Actions records. In the closest pair
 The following command reads the saved responses to `gh api --method GET "repos/Consiliency/treesitter-chunker/actions/runs/$run_id/jobs?per_page=100"`. Output columns are run ID, Linux job seconds and core-step seconds. Job time starts at runner execution and excludes queue time.
 
 ```bash
-d=/mnt/workspace/users/viperjuice/evidence/treesitter-chunker/wave6-plans/scratch/654
+: "${d:?directory holding the saved jobs-<run_id>.json responses}"
 jq -rs 'def seconds: (.completed_at|fromdateiso8601)-(.started_at|fromdateiso8601);
   [.[] | .jobs[] | select(.name|endswith(", linux)"))] | sort_by(.run_id)[]
   | [.run_id, seconds, (.steps[]|select(.name=="Run platform core tests")|seconds)] | @tsv' "$d"/jobs-426*.json

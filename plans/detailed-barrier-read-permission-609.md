@@ -36,7 +36,6 @@ Post-process sentinel comparisons (for example `test_grammar_self_test_workflow.
 **Linux reproduction.** This runs the checked-in exit-race control and its actual wait helper from the base tree. The publisher closes and replaces a real file in scratch. One injected reader exception substitutes for the unavailable Windows lock. Run from the checkout root on the stated base.
 
 ```bash
-mkdir -p -m 700 /mnt/workspace/users/viperjuice/evidence/treesitter-chunker/wave6-plans/scratch/609
 .venv/bin/python -B - <<'PY'
 import ast, errno, json
 from pathlib import Path
@@ -48,8 +47,7 @@ control = "test_native_marker_published_at_controller_exit_is_observed"
 tree.body = [n for n in tree.body if getattr(n, "name", "") in {"_wait_for_file", control}]
 ns = {"json": json}
 exec(compile(tree, str(source), "exec"), ns)
-scratch = "/mnt/workspace/users/viperjuice/evidence/treesitter-chunker/wave6-plans/scratch/609"
-with TemporaryDirectory(dir=scratch) as directory:
+with TemporaryDirectory() as directory:  # under the inherited TMPDIR
     path = Path(directory) / "returned"
     denial = PermissionError(errno.EACCES, "Permission denied", path.name)
     with patch.object(Path, "read_text", side_effect=denial) as read:
