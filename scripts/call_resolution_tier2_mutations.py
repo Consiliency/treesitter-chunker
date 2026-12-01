@@ -157,8 +157,8 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "alias-competing-variants",
         MOD,
-        "or not _unique_alias_target(index, requested, target)",
-        "",
+        "if index.disk_paths is not None and not _unique_disk_target(",
+        "if False and not _unique_disk_target(",
     ),
     (
         "alias-literal-disk-file",
@@ -193,7 +193,7 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "alias-package-target",
         MOD,
-        'if any(f"{path}/package.json" in index.alias_disk_paths for path in paths):',
+        'if any(f"{path}/package.json" in disk_paths for path in paths):',
         "if False:",
     ),
     (
@@ -930,8 +930,8 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "run-wide-shutoff",
         MOD,
-        "    shutoff = run_tainted_reason(run, importer)\n    if shutoff is not None:\n        return _none(shutoff)\n",
-        "",
+        "    if shutoff is not None:",
+        "    if False:",
     ),
     (
         "opaque-module",

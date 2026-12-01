@@ -28,7 +28,7 @@ lowering and loader hooks can also change what runs.
 
 When both `svc.js` and `svc.ts` could supply a renamed import,
 `imports` mode withholds alias substitution and keeps the existing result.
-Ordinary imports retain their previous Tier 2 lookup behavior.
+Ordinary imports follow the Tier 2 rules below.
 
 ## Choose a mode
 
@@ -192,12 +192,25 @@ These frozen reference roots use the previous gain-table filters. Each row compa
 
 A run-wide cause indicates that a file can load or change a module whose
 identity the tool cannot safely pin down, or that an unreadable file could do
-so. The tool skips Tier 2 for affected callers of that language and reports
-the cause at INFO level. For example, Python logs
+so. The tool reports the cause at INFO level and normally skips Tier 2 for
+affected callers of that language. For example, Python logs
 `call resolution: Python Tier 2 is off for this run (dynamic-loader in loader.py, production)`.
 The names in the table are the causes shown in the log. The exported graph
 does not include these decisions. A write to an identifiable module can
 invalidate proofs for just that module or a specific name.
+
+For JS/TS, an ordinary named import can still prove its declaration when
+`module-system` is the only cause that applies to the caller. For example,
+`import { f } from './svc.js'` can resolve `f()` to `svc.js` even when
+another file imports Node's loader registration API. Registering a loader
+can change what runs. The edge identifies the statically imported declaration.
+
+This exception requires a bare call with the same name as its imported value,
+a complete filename inventory from `module_layout` and agreement on the implementation at every
+re-export hop. An undecodable static dependency or URL-unstable dependency
+path in the applicable scope still withholds the proof. CommonJS writes,
+ambiguous files and all other binding and module checks still apply.
+Default, namespace and renamed imports keep the run-wide veto.
 
 | Cause | Example |
 | --- | --- |

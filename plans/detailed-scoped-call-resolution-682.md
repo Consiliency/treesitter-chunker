@@ -1752,6 +1752,27 @@ may answer a submodule name) and reports `reassigned` for a name another file wr
 standard-library name and `unknown-variant` for a skipped-directory
 component.
 
+### JS/TS ordinary named imports under a module-system cause (R5-EDGE-4)
+
+In `imports` mode, `import { f } from "./svc"` may narrow an ambiguous
+`f()` via `t2.import` when `module-system` is the only applicable run-wide
+cause. O-2 determines which sources apply. Access to Node's module APIs,
+loader registration, process state, require hooks, caches and stack-derived
+loader access can replace runtime behavior. Under R4-EDGE-1/3 these do not
+change the declaration selected by an ordinary static import.
+
+A specifier that fails to decode at a static import, re-export or TS
+import-equals can hide a reachable test dependency and its vetoes. JS
+scope facts version 33 records `module_bindings.unreadable_dependency` so
+that such a source retains its veto. The production and test decisions use
+all source files in scope, including those beyond the logged representative.
+URL-unstable dependencies and uncertain filesystem evidence also withhold.
+The ordinary proof still needs a unique relative implementation through every
+hop. On the newly eligible path JavaScript explicit-extension imports and
+re-exports must also agree with TypeScript's substitution candidates.
+CommonJS taints, lexical, script-global, export and package checks apply.
+Default, namespace and renamed forms keep their existing decisions.
+
 ### 9.9 PR 5 fold 1 (the president's rulings E5-1..E5-5 on #703)
 
 Each rule only adds `none`.

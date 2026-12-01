@@ -170,8 +170,9 @@ class ModuleIndex:
     # None means the caller could not rule out an exact extensionless file.
     extensionless_paths: frozenset[str] | None = frozenset()
 
-    # Present only for the stricter renamed-import proof.
-    alias_disk_paths: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    # Strict physical candidate checks for alias substitution and the
+    # module-system exception. Only alias substitution adds emit vetoes.
+    disk_paths: Mapping[str, frozenset[str]] | None = None
     alias_blocked: frozenset[str] | None = None
 
     @classmethod
@@ -443,8 +444,11 @@ def resolve_specifier(
         return None, "module-not-found"
     target = existing[0]
     if index.alias_blocked is not None and (
-        target in index.alias_blocked
-        or not _unique_alias_target(index, requested, target)
+        target in index.alias_blocked or not _unique_alias_prefix(index, target)
+    ):
+        return None, "unknown-variant"
+    if index.disk_paths is not None and not _unique_disk_target(
+        index.disk_paths, requested, target
     ):
         return None, "unknown-variant"
     if target in index.symlinks:
@@ -507,6 +511,10 @@ class ModuleRun:
     # including paths to writers elsewhere in the run.
     alias_loads_stable: bool = False
     namespace_call_receivers: frozenset[str] = frozenset()
+    # Available only in scopes where module-system is the sole applicable
+    # cause and every static dependency has a reliable path.
+    named_import_index: ModuleIndex | None = None
+    test_named_import_index: ModuleIndex | None = None
 
     @property
     def taint_all(self) -> bool:
@@ -529,7 +537,6 @@ def alias_module_run(run: ModuleRun, variant_paths: Sequence[str]) -> ModuleRun 
     # input missing from the facts could supply exactly such a declaration.
     if any(module.has_ambient_module for module in run.files.values()):
         return None
-    disk_paths: dict[str, set[str]] = {}
     disk_names: dict[str, set[str]] = {}
     for path in variant_paths:
         if path.lower().endswith(TYPESCRIPT_SUFFIXES):
@@ -537,7 +544,6 @@ def alias_module_run(run: ModuleRun, variant_paths: Sequence[str]) -> ModuleRun 
             if module is None or not module.supported:
                 return None
         folded = _fold(path)
-        disk_paths.setdefault(folded, set()).add(path)
         if folded.endswith(_ALIAS_EXTENSIONS):
             directory, _, name = folded.rpartition("/")
             disk_names.setdefault(directory, set()).add(name)
@@ -552,22 +558,32 @@ def alias_module_run(run: ModuleRun, variant_paths: Sequence[str]) -> ModuleRun 
             run.index,
             names={key: frozenset(names) for key, names in disk_names.items()},
             alias_blocked=frozenset(blocked),
-            alias_disk_paths={
-                key: frozenset(paths) for key, paths in disk_paths.items()
-            },
+            disk_paths=_disk_path_index(variant_paths),
         ),
     )
 
 
-def _unique_alias_target(index: ModuleIndex, requested: str, target: str) -> bool:
-    """Over-approximate disk lookups; only the ordinary resolver can nominate a target."""
+def _unique_alias_prefix(index: ModuleIndex, target: str) -> bool:
+    """Renamed substitution also excludes any sibling with the target stem as a prefix."""
     directory, _, selected = _fold(target).rpartition("/")
     prefix = posixpath.splitext(selected)[0]
-    if any(
+    return not any(
         name != selected and name.startswith(prefix)
         for name in index.names.get(directory, ())
-    ):
-        return False
+    )
+
+
+def _disk_path_index(paths: Sequence[str]) -> Mapping[str, frozenset[str]]:
+    by_spelling: dict[str, set[str]] = {}
+    for path in paths:
+        by_spelling.setdefault(_fold(path), set()).add(path)
+    return {key: frozenset(files) for key, files in by_spelling.items()}
+
+
+def _unique_disk_target(
+    disk_paths: Mapping[str, frozenset[str]], requested: str, target: str
+) -> bool:
+    """Require one physical implementation across Node and TypeScript lookups."""
     base = _fold(requested)
     # Node's CommonJS loader also probes JSON and native addons.
     extensions = (*_ALIAS_EXTENSIONS, ".json", ".node")
@@ -582,13 +598,11 @@ def _unique_alias_target(index: ModuleIndex, requested: str, target: str) -> boo
         paths.add(posixpath.join(directory, f"{stem}.d.{tail}.ts"))
     # Package targets are opaque to the ordinary resolver. Any manifest at
     # a possible directory target prevents proving a unique declaration.
-    if any(f"{path}/package.json" in index.alias_disk_paths for path in paths):
+    if any(f"{path}/package.json" in disk_paths for path in paths):
         return False
     candidates = paths | {f"{path}/index{ext}" for path in paths for ext in extensions}
     return {
-        file
-        for candidate in candidates
-        for file in index.alias_disk_paths.get(candidate, ())
+        file for candidate in candidates for file in disk_paths.get(candidate, ())
     } == {target}
 
 
@@ -597,11 +611,16 @@ def build_module_run(
     language_filter: str | None,
     directory_symlinks: bool | None = None,
     disk_paths: Sequence[str] | None = None,
+    extensionless_paths: Sequence[str] | None = None,
 ) -> ModuleRun:
     """Index the run's JS/TS files, the tainted modules and the run-wide
     causes (E5-1, E5-3, E5-4), scoped by the caller (O-2)."""
     from .engine import INLINE_SCRIPT_LANGUAGES, language_family
-    from .js_modules import CAUSE_UNPARSED_FILE, CAUSE_UNRESOLVABLE_WRITER
+    from .js_modules import (
+        CAUSE_MODULE_SYSTEM,
+        CAUSE_UNPARSED_FILE,
+        CAUSE_UNRESOLVABLE_WRITER,
+    )
 
     files: dict[str, ModuleFile] = {}
     taints: list[tuple[str, str]] = []
@@ -613,6 +632,7 @@ def build_module_run(
         for item in facts
     )
     unsafe_alias_emit = False
+    uncertain_dependencies: set[str] = set()
     ns_uses: list[tuple[str, str | None, str, str, str]] = []
     causes: list[tuple[str, str]] = []
     symlinks: set[str] = set()
@@ -625,6 +645,8 @@ def build_module_run(
         supported = bool(scope.get("supported"))
         bindings = scope.get("module_bindings") or {}
         unsafe_alias_emit |= bool(bindings.get("unsafe_alias_emit"))
+        if bindings.get("unreadable_dependency"):
+            uncertain_dependencies.add(path)
         if bindings.get("symlink"):
             symlinks.add(path)
         if not supported:
@@ -719,7 +741,12 @@ def build_module_run(
     for in_production, found_causes in shutoff.items():
         for name, path in sorted(found_causes.items()):
             logger.info(
-                "call resolution: Tier 2 is off for %s (%s in %s, %s)",
+                "call resolution: %s for %s (%s in %s, %s)",
+                (
+                    "Tier 2 requires an ordinary named import proof"
+                    if name == CAUSE_MODULE_SYSTEM
+                    else "Tier 2 is off"
+                ),
                 "this run" if in_production else "callers in test files",
                 name,
                 path,
@@ -727,13 +754,39 @@ def build_module_run(
             )
     # An uncertain call target does not imply a new write to a known export.
     # Keep namespace safety verification above on the original candidate index.
+    snapshot = disk_paths if disk_paths is not None else extensionless_paths
     extensionless = (
-        frozenset(_fold(path) for path in disk_paths if not posixpath.splitext(path)[1])
-        if disk_paths is not None and not any("\\" in path for path in disk_paths)
+        frozenset(_fold(path) for path in snapshot if not posixpath.splitext(path)[1])
+        if snapshot is not None and not any("\\" in path for path in snapshot)
         else None
     )
+    index = replace(index, extensionless_paths=extensionless)
+    unstable_paths = {
+        path
+        for path, sources in edges.items()
+        if any(s != s.strip(_C0_AND_SPACE) or _URL_NOISE.search(s) for s in sources)
+    }
+    uncertain_dependencies.update(unstable_paths)
+    module_system = {CAUSE_MODULE_SYSTEM}
+    production_exception = shutoff[
+        True
+    ].keys() == module_system and production.isdisjoint(uncertain_dependencies)
+    test_exception = (
+        shutoff[True].keys() | shutoff[False].keys() == module_system
+        and not uncertain_dependencies
+    )
+    strict_index = None
+    if (
+        (production_exception or test_exception)
+        and disk_paths is not None
+        and directory_symlinks is False
+        and extensionless is not None
+        and len(run_paths) == len(index.run_paths)
+        and all("\\" not in str(item.get("module", "")) for item in facts)
+    ):
+        strict_index = replace(index, disk_paths=_disk_path_index(disk_paths))
     return ModuleRun(
-        replace(index, extensionless_paths=extensionless),
+        index,
         files,
         frozenset(tainted[True]),
         dict(shutoff[True]),
@@ -741,12 +794,9 @@ def build_module_run(
         dict(shutoff[False]),
         frozenset(files) - production,
         namespace_call_receivers=frozenset(namespace_call_receivers),
-        alias_loads_stable=not unsafe_alias_emit
-        and all(
-            source == source.strip(_C0_AND_SPACE) and not _URL_NOISE.search(source)
-            for sources in edges.values()
-            for source in sources
-        ),
+        alias_loads_stable=not unsafe_alias_emit and not unstable_paths,
+        named_import_index=strict_index if production_exception else None,
+        test_named_import_index=strict_index if test_exception else None,
     )
 
 
@@ -955,6 +1005,8 @@ def resolve_import(
     importer_language: str | None,
     binding: Mapping[str, Any],
     member: str | None,
+    *,
+    caller_name: str | None = None,
 ) -> Mapping[str, Any]:
     """Resolve one import binding (9.1) to a proof in its target module.
 
@@ -966,7 +1018,21 @@ def resolve_import(
     """
     shutoff = run_tainted_reason(run, importer)
     if shutoff is not None:
-        return _none(shutoff)
+        index = (
+            run.test_named_import_index
+            if importer in run.test_scope
+            else run.named_import_index
+        )
+        if (
+            index is None
+            or member is not None
+            or binding.get("form") != "named"
+            or binding.get("name") != caller_name
+            or caller_name is None
+            or binding.get("attributes") is not None
+        ):
+            return _none(shutoff)
+        run = replace(run, index=index)
     if binding.get("attributes") is not None:
         return _none("unknown-variant")
     form = binding.get("form")
