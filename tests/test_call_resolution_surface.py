@@ -353,20 +353,21 @@ def test_experimental_label_and_spec_text() -> None:
     for function in (extract_symbol_graph, extract_boundary_ir):
         assert "experimental" in (function.__doc__ or "").lower()
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    unreleased = changelog.split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
-    assert "**Experimental:**" in unreleased
-    assert "call_resolution" in unreleased
+    # The option first shipped in 8.0.0, so its entry stays in that section.
+    release = changelog.split("## [8.0.0]", 1)[1].split("\n## [", 1)[0]
+    assert "**Experimental:**" in release
+    assert "call_resolution" in release
     # The per-head statement (plan 4.5) at PR 4.
-    assert "Python calls are not resolved yet" not in unreleased
-    assert "**Python redefinitions never resolve**" in unreleased
-    assert "non-ASCII identifier" in unreleased
-    assert "t1.ts_overload" in unreleased
-    assert "t1.js_hoist" in unreleased
-    assert "script_globals" in unreleased
-    assert "within the run" in unreleased
+    assert "Python calls are not resolved yet" not in release
+    assert "**Python redefinitions never resolve**" in release
+    assert "non-ASCII identifier" in release
+    assert "t1.ts_overload" in release
+    assert "t1.js_hoist" in release
+    assert "script_globals" in release
+    assert "within the run" in release
     # PR 5: Tier 2 for TS/JS.
-    assert '`"imports"` is not available yet' not in unreleased
-    assert "t2.import" in unreleased and "owner decision O-1" in unreleased
+    assert '`"imports"` is not available yet' not in release
+    assert "t2.import" in release and "owner decision O-1" in release
     spec = (ROOT / "docs" / "interface-boundary-spec.md").read_text(encoding="utf-8")
     assert "### Call resolution extension (experimental)" in spec
     assert "Resolution remains heuristic and does not\nestablish" not in spec
