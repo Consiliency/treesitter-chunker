@@ -173,7 +173,7 @@
        "pkg/svc.ts:1:t",
        "pkg/svc.tsx:1:t"
       ],
-      "outcome": "none(run-tainted:module-system)",
+      "outcome": "none(ambiguous-extension)",
       "resolution": "ambiguous",
       "rules": []
      },

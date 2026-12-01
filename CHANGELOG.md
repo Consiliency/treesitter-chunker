@@ -69,6 +69,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from an empty symbol table. (Consiliency/treesitter-chunker#575)
 - Python symbol lookup can return the single plain, unconditional `global`
   write that creates a module name. The function may never run. (Consiliency/treesitter-chunker#779)
+- **Experimental**, JS/TS `call_resolution="imports"`: an ordinary named import
+  can resolve when use of Node's module system is the only run-wide concern.
+  Unreadable static dependencies, ambiguous source files, CommonJS taints and
+  every other check still withhold. Across the 16 overlapping reference roots,
+  472 more calls resolve and none is lost or changes target. JS-family
+  scope-fact version 33 refreshes persisted facts.
+- `treesitter-chunker setup prewarm --deadline 600` and the Python
+  `chunker.prewarm.prewarm()` API download the language-pack bundle ahead of
+  time, with their own time limit (300 seconds by default), and verify its size
+  and SHA-256. An ordinary cold first use still has the pack's 60-second limit,
+  and its timeout error now names the artifact and this command. On Windows the
+  cache must be under `LOCALAPPDATA`. Adds `truststore` and `certifi` as
+  runtime dependencies. (Consiliency/treesitter-chunker#357)
+- The parallel chunk cache can now store results for a pinned Linux or macOS
+  compiled grammar that owns its export and language table and depends only on
+  recognized system runtime libraries. Universal macOS binaries, grammars with
+  other linked libraries, Windows DLLs, pack grammars and the BAML companion
+  still parse without that cache. Python and JavaScript cache identities are
+  unchanged. Grammar metadata for `c_sharp` follows the parser's `csharp`
+  selection. (Consiliency/treesitter-chunker#543)
 
 ### Changed
 
@@ -91,6 +111,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Streaming matches regular chunking for Dart methods (signature plus body), R
+  S4 declarations, Elixir module and function declarations, and Svelte
+  template control-flow markers. A bodyless Dart declaration stops before the
+  following function in both modes. (Consiliency/treesitter-chunker#804,
+  Consiliency/treesitter-chunker#805, Consiliency/treesitter-chunker#806,
+  Consiliency/treesitter-chunker#807)
 - Dockerfile CRLF continuations keep whole instructions in mmap and VFS
   streaming, the Dockerfile plugin and enhanced chunking, with content and
   offsets on the physical bytes. (Consiliency/treesitter-chunker#661)

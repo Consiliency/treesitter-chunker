@@ -358,15 +358,19 @@ Node's own code also performs with no `process` token, and with
 through to `Object.prototype` and receives the static import's `process`
 (plan risk R12).
 
-Any such file in production code turns Tier 2 off for the whole run, and the cause is
-logged. Three uses are exempt by closed lists: an import of only
+A production cause is logged and applies to callers throughout the run.
+In JS/TS, a sole applicable `module-system` cause allows an ordinary named
+value import to prove its declaration for a bare call with the same name.
+Each hop must select a unique implementation. An unreadable static dependency,
+a URL-unstable dependency path in scope, uncertain file identity or a CommonJS
+taint still withholds the proof. Other import forms keep the veto. Three uses are exempt by closed lists: an import of only
 `builtinModules` or `isBuiltin` from `module`; `const r = createRequire(…)`
 used only as `r('<literal>')` (which counts as a `require` of that path) or
 `r.resolve('<literal>')`; and a `.constructor` read used only for `.name`, an
 equality or `instanceof` comparison, or `typeof`. Such a file in test code (a basename with a `.test.` or `.spec.`
-segment, or a `__tests__`, `__mocks__`, `test` or `tests` directory) turns
-Tier 2 off only for calls made from test files, and so does any module write
-or escape spelled in test code. A test-named file that production code
+segment, or a `__tests__`, `__mocks__`, `test` or `tests` directory) affects
+only calls made from test files. The same scope applies to module writes and
+escapes spelled in test code. A test-named file that production code
 imports, directly or transitively, counts as production. Every test file counts as
 production when a directory symlink lies under the root, or when production
 code uses a specifier that cannot be located (a `#` package import, an

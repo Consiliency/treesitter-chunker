@@ -547,11 +547,9 @@ def test_492_incremental_tracks_actual_official_and_custom_sources(
                 hashlib.sha256(path.read_bytes()).hexdigest() == expected_digest
                 for path in loaded_paths
             )
-            selected_source = parser._state.registry._selected_sources[language]
-            assert selected_source == (
-                selected,
-                f"custom:sha256:{expected_digest}",
-            )
+            assert parser.get_language_info(language).capabilities[
+                "grammar_source"
+            ] == (f"custom:sha256:{expected_digest}")
         assert dumps_boundary_ir(cold) == dumps_boundary_ir(warm)
         custom_identity = _cache_payload(cache_dir, source.name)["grammar_version"]
         assert f":source=custom:sha256:{expected_digest}:" in custom_identity
@@ -691,6 +689,7 @@ def test_492_known_version_incompatible_custom_fails_before_cache_identity(
 
     from chunker._internal import language_pack
     from chunker._internal import registry as registry_module
+    from chunker._internal.registry import LanguageRegistry
 
     suffix = "py" if language == "python" else "js"
     affected = tmp_path / f"bad.{suffix}"
@@ -741,7 +740,7 @@ def test_492_known_version_incompatible_custom_fails_before_cache_identity(
                 else custom.parent / f"languages{_LIB_EXT}"
             ),
         )
-        real_registry_parser = registry_module.Parser
+        select = LanguageRegistry._select
         observed_versions = []
         rejected_custom = []
 
@@ -754,27 +753,22 @@ def test_492_known_version_incompatible_custom_fails_before_cache_identity(
 
         patch.setattr(language_pack, "get_language_from_pack", forbid_official_fallback)
 
-        def reject_custom(grammar=None):
-            if grammar is None:
-                return real_registry_parser()
-            loaded = state.registry._loaded_sources.get(language)
-            if (
-                loaded is not None
-                and loaded[0] == grammar
-                and loaded[1].startswith("custom:sha256:")
-            ):
-                entry = state.registry._languages.get(language)
-                assert entry is not None
-                observed_versions.append(entry[1].version)
-                rejected_custom.append(grammar)
-                raise ValueError("known-version custom ABI rejected")
-            return real_registry_parser(grammar)
+        def validate_selection(registry, loaded, metadata):
+            grammar, source = loaded
+            if metadata.name == language and source.startswith("custom:sha256:"):
 
-        patch.setattr(
-            registry_module,
-            "Parser",
-            reject_custom,
-        )
+                def reject_custom(candidate):
+                    assert candidate is grammar
+                    observed_versions.append(metadata.version)
+                    rejected_custom.append(grammar)
+                    raise ValueError("known-version custom ABI rejected")
+
+                with patch.context() as inner:
+                    inner.setattr(registry_module, "Parser", reject_custom)
+                    return select(registry, loaded, metadata)
+            return select(registry, loaded, metadata)
+
+        patch.setattr(LanguageRegistry, "_select", validate_selection)
         failed = extract_boundary_ir(
             tmp_path,
             None,
@@ -793,7 +787,10 @@ def test_492_known_version_incompatible_custom_fails_before_cache_identity(
         assert "14" in observed_versions
         assert rejected_custom
         assert all(grammar != official_language for grammar in rejected_custom)
-        assert language not in state.registry._selected_sources
+        assert (
+            "grammar_source"
+            not in state.registry.get_all_metadata()[language].capabilities
+        )
 
     files = {item["path"]: item for item in failed["files"]}
     assert files[affected.name]["status"] == "error"
@@ -920,7 +917,10 @@ def test_492_null_custom_export_is_typed_and_preserves_mixed_cache(
             )
         expected_exports = 2 if custom_source == "individual-lazy" else 1
         assert observed_exports == [f"tree_sitter_{language}"] * expected_exports
-        assert language not in state.registry._selected_sources
+        assert (
+            "grammar_source"
+            not in state.registry.get_all_metadata()[language].capabilities
+        )
 
     files = {item["path"]: item for item in failed["files"]}
     assert files[affected.name]["status"] == "error"

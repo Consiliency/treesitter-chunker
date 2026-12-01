@@ -94,6 +94,45 @@ manifest. That manifest is fetched separately from the versioned upstream releas
 (or a configured mirror); its digest is not pinned in this repository's lock.
 Package version pinning therefore does not independently freeze those remote bytes.
 
+### Prewarm a slow or offline installation
+
+Run `treesitter-chunker setup prewarm --deadline 600` while the bundle source is
+available. The command prints the content-addressed archive path. Python callers
+can obtain the same path with:
+
+```python
+from chunker.prewarm import prewarm
+
+archive = prewarm(deadline=600)
+```
+
+The default budget is 300 wall-clock seconds. One budget covers the lock wait,
+DNS, redirects, manifest, full download and verification. An invalid budget
+raises `ValueError`, expiry raises `TimeoutError`, and a transport, integrity
+or cache failure raises `RuntimeError`. Increase the deadline to retry a slow
+transfer. An ordinary cold first use still has the native pack's fixed
+60-second download limit. Parser execution timeouts apply to parsing only.
+
+Prewarm checks v1.20.0 release metadata independently of the download source
+and verifies the exact bundle size and SHA-256. It uses the pack's effective
+cache, including `PackConfig.cache_dir` and `TREE_SITTER_LANGUAGE_PACK_CACHE_DIR`.
+The pack extracts a requested grammar on demand. Keep the cache on a private
+local filesystem with working native file locks. On Unix, prewarm refuses a
+cache beneath any group- or world-writable ancestor without the sticky bit,
+even inside a private parent directory. Set `TREE_SITTER_LANGUAGE_PACK_CACHE_DIR`
+to a directory you own beneath protected parents if the existing path is refused.
+On Windows, use a directory
+under `LOCALAPPDATA`. A valid cached manifest and archive work without network
+access. Cache eviction can make a later native lookup download again.
+
+Set `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` for a mirror or a local `file://`
+manifest. Mirror metadata must match the release except for its bundle URLs.
+For a disconnected install, point the local manifest's platform URL at a local
+bundle URI. A configured mirror supplies the URLs on a cache miss. Prewarm
+honors HTTP(S) proxy settings and `NO_PROXY`. The default TLS roots are the
+platform store. `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS=webpki` uses bundled
+Mozilla roots.
+
 For reproducible/offline installations, retain the tested platform's official
 Python/JavaScript grammar wheel hashes and the pack manifest, bundle and
 extracted grammar hashes alongside the Chunker wheel hash. Prefetch required
@@ -117,7 +156,7 @@ source-build/runtime paths have not been accepted for the current parser stack.
 the `treesitter-chunker` 7.0.0 source profile: Python >=3.14,
 the paired Tree-sitter runtime/language-pack ranges, and the exact official
 Python/JavaScript grammar dependencies. The embedded required-minimum inventory
-contains 332 Python modules/resources, including `py.typed` and the Boundary IR
+contains 352 Python modules/resources, including `py.typed` and the Boundary IR
 schema. It is independent of candidate contents and the installed filesystem.
 Unknown versions or other profiles are outside this verifier's supported payload
 contract. In particular, published 6.0.0 retains >=3.11 metadata and is not

@@ -5,7 +5,7 @@ each file with the bytes it already read and stores ``facts["scope_facts"]``.
 Scope facts are never emitted. They are stored only in on-mode Boundary cache
 records, whose keys carry the file family's fact version.
 
-Schema (fact version ``"32"`` for the ``js`` family and ``"45"`` for
+Schema (fact version ``"33"`` for the ``js`` family and ``"46"`` for
 ``python``; both analyzers are real):
 
 ``version``
@@ -324,7 +324,8 @@ logger = logging.getLogger(__name__)
 # JS 31 omits nested_name when the owning function body contains a decorator.
 # js "32": callable-return sites add callee spans to the bindings map.
 # Python 46 records own-source __path__ mentions for package-local proofs.
-CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "32", "python": "46"}
+# JS 33 distinguishes undecodable static dependencies from runtime module access.
+CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "33", "python": "46"}
 
 ANALYZED_LANGUAGES = frozenset({"python", "javascript", "typescript", "tsx"})
 # Extensions that make a JavaScript/TypeScript file an ES module.
@@ -702,6 +703,7 @@ _MODULE_BINDING_KEYS = frozenset(
         "taints",
         "imports",
         "uncomputable",
+        "unreadable_dependency",
         "filename_taints",
         "ns_uses",
         "shutoff",
@@ -769,7 +771,13 @@ def valid_module_bindings(value: object) -> bool:
         )
         and all(
             type(value[key]) is bool
-            for key in ("commonjs", "opaque", "symlink", "uncomputable")
+            for key in (
+                "commonjs",
+                "opaque",
+                "symlink",
+                "uncomputable",
+                "unreadable_dependency",
+            )
         )
     )
 

@@ -51,6 +51,10 @@ from chunker.symbol_graph import (
 MODE = "imports"
 SVC = "export function t() { return 1; }\n"
 USE = "import { t } from './svc';\nexport function u() { return t(); }\n"
+# Detector tests use a default import so that even a sole module-system cause
+# must withhold their proof. Keep the named export available to writer fixtures.
+DEFAULT_USE = USE.replace("{ t }", "t")
+DEFAULT_PROBE = {"svc.ts": SVC + "export default t;\n", "use.ts": DEFAULT_USE}
 # Two more definitions of ``t``, so today's candidate set has two or more
 # members whichever file defines ``t``.
 OTHERS = {
@@ -746,8 +750,7 @@ NEAR_MISSES: dict[str, tuple[dict[str, str], tuple[str, str], str, str | None]] 
     ),
     "create-require": (
         {
-            "svc.ts": SVC,
-            "use.ts": USE,
+            **DEFAULT_PROBE,
             "x.ts": (
                 "import { createRequire } from 'node:module';\n"
                 "createRequire(import.meta.url)('./svc').t = 1;\n"
@@ -759,8 +762,7 @@ NEAR_MISSES: dict[str, tuple[dict[str, str], tuple[str, str], str, str | None]] 
     ),
     "main-module": (
         {
-            "svc.ts": SVC,
-            "use.ts": USE,
+            **DEFAULT_PROBE,
             "x.js": "process['mainModule'].require('./svc').t = 1;\n",
         },
         ("use.ts", "t"),
@@ -1329,6 +1331,7 @@ def test_export_table_of_a_module(tmp_path: Path) -> None:
         "taints": ["./n"],
         "imports": ["./n", "./r", "./s"],
         "uncomputable": False,
+        "unreadable_dependency": False,
         "filename_taints": [],
         "ns_uses": [],
         "shutoff": [],
@@ -1640,15 +1643,14 @@ FOLD1_NEAR_MISSES: dict[
         None,
     ),
     "require-of-module": (
-        {"svc.ts": SVC, "use.ts": USE, "x.js": "const m = require('module');\n"},
+        {**DEFAULT_PROBE, "x.js": "const m = require('module');\n"},
         ("use.ts", "t"),
         "run-tainted:module-system",
         None,
     ),
     "dynamic-import-of-node-module": (
         {
-            "svc.ts": SVC,
-            "use.ts": USE,
+            **DEFAULT_PROBE,
             "x.ts": "export const p = import('node:module');\n",
         },
         ("use.ts", "t"),
@@ -1657,8 +1659,7 @@ FOLD1_NEAR_MISSES: dict[
     ),
     "import-from-module": (
         {
-            "svc.ts": SVC,
-            "use.ts": USE,
+            **DEFAULT_PROBE,
             "x.ts": "import m from 'module';\nexport const k = m;\n",
         },
         ("use.ts", "t"),
@@ -1676,31 +1677,31 @@ FOLD1_NEAR_MISSES: dict[
         None,
     ),
     "get-builtin-module-identifier": (
-        {"svc.ts": SVC, "use.ts": USE, "x.js": "getBuiltinModule('fs');\n"},
+        {**DEFAULT_PROBE, "x.js": "getBuiltinModule('fs');\n"},
         ("use.ts", "t"),
         "run-tainted:module-system",
         None,
     ),
     "main-module-identifier": (
-        {"svc.ts": SVC, "use.ts": USE, "x.js": "export const m = mainModule;\n"},
+        {**DEFAULT_PROBE, "x.js": "export const m = mainModule;\n"},
         ("use.ts", "t"),
         "run-tainted:module-system",
         None,
     ),
     "create-require-identifier": (
-        {"svc.ts": SVC, "use.ts": USE, "x.js": "export const r = createRequire;\n"},
+        {**DEFAULT_PROBE, "x.js": "export const r = createRequire;\n"},
         ("use.ts", "t"),
         "run-tainted:module-system",
         None,
     ),
     "module-system-name-in-template": (
-        {"svc.ts": SVC, "use.ts": USE, "x.js": "export const k = `main\\x4dodule`;\n"},
+        {**DEFAULT_PROBE, "x.js": "export const k = `main\\x4dodule`;\n"},
         ("use.ts", "t"),
         "run-tainted:module-system",
         None,
     ),
     "module-system-name-legacy-octal": (
-        {"svc.ts": SVC, "use.ts": USE, "x.js": "const k = 'mainM\\157dule';\n"},
+        {**DEFAULT_PROBE, "x.js": "const k = 'mainM\\157dule';\n"},
         ("use.ts", "t"),
         "run-tainted:module-system",
         None,
@@ -1921,8 +1922,7 @@ FOLD1_POSITIVES: dict[str, tuple[dict[str, str], tuple[str, str], str, list[str]
     ),
     "local-module-and-require-names": (
         {
-            "svc.ts": SVC,
-            "use.ts": USE,
+            **DEFAULT_PROBE,
             "x.ts": (
                 "export function plan(module: string) { return module.length; }\n"
                 "export function load(require: any, n: string) { return require(n); }\n"
@@ -2400,7 +2400,7 @@ def test_test_file_causes_are_scoped_to_test_callers(tmp_path: Path, case: str) 
     name, text, reason = O2_TEST_CAUSES[case]
     root = _write(
         tmp_path,
-        {**OTHERS, "svc.ts": SVC, "use.ts": USE, "use.test.ts": TEST_USE, name: text},
+        {**OTHERS, **DEFAULT_PROBE, "use.test.ts": DEFAULT_USE, name: text},
     )
     off, on, label = _edge_label(root, "use.ts")
     assert off["resolution"] == "ambiguous"
@@ -2753,7 +2753,7 @@ FOLD3_UNSAFE = {
 @pytest.mark.parametrize("case", sorted(FOLD3_UNSAFE))
 def test_fold3_unsafe_uses_stay_run_wide(tmp_path: Path, case: str) -> None:
     text, cause = FOLD3_UNSAFE[case]
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, "x.ts": text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, "x.ts": text})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert on == off, case
     assert label == f"none(run-tainted:{cause})", case
@@ -3683,7 +3683,7 @@ def test_p5_44_controls(tmp_path: Path, text: str) -> None:
     ],
 )
 def test_718_stack_introspection(tmp_path: Path, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, "x.js": text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, "x.js": text})
     facts = extract_symbol_facts_for_file(root / "x.js", root, call_resolution=MODE)
     assert "module-system" in facts["scope_facts"]["module_bindings"]["shutoff"]
     off, structural, on, label = _run(root, "use.ts", "t")
@@ -3703,7 +3703,7 @@ def test_718_stack_introspection(tmp_path: Path, text: str) -> None:
     ],
 )
 def test_718_stack_introspection_controls(tmp_path: Path, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, "x.js": text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, "x.js": text})
     _, _, on, label = _run(root, "use.ts", "t")
     assert on["resolution"] == "resolved", label
 
@@ -3771,7 +3771,7 @@ def test_718_stack_introspection_controls(tmp_path: Path, text: str) -> None:
     ],
 )
 def test_718_constant_stack_keys(tmp_path: Path, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, "x.js": text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, "x.js": text})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert on == structural == off
     assert label == "none(run-tainted:module-system)"
@@ -3922,7 +3922,7 @@ def test_718_constant_stack_keys(tmp_path: Path, text: str) -> None:
     ],
 )
 def test_718_stack_name_tokens(tmp_path: Path, filename: str, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, filename: text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, filename: text})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert on == structural == off
     assert label == "none(run-tainted:module-system)"
@@ -4048,7 +4048,7 @@ def _r3_g(expr: str) -> str:
     ],
 )
 def test_718_r3_named_bindings(tmp_path: Path, files: dict[str, str]) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, **files})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, **files})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert on == structural == off
     assert label == "none(run-tainted:module-system)"
@@ -4091,7 +4091,7 @@ _R3_PRAGMA_ATTR = "/** @jsx h */\nfunction h(t, p) { return p.a; }\n"
     ],
 )
 def test_718_r3_jsx_strings(tmp_path: Path, filename: str, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, filename: text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, filename: text})
     facts = extract_symbol_facts_for_file(root / filename, root, call_resolution=MODE)
     assert "module-system" in facts["scope_facts"]["module_bindings"]["shutoff"]
     off, structural, on, label = _run(root, "use.ts", "t")
@@ -4130,7 +4130,7 @@ def test_718_r3_decode_jsx_text(raw: str, values: tuple[str, str]) -> None:
     ],
 )
 def test_718_r3_jsx_controls(tmp_path: Path, filename: str, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, filename: text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, filename: text})
     _, _, on, label = _run(root, "use.ts", "t")
     assert on["resolution"] == "resolved", label
 
@@ -4171,7 +4171,7 @@ def test_718_r3_jsx_controls(tmp_path: Path, filename: str, text: str) -> None:
     ],
 )
 def test_718_with_statement(tmp_path: Path, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, "x.js": text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, "x.js": text})
     facts = extract_symbol_facts_for_file(root / "x.js", root, call_resolution=MODE)
     assert "dynamic-scope" in facts["scope_facts"]["module_bindings"]["shutoff"]
     off, structural, on, label = _run(root, "use.ts", "t")
@@ -4192,7 +4192,7 @@ def test_718_with_statement(tmp_path: Path, text: str) -> None:
     ],
 )
 def test_718_type_space_tokens(tmp_path: Path, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, "x.ts": text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, "x.ts": text})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert on == structural == off
     assert label == "none(run-tainted:module-system)"
@@ -4212,9 +4212,8 @@ def test_718_stack_introspection_test_scope(
 ) -> None:
     files = {
         **OTHERS,
-        "svc.ts": SVC,
-        "use.ts": USE,
-        "tests/use.test.ts": USE.replace("./svc", "../svc"),
+        **DEFAULT_PROBE,
+        "tests/use.test.ts": DEFAULT_USE.replace("./svc", "../svc"),
         "tests/frames.js": text,
     }
     if promoted:
@@ -4332,7 +4331,7 @@ def test_702_evaluator_loads(tmp_path: Path, text: str) -> None:
     ],
 )
 def test_702_process_tokens_and_loads(tmp_path: Path, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, "x.ts": text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, "x.ts": text})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert on == structural == off
     assert label == "none(run-tainted:module-system)"
@@ -4348,7 +4347,7 @@ def test_702_process_tokens_and_loads(tmp_path: Path, text: str) -> None:
     ],
 )
 def test_702_process_jsx_tokens(tmp_path: Path, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, "x.tsx": text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, "x.tsx": text})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert on == structural == off
     assert label == "none(run-tainted:module-system)"
@@ -4408,7 +4407,7 @@ def test_702_process_members_keep_evaluator_cause(tmp_path: Path, access: str) -
     ],
 )
 def test_702_inert_uses_keep_tier2(tmp_path: Path, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, "x.ts": text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, "x.ts": text})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert structural == off
     assert on["resolution"] == "resolved", label
@@ -4426,11 +4425,10 @@ def test_702_inert_uses_keep_tier2(tmp_path: Path, text: str) -> None:
 def test_702_causes_follow_test_scope(
     tmp_path: Path, promoted: bool, text: str, cause: str
 ) -> None:
-    test_use = USE.replace("./svc", "../svc")
+    test_use = DEFAULT_USE.replace("./svc", "../svc")
     files = {
         **OTHERS,
-        "svc.ts": SVC,
-        "use.ts": USE,
+        **DEFAULT_PROBE,
         "tests/use.test.ts": test_use,
         "tests/w.ts": text,
     }
@@ -4541,7 +4539,7 @@ METHOD = f"class A {{\n  m() {{\n    this{EVIL}    return '/';\n  }}\n}}\n"
     ],
 )
 def test_r699_4_oracle_routes(tmp_path: Path, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, "x.ts": text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, "x.ts": text})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert on == structural == off
     assert label == "none(run-tainted:module-system)"
@@ -4606,7 +4604,7 @@ def test_r699_4_oracle_routes(tmp_path: Path, text: str) -> None:
     ],
 )
 def test_r699_4_process_escapes_trigger(tmp_path: Path, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, "x.ts": text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, "x.ts": text})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert on == structural == off
     assert label == "none(run-tainted:module-system)"
@@ -4638,7 +4636,7 @@ def test_r699_4_process_escapes_trigger(tmp_path: Path, text: str) -> None:
     ],
 )
 def test_r699_4_safe_process_uses_keep_tier2(tmp_path: Path, text: str) -> None:
-    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, "x.ts": text})
+    root = _write(tmp_path, {**OTHERS, **DEFAULT_PROBE, "x.ts": text})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert structural == off
     assert on["resolution"] == "resolved", label
@@ -4722,7 +4720,7 @@ REQUIRE_EXPORT = f"export function require(x) {{\n{LEAK}  return {{}};\n}}\n"
     ],
 )
 def test_r699_7_route_trees(tmp_path: Path, text: str) -> None:
-    files = {**OTHERS, "svc.ts": SVC, "use.ts": USE, "req.ts": REQUIRE_EXPORT}
+    files = {**OTHERS, **DEFAULT_PROBE, "req.ts": REQUIRE_EXPORT}
     root = _write(tmp_path, {**files, "w.ts": text})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert on == structural == off
@@ -4817,7 +4815,7 @@ def test_r699_7_route_trees(tmp_path: Path, text: str) -> None:
     ],
 )
 def test_r699_7_bound_require_voids_process_load(tmp_path: Path, text: str) -> None:
-    files = {**OTHERS, "svc.ts": SVC, "use.ts": USE, "req.ts": REQUIRE_EXPORT}
+    files = {**OTHERS, **DEFAULT_PROBE, "req.ts": REQUIRE_EXPORT}
     root = _write(tmp_path, {**files, "x.ts": text})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert on == structural == off
@@ -4850,7 +4848,7 @@ def test_r699_7_bound_require_voids_process_load(tmp_path: Path, text: str) -> N
     ],
 )
 def test_r699_7_unbound_require_keeps_tier2(tmp_path: Path, text: str) -> None:
-    files = {**OTHERS, "svc.ts": SVC, "use.ts": USE, "req.ts": REQUIRE_EXPORT}
+    files = {**OTHERS, **DEFAULT_PROBE, "req.ts": REQUIRE_EXPORT}
     root = _write(tmp_path, {**files, "x.ts": text})
     off, structural, on, label = _run(root, "use.ts", "t")
     assert structural == off
@@ -4902,7 +4900,7 @@ GLOBAL_REQUIRE = (
     ],
 )
 def test_r699_7_global_require_route(tmp_path: Path, name: str, text: str) -> None:
-    files = {**OTHERS, "svc.ts": SVC, "use.ts": USE, "a.ts": GLOBAL_REQUIRE}
+    files = {**OTHERS, **DEFAULT_PROBE, "a.ts": GLOBAL_REQUIRE}
     files["esm/package.json"] = '{"type": "module"}\n'
     root = _write(tmp_path, {**files, name: text})
     off, structural, on, label = _run(root, "use.ts", "t")
@@ -5232,3 +5230,305 @@ def test_p5_50_substitution_in_a_template_is_code(tmp_path: Path) -> None:
     _write_bytes(root, {"x.js": b"var a = 1, b = 2;\nvar s = `${a <!--b}`;\n"})
     facts = extract_symbol_facts_for_file(root / "x.js", root, call_resolution=MODE)
     assert facts["scope_facts"]["supported"] is False
+
+
+# R5-EDGE-4. A runtime module-system source can coexist with an ordinary
+# named value proof. Undecodable *static* dependencies still hide reachability.
+HOOK = "import { registerHooks } from 'node:module';\n"
+
+
+@pytest.mark.parametrize("extension", ["js", "ts"])
+@pytest.mark.parametrize("through_barrel", [False, True])
+def test_module_system_named_import(
+    tmp_path: Path, extension: str, through_barrel: bool
+) -> None:
+    source = "barrel" if through_barrel else "svc"
+    files = {
+        f"svc.{extension}": SVC,
+        f"other.{extension}": SVC,
+        f"use.{extension}": USE.replace("./svc", f"./{source}.{extension}"),
+        "hook.js": HOOK,
+    }
+    if through_barrel:
+        files[f"barrel.{extension}"] = f"export {{ t }} from './svc.{extension}';"
+    root = _write(tmp_path, files)
+    off, structural, on, label = _run(root, f"use.{extension}", "t")
+    assert off == structural and off["resolution"] == "ambiguous"
+    assert on["resolution"] == "resolved", label
+    assert _resolved_file(on, root) == f"svc.{extension}"
+    assert on["provenance"]["call_rules"] == ["t2.import"]
+
+
+@pytest.mark.parametrize(
+    ("clause", "callee"), [("t", "t"), ("* as ns", "ns.t"), ("{ original as t }", "t")]
+)
+def test_module_system_keeps_other_import_forms(
+    tmp_path: Path, clause: str, callee: str
+) -> None:
+    root = _write(
+        tmp_path,
+        {
+            **OTHERS,
+            "svc.ts": SVC + "export { t as original, t as default };",
+            "use.ts": f"import {clause} from './svc'; export function u() {{ return {callee}(); }}",
+        },
+    )
+    _, _, control, _ = _run(root, "use.ts", callee)
+    assert control["resolution"] == "resolved"
+    _write(root, {"hook.js": HOOK})
+    off, _, on, label = _run(root, "use.ts", callee)
+    assert on == off and label == "none(run-tainted:module-system)"
+
+
+@pytest.mark.parametrize("promote", [False, True])
+def test_module_system_mixed_test_scope(tmp_path: Path, promote: bool) -> None:
+    root = _write(
+        tmp_path,
+        {
+            **OTHERS,
+            "svc.ts": SVC,
+            "use.ts": USE,
+            "use.test.ts": TEST_USE,
+            "a.js": HOOK,
+            "tests/uncertain.ts": "export function broken( ;",
+        },
+    )
+    if promote:
+        _write(root, {"app.js": "import './tests/uncertain';"})
+    for caller, blocked in (("use.ts", promote), ("use.test.ts", True)):
+        off, _, on, label = _run(root, caller, "t")
+        if blocked:
+            # Preserve the diagnostic priority even when a later cause is decisive.
+            assert on == off and label == "none(run-tainted:module-system)"
+        else:
+            assert _resolved_file(on, root) == "svc.ts"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        r"import './tests/\uD800.js';",
+        r"export * from './tests/\uD800.js';",
+        r"import x = require('./tests/\uD800.js');",
+    ],
+)
+def test_module_system_unreadable_static_dependency(
+    tmp_path: Path, source: str
+) -> None:
+    root = _write(
+        tmp_path,
+        {
+            **OTHERS,
+            "svc.ts": SVC,
+            "use.ts": USE,
+            "a.js": HOOK,
+            "z.ts": source,
+            "tests/\ufffd.js": "import 'node:vm';",
+        },
+    )
+    facts = extract_symbol_facts_for_file(root / "z.ts", root, call_resolution=MODE)
+    assert facts["scope_facts"]["module_bindings"]["unreadable_dependency"]
+    off, _, on, label = _run(root, "use.ts", "t")
+    assert on == off and label == "none(run-tainted:module-system)"
+
+
+@pytest.mark.parametrize("writer", ["require('./svc');", "require('./barrel');"])
+def test_module_system_keeps_commonjs_taints(tmp_path: Path, writer: str) -> None:
+    root = _write(
+        tmp_path,
+        {
+            **OTHERS,
+            "svc.ts": SVC,
+            "use.ts": USE.replace("./svc", "./barrel"),
+            "barrel.ts": "export { t } from './svc';",
+            "clean.ts": USE.replace("./svc", "./other"),
+            "a.js": HOOK,
+            "writer.js": writer,
+        },
+    )
+    off, _, on, label = _run(root, "use.ts", "t")
+    assert on == off and label == "none(commonjs)"
+    _, _, clean, _ = _run(root, "clean.ts", "t")
+    assert _resolved_file(clean, root) == "other.ts"
+
+
+@pytest.mark.parametrize("barrel", [False, True])
+def test_module_system_requires_js_and_ts_file_agreement(
+    tmp_path: Path, barrel: bool
+) -> None:
+    path = "./barrel.js" if barrel else "./svc.js"
+    root = _write(
+        tmp_path,
+        {
+            **OTHERS,
+            "svc.js": SVC,
+            "svc.ts": SVC,
+            "barrel.js": "export { t } from './svc.js';",
+            "hook.js": HOOK,
+            "use.js": USE.replace("./svc", path),
+        },
+    )
+    off, _, on, label = _run(root, "use.js", "t")
+    assert on == off and label == "none(unknown-variant)"
+
+
+@pytest.mark.parametrize(
+    "noise", [r"export { t } from './s\tvc.js';", r"require('./s\tvc.js');"]
+)
+def test_module_system_withholds_url_unstable_dependency(
+    tmp_path: Path, noise: str
+) -> None:
+    root = _write(
+        tmp_path,
+        {
+            **OTHERS,
+            "svc.js": SVC,
+            "use.js": USE.replace("./svc", "./svc.js"),
+            "hook.js": HOOK,
+            "noise.js": noise,
+        },
+    )
+    off, _, on, label = _run(root, "use.js", "t")
+    assert on == off and label == "none(run-tainted:module-system)"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX backslash filename")
+def test_module_system_withholds_colliding_display_paths(tmp_path: Path) -> None:
+    root = _write(
+        tmp_path,
+        {
+            "real.js": SVC,
+            "other.js": SVC,
+            "hook.js": HOOK,
+            "use.js": USE.replace("./svc", "./sub/dep.js"),
+            "sub/dep.js": "export { t } from '../real.js';",
+            r"sub\dep.js": "export { t } from '../other.js';",
+        },
+    )
+    off, _, on, label = _run(root, "use.js", "t")
+    assert on == off and label == "none(run-tainted:module-system)"
+
+
+@pytest.mark.parametrize("writer", ["hook.js", "hook.test.js"])
+def test_module_system_diagnostic_scope(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, writer: str
+) -> None:
+    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, writer: HOOK})
+    with caplog.at_level("INFO", logger="chunker.call_resolution.modules"):
+        extract_symbol_graph(root, call_resolution=MODE)
+    scope = "test-scoped" if ".test." in writer else "production"
+    assert any(
+        "ordinary named import" in record.getMessage()
+        and f"(module-system in {writer}, {scope})" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_module_system_stored_facts_require_full_filename_inventory(
+    tmp_path: Path,
+) -> None:
+    root = _write(tmp_path, {**OTHERS, "svc.ts": SVC, "use.ts": USE, "hook.js": HOOK})
+    files = collect_source_files(root)
+    facts = [
+        extract_symbol_facts_for_file(path, root, call_resolution=MODE)
+        for path in files
+    ]
+    _, variants = module_layout(root)
+    for snapshot in (None, variants):
+        graph = assemble_symbol_graph(
+            facts,
+            call_resolution=MODE,
+            directory_symlinks=False,
+            variant_paths=snapshot,
+            extensionless_paths=(),
+        )
+        (edge,) = (
+            r
+            for r in graph["relationships"]
+            if r["type"] == "calls" and r["reference"] == "t"
+        )
+        assert edge["resolution"] == ("ambiguous" if snapshot is None else "resolved")
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "star-cycle",
+        "reexport-dts-target",
+        "import-attributes",
+        "directory-with-package-json",
+        "specifier-outside-root",
+        "reexport-type-only",
+    ],
+)
+def test_module_system_named_proof_preserves_failed_hops(
+    tmp_path: Path, case: str
+) -> None:
+    files, (caller, callee), _, language = NEAR_MISSES[case]
+    root = _write(tmp_path, {**OTHERS, **files, "hook.js": HOOK})
+    off, _, on, _ = _run(root, caller, callee, language)
+    assert on == off and off["resolution"] == "ambiguous"
+
+
+@pytest.mark.parametrize("scope", ["test-only", "promoted"])
+def test_module_system_scopes_unreadable_dependency(tmp_path: Path, scope: str) -> None:
+    files = {
+        **OTHERS,
+        "svc.ts": SVC,
+        "use.ts": USE,
+        "use.test.ts": TEST_USE,
+        "hook.js": HOOK,
+        "tests/x.js": r"export * from './\uD800.js';",
+    }
+    if scope == "promoted":
+        files["app.js"] = "import './tests/x.js';"
+    root = _write(tmp_path, files)
+    off, _, on, _ = _run(root, "use.test.ts", "t")
+    assert on == off
+    off, _, on, _ = _run(root, "use.ts", "t")
+    if scope == "promoted":
+        assert on == off
+    else:
+        assert _resolved_file(on, root) == "svc.ts"
+
+
+@pytest.mark.parametrize(
+    ("dependency", "test_file"),
+    [
+        ("import './tests/probe%23.js';", "probe#.js"),
+        ("require('./tests/probe#.js');", "probe#.js"),
+        pytest.param(
+            "import './tests/probe%3F.js';",
+            "probe?.js",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="question mark in filename"
+            ),
+        ),
+    ],
+)
+def test_module_system_keeps_veto_for_uncertain_test_dependency(
+    tmp_path: Path, dependency: str, test_file: str
+) -> None:
+    root = _write(
+        tmp_path,
+        {
+            **OTHERS,
+            "svc.ts": SVC,
+            "use.ts": USE,
+            "hook.js": HOOK,
+            "setup.js": dependency,
+            f"tests/{test_file}": "import 'node:vm';",
+        },
+    )
+    off, _, on, label = _run(root, "use.ts", "t")
+    assert on == off and label == "none(run-tainted:module-system)"
+
+
+def test_module_system_test_only_cause_allows_named_test_import(tmp_path: Path) -> None:
+    root = _write(
+        tmp_path,
+        {**OTHERS, "svc.ts": SVC, "use.test.ts": TEST_USE, "hook.test.js": HOOK},
+    )
+    _, _, on, _ = _run(root, "use.test.ts", "t")
+    assert _resolved_file(on, root) == "svc.ts"
+    assert on["provenance"]["call_rules"] == ["t2.import"]
