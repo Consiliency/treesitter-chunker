@@ -169,8 +169,8 @@ print(json.dumps([pack.cache_dir(), result.stdout.strip()]))
         timeout=20,
     )
     libs, archive = map(Path, json.loads(result.stdout))
-    assert archive.parent.parent == libs.parent
-    assert archive.is_relative_to(configured)
+    assert archive.parent.parent.samefile(libs.parent)
+    assert archive.parent.parent.parent.parent.samefile(configured)
     assert archive.name == f"{KEY}-{hashlib.sha256(CONTENT).hexdigest()}.tar.zst"
     assert archive.read_bytes() == CONTENT
     assert not mirror.root.exists()
@@ -188,7 +188,7 @@ def test_file_sources_and_offline_miss(mirror, monkeypatch, tmp_path):
         api.prewarm()
     assert not (mirror.root / "manifest.json").exists()
     bundle.write_bytes(CONTENT)
-    assert api.prewarm().read_bytes() == CONTENT
+    assert api.prewarm(deadline=1e20).read_bytes() == CONTENT
     assert mirror.requests == []
 
 
@@ -448,3 +448,33 @@ assert chunker.chunk_text('class Demo {\\n value string\\n}', language='typescri
             child.kill()
             child.wait()
     assert mirror.requests == ["/manifest", "/bundle"]
+
+
+@pytest.mark.parametrize("webpki", [True, False])
+def test_tls_root_policy(mirror, monkeypatch, webpki):
+    import ssl
+    import certifi
+    import truststore
+
+    seen = []
+    original = prewarm_transport.HTTPSHandler
+
+    def inspect_context(*, context):
+        seen.append(context)
+        return original(context=context)
+
+    monkeypatch.setattr(prewarm_transport, "HTTPSHandler", inspect_context)
+    monkeypatch.setenv(
+        "TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS", "WebPKI" if webpki else "platform"
+    )
+    with prewarm_transport._source(mirror.url + "/bundle", allow_file=False) as stream:
+        assert stream.read() == CONTENT
+    (context,) = seen
+    if webpki:
+        assert type(context) is ssl.SSLContext
+        assert context.get_ca_certs(binary_form=True) == ssl.create_default_context(
+            cafile=certifi.where()
+        ).get_ca_certs(binary_form=True)
+    else:
+        assert isinstance(context, truststore.SSLContext)
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED

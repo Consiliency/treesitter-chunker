@@ -14,6 +14,23 @@ from pathlib import Path
 from typing import Iterator
 
 
+def _interpreter() -> tuple[str, dict[str, str] | None]:
+    # A Windows venv's python.exe is a redirector which starts another process.
+    # Kill/wait must address the interpreter actually performing blocking I/O.
+    if sys.platform == "win32":
+        return sys._base_executable, {
+            **os.environ,
+            "__PYVENV_LAUNCHER__": sys.executable,
+        }
+    return sys.executable, None
+
+
+def _local_path(path: Path) -> Path:
+    if sys.platform == "win32" and not str(path).startswith("\\\\?\\"):
+        return Path("\\\\?\\" + str(path))
+    return path
+
+
 def _check_path(
     path: Path, *, directory: bool = False, private_parent: bool = False
 ) -> bool:
@@ -64,6 +81,8 @@ def _cache_lock(root: Path, expires: float) -> Iterator[None]:
             raise ValueError(
                 "Verified prewarm requires a private local cache under LOCALAPPDATA on Windows"
             )
+    root = _local_path(root)
+    base = root.parent.parent
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     _check_path(base, directory=True)
     _private_dir(root.parent)
@@ -125,35 +144,46 @@ def _publish(root: Path, stage: Path, name: str) -> None:
 
 def _coordinate(root: Path, key: str, identity: str, expires: float) -> str:
     with _cache_lock(root, expires):
+        root = _local_path(root)
         private = not (root.stat().st_mode & 0o077)
         _check_path(root / "manifest.json", private_parent=private)
         _check_path(root / "bundles", directory=True, private_parent=private)
         with tempfile.TemporaryDirectory(prefix=".prewarm-", dir=root) as temporary:
             stage = Path(temporary)
             transport = Path(__file__).with_name("prewarm_transport.py")
-            try:
-                result = subprocess.run(
-                    [
-                        sys.executable,
-                        "-I",
-                        str(transport),
-                        str(root),
-                        str(stage),
-                        key,
-                        identity,
-                    ],
-                    capture_output=True,
-                    timeout=_remaining(expires),
-                    check=False,
-                )
-            except subprocess.TimeoutExpired as exc:
-                # run() kills and waits for the staging-only transport before returning.
-                raise TimeoutError from exc
-            if result.returncode:
-                raise ValueError(
-                    result.stderr.decode("utf-8", errors="replace").strip()
-                )
-            name = result.stdout.decode("ascii").strip()
+            interpreter, env = _interpreter()
+            with subprocess.Popen(
+                [
+                    interpreter,
+                    "-I",
+                    str(transport),
+                    str(root),
+                    str(stage),
+                    key,
+                    identity,
+                ],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as process:
+                try:
+                    # Limit each OS wait, whose millisecond counter has a
+                    # platform-dependent maximum, while honoring large budgets.
+                    while True:
+                        try:
+                            output, error = process.communicate(
+                                timeout=min(86400, _remaining(expires))
+                            )
+                            break
+                        except subprocess.TimeoutExpired:
+                            continue
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.communicate()
+                if process.returncode:
+                    raise ValueError(error.decode("utf-8", errors="replace").strip())
+            name = output.decode("ascii").strip()
             _remaining(expires)
             _publish(root, stage, name)
             return name

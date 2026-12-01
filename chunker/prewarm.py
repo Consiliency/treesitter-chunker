@@ -44,6 +44,8 @@ def prewarm(*, deadline: float = 300) -> Path:
     expires = time.monotonic() + deadline
     import tree_sitter_language_pack as pack
 
+    from chunker._internal.prewarm_cache import _interpreter, _local_path
+
     if version("tree-sitter-language-pack") != _RELEASE:
         raise RuntimeError(
             f"Verified prewarm requires tree-sitter-language-pack {_RELEASE}"
@@ -55,9 +57,10 @@ def prewarm(*, deadline: float = 300) -> Path:
     # get_language() can hold the GIL waiting for the native cache lock. Its
     # owner must be able to finish or time out independently of this process.
     worker = Path(__file__).with_name("_internal") / "prewarm_cache.py"
+    interpreter, env = _interpreter()
     result = subprocess.run(
         [
-            sys.executable,
+            interpreter,
             "-I",
             str(worker),
             str(cache.parent),
@@ -65,6 +68,7 @@ def prewarm(*, deadline: float = 300) -> Path:
             _METADATA_SHA256,
             str(expires),
         ],
+        env=env,
         capture_output=True,
         check=False,
     )
@@ -75,4 +79,5 @@ def prewarm(*, deadline: float = 300) -> Path:
     if result.returncode:
         detail = result.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"Could not prewarm parsers-{key}.tar.zst: {detail}")
-    return cache.parent / "bundles" / result.stdout.decode("ascii").strip()
+    archive = cache.parent / "bundles" / result.stdout.decode("ascii").strip()
+    return _local_path(archive) if len(str(archive)) >= 260 else archive

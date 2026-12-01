@@ -79,11 +79,16 @@ def _entry(raw: bytes, key: str, identity: str) -> tuple[str, int, str]:
     url = selected["url"]
     for entry in entries.values():
         address = entry.pop("url")
-        if not isinstance(address, str) or urlsplit(address).scheme not in {
-            "http",
-            "https",
-            "file",
-        }:
+        if (
+            not isinstance(address, str)
+            or not address.encode("utf-8")
+            or urlsplit(address).scheme
+            not in {
+                "http",
+                "https",
+                "file",
+            }
+        ):
             raise ValueError("Invalid source URL in parser manifest")
     canonical = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
     if hashlib.sha256(canonical).hexdigest() != identity:
@@ -161,7 +166,7 @@ def _stage(root: Path, stage: Path, key: str, identity: str) -> str:
         if not have_manifest:
             (stage / "manifest").write_bytes(raw)
     archive = root / "bundles" / name
-    if not _valid_archive(archive, size, digest):
+    if have_manifest or not _valid_archive(archive, size, digest):
         _download(url, stage / "bundle", size, digest, allow_file=allow_file)
     return name
 
