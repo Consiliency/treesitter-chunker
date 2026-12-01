@@ -5,7 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [8.0.0] - 2026-12-01
+
+This major release hardens grammar installs, adds experimental scope-aware call
+resolution (off by default) and a verified grammar download command, and fixes
+many chunking, export and cache defects.
+
+Before upgrading, note these changes:
+
+- **Grammar install and update** skip npm lifecycle scripts by default, publish
+  only a library they compile themselves, and need a C compiler when they
+  build. See **Security**.
+- **New runtime dependencies:** `truststore` and `certifi`.
+- **Incremental cache backups** without a version must be rebuilt from source.
+- **Partitioned structured Parquet exports** write chunks under
+  `<base>_chunks/`.
+- **Stricter input:** token budgets must be positive, `/graph/cut` rejects
+  negative bounds, `/graph/xref` returns HTTP 400 for unknown extensions, and
+  `batch` returns status 1 for a missing explicit path.
+- **Changed records:** JS/TS symbol graphs and Boundary IR list one more
+  unresolved call for each `f()()` expression, so edge counts and parity digests
+  can change. Files with lone CR line endings and token-limited chunks can get
+  new rows, spans, edge IDs or occurrence IDs, so rechunk them. Streaming
+  results change for Dart, R, Elixir, Svelte and Dockerfile. Existing
+  chunk-cache entries refresh on first use. The Boundary IR schema version is
+  unchanged (3.0).
+- **Detection:** `.raku` is no longer detected, and `.rst`, `.asm` and `.s` use
+  the names `rst` and `asm`.
+- Scope-aware call resolution stays off by default.
 
 ### Security
 
@@ -89,6 +116,192 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still parse without that cache. Python and JavaScript cache identities are
   unchanged. Grammar metadata for `c_sharp` follows the parser's `csharp`
   selection. (Consiliency/treesitter-chunker#543)
+- **Experimental:** opt-in scope-aware call resolution, `call_resolution`
+  (treesitter-chunker#682). It is a keyword-only option on
+  `extract_symbol_graph`, `extract_symbol_facts_for_file`,
+  `assemble_symbol_graph` and `extract_boundary_ir`, and the
+  `--call-resolution` flag on `symbols extract` and `boundary`. It is
+  orthogonal to `resolution_mode`. `assemble_symbol_graph` also gains
+  `language_filter`, the run's `language` argument. What each value does,
+  before the refinements listed above:
+  - `"name"` (the default) is today's name-only resolution. Output, cache keys
+    and cache records are byte-identical to omitting the option.
+  - `"structural"` narrows `ambiguous` call edges whose callee is a bare
+    identifier in a Python, JavaScript, TypeScript or TSX file. In
+    JavaScript, TypeScript and TSX files a per-file scope pass looks the
+    callee up through the lexical scope chain (class bodies skipped,
+    parameter scopes, function-expression self names, `let`/`const` across
+    their whole block). An edge resolves only when that lookup proves one
+    remaining candidate: a single definition (`t1.lexical`), the body of a
+    TS overload set (`t1.ts_overload`), or, in plain JavaScript, the last of
+    two or more function declarations directly in one function body or
+    script top level (`t1.js_hoist`); other duplicate bodies narrow to the
+    group and stay ambiguous. Parameters, locals, reassigned names,
+    block-level functions (which also turn hoisting off), `eval`/`with`,
+    ambient declarations (also inside `declare` blocks) and bodyless ones,
+    enums and namespaces, and calls inside TS enum bodies never resolve.
+    Neither do a name a body function shares with a parameter when the
+    function uses `arguments`, nor an exported `const` in a TS namespace. A
+    script-goal top level resolves only when no other file of the run may
+    declare the name as a global (`script_globals`: other scripts'
+    top-level names; implicit globals in any file; `window.x =`,
+    `globalThis.x =`, `self.x =`, `global.x =`, `top`/`parent`/`frames`/
+    `defaultView` writes, and `this.x =` or `super.x =` in functions and
+    methods, in any file; `declare global`; a computed key, the global object used as a
+    value, a code evaluator, a `constructor` call, a timer not given a
+    function, an unsupported JS/TS file, or an HTML, XML or PHP file counts
+    for every name). This holds within the run
+    only: scripts outside it, and global writes no syntactic rule sees, are
+    not tracked (plan risks R9 and R11). A lookup through a merged TS
+    namespace body (another declaration, an exported namespace that module
+    augmentation can extend, a dotted name, `declare module`/
+    `declare global`, or any namespace in a script) never resolves.
+    In Python files the scope pass follows LEGB: function, lambda, class,
+    comprehension and PEP 695 type-parameter scopes, with class-body code
+    (statements, method decorators, defaults and annotations) seeing its
+    class while methods, lambdas and comprehension bodies skip it, and
+    `global`/`nonlocal` redirects. A single unconditional `def` or `class`
+    resolves (`t1.lexical`); **Python redefinitions never resolve**, they
+    narrow to their group. Parameters, locals (every write form: assignment,
+    augmented and annotated assignment, `for`/`with`/`except`/comprehension
+    targets, walrus, `match` captures, `del`, `type`), imports, a single
+    decorated or conditional definition, a module-level definition of a
+    builtin name (which the name reaches until it runs), names a class body
+    binds, any class-body lookup in a class with a base or keyword argument
+    (a metaclass's `__prepare__` may supply any name), names written through
+    `global` or `nonlocal` from another scope, and module-scope or
+    class-body lookups in a file that may bind names at run time (`exec`,
+    `eval`, `globals`, `vars`, `locals`, `__import__`, `builtins`,
+    `importlib`, `sys.modules` or any `X.modules[__name__]`, `__main__`,
+    `__globals__`, frame globals, those attribute names as constant strings,
+    or any import, name or constant string that may name the file's own
+    module, and submodule imports in `__init__.py`) or has a star import never
+    resolve, nor does a module-level name that any receiver's attribute write
+    (`x.name = v`, `setattr`, `__dict__.update`) may rebind, and neither does a
+    private name (`__x`) looked up inside a class, which CPython mangles.
+    A file that runs code from a string, a payload or an annotation
+    (`exec`, `eval`, `compile`, `breakpoint()`, `cProfile`/`pdb`/`trace`/
+    `timeit`/`doctest`-style helpers, `pickle` loads, `shelve`, `marshal`,
+    loader `get_code`/`exec_module`, `runpy` with `init_globals`,
+    `get_type_hints`, `singledispatch`, string annotations that call,
+    `__annotations__` writes; a module-level variable of a code builtin's
+    name, `compile = compile`, does not hide the builtin, and neither does a
+    Python 2 form CPython 3 reads differently, such as `except A, exec:`;
+    `code`, `trace` or `profile` imported from another package count unless
+    every use reads a name the stdlib module lacks, so `from opentelemetry
+    import trace` stays inert; a module named by any constant passed to
+    `import_module`/`__import__`, its `package` argument and `globals`
+    included, counts) resolves no call at all, function-local ones included, because such code
+    can write its caller's locals through the frame; in `imports` mode it is
+    also a run-wide `evaluator` cause, and any code-object source (`__code__`,
+    `__closure__`, `FunctionType`, ...; reads included) a `module-object`
+    cause (treesitter-chunker#699).
+    A file that mentions `f_locals`, which writes function locals, resolves
+    nothing. Monkeypatching from other modules is not tracked (plan risk
+    R10). Wherever no binding proves a candidate, only
+    the kind and family filters (`t1.kind`, `t1.family`) narrow, and only
+    when two or more candidates remain. A file whose tree has syntax errors
+    or a misparsed block, is too deeply nested for the scope pass, spells a
+    name with a Unicode escape (JS/TS) or has a non-ASCII identifier
+    (Python, whose identifiers are NFKC-normalized) or indentation that
+    tree-sitter may read differently (Python: a space before a tab, a form
+    feed, or a line starting with a backslash continuation), or whose
+    analysis fails keeps exactly its off-mode edges. Narrowed edges carry
+    `provenance.call_resolution` and `provenance.call_rules`, and
+    `run.options.call_resolution` and symbol-graph
+    `metadata.call_resolution` record the mode. On-mode `parity_digest`
+    changes, and on-mode cache keys add the mode and a per-language-family
+    fact version.
+  - `"imports"` (Tier 2) does everything `"structural"` does and also
+    resolves JavaScript, TypeScript and TSX calls whose callee is bound by a
+    relative ES import: `import { t }`, a default import, or `ns.t()` on
+    `import * as ns`. The specifier resolves in TypeScript's order to
+    exactly one file of the run; **if more than one variant exists
+    (`svc.ts` and `svc.tsx`, `p.js` and `p/index.ts`), the edge is left
+    unchanged** (owner decision O-1). The exported name is then followed
+    through the target's export table, up to three re-export or `export *`
+    hops, to the one definition the target's own scope lookup proves
+    (`t2.import`, `t2.namespace`). Specifiers and quoted names are compared
+    by their exact string value; a literal that does not decode exactly
+    fails closed. Bare specifiers, `node_modules`, path aliases,
+    `package.json` fields, `.d.ts` targets, `.mjs`/`.cjs`/`.mts`/`.cts`,
+    platform-suffixed siblings (`svc.ios.ts`), star conflicts, cycles,
+    live bindings the exporter reassigns, default expressions, and CommonJS
+    (a script-goal or `module`/`exports` module, `export =`, and any module
+    another file may write through `require`, `import()` or an escaping
+    namespace import or an import-binding write) never resolve. Neither does anything when some file of the run can
+    rewrite any module's exports object (a code evaluator, a non-literal
+    `require` or `import()`, `createRequire`, `mainModule`,
+    `getBuiltinModule`, an import of `module`, the `module` object handed on,
+    stack introspection through `caller`, `getFunction` or
+    `Error.prepareStackTrace`, a `with` statement (treesitter-chunker#718),
+    or an unparsed JS/TS file): Tier 2 records the cause and disables
+    cross-module resolution for the affected callers. Identifiers spelled
+    `caller` or `getFunction`, cooked string or template tokens equal to
+    either name, and regex patterns containing either name trigger the
+    cause, as do variable and parameter bindings with either name (a
+    function's inferred `.name` and export keys expose them). JSX text
+    containing either name, and JSX attribute strings equal to either
+    name, match after HTML character references decode.
+    Node evaluator loads and non-exempt `process` tokens also disable
+    cross-module resolution (treesitter-chunker#702). The process rule
+    allows specific static members and operand positions on the unbound
+    global and checks the uses of aliases bound by a static import of the
+    process module, in a file where no scope binds `require`; a `require`
+    call of it always disables cross-module resolution, and so does a
+    write to the CommonJS `require`, including a destructuring element,
+    default or loop head such as `[require] = [f]`.
+    Writes to those members, `on`/`once` other than a discarded call with
+    arrow listeners, and loose equality other than against `null` still
+    disable it, since each can hand `process` to user code.
+    Causes confined to test files apply only to test callers (O-2). This
+    holds within the run only (plan risk
+    R12, treesitter-chunker#702).
+    In Python files `"imports"` also resolves calls bound by an import:
+    `from m import t`, relative forms, a function-local import, and member
+    chains on an imported module (`m.t()`, `pkg.mod.t()` after `import
+    pkg.mod`, `u.t()` after `import pkg.mod as u`). Module names are
+    resolved one component at a time from the extraction root (the
+    `sys.path` entry), a package before a module before a namespace
+    directory at every component; the name is then followed through the
+    target's module-scope bindings, up to three re-export hops (`__init__`
+    re-exports included), to the definition the target's own scope lookup
+    proves. Two or more imports of one name (`try`/`except` fallbacks)
+    narrow to their group. A sibling in the importer's own directory
+    (script-directory shadowing), a standard-library module name, relative
+    imports leaving the root, a name that is also a submodule, a single
+    conditional import, star imports, module `__getattr__`, and anything the
+    target's own lookup does not prove never resolve. **Other files' writes
+    to a module's globals are counted** (treesitter-chunker#697): an imported
+    module object may only be read, called through, compared with `is`, or
+    written by name (`m.t = f`, `del m.t`, `setattr(m, 't', f)`); a named
+    write, a literal `mock.patch('m.t')` or `monkeypatch.setattr('m.t', f)`,
+    makes that name unprovable, and any other use (passed to a function,
+    aliased, returned, `m.__dict__`, `vars(m)`, a class-level import, a
+    literal `importlib.import_module('m')`, `__import__('m')` or
+    `sys.modules['m']`) makes the whole module, and every module it exposes
+    (also through conditional or repeated imports), unprovable, in
+    `"imports"` mode also for that module's own module-level `structural`
+    proofs; a write to the importing module's own binding (`use.t = f`)
+    blocks the import proof too. `import a.b as m` reads what package `a`
+    binds as `b`, a package's module `__getattr__` makes its submodules
+    unprovable, test files also see pytest's `rootdir` insertion, and a
+    computed `mock.patch`/`monkeypatch.setattr` target turns Tier 2 off for
+    test callers. Tier 2 is off for the run when a file may load or
+    write any module (`exec`, `eval`, a non-literal
+    `import_module` or `__import__`, other `importlib` uses, `runpy`,
+    `sys.modules` other than a literal key, `sys.path`/`meta_path`/
+    `path_hooks` changes, `__path__`, `__globals__`, frame globals,
+    `builtins`, `__main__`) or cannot be parsed the same way by tree-sitter
+    and CPython (a syntax error, a lone CR, a NUL or vertical-tab byte, a
+    non-UTF-8 coding declaration, tab- and space-indented lines). Causes
+    and taints from test files (`test_*.py`, `*_test.py`, `conftest.py`, or
+    under `tests/` or `test/`) apply only to calls from test files, unless a
+    production file imports the test file.
+
+  IDs (`definition_id`, node IDs, `#N` suffixes and `call_site_id`) are
+  identical with the option on and off. The option is experimental, and its
+  behavior may change.
 
 ### Changed
 
@@ -322,198 +535,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     run-wide `module-object` causes, so a file that
     reads another file's frame (`gi_frame`, `cr_frame`, `tb_frame`,
     `inspect.trace()`) and applies a patcher found there shuts off Tier 2.
-
-### Added
-
-- **Experimental:** opt-in scope-aware call resolution, `call_resolution`
-  (treesitter-chunker#682, in progress). It is a keyword-only option on
-  `extract_symbol_graph`, `extract_symbol_facts_for_file`,
-  `assemble_symbol_graph` and `extract_boundary_ir`, and the
-  `--call-resolution` flag on `symbols extract` and `boundary`. It is
-  orthogonal to `resolution_mode`. `assemble_symbol_graph` also gains
-  `language_filter`, the run's `language` argument. What each value does at
-  this head:
-  - `"name"` (the default) is today's name-only resolution. Output, cache keys
-    and cache records are byte-identical to omitting the option.
-  - `"structural"` narrows `ambiguous` call edges whose callee is a bare
-    identifier in a Python, JavaScript, TypeScript or TSX file. In
-    JavaScript, TypeScript and TSX files a per-file scope pass looks the
-    callee up through the lexical scope chain (class bodies skipped,
-    parameter scopes, function-expression self names, `let`/`const` across
-    their whole block). An edge resolves only when that lookup proves one
-    remaining candidate: a single definition (`t1.lexical`), the body of a
-    TS overload set (`t1.ts_overload`), or, in plain JavaScript, the last of
-    two or more function declarations directly in one function body or
-    script top level (`t1.js_hoist`); other duplicate bodies narrow to the
-    group and stay ambiguous. Parameters, locals, reassigned names,
-    block-level functions (which also turn hoisting off), `eval`/`with`,
-    ambient declarations (also inside `declare` blocks) and bodyless ones,
-    enums and namespaces, and calls inside TS enum bodies never resolve.
-    Neither do a name a body function shares with a parameter when the
-    function uses `arguments`, nor an exported `const` in a TS namespace. A
-    script-goal top level resolves only when no other file of the run may
-    declare the name as a global (`script_globals`: other scripts'
-    top-level names; implicit globals in any file; `window.x =`,
-    `globalThis.x =`, `self.x =`, `global.x =`, `top`/`parent`/`frames`/
-    `defaultView` writes, and `this.x =` or `super.x =` in functions and
-    methods, in any file; `declare global`; a computed key, the global object used as a
-    value, a code evaluator, a `constructor` call, a timer not given a
-    function, an unsupported JS/TS file, or an HTML, XML or PHP file counts
-    for every name). This holds within the run
-    only: scripts outside it, and global writes no syntactic rule sees, are
-    not tracked (plan risks R9 and R11). A lookup through a merged TS
-    namespace body (another declaration, an exported namespace that module
-    augmentation can extend, a dotted name, `declare module`/
-    `declare global`, or any namespace in a script) never resolves.
-    In Python files the scope pass follows LEGB: function, lambda, class,
-    comprehension and PEP 695 type-parameter scopes, with class-body code
-    (statements, method decorators, defaults and annotations) seeing its
-    class while methods, lambdas and comprehension bodies skip it, and
-    `global`/`nonlocal` redirects. A single unconditional `def` or `class`
-    resolves (`t1.lexical`); **Python redefinitions never resolve**, they
-    narrow to their group. Parameters, locals (every write form: assignment,
-    augmented and annotated assignment, `for`/`with`/`except`/comprehension
-    targets, walrus, `match` captures, `del`, `type`), imports, a single
-    decorated or conditional definition, a module-level definition of a
-    builtin name (which the name reaches until it runs), names a class body
-    binds, any class-body lookup in a class with a base or keyword argument
-    (a metaclass's `__prepare__` may supply any name), names written through
-    `global` or `nonlocal` from another scope, and module-scope or
-    class-body lookups in a file that may bind names at run time (`exec`,
-    `eval`, `globals`, `vars`, `locals`, `__import__`, `builtins`,
-    `importlib`, `sys.modules` or any `X.modules[__name__]`, `__main__`,
-    `__globals__`, frame globals, those attribute names as constant strings,
-    or any import, name or constant string that may name the file's own
-    module, and submodule imports in `__init__.py`) or has a star import never
-    resolve, nor does a module-level name that any receiver's attribute write
-    (`x.name = v`, `setattr`, `__dict__.update`) may rebind, and neither does a
-    private name (`__x`) looked up inside a class, which CPython mangles.
-    A file that runs code from a string, a payload or an annotation
-    (`exec`, `eval`, `compile`, `breakpoint()`, `cProfile`/`pdb`/`trace`/
-    `timeit`/`doctest`-style helpers, `pickle` loads, `shelve`, `marshal`,
-    loader `get_code`/`exec_module`, `runpy` with `init_globals`,
-    `get_type_hints`, `singledispatch`, string annotations that call,
-    `__annotations__` writes; a module-level variable of a code builtin's
-    name, `compile = compile`, does not hide the builtin, and neither does a
-    Python 2 form CPython 3 reads differently, such as `except A, exec:`;
-    `code`, `trace` or `profile` imported from another package count unless
-    every use reads a name the stdlib module lacks, so `from opentelemetry
-    import trace` stays inert; a module named by any constant passed to
-    `import_module`/`__import__`, its `package` argument and `globals`
-    included, counts) resolves no call at all, function-local ones included, because such code
-    can write its caller's locals through the frame; in `imports` mode it is
-    also a run-wide `evaluator` cause, and any code-object source (`__code__`,
-    `__closure__`, `FunctionType`, ...; reads included) a `module-object`
-    cause (treesitter-chunker#699).
-    A file that mentions `f_locals`, which writes function locals, resolves
-    nothing. Monkeypatching from other modules is not tracked (plan risk
-    R10). Wherever no binding proves a candidate, only
-    the kind and family filters (`t1.kind`, `t1.family`) narrow, and only
-    when two or more candidates remain. A file whose tree has syntax errors
-    or a misparsed block, is too deeply nested for the scope pass, spells a
-    name with a Unicode escape (JS/TS) or has a non-ASCII identifier
-    (Python, whose identifiers are NFKC-normalized) or indentation that
-    tree-sitter may read differently (Python: a space before a tab, a form
-    feed, or a line starting with a backslash continuation), or whose
-    analysis fails keeps exactly its off-mode edges. Narrowed edges carry
-    `provenance.call_resolution` and `provenance.call_rules`, and
-    `run.options.call_resolution` and symbol-graph
-    `metadata.call_resolution` record the mode. On-mode `parity_digest`
-    changes, and on-mode cache keys add the mode and a per-language-family
-    fact version.
-  - `"imports"` (Tier 2) does everything `"structural"` does and also
-    resolves JavaScript, TypeScript and TSX calls whose callee is bound by a
-    relative ES import: `import { t }`, a default import, or `ns.t()` on
-    `import * as ns`. The specifier resolves in TypeScript's order to
-    exactly one file of the run; **if more than one variant exists
-    (`svc.ts` and `svc.tsx`, `p.js` and `p/index.ts`), the edge is left
-    unchanged** (owner decision O-1). The exported name is then followed
-    through the target's export table, up to three re-export or `export *`
-    hops, to the one definition the target's own scope lookup proves
-    (`t2.import`, `t2.namespace`). Specifiers and quoted names are compared
-    by their exact string value; a literal that does not decode exactly
-    fails closed. Bare specifiers, `node_modules`, path aliases,
-    `package.json` fields, `.d.ts` targets, `.mjs`/`.cjs`/`.mts`/`.cts`,
-    platform-suffixed siblings (`svc.ios.ts`), star conflicts, cycles,
-    live bindings the exporter reassigns, default expressions, and CommonJS
-    (a script-goal or `module`/`exports` module, `export =`, and any module
-    another file may write through `require`, `import()` or an escaping
-    namespace import or an import-binding write) never resolve. Neither does anything when some file of the run can
-    rewrite any module's exports object (a code evaluator, a non-literal
-    `require` or `import()`, `createRequire`, `mainModule`,
-    `getBuiltinModule`, an import of `module`, the `module` object handed on,
-    stack introspection through `caller`, `getFunction` or
-    `Error.prepareStackTrace`, a `with` statement (treesitter-chunker#718),
-    or an unparsed JS/TS file): Tier 2 records the cause and disables
-    cross-module resolution for the affected callers. Identifiers spelled
-    `caller` or `getFunction`, cooked string or template tokens equal to
-    either name, and regex patterns containing either name trigger the
-    cause, as do variable and parameter bindings with either name (a
-    function's inferred `.name` and export keys expose them). JSX text
-    containing either name, and JSX attribute strings equal to either
-    name, match after HTML character references decode.
-    Node evaluator loads and non-exempt `process` tokens also disable
-    cross-module resolution (treesitter-chunker#702). The process rule
-    allows specific static members and operand positions on the unbound
-    global and checks the uses of aliases bound by a static import of the
-    process module, in a file where no scope binds `require`; a `require`
-    call of it always disables cross-module resolution, and so does a
-    write to the CommonJS `require`, including a destructuring element,
-    default or loop head such as `[require] = [f]`.
-    Writes to those members, `on`/`once` other than a discarded call with
-    arrow listeners, and loose equality other than against `null` still
-    disable it, since each can hand `process` to user code.
-    Causes confined to test files apply only to test callers (O-2). This
-    holds within the run only (plan risk
-    R12, treesitter-chunker#702).
-    In Python files `"imports"` also resolves calls bound by an import:
-    `from m import t`, relative forms, a function-local import, and member
-    chains on an imported module (`m.t()`, `pkg.mod.t()` after `import
-    pkg.mod`, `u.t()` after `import pkg.mod as u`). Module names are
-    resolved one component at a time from the extraction root (the
-    `sys.path` entry), a package before a module before a namespace
-    directory at every component; the name is then followed through the
-    target's module-scope bindings, up to three re-export hops (`__init__`
-    re-exports included), to the definition the target's own scope lookup
-    proves. Two or more imports of one name (`try`/`except` fallbacks)
-    narrow to their group. A sibling in the importer's own directory
-    (script-directory shadowing), a standard-library module name, relative
-    imports leaving the root, a name that is also a submodule, a single
-    conditional import, star imports, module `__getattr__`, and anything the
-    target's own lookup does not prove never resolve. **Other files' writes
-    to a module's globals are counted** (treesitter-chunker#697): an imported
-    module object may only be read, called through, compared with `is`, or
-    written by name (`m.t = f`, `del m.t`, `setattr(m, 't', f)`); a named
-    write, a literal `mock.patch('m.t')` or `monkeypatch.setattr('m.t', f)`,
-    makes that name unprovable, and any other use (passed to a function,
-    aliased, returned, `m.__dict__`, `vars(m)`, a class-level import, a
-    literal `importlib.import_module('m')`, `__import__('m')` or
-    `sys.modules['m']`) makes the whole module, and every module it exposes
-    (also through conditional or repeated imports), unprovable, in
-    `"imports"` mode also for that module's own module-level `structural`
-    proofs; a write to the importing module's own binding (`use.t = f`)
-    blocks the import proof too. `import a.b as m` reads what package `a`
-    binds as `b`, a package's module `__getattr__` makes its submodules
-    unprovable, test files also see pytest's `rootdir` insertion, and a
-    computed `mock.patch`/`monkeypatch.setattr` target turns Tier 2 off for
-    test callers. Tier 2 is off for the run when a file may load or
-    write any module (`exec`, `eval`, a non-literal
-    `import_module` or `__import__`, other `importlib` uses, `runpy`,
-    `sys.modules` other than a literal key, `sys.path`/`meta_path`/
-    `path_hooks` changes, `__path__`, `__globals__`, frame globals,
-    `builtins`, `__main__`) or cannot be parsed the same way by tree-sitter
-    and CPython (a syntax error, a lone CR, a NUL or vertical-tab byte, a
-    non-UTF-8 coding declaration, tab- and space-indented lines). Causes
-    and taints from test files (`test_*.py`, `*_test.py`, `conftest.py`, or
-    under `tests/` or `test/`) apply only to calls from test files, unless a
-    production file imports the test file.
-
-  IDs (`definition_id`, node IDs, `#N` suffixes and `call_site_id`) are
-  identical with the option on and off. The option and its behavior may change
-  until treesitter-chunker#682 is complete.
-
-### Fixed
-
 - Symbol graph extraction orders source files by case-sensitive path components
   on every platform (treesitter-chunker#687).
 - Automatic detection uses the language pack's `rst` and `asm` grammar
