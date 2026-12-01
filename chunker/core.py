@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import hashlib
 import os
 import re
@@ -441,48 +442,124 @@ def _svelte_lines(
             start_line += 1
 
 
+# UTF-8 encodings of the line boundaries recognized by str.splitlines().
+_SVELTE_LINE_END = re.compile(rb"\r\n?|[\n\v\f\x1c-\x1e]|\xc2\x85|\xe2\x80[\xa8\xa9]")
+_SVELTE_MARKER = re.compile(rb"\{#(if|each|await|key)")
+
+
+def _svelte_indentation(source: bytes | mmap.mmap, start: int, end: int) -> bool:
+    """Check Unicode whitespace without copying a potentially file-sized prefix."""
+    blocks = (source[pos : min(pos + 8192, end)] for pos in range(start, end, 8192))
+    return all(
+        not text or text.isspace()
+        for text in codecs.iterdecode(blocks, "utf-8", errors="replace")
+    )
+
+
 def _svelte_control_flow_chunks(
-    source: bytes, physical: bool = False
-) -> list[CodeChunk]:
-    """Extract template control-flow blocks once from the Svelte root."""
-    chunks = []
-    byte_start = 0
-    for line_number, line in _svelte_lines(
-        source.decode("utf-8", errors="replace"),
-        1,
-        physical,
-    ):
-        node_type = next(
-            (
-                node_type
-                for prefix, node_type in (
-                    ("{#if", "if_block"),
-                    ("{#each", "each_block"),
-                    ("{#await", "await_block"),
-                    ("{#key", "key_block"),
-                )
-                if line.strip().startswith(prefix)
-            ),
-            None,
-        )
-        line_bytes = len(line.encode("utf-8"))
-        if node_type:
-            chunks.append(
-                CodeChunk(
+    source: bytes | mmap.mmap, physical: bool = False, file_path: str = ""
+) -> Iterator[CodeChunk]:
+    """Yield the root's template marker lines before its AST chunks."""
+    start = identity_start = 0
+    row = 1
+    while start < len(source):
+        separator = _SVELTE_LINE_END.search(source, start)
+        end = separator.start() if separator else len(source)
+        opener = source.find(b"{#", start, end)
+        if opener != -1 and (marker := _SVELTE_MARKER.match(source, opener, end)):
+            if opener == start or _svelte_indentation(source, start, opener):
+                node_type = marker[1].decode("ascii") + "_block"
+                yield CodeChunk(
                     language="svelte",
-                    file_path="",
+                    file_path=file_path,
                     node_type=node_type,
-                    start_line=line_number,
-                    end_line=line_number,
-                    byte_start=byte_start,
-                    byte_end=byte_start + line_bytes,
+                    start_line=row,
+                    end_line=row,
+                    byte_start=identity_start,
+                    byte_end=identity_start + end - start,
                     parent_context="template",
-                    content=line,
+                    content=source[start:end].decode("utf-8", errors="replace"),
                     parent_route=[node_type],
-                ),
+                    definition_id=compute_definition_id(
+                        file_path, "svelte", [node_type]
+                    ),
+                )
+        if separator is None:
+            break
+        # Synthetic IDs historically charge one byte for any splitlines separator.
+        # Physical rows on remapped inputs advance only for CR/LF terminators.
+        identity_start += end - start + 1
+        if not physical or source[end : end + 1] in {b"\r", b"\n"}:
+            row += 1
+        start = separator.end()
+
+
+_DART_SIGNATURE_KINDS = {
+    "function_signature": "function_declaration",
+    "method_signature": "method_declaration",
+    "getter_signature": "getter_declaration",
+    "setter_signature": "setter_declaration",
+    "constructor_signature": "constructor_declaration",
+    "factory_constructor_signature": "factory_constructor",
+}
+_ELIXIR_DECLARATIONS = {
+    b"def": "function_definition",
+    b"defp": "function_definition",
+    b"defmacro": "function_definition",
+    b"defmacrop": "function_definition",
+    b"defmodule": "module_definition",
+    b"defprotocol": "protocol_definition",
+    b"defimpl": "implementation_definition",
+    b"defstruct": "struct_definition",
+}
+
+
+def _select_declaration(
+    node: Node,
+    source: bytes | mmap.mmap,
+    language: str,
+    should_chunk: Callable[[str], bool],
+) -> tuple[str, Node] | None:
+    """Return the public kind and final node of a selected declaration."""
+    kind = node.type
+    if language == "r" and kind == "call":
+        callee = node.child(0)
+        if (
+            callee is not None
+            and callee.type == "identifier"
+            and callee.end_byte - callee.start_byte <= len(b"setGeneric")
+        ):
+            name = source[callee.start_byte : callee.end_byte]
+            if name in {b"setClass", b"setMethod", b"setGeneric"}:
+                return name.decode("ascii"), node
+    if not should_chunk(kind):
+        return None
+    if language == "dart":
+        if kind in _DART_SIGNATURE_KINDS:
+            sibling = node.next_sibling
+            while sibling is not None and sibling.is_extra:
+                sibling = sibling.next_sibling
+            end_node = (
+                sibling
+                if sibling is not None and sibling.type == "function_body"
+                else node
             )
-        byte_start += line_bytes + 1
-    return chunks
+            return _DART_SIGNATURE_KINDS[kind], end_node
+        if kind == "class_definition":
+            kind = "class_declaration"
+        elif kind == "type_alias":
+            kind = "typedef_declaration"
+    elif language == "elixir" and kind == "call":
+        target = node.child_by_field_name("target")
+        if (
+            target is not None
+            and target.type == "identifier"
+            and target.end_byte - target.start_byte <= len(b"defprotocol")
+        ):
+            kind = _ELIXIR_DECLARATIONS.get(
+                source[target.start_byte : target.end_byte], kind
+            )
+    return kind, node
 
 
 def resolve_chunk_predicates(
@@ -552,20 +629,12 @@ def resolve_chunk_predicates(
     # For Dart, the grammar exposes separate signature/body nodes. Treat
     # signatures as declarations for chunking.
     elif language == "dart":
-        dart_signature_types = {
-            "function_signature",
-            "method_signature",
-            "getter_signature",
-            "setter_signature",
-            "constructor_signature",
-            "factory_constructor_signature",
-        }
         dart_extra_decl_like = {"class_definition", "type_alias"}
 
         def should_chunk(node_type: str) -> bool:  # type: ignore[no-redef]
             return (
                 config.should_chunk_node(node_type)
-                or node_type in dart_signature_types
+                or node_type in _DART_SIGNATURE_KINDS
                 or node_type in dart_extra_decl_like
             )
 
@@ -611,87 +680,12 @@ def _walk(
     parent_route = (parent_route or []).copy()
     parent_qualified_route = (parent_qualified_route or []).copy()
 
-    # R special-cases: treat setClass/setMethod calls as chunks
-    force_chunk = False
-    r_call_name: str | None = None
-    if language == "r" and node.type == "call":
-        try:
-            callee = (getattr(node, "children", None) or [None])[0]
-            if callee is not None and getattr(callee, "type", None) == "identifier":
-                ident = source[callee.start_byte : callee.end_byte].decode(
-                    "utf-8",
-                    errors="ignore",
-                )
-                if ident in {"setClass", "setMethod", "setGeneric"}:
-                    force_chunk = True
-                    r_call_name = ident
-        except Exception:
-            pass
-
-    # Check if this node should be a chunk
-    if should_chunk(node.type) or force_chunk:
-        # Default span covers the current node
+    selection = _select_declaration(node, source, language, should_chunk)
+    if selection is not None:
+        adjusted_node_type, end_node = selection
         span_start = node.start_byte
-        span_end = node.end_byte
-        adjusted_node_type = node.type
-        # Dart: merge signature + body into a single declaration chunk
-        if language == "dart":
-            dart_sig_to_decl = {
-                "function_signature": "function_declaration",
-                "method_signature": "method_declaration",
-                "getter_signature": "getter_declaration",
-                "setter_signature": "setter_declaration",
-                "constructor_signature": "constructor_declaration",
-                "factory_constructor_signature": "factory_constructor",
-            }
-            if node.type in dart_sig_to_decl:
-                adjusted_node_type = dart_sig_to_decl[node.type]
-                # Find following function_body sibling under same parent
-                parent = getattr(node, "parent", None)
-                if parent is not None:
-                    try:
-                        children = list(parent.children)
-                        idx = children.index(node)
-                        for sib in children[idx + 1 :]:
-                            if sib.type == "function_body":
-                                span_end = sib.end_byte
-                                break
-                    except Exception:
-                        pass
-            elif node.type == "class_definition":
-                # Normalize to expected name used in tests/config
-                adjusted_node_type = "class_declaration"
-            elif node.type == "type_alias":
-                # Normalize Dart type aliases to typedef_declaration for tests
-                adjusted_node_type = "typedef_declaration"
-        # Elixir: reinterpret certain call forms as declarations
-        elif language == "elixir":
-            if node.type == "call":
-                try:
-                    for child in getattr(node, "children", []) or []:
-                        if getattr(child, "type", None) == "identifier":
-                            ident = source[child.start_byte : child.end_byte].decode(
-                                "utf-8",
-                                errors="ignore",
-                            )
-                            if ident in {"def", "defp", "defmacro", "defmacrop"}:
-                                adjusted_node_type = "function_definition"
-                                break
-                            if ident == "defmodule":
-                                adjusted_node_type = "module_definition"
-                                break
-                            if ident == "defprotocol":
-                                adjusted_node_type = "protocol_definition"
-                                break
-                            if ident == "defimpl":
-                                adjusted_node_type = "implementation_definition"
-                                break
-                            if ident == "defstruct":
-                                adjusted_node_type = "struct_definition"
-                                break
-                except Exception:
-                    pass
-        elif language == "haskell":
+        span_end = end_node.end_byte
+        if language == "haskell":
             # Normalize Haskell node variants to canonical names expected by tests
             if node.type == "type_declaration" or node.type == "type_synomym":
                 adjusted_node_type = "type_synonym"
@@ -814,9 +808,6 @@ def _walk(
                 # Expand to the parent span so the chunk content includes the name and <-
                 span_start = min(span_start, parent.start_byte)
                 span_end = max(span_end, parent.end_byte)
-        # For R special call chunks, normalize node type to the callee name
-        if language == "r" and force_chunk and r_call_name:
-            adjusted_node_type = r_call_name
         text = source[span_start:span_end].decode()
         current_route = [*parent_route, adjusted_node_type]
 
@@ -836,8 +827,8 @@ def _walk(
             node_type=adjusted_node_type,
             start_line=start_line,
             end_line=(
-                node.end_point[0] + 1
-                if line_offsets or span_end == node.end_byte
+                end_node.end_point[0] + 1
+                if line_offsets or span_end == end_node.end_byte
                 else source.count(b"\n", 0, span_end) + 1
             ),
             byte_start=span_start,
@@ -1041,49 +1032,6 @@ def _walk(
                         )
                         chunks.append(reactive_chunk)
                     _line_byte += len(line.encode("utf-8")) + 1  # +1 for '\n'
-            except Exception:
-                pass
-        # Svelte: synthesize control-flow chunks by scanning entire file once at top-level
-        if (
-            language == "svelte"
-            and node.type in {"document", "source_file"}
-            and not is_svelte_root
-        ):
-            try:
-                full_text = source.decode("utf-8", errors="replace")
-                lines = full_text.splitlines()
-                # Real byte offset per line so two byte-identical control-flow
-                # lines (e.g. repeated `{#each ...}`) get distinct, stable
-                # byte_start -> distinct chunk_ids (IDENTITY).
-                _cf_byte = 0
-                for idx, line in enumerate(lines, start=1):
-                    _line_start = _cf_byte
-                    _cf_byte += len(line.encode("utf-8")) + 1  # +1 for '\n'
-                    stripped = line.strip()
-                    cf_type = None
-                    if stripped.startswith("{#if"):
-                        cf_type = "if_block"
-                    elif stripped.startswith("{#each"):
-                        cf_type = "each_block"
-                    elif stripped.startswith("{#await"):
-                        cf_type = "await_block"
-                    elif stripped.startswith("{#key"):
-                        cf_type = "key_block"
-                    if cf_type:
-                        cf_chunk = CodeChunk(
-                            language=language,
-                            file_path="",
-                            node_type=cf_type,
-                            start_line=idx,
-                            end_line=idx,
-                            byte_start=_line_start,
-                            byte_end=_line_start + len(line.encode("utf-8")),
-                            parent_context="template",
-                            content=line,
-                            parent_chunk_id=None,
-                            parent_route=[cf_type],
-                        )
-                        chunks.append(cf_chunk)
             except Exception:
                 pass
         parent_ctx = node.type  # nested functions, etc.

@@ -14,11 +14,15 @@ in the "explicit error, never silent empty" contract.
 
 from __future__ import annotations
 
+from contextlib import closing
+from dataclasses import asdict
+
 import pytest
 
 from chunker.core import chunk_file
 from chunker.exceptions import LanguageNotFoundError
-from chunker.streaming import chunk_file_streaming
+from chunker.parser import get_parser
+from chunker.streaming import StreamingChunker, chunk_file_streaming
 
 RUST_SOURCE = """\
 struct Point {
@@ -134,3 +138,185 @@ def test_streaming_unknown_language_raises_explicit_error(tmp_path):
         # chunk_file_streaming is a generator; force evaluation to trigger the
         # thread-local get_parser() lookup that raises for unknown languages.
         list(chunk_file_streaming(str(fpath), "not_a_real_language"))
+
+
+def _assert_declarations(path, language, source, expected):
+    """Check both public APIs against literal spans, then compare complete records."""
+    path.write_bytes(source)
+    assert not get_parser(language).parse(source).root_node.has_error
+    regular = chunk_file(path, language, extract_metadata=False)
+    streamed = list(chunk_file_streaming(path, language))
+    for chunks in (regular, streamed):
+        assert [(c.node_type, c.byte_start, c.byte_end) for c in chunks] == [
+            (kind, start, start + len(content)) for kind, start, content in expected
+        ]
+        for chunk, (_, _, content) in zip(chunks, expected, strict=True):
+            assert (
+                source[chunk.byte_start : chunk.byte_end]
+                == chunk.content.encode()
+                == content
+            )
+    assert [asdict(c) for c in streamed] == [asdict(c) for c in regular]
+    return streamed
+
+
+def test_dart_streaming_method_body_and_edit_identity(tmp_path):
+    path = tmp_path / "types.dart"
+    signature = b"int twice(int n)"
+    method = signature + b" { return n + n; }"
+
+    def check(name, declaration):
+        source = b"class " + name + b" { " + declaration + b" }"
+        cls, member, nested = _assert_declarations(
+            path,
+            "dart",
+            source,
+            [
+                ("class_declaration", 0, source),
+                ("method_declaration", 10, declaration),
+                ("function_declaration", 10, signature),
+            ],
+        )
+        assert member.parent_chunk_id == cls.node_id
+        assert nested.parent_chunk_id == member.node_id
+        return member
+
+    original = check(b"A", method)
+    renamed = check(b"B", method)
+    assert renamed.definition_id != original.definition_id
+    assert renamed.chunk_id != original.chunk_id
+    edited = check(b"B", signature + b" {\n  return 2 * n;\n}")
+    assert edited.definition_id == renamed.definition_id
+    assert edited.chunk_id != renamed.chunk_id
+    assert (edited.start_line, edited.end_line) == (1, 3)
+
+
+def test_dart_streaming_body_belongs_to_its_signature(tmp_path):
+    next_method = b"int next() /* between */ {return 7;}"
+    source = b"external int pending();\n" + next_method
+    _assert_declarations(
+        tmp_path / "lib.dart",
+        "dart",
+        source,
+        [
+            ("function_declaration", 9, b"int pending()"),
+            ("function_declaration", 24, next_method),
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "name", [b"setClass", b"setMethod", b"setGeneric", b"ordinary"]
+)
+def test_r_streaming_s4_declarations(tmp_path, name):
+    source = name + b'("Person", slots = c(name = "character"))'
+    expected = [] if name == b"ordinary" else [(name.decode(), 0, source)]
+    _assert_declarations(tmp_path / "classes.R", "r", source, expected)
+
+
+def test_r_streaming_s4_parent(tmp_path):
+    source = b'setMethod("foo", "Bar", function(x) x)'
+    method, function = _assert_declarations(
+        tmp_path / "methods.R",
+        "r",
+        source,
+        [
+            ("setMethod", 0, source),
+            ("function_definition", 24, b"function(x) x"),
+        ],
+    )
+    assert function.parent_chunk_id == method.node_id
+
+
+@pytest.mark.parametrize("body", [b"n + n", b"ordinary(n)"])
+def test_elixir_streaming_declaration_and_call_kinds(tmp_path, body):
+    function = b"def double(n), do: " + body
+    source = b"defmodule Demo do\n  " + function + b"\nend\n"
+    expected = [
+        ("module_definition", 0, source[:-1]),
+        ("function_definition", 20, function),
+        ("call", 24, b"double(n)"),
+    ]
+    if body == b"ordinary(n)":
+        expected.append(("call", 39, body))
+    chunks = _assert_declarations(tmp_path / "demo.ex", "elixir", source, expected)
+    assert chunks[1].parent_chunk_id == chunks[0].chunk_id
+    assert all(c.parent_chunk_id == chunks[1].chunk_id for c in chunks[2:])
+
+
+def test_svelte_streaming_each_marker(tmp_path):
+    path = tmp_path / "list.svelte"
+    opener = b"{#each items as item}"
+    source = opener + b"\n  <p>{item}</p>\n{/each}\n"
+    (marker,) = _assert_declarations(
+        path, "svelte", source, [("each_block", 0, opener)]
+    )
+    assert marker.parent_context == "template"
+    assert marker.parent_route == ["each_block"]
+    assert marker.definition_id
+    regular = chunk_file(path, "svelte", include_retrieval_metadata=True)
+    streamed = list(
+        chunk_file_streaming(path, "svelte", include_retrieval_metadata=True)
+    )
+    assert asdict(streamed[0]) == asdict(regular[0])
+
+
+def test_svelte_streaming_template_markers_precede_script(tmp_path):
+    script = b"<script>let items = [];</script>"
+    opener = "  {#each items as café}".encode()
+    source = script + b"\n{#if ready}\n{/if}\n" + (opener + b"\n{/each}\n") * 2
+    chunks = _assert_declarations(
+        tmp_path / "list.svelte",
+        "svelte",
+        source,
+        [
+            ("if_block", 33, b"{#if ready}"),
+            ("each_block", 51, opener),
+            ("each_block", 51 + len(opener) + len(b"\n{/each}\n"), opener),
+            ("script_element", 0, script),
+        ],
+    )
+    assert chunks[1].chunk_id != chunks[2].chunk_id
+
+
+def test_svelte_streaming_preserves_synthetic_identity_offsets(tmp_path):
+    # Each splitlines separator contributes one identity byte. Only physical
+    # CR/LF separators advance rows when a lone CR is present.
+    source = "\r\n\r\n\r\u2028\u00a0{#if ok}\r{/if}\r".encode()
+    path = tmp_path / "rows.svelte"
+    path.write_bytes(source)
+    (regular,) = chunk_file(path, "svelte", extract_metadata=False)
+    (marker,) = chunk_file_streaming(path, "svelte")
+    assert asdict(marker) == asdict(regular)
+    assert (marker.start_line, marker.end_line, marker.byte_start) == (4, 4, 4)
+    assert marker.content == "\u00a0{#if ok}"
+
+
+def test_svelte_streaming_marker_scan_is_bounded_and_lazy(tmp_path):
+    first = b"<!--" + b"x" * (2 * 1024 * 1024) + b"{#if interior}-->\n"
+    opener = b"{#if ok}"
+    source = first + (opener + b"\n{/if}\n") * 1000
+
+    class CheckedSource(bytes):
+        def decode(self, *args, **kwargs):
+            pytest.fail("decoded the whole file before yielding the first marker")
+
+        def __getitem__(self, key):
+            if isinstance(key, slice):
+                assert key.stop - key.start <= 8192
+                assert key.start <= len(first) + len(opener)
+            return super().__getitem__(key)
+
+    root = get_parser("svelte").parse(source).root_node
+    assert not root.has_error
+    walker = StreamingChunker("svelte")._walk_streaming(
+        root, CheckedSource(source), "sample.svelte"
+    )
+    with closing(walker):
+        assert next(walker).byte_start == len(first)
+
+    path = tmp_path / "sample.svelte"
+    path.write_bytes(source)
+    with closing(chunk_file_streaming(path, "svelte")) as stream:
+        assert next(stream).content == opener.decode()
+    path.unlink()  # The mmap and file handle must be released even after early close.
