@@ -89,6 +89,10 @@ def is_language_pack_available() -> bool:
     return _pack_available
 
 
+class PackAcquisitionTimeoutError(TimeoutError):
+    """The native pack reached its fixed HTTP acquisition deadline."""
+
+
 def get_language_from_pack(name: str) -> Language | None:
     """Get an official Python/JavaScript grammar or a language-pack fallback.
 
@@ -130,6 +134,25 @@ def get_language_from_pack(name: str) -> Language | None:
         lang = tree_sitter_language_pack.get_language(name)
         logger.debug("Loaded language '%s' from language pack", name)
         return lang
+    except tree_sitter_language_pack.DownloadError as exc:
+        if str(exc).endswith(": timeout: global"):
+            from chunker.prewarm import _platform_key
+
+            artifact = (
+                "parser manifest"
+                if "manifest" in str(exc).partition(": timeout:")[0].lower()
+                else "parser bundle"
+            )
+            try:
+                bundle = f"parsers-{_platform_key()}.tar.zst"
+            except RuntimeError:
+                bundle = "platform parser bundle"
+            raise PackAcquisitionTimeoutError(
+                f"The native language-pack 60-second download deadline expired for the {artifact} "
+                f"({bundle}). Run treesitter-chunker setup prewarm --deadline 300, then retry."
+            ) from exc
+        logger.warning("Error loading '%s' from language pack: %s", name, exc)
+        return None
     except LookupError:
         # Language not found in the pack
         logger.debug("Language '%s' not found in language pack", name)

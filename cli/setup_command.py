@@ -106,6 +106,23 @@ def get_grammar_manager(
     return TreeSitterGrammarManager(grammars_dir=grammars_dir, build_dir=build_dir)
 
 
+@app.command("prewarm")
+def prewarm_command(
+    deadline: float = typer.Option(
+        300.0, help="Overall acquisition deadline in seconds."
+    ),
+) -> None:
+    """Verify and cache the language-pack parser bundle for this platform."""
+    from chunker.prewarm import prewarm
+
+    try:
+        archive = prewarm(deadline=deadline)
+    except (ValueError, RuntimeError, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(str(archive))
+
+
 @app.command("grammars")
 def setup_grammars(
     languages: list[str] | None = typer.Argument(

@@ -1,0 +1,172 @@
+"""Private coordinator for the 1.20.0 native cache, also run as an isolated script."""
+
+from __future__ import annotations
+
+import errno
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+
+def _check_path(
+    path: Path, *, directory: bool = False, private_parent: bool = False
+) -> bool:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    valid = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)
+    if not valid or (
+        sys.platform == "win32"
+        and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ):
+        raise ValueError(f"Refusing linked or unexpected cache path: {path}")
+    # The pack creates some files with the caller's umask beneath its 0700
+    # version directory. Other users cannot traverse that directory.
+    isolated = private_parent and (directory or info.st_nlink == 1)
+    if os.name == "posix" and (
+        info.st_uid != os.getuid() or (info.st_mode & 0o022 and not isolated)
+    ):
+        raise ValueError(
+            f"Cache path must be owned by you and protected from other writers: {path}"
+        )
+    return True
+
+
+def _private_dir(path: Path) -> None:
+    path.mkdir(mode=0o700, exist_ok=True)
+    _check_path(path, directory=True)
+
+
+def _remaining(expires: float) -> float:
+    remaining = expires - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError
+    return remaining
+
+
+@contextmanager
+def _cache_lock(root: Path, expires: float) -> Iterator[None]:
+    base = root.parent.parent
+    if sys.platform == "win32":
+        profile = os.environ.get("LOCALAPPDATA")
+        if (
+            not profile
+            or not base.is_relative_to(Path(profile))
+            or base.resolve() != base
+        ):
+            raise ValueError(
+                "Verified prewarm requires a private local cache under LOCALAPPDATA on Windows"
+            )
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _check_path(base, directory=True)
+    _private_dir(root.parent)
+    _private_dir(root)
+    lock = root / ".download.lock"
+    _check_path(lock, private_parent=not (root.stat().st_mode & 0o077))
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        while True:
+            _remaining(expires)
+            try:
+                if sys.platform == "win32":
+                    import msvcrt
+
+                    # fd-lock 4.0.4 uses LockFileEx at offset zero, length one.
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if exc.errno not in {errno.EAGAIN, errno.EACCES, errno.EDEADLK}:
+                    raise
+                time.sleep(min(0.05, _remaining(expires)))
+        yield
+    finally:
+        # Closing releases the OS lock. The native sentinel must retain its inode.
+        os.close(fd)
+
+
+def _publish(root: Path, stage: Path, name: str) -> None:
+    bundles = root / "bundles"
+    archive = bundles / name
+    added_dir = False
+    installed = False
+    backup = stage / "previous"
+    try:
+        if (stage / "bundle").exists():
+            if not bundles.exists():
+                _private_dir(bundles)
+                added_dir = True
+            if (stage / "manifest").exists() and archive.exists():
+                os.link(archive, backup)
+            (stage / "bundle").replace(archive)
+            installed = True
+        if (stage / "manifest").exists():
+            (stage / "manifest").replace(root / "manifest.json")
+    except OSError:
+        if installed:
+            if backup.exists():
+                backup.replace(archive)
+            else:
+                archive.unlink()
+        if added_dir:
+            bundles.rmdir()
+        raise
+
+
+def _coordinate(root: Path, key: str, identity: str, expires: float) -> str:
+    with _cache_lock(root, expires):
+        private = not (root.stat().st_mode & 0o077)
+        _check_path(root / "manifest.json", private_parent=private)
+        _check_path(root / "bundles", directory=True, private_parent=private)
+        with tempfile.TemporaryDirectory(prefix=".prewarm-", dir=root) as temporary:
+            stage = Path(temporary)
+            transport = Path(__file__).with_name("prewarm_transport.py")
+            try:
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        str(transport),
+                        str(root),
+                        str(stage),
+                        key,
+                        identity,
+                    ],
+                    capture_output=True,
+                    timeout=_remaining(expires),
+                    check=False,
+                )
+            except subprocess.TimeoutExpired as exc:
+                # run() kills and waits for the staging-only transport before returning.
+                raise TimeoutError from exc
+            if result.returncode:
+                raise ValueError(
+                    result.stderr.decode("utf-8", errors="replace").strip()
+                )
+            name = result.stdout.decode("ascii").strip()
+            _remaining(expires)
+            _publish(root, stage, name)
+            return name
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        print(
+            _coordinate(Path(sys.argv[1]), sys.argv[2], sys.argv[3], float(sys.argv[4]))
+        )
+    except TimeoutError:
+        sys.exit(2)
+    except (OSError, ValueError) as error:
+        sys.stderr.buffer.write(str(error).encode("utf-8"))
+        sys.exit(1)

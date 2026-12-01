@@ -1587,6 +1587,7 @@ name = "treesitter-chunker"
 version = "7.0.0"
 source = { editable = "." }
 dependencies = [
+    { name = "certifi" },
     { name = "chardet" },
     { name = "filelock" },
     { name = "gitpython" },
@@ -1608,6 +1609,7 @@ dependencies = [
     { name = "tree-sitter-javascript" },
     { name = "tree-sitter-language-pack" },
     { name = "tree-sitter-python" },
+    { name = "truststore" },
     { name = "typer" },
     { name = "unicodedata2", marker = "python_full_version >= '3.15' or platform_python_implementation != 'CPython'" },
 ]
@@ -1700,6 +1702,7 @@ requires-dist = [
     { name = "bandit", extras = ["toml"], marker = "extra == 'dev'", specifier = ">=1.7.8" },
     { name = "black", marker = "extra == 'dev'", specifier = "==25.12.0" },
     { name = "build", marker = "extra == 'dev'" },
+    { name = "certifi" },
     { name = "chardet", specifier = ">=5.0.0" },
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.100.0" },
     { name = "filelock", specifier = ">=3.12.0" },
@@ -1746,6 +1749,7 @@ requires-dist = [
     { name = "tree-sitter-python", specifier = "==0.25.0" },
     { name = "treesitter-chunker", extras = ["dev", "viz", "docs", "profile", "api", "templates", "advanced"], marker = "extra == 'all'" },
     { name = "treesitter-chunker-baml-grammar", marker = "extra == 'baml'", specifier = "==0.1.0" },
+    { name = "truststore", specifier = ">=0.10.4" },
     { name = "twine", marker = "extra == 'dev'" },
     { name = "typer", specifier = ">=0.9.0" },
     { name = "types-pyyaml", marker = "extra == 'dev'" },
@@ -1770,6 +1774,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/5d/2a/7d833c0a5c0643836953ae7218df9366da6cce9af20b53ab2740bb5c902a/treesitter_chunker_baml_grammar-0.1.0-cp311-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:ca9781c691c22a8c171aa6df7989aa517e7275e92f718feaaf945a65abf3cb9a", size = 84755, upload-time = "2026-09-29T04:50:41.204Z" },
     { url = "https://files.pythonhosted.org/packages/d2/81/d8f7be8aa1ac092ab7f757ea06107a71cbf025162a59061d40472149bcf0/treesitter_chunker_baml_grammar-0.1.0-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:4c31e016ff1289eaa152ace7bc0469d1363185892765089f110ada0f93717cc4", size = 89698, upload-time = "2026-09-29T04:50:42.345Z" },
     { url = "https://files.pythonhosted.org/packages/1c/62/c7191bd1f99615f192b1a26c9f3ad6d9d2c6d0bd155411477ba3e517b663/treesitter_chunker_baml_grammar-0.1.0-cp311-abi3-win_amd64.whl", hash = "sha256:abc60a2b9d2e4d1e5b17c19ea768c4795b8d854b8aea0c3f78331b5fdb193c9e", size = 66703, upload-time = "2026-09-29T04:50:43.719Z" },
+]
+
+[[package]]
+name = "truststore"
+version = "0.10.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ee/9f/c5201d42a484c061e528825fc8e2d565f5abd50a4ced6fb7d29c4ec99b2b/truststore-0.10.5.tar.gz", hash = "sha256:30d36967ccaded5cbb38d602c433f53600036c79d502f4533a49b60a03bbefcd", size = 28091, upload-time = "2026-10-12T22:27:31.808Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/51/e9/3a7820be2bb0fe53b6bc9c3be26d3d1158004e4c3ab953aa6840b955b1e9/truststore-0.10.5-py3-none-any.whl", hash = "sha256:9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c", size = 19017, upload-time = "2026-10-12T22:27:30.377Z" },
 ]
 
 [[package]]

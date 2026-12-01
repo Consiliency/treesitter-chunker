@@ -26,11 +26,15 @@ pip install treesitter-chunker
 The default parser stack uses Tree-sitter 0.26 and language-pack 1.20.
 Parser libraries download on first use and are cached by pack version and
 platform. The supported Linux wheel path requires glibc 2.34 or newer.
-For offline use, prefetch the languages you need while online:
+For offline parsing with the language pack, cache its verified platform bundle while online:
 
 ```bash
-python -c "import tree_sitter_language_pack as p; p.prefetch(['python', 'javascript', 'typescript'])"
+treesitter-chunker setup prewarm --deadline 600
 ```
+
+Prewarm defaults to 300 seconds and prints the verified archive path. The pack
+extracts individual grammars on demand. Ordinary cold first use still has the
+pack’s fixed 60-second download limit.
 
 See [packaging and parser integrity](docs/packaging.md) for platform limits,
 offline custody, and release procedures. Debian, RPM, and Homebrew packages

@@ -10,3 +10,6 @@ tests/fixtures/call_resolution/** -text
 
 # The generator parent oracle compares exact multiline source spelling.
 tests/fixtures/references/javascript/generator_parents.js text eol=lf
+
+# The prewarm trust oracle hashes the upstream release asset byte for byte.
+tests/fixtures/prewarm/parsers-v1.20.0.json -text
