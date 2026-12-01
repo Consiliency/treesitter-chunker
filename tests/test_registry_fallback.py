@@ -130,10 +130,9 @@ class TestRegistryFallback:
             mock_pack.return_value = pack_language
             assert registry.get_language("python") is pack_language
 
-        assert registry._languages["python"] == (pack_language, metadata)
-        assert registry._selected_sources["python"] == (
-            pack_language,
-            "official:tree-sitter-python@0.25.0",
+        assert registry.get_language("python") is pack_language
+        assert registry.get_metadata("python").capabilities["grammar_source"] == (
+            "official:tree-sitter-python@0.25.0"
         )
 
     def test_registry_list_languages_includes_pack(self):
@@ -250,7 +249,10 @@ class TestRegistryFallback:
 
         selected = registry.get_language(language)
         assert not Parser(selected).parse(b"x = 1").root_node.has_error
-        assert registry._selected_sources[language] == (selected, expected_source)
+        assert (
+            registry.get_metadata(language).capabilities["grammar_source"]
+            == expected_source
+        )
         assert language not in registry._selection_errors
         assert any(
             "integrity_mismatch" in note

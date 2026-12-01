@@ -127,10 +127,12 @@ Call `invalidate_cache()` after one.
 Some languages have no reliable identity, and for them the cache is bypassed
 entirely: nothing is read or written, and every request is extracted.
 
-- **No grammar provenance.** Today the registry records provenance only for
-  Python and JavaScript, so every other language is bypassed until
-  [treesitter-chunker#543](https://github.com/Consiliency/treesitter-chunker/issues/543)
-  records one.
+- **Grammar provenance.** A compiled grammar loaded from its admitted private
+  copy has a `custom:sha256:<digest>` source. Updating the pinned image gives
+  it a distinct cache entry. Python and JavaScript also retain their official
+  wheel and custom-library identities. Other grammars loaded in place from the
+  installed wheel, the language pack, and the BAML companion bypass the cache
+  because their loaders cannot identify the selected image.
 - **Unfingerprintable configuration.** This covers a configuration or extractor
   class defined outside the `chunker` package, and configuration state without
   a stable value: a function, an object whose attributes cannot be read, state

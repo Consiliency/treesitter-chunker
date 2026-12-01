@@ -160,8 +160,7 @@ def chunk_cache_identity(language: str, extraction: str = "core") -> str | None:
     the grammar to read this metadata is the same load extraction performs.
 
     Returns ``None`` when there is no reliable identity: the selected grammar
-    has no recorded provenance (the registry records it only for Python and
-    JavaScript), or the configuration includes code outside the chunker
+    has no recorded provenance (for example, a language-pack grammar), or the configuration includes code outside the chunker
     package or state without a stable value (functions, objects ``vars()``
     cannot read, cyclic or too deeply nested state). Callers must then bypass
     the cache. Classes and functions are identified by name only, so runtime

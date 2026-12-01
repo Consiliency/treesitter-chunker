@@ -117,6 +117,10 @@ def _initialize(library_path: Path | None = None) -> None:
     _state.initialize(library_path)
 
 
+def _grammar_name(language: str) -> str:
+    return "csharp" if language == "c_sharp" else language
+
+
 def get_parser(language: str, config: ParserConfig | None = None) -> Parser:
     """Get a parser for the specified language with optional configuration.
 
@@ -134,15 +138,8 @@ def get_parser(language: str, config: ParserConfig | None = None) -> Parser:
     _initialize()
     if _state.factory is None:
         raise ParserError("Parser factory not initialized")
+    normalized = _grammar_name(language)
     try:
-        # Normalize common aliases - use "csharp" as canonical since tree-sitter-language-pack uses it
-        alias_map = {
-            "csharp": "csharp",
-            "c_sharp": "csharp",
-            "typescript": "typescript",
-            "tsx": "tsx",
-        }
-        normalized = alias_map.get(language, language)
         return _state.factory.get_parser(normalized, config)
     except LanguageNotFoundError:
         if normalized in {"python", "javascript"}:
@@ -169,13 +166,7 @@ def acquire_parser(language: str, config: ParserConfig | None = None) -> ParserL
     _initialize()
     if _state.factory is None:
         raise ParserError("Parser factory not initialized")
-    alias_map = {
-        "csharp": "csharp",
-        "c_sharp": "csharp",
-        "typescript": "typescript",
-        "tsx": "tsx",
-    }
-    normalized = alias_map.get(language, language)
+    normalized = _grammar_name(language)
     try:
         return _state.factory.acquire_parser(normalized, config)
     except LanguageNotFoundError:
@@ -201,7 +192,7 @@ def list_languages() -> list[str]:
 
 
 def get_language_info(language: str) -> LanguageMetadata:
-    """Get metadata about a specific language.
+    """Get metadata for the selected grammar. The alias `c_sharp` returns `csharp` metadata.
 
     Args:
         language: Language name
@@ -216,7 +207,7 @@ def get_language_info(language: str) -> LanguageMetadata:
     if _state.registry is None:
         raise ParserError("Language registry not initialized")
     try:
-        return _state.registry.get_metadata(language)
+        return _state.registry.get_metadata(_grammar_name(language))
     except LanguageNotFoundError:
         if language in {"python", "javascript"}:
             raise ParserInitError(

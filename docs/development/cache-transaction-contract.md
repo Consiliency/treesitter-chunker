@@ -1314,8 +1314,8 @@ Execution Notes (`specs/phase-plans-v4.md`):
 
 `test_grammar_without_identity_is_never_served_from_cache` uses the locked
 Python wheel and removes only `grammar_source` through `get_language_info`.
-Go was incidental: the registry records no provenance for it, but loading its
-metadata also downloads its pack grammar on a cold machine. No skip is needed;
+The earlier Go fixture used an unidentified pack grammar. Reading its
+metadata downloaded that grammar on a cold machine. No skip is needed;
 CI must fail on a broken cache contract.
 
 The test seeds a real stale identified entry, removes provenance, and exercises

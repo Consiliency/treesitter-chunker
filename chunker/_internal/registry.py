@@ -7,13 +7,14 @@ import importlib.metadata
 import importlib.util
 import logging
 import os
-import re
 import sys
+import threading
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
+from weakref import WeakValueDictionary
 
 from tree_sitter import Language, Parser
 
@@ -83,6 +84,25 @@ class LanguageMetadata:
     capabilities: dict[str, Any] = field(default_factory=dict)
 
 
+def _baml_metadata() -> LanguageMetadata:
+    return LanguageMetadata(
+        name="baml",
+        version="0.1.0",
+        symbol_name="tree_sitter_baml",
+        capabilities={
+            "compatible": None,
+            "language_version": "unknown",
+            "external_scanner": False,
+            "companion_version": "0.1.0",
+        },
+    )
+
+
+# Loaders return provenance with the exact Language they constructed. A probe
+# can discard this pair without publishing anything to the registry.
+type _LoadedGrammar = tuple[Language, str | None]
+
+
 class LanguageRegistry:
     """Registry for discovering and managing tree-sitter languages."""
 
@@ -109,12 +129,14 @@ class LanguageRegistry:
         #: Set by ``chunker.parser`` when its user-config pin file is defective.
         self._pin_file_defect: str | None = None
         self._local_rejections: dict[str, list[str]] = {}
-        self._combined_languages: dict[str, tuple[ctypes.CDLL, Path, str]] = {}
+        self._combined_languages: dict[str, tuple[ctypes.CDLL, Path, str | None]] = {}
         self._library_digest: str | None = None
         self._library: ctypes.CDLL | None = None
         self._languages: dict[str, tuple[Language | None, LanguageMetadata]] = {}
-        self._loaded_sources: dict[str, tuple[Language, str]] = {}
-        self._selected_sources: dict[str, tuple[Language, str]] = {}
+        self._lock = threading.RLock()
+        self._selection_locks: WeakValueDictionary[str, threading.Lock] = (
+            WeakValueDictionary()
+        )
         self._selection_errors: dict[str, str] = {}
         self._discovered = False
         # Do not raise if the combined library is missing; discovery falls back
@@ -174,7 +196,7 @@ class LanguageRegistry:
 
     def _open_local_library(
         self, path: Path, language: str
-    ) -> tuple[ctypes.CDLL, Path, str] | None:
+    ) -> tuple[ctypes.CDLL, Path, str | None] | None:
         """Open a local grammar library for ``language`` under the contract.
 
         A RECORD-verified file of our own wheel is loaded in place. Any other
@@ -183,7 +205,8 @@ class LanguageRegistry:
         unpinned candidate is neither opened nor loaded.
 
         Returns:
-            ``(library, loaded path, admitted hex digest)`` or ``None``.
+            The library, loaded path and digest usable for provenance, or
+            ``None`` on failure. In-place loads may have no usable digest.
         """
         path = Path(path).absolute()
         status, digest = package_supplied_digest(path)
@@ -199,7 +222,10 @@ class LanguageRegistry:
             if sys.platform == "win32" and hasattr(os, "add_dll_directory"):
                 dll_ctx = os.add_dll_directory(str(path.parent))
             try:
-                return ctypes.CDLL(str(path)), path, digest
+                # An in-place dlopen may reuse an older mapping of this path.
+                # Preserve the established Python/JS RECORD identity only.
+                source_digest = digest if language in {"python", "javascript"} else None
+                return ctypes.CDLL(str(path)), path, source_digest
             except OSError as error:
                 self._reject(language, path, f"load_failed ({error})")
                 return None
@@ -453,7 +479,7 @@ class LanguageRegistry:
         language_name: str,
         *,
         digest: str | None = None,
-    ) -> Language:
+    ) -> _LoadedGrammar:
         """Construct a tree-sitter Language from a loaded ctypes grammar symbol.
 
         ``digest`` is the admitted (or RECORD-verified) SHA-256 of the loaded
@@ -476,49 +502,54 @@ class LanguageRegistry:
             None,
         )
         language = Language(capsule)
-        if language_name in {"python", "javascript"}:
-            selected = self._selected_sources.get(language_name)
-            if selected is not None and selected[0] == language:
-                source = selected[1]
-            elif digest is not None:
-                source = f"custom:sha256:{digest}"
-            else:
-                raise ValueError(
-                    f"{library_path}: no admitted digest for {language_name}"
-                )
-            self._loaded_sources[language_name] = (language, source)
-        return language
+        if digest is None and language_name in {"python", "javascript"}:
+            raise ValueError(f"{library_path}: no admitted digest for {language_name}")
+        return language, f"custom:sha256:{digest}" if digest else None
 
-    def _select_loaded_source(self, name: str, language: Language) -> None:
-        """Validate and bind provenance for the Python/JavaScript grammar in use."""
-        if name not in {"python", "javascript"}:
-            return
+    def _select(self, loaded: _LoadedGrammar, metadata: LanguageMetadata) -> Language:
+        """Publish a Language and its validated metadata as a single selection."""
+        language, source = loaded
+        # Listing may be reading the placeholder while a lazy load completes.
+        metadata = replace(metadata, capabilities=metadata.capabilities.copy())
+        if metadata.name in {"python", "javascript"} and source is None:
+            raise ParserInitError(
+                metadata.name, "Selected grammar provenance is unavailable"
+            )
         try:
             Parser(language)
         except (TypeError, ValueError) as exc:
-            raise ParserInitError(
-                name, f"Selected grammar is incompatible: {exc}"
-            ) from exc
-        loaded = self._loaded_sources.get(name)
-        if loaded is None or loaded[0] != language:
-            raise ParserInitError(name, "Selected grammar provenance is unavailable")
-        self._selected_sources[name] = loaded
-        self._selection_errors.pop(name, None)
+            if metadata.name in {"python", "javascript", "baml"}:
+                raise ParserInitError(
+                    metadata.name, f"Selected grammar is incompatible: {exc}"
+                ) from exc
+            # The parser factory may fall back to the pack for this language.
+            # Its extraction cannot be keyed by the rejected local grammar.
+            metadata.capabilities["compatible"] = False
+        else:
+            metadata.capabilities["compatible"] = True
+            if source is not None:
+                metadata.capabilities["grammar_source"] = source
+        metadata.version = str(language.abi_version)
+        metadata.node_types_count = language.node_kind_count
+        metadata.capabilities["language_version"] = metadata.version
+        with self._lock:
+            self._languages[metadata.name] = (language, metadata)
+            self._selection_errors.pop(metadata.name, None)
+        return language
 
     def discover_languages(self) -> dict[str, LanguageMetadata]:
-        """Dynamically discover all available languages in the library.
+        """Discover available languages and return their metadata."""
+        return self.get_all_metadata()
 
-        Returns:
-                Dictionary mapping language name to metadata
-        """
+    def _discover(self) -> None:
         if self._discovered:
-            return {lang_name: meta for lang_name, (_, meta) in self._languages.items()}
+            return
         try:
             lib = self._load_library()
         except LibraryLoadError:
             # Use nm fallback symbols when library cannot be loaded
             lib = None
-        discovered = {}
+        local_languages = []
         symbols = self._discover_symbols()
         if lib is None:
             # No combined library available - will rely on individual language libraries
@@ -532,11 +563,11 @@ class LanguageRegistry:
             try:
                 if lib is None:
                     combined = self._combined_languages.get(lang_name)
-                    language = None
+                    loaded = None
                     combined_error: Exception | None = None
                     if combined is not None:
                         try:
-                            language = self._language_from_ctypes_symbol(
+                            loaded = self._language_from_ctypes_symbol(
                                 combined[0],
                                 symbol_name,
                                 combined[1],
@@ -554,13 +585,13 @@ class LanguageRegistry:
                             self._reject(
                                 lang_name, self._library_path, f"load_failed ({exc})"
                             )
-                    if language is None:
+                    if loaded is None:
                         # Try to load from individual library instead of just creating placeholder
-                        language = self._try_load_from_individual_library_safely(
+                        loaded = self._try_load_from_individual_library_safely(
                             lang_name
                         )
                     if (
-                        language is None
+                        loaded is None
                         and lang_name in {"python", "javascript"}
                         and isinstance(combined_error, ValueError)
                     ):
@@ -570,38 +601,24 @@ class LanguageRegistry:
                             lang_name,
                             f"Selected custom grammar failed to load: {combined_error}",
                         ) from combined_error
-                    if language is not None:
-                        has_scanner = lang_name == "cpp"
-                        is_compatible = True
-                        language_version = "14"
-                    else:
-                        # Fall back to placeholder metadata when individual library not available
-                        language = None
-                        has_scanner = lang_name == "cpp"
-                        is_compatible = True
-                        language_version = "14"
+                    has_scanner = lang_name == "cpp"
                 else:
                     try:
-                        language = self._language_from_ctypes_symbol(
+                        loaded = self._language_from_ctypes_symbol(
                             lib,
                             symbol_name,
                             self._library_path,
                             lang_name,
-                            digest=self._library_digest,
+                            digest=(
+                                self._library_digest
+                                if lang_name in {"python", "javascript"}
+                                else None
+                            ),
                         )
                         has_scanner = hasattr(
                             lib,
                             f"{symbol_name}_external_scanner_create",
                         )
-                        try:
-                            test_parser = Parser()
-                            test_parser.language = language
-                            is_compatible = True
-                            language_version = "14"
-                        except ValueError as e:
-                            is_compatible = False
-                            match = re.search(r"version (\d+)", str(e))
-                            language_version = match.group(1) if match else "unknown"
                     except (
                         AttributeError,
                         OSError,
@@ -609,10 +626,10 @@ class LanguageRegistry:
                         DeprecationWarning,
                     ) as exc:
                         # Combined library missing symbol; try individual per-language library
-                        language = self._try_load_from_individual_library_safely(
+                        loaded = self._try_load_from_individual_library_safely(
                             lang_name
                         )
-                        if language is None:
+                        if loaded is None:
                             if lang_name in {"python", "javascript"} and isinstance(
                                 exc, ValueError
                             ):
@@ -622,25 +639,22 @@ class LanguageRegistry:
                                 ) from exc
                             raise
                         has_scanner = True
-                        is_compatible = True
-                        language_version = "14"
-                # Ensure capabilities include language_version explicitly
                 metadata = LanguageMetadata(
                     name=lang_name,
                     symbol_name=symbol_name,
                     has_scanner=has_scanner,
-                    version=language_version,
+                    version="14",
                     capabilities={
                         "external_scanner": has_scanner,
-                        "compatible": is_compatible,
-                        "language_version": language_version,
+                        "compatible": True,
+                        "language_version": "14",
                     },
                 )
-                # Store placeholder when language is None; only metadata is used by some tests
-                self._languages[lang_name] = (language, metadata)
-                if lang_name in {"python", "javascript"} and language is not None:
-                    self._select_loaded_source(lang_name, language)
-                discovered[lang_name] = metadata
+                if loaded is None:
+                    self._languages[lang_name] = (None, metadata)
+                else:
+                    self._select(loaded, metadata)
+                local_languages.append(lang_name)
 
                 logger.debug(
                     "Loaded language '%s' from symbol '%s'",
@@ -651,13 +665,10 @@ class LanguageRegistry:
                 logger.warning("Failed to load symbol '%s': %s", symbol_name, e)
             except ParserInitError as e:
                 self._languages.pop(lang_name, None)
-                self._loaded_sources.pop(lang_name, None)
-                self._selected_sources.pop(lang_name, None)
                 self._selection_errors[lang_name] = e.reason
                 logger.error("Error loading language '%s': %s", lang_name, e)
             except (IndexError, KeyError, OSError) as e:
                 logger.error("Error loading language '%s': %s", lang_name, e)
-        local_languages = list(discovered)
         # Advertise pack languages without downloading or loading every grammar.
         from chunker._internal.language_pack import list_pack_languages
 
@@ -675,21 +686,9 @@ class LanguageRegistry:
                     },
                 )
                 self._languages[name] = (None, metadata)
-                discovered[name] = metadata
-        if baml_companion_available():
-            metadata = LanguageMetadata(
-                name="baml",
-                version="0.1.0",
-                symbol_name="tree_sitter_baml",
-                capabilities={
-                    "compatible": None,
-                    "language_version": "unknown",
-                    "external_scanner": False,
-                    "companion_version": "0.1.0",
-                },
-            )
+        if "baml" not in self._languages and baml_companion_available():
+            metadata = _baml_metadata()
             self._languages["baml"] = (None, metadata)
-            discovered["baml"] = metadata
         self._discovered = True
 
         # Use enhanced error logging for discovery summary
@@ -699,9 +698,7 @@ class LanguageRegistry:
             available_languages=self._get_all_available_languages(),
         )
 
-        return discovered
-
-    def _try_load_from_individual_library(self, name: str) -> Language | None:
+    def _try_load_from_individual_library(self, name: str) -> _LoadedGrammar | None:
         """Attempt to load a language from an individual per-language library.
 
         This provides a fallback path when the combined library does not
@@ -792,7 +789,9 @@ class LanguageRegistry:
             )
         return None
 
-    def _try_load_from_individual_library_safely(self, name: str) -> Language | None:
+    def _try_load_from_individual_library_safely(
+        self, name: str
+    ) -> _LoadedGrammar | None:
         """Attempt individual-library loading without making local failures terminal."""
         try:
             return self._try_load_from_individual_library(name)
@@ -819,55 +818,60 @@ class LanguageRegistry:
                 LanguageNotFoundError: If language is not available
                 LanguageLoadError: If language fails to load
         """
-        if name == "baml":
-            if not baml_companion_available():
-                installed = baml_companion_version()
-                if installed is not None:
-                    raise BamlExtraRequiredError(installed)
-                raise BamlExtraRequiredError
-            try:
-                from treesitter_chunker_baml_grammar import language as baml_language
+        with self._selection_lock(name):
+            return self._get_language(name)
 
-                return Language(baml_language())
-            except (ImportError, ValueError, TypeError) as exc:
-                raise ParserInitError("baml", f"companion load failed: {exc}") from exc
-        if not self._discovered:
-            self.discover_languages()
+    def _selection_lock(self, name: str) -> threading.Lock:
+        # An unrelated lazy pack download must not hold up an installed grammar.
+        # Weak values release locks once the last lookup for a name completes.
+        with self._lock:
+            if name != "baml":
+                self._discover()
+            lock = self._selection_locks.get(name)
+            if lock is None:
+                lock = threading.Lock()
+                self._selection_locks[name] = lock
+            return lock
+
+    def _get_language(self, name: str) -> Language:
+        if name == "baml" and not baml_companion_available():
+            installed = baml_companion_version()
+            if installed is not None:
+                raise BamlExtraRequiredError(installed)
+            raise BamlExtraRequiredError
         if name in self._selection_errors:
             raise ParserInitError(
                 name, self._with_pin_note(self._selection_errors[name])
             )
-        if name not in self._languages:
-            # Try to load from a per-language library as a fallback
-            language = self._try_load_from_individual_library_safely(name)
-            if language is None:
-                # Try language pack as final fallback
-                language = self._try_load_from_language_pack(name)
-            if language is None:
-                available = self._get_all_available_languages()
-                raise LanguageNotFoundError(
-                    name, available, cause=self.unavailable_cause(name)
-                )
-            self._select_loaded_source(name, language)
-            return language
-        language, metadata = self._languages[name]
-        if language is None:
-            # Attempt lazy load from individual library when combined library is unavailable
-            language = self._try_load_from_individual_library_safely(name)
-            if language is None:
-                # Try language pack as final fallback
-                language = self._try_load_from_language_pack(name)
-            if language is not None:
-                self._select_loaded_source(name, language)
-                self._languages[name] = (language, metadata)
-            else:
-                available = self._get_all_available_languages()
-                raise LanguageNotFoundError(
-                    name, available, cause=self.unavailable_cause(name)
-                )
-        return language
+        entry = self._languages.get(name)
+        if entry is not None and entry[0] is not None:
+            return entry[0]
+        if name == "baml":
+            try:
+                from treesitter_chunker_baml_grammar import language as baml_language
 
-    def _try_load_from_language_pack(self, name: str) -> Language | None:
+                loaded: _LoadedGrammar | None = (Language(baml_language()), None)
+            except (ImportError, ValueError, TypeError) as exc:
+                raise ParserInitError("baml", f"companion load failed: {exc}") from exc
+        else:
+            loaded = self._try_load_from_individual_library_safely(name)
+            if loaded is None:
+                loaded = self._try_load_from_language_pack(name)
+        if loaded is None:
+            raise LanguageNotFoundError(
+                name,
+                self._get_all_available_languages(),
+                cause=self.unavailable_cause(name),
+            )
+        if entry is not None:
+            metadata = entry[1]
+        elif name == "baml":
+            metadata = _baml_metadata()
+        else:
+            metadata = LanguageMetadata(name=name, symbol_name=f"tree_sitter_{name}")
+        return self._select(loaded, metadata)
+
+    def _try_load_from_language_pack(self, name: str) -> _LoadedGrammar | None:
         """Attempt the official Python/JS wheels or the language-pack fallback.
 
         This provides a fallback when no local compiled grammar is available.
@@ -877,20 +881,19 @@ class LanguageRegistry:
             name: Language name (e.g., "python", "typescript")
 
         Returns:
-            Language object if found in pack, None otherwise
+            The loaded Language and its available source, or None.
         """
         try:
             from chunker._internal.language_pack import get_language_from_pack
 
             language = get_language_from_pack(name)
-            if language is not None:
-                if name in {"python", "javascript"}:
-                    source = (
-                        f"official:tree-sitter-{name}@{version(f'tree-sitter-{name}')}"
-                    )
-                    self._loaded_sources[name] = (language, source)
-                logger.info("Loaded '%s' from packaged grammar provider", name)
-            return language
+            if language is None:
+                return None
+            source = None
+            if name in {"python", "javascript"}:
+                source = f"official:tree-sitter-{name}@{version(f'tree-sitter-{name}')}"
+            logger.info("Loaded '%s' from packaged grammar provider", name)
+            return language, source
         except ImportError:
             # language_pack module not available (shouldn't happen with our deps)
             logger.debug("language_pack module not available")
@@ -902,7 +905,7 @@ class LanguageRegistry:
         Returns:
             Combined list of all available language names
         """
-        available = [name for name in self._languages if name != "baml"]
+        available = [name for name in list(self._languages) if name != "baml"]
         try:
             from chunker._internal.language_pack import list_pack_languages
 
@@ -924,78 +927,22 @@ class LanguageRegistry:
         Returns:
                 Sorted list of language names including those from the language pack
         """
-        if not self._discovered:
-            self.discover_languages()
-        return self._get_all_available_languages()
+        with self._lock:
+            self._discover()
+            return self._get_all_available_languages()
 
     def get_metadata(self, name: str) -> LanguageMetadata:
-        """Get metadata for a specific language.
-
-        Args:
-                name: Language name
-
-        Returns:
-                Language metadata
-
-        Raises:
-                LanguageNotFoundError: If language is not available
-        """
-        if name == "baml":
-            if not self._discovered:
-                self.discover_languages()
-            language = self.get_language(name)
-            Parser(language)
-            entry = self._languages.get("baml")
-            metadata = (
-                entry[1]
-                if entry
-                else LanguageMetadata(
-                    name="baml",
-                    symbol_name="tree_sitter_baml",
-                    capabilities={
-                        "external_scanner": False,
-                        "companion_version": "0.1.0",
-                    },
-                )
-            )
-            metadata.version = str(language.abi_version)
-            metadata.node_types_count = language.node_kind_count
-            metadata.capabilities.update(
-                compatible=True, language_version=metadata.version
-            )
-            self._languages["baml"] = (language, metadata)
-            return metadata
-        if not self._discovered:
-            self.discover_languages()
-        if name not in self._languages:
-            available = list(self._languages.keys())
-            raise LanguageNotFoundError(name, available)
-        _, metadata = self._languages[name]
-        if name in {"python", "javascript"}:
-            language = self.get_language(name)
-            try:
-                Parser(language)
-            except (TypeError, ValueError) as exc:
-                raise ParserInitError(
-                    name, f"Selected grammar is incompatible: {exc}"
-                ) from exc
-            metadata.version = str(language.abi_version)
-            metadata.node_types_count = language.node_kind_count
-            metadata.capabilities.update(
-                compatible=True,
-                language_version=metadata.version,
-                grammar_source=self._selected_sources[name][1],
-            )
-        elif metadata.version == "unknown":
-            language = self.get_language(name)
-            # Assignment validates ABI compatibility without parsing any input.
-            Parser(language)
-            metadata.version = str(language.abi_version)
-            metadata.node_types_count = language.node_kind_count
-            metadata.capabilities.update(
-                compatible=True, language_version=metadata.version
-            )
-        return metadata
+        """Return a snapshot of the metadata for the grammar selected by name."""
+        with self._selection_lock(name):
+            if (
+                name != "baml"
+                and name not in self._languages
+                and name not in self._trusted_artifacts
+            ):
+                raise LanguageNotFoundError(name, list(self._languages))
+            self._get_language(name)
+            metadata = self._languages[name][1]
+            return replace(metadata, capabilities=metadata.capabilities.copy())
 
     def has_language(self, name: str) -> bool:
         """Check if a language is available.
@@ -1008,35 +955,22 @@ class LanguageRegistry:
         """
         if name == "baml":
             return baml_companion_available()
-        if not self._discovered:
-            self.discover_languages()
-        if name in self._selection_errors:
-            return True
-        if name in self._languages:
-            language, _ = self._languages[name]
-            if language is not None:
+        with self._selection_lock(name):
+            if name in self._selection_errors:
                 return True
-            # Try to load from a per-language library if we only have metadata
+            entry = self._languages.get(name)
+            if entry is not None and entry[0] is not None:
+                return True
             loaded = self._try_load_from_individual_library_safely(name)
-            if loaded is not None:
-                return True
-            # Try language pack as final fallback
-            loaded = self._try_load_from_language_pack(name)
+            if loaded is None:
+                loaded = self._try_load_from_language_pack(name)
             return loaded is not None
-        # Attempt to lazily load from individual per-language library when not discovered yet
-        loaded = self._try_load_from_individual_library_safely(name)
-        if loaded is not None:
-            return True
-        # Try language pack as final fallback
-        loaded = self._try_load_from_language_pack(name)
-        return loaded is not None
 
     def get_all_metadata(self) -> dict[str, LanguageMetadata]:
-        """Get metadata for all available languages.
-
-        Returns:
-                Dictionary mapping language name to metadata
-        """
-        if not self._discovered:
-            self.discover_languages()
-        return {name: meta for name, (_, meta) in self._languages.items()}
+        """Return metadata snapshots without selecting any advertised grammar."""
+        with self._lock:
+            self._discover()
+            return {
+                name: replace(meta, capabilities=meta.capabilities.copy())
+                for name, (_, meta) in self._languages.items()
+            }
