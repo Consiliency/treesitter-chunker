@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import tarfile
@@ -15,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import psutil
 import pytest
@@ -147,7 +149,9 @@ def test_release_identity():
         )
 
 
-@pytest.mark.parametrize("budget", [0, -1, float("nan"), float("inf"), True])
+@pytest.mark.parametrize(
+    "budget", [0, -1, float("nan"), float("inf"), True, "30", None, 10**512]
+)
 def test_invalid_deadline(budget):
     with pytest.raises(ValueError, match="finite positive"):
         api.prewarm(deadline=budget)
@@ -304,12 +308,24 @@ def test_healthy_transfer_past_scaled_native_ceiling(mirror, monkeypatch):
     monkeypatch.setattr(prewarm_cache.subprocess, "Popen", ScaledWait)
     mirror.trickle = 0.10
     start = clock.monotonic()
-    name = prewarm_cache._coordinate(mirror.root, KEY, mirror.identity, start + 600)
+    name = prewarm_cache._coordinate(
+        mirror.root, KEY, mirror.identity, start + 600, threading.Event()
+    )
     assert clock.monotonic() - start > 60
     assert (
         prewarm_cache._local_path(mirror.root) / "bundles" / name
     ).read_bytes() == CONTENT
     assert mirror.requests == ["/manifest", "/bundle"]
+
+
+def test_public_api_forwards_the_full_budget(mirror, monkeypatch):
+    monkeypatch.setattr(api, "time", SimpleNamespace(monotonic=lambda: 1000.0))
+    with patch.object(api.subprocess, "Popen") as popen:
+        process = popen.return_value.__enter__.return_value
+        process.stdout.read.return_value = b"archive.tar.zst"
+        process.returncode = 0
+        api.prewarm(deadline=600)
+    assert float(popen.call_args.args[0][-1]) == 1600.0
 
 
 def test_stalled_worker_reaped_before_timeout_returns(mirror):
@@ -540,3 +556,46 @@ def test_windows_unverified_cache_root_refused(mirror, monkeypatch):
         api.prewarm()
     assert not mirror.base.exists()
     assert mirror.requests == []
+
+
+def test_corrupt_cached_bundle_verified_and_repaired(mirror):
+    archive = api.prewarm()
+    manifest = (mirror.root / "manifest.json").read_bytes()
+    bad = b"x" * len(CONTENT)
+    archive.write_bytes(bad)
+    mirror.paths["/bundle"] = bad
+    with pytest.raises(RuntimeError, match="SHA-256"):
+        api.prewarm()
+    assert archive.read_bytes() == bad
+    assert (mirror.root / "manifest.json").read_bytes() == manifest
+    mirror.paths["/bundle"] = CONTENT
+    assert api.prewarm().read_bytes() == CONTENT
+    assert (mirror.root / "manifest.json").read_bytes() == manifest
+    assert mirror.requests == ["/manifest", "/bundle"] * 3
+
+
+@pytest.mark.skipif(os.name != "posix", reason="send SIGINT to a single caller")
+def test_interrupted_caller_reaps_worker_and_leaves_cache_untouched(mirror):
+    mirror.wait_path = "/bundle"
+    script = (
+        "import sys, chunker.prewarm as api; api._METADATA_SHA256 = sys.argv[1]; "
+        "api.prewarm(deadline=30)"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-c", script, mirror.identity],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as caller:
+        try:
+            assert mirror.entered.wait(8)
+            workers = psutil.Process(caller.pid).children(recursive=True)
+            assert len(workers) == 2
+            caller.send_signal(signal.SIGINT)
+            _, error = caller.communicate(timeout=5)
+            assert b"KeyboardInterrupt" in error
+            assert not any(worker.is_running() for worker in workers)
+            assert list(mirror.root.iterdir()) == [mirror.root / ".download.lock"]
+        finally:
+            mirror.release.set()
+            caller.kill()
+            caller.wait()

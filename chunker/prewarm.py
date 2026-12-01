@@ -39,7 +39,16 @@ def prewarm(*, deadline: float = 300) -> Path:
     Return the content-addressed archive path. Raise ValueError for an invalid
     budget, TimeoutError on expiry, or RuntimeError on acquisition/integrity errors.
     """
-    if isinstance(deadline, bool) or not math.isfinite(deadline) or deadline <= 0:
+    try:
+        valid = (
+            isinstance(deadline, (int, float))
+            and not isinstance(deadline, bool)
+            and math.isfinite(deadline)
+            and deadline > 0
+        )
+    except OverflowError:
+        valid = False
+    if not valid:
         raise ValueError("deadline must be a finite positive number of seconds")
     expires = time.monotonic() + deadline
     import tree_sitter_language_pack as pack
@@ -58,7 +67,12 @@ def prewarm(*, deadline: float = 300) -> Path:
     # owner must be able to finish or time out independently of this process.
     worker = Path(__file__).with_name("_internal") / "prewarm_cache.py"
     interpreter, env = _interpreter()
-    result = subprocess.run(
+    # The pipe closes on interruption or caller exit. The coordinator then
+    # reaps its transport and releases the lock before this call unwinds.
+    flags = 0
+    if sys.platform == "win32":
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP
+    with subprocess.Popen(
         [
             interpreter,
             "-I",
@@ -69,15 +83,24 @@ def prewarm(*, deadline: float = 300) -> Path:
             str(expires),
         ],
         env=env,
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode == 2:
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=sys.platform != "win32",
+        creationflags=flags,
+    ) as process:
+        assert process.stdin is not None and process.stdout is not None
+        try:
+            output = process.stdout.read()
+        finally:
+            process.stdin.close()
+            process.wait()
+    if process.returncode == 2:
         raise TimeoutError(
             f"parsers-{key}.tar.zst exceeded the {deadline:g}-second prewarm deadline"
         )
-    if result.returncode:
-        detail = result.stderr.decode("utf-8", errors="replace").strip()
+    if process.returncode:
+        detail = output.decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"Could not prewarm parsers-{key}.tar.zst: {detail}")
-    archive = cache.parent / "bundles" / result.stdout.decode("ascii").strip()
+    archive = cache.parent / "bundles" / output.decode("ascii").strip()
     return _local_path(archive) if len(str(archive)) >= 260 else archive

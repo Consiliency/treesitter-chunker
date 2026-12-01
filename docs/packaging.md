@@ -117,7 +117,11 @@ Prewarm checks v1.20.0 release metadata independently of the download source
 and verifies the exact bundle size and SHA-256. It uses the pack's effective
 cache, including `PackConfig.cache_dir` and `TREE_SITTER_LANGUAGE_PACK_CACHE_DIR`.
 The pack extracts a requested grammar on demand. Keep the cache on a private
-local filesystem with working native file locks. On Windows, use a directory
+local filesystem with working native file locks. On Unix, prewarm refuses a
+cache beneath any group- or world-writable ancestor without the sticky bit,
+even inside a private parent directory. Set `TREE_SITTER_LANGUAGE_PACK_CACHE_DIR`
+to a directory you own beneath protected parents if the existing path is refused.
+On Windows, use a directory
 under `LOCALAPPDATA`. A valid cached manifest and archive work without network
 access. Cache eviction can make a later native lookup download again.
 
