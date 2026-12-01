@@ -103,6 +103,14 @@ def _baml_metadata() -> LanguageMetadata:
 type _LoadedGrammar = tuple[Language, str | None]
 
 
+@dataclass(frozen=True)
+class _OpenedLibrary:
+    library: ctypes.CDLL
+    path: Path
+    digest: str | None
+    cache_digest: str | None
+
+
 class _DlInfo(ctypes.Structure):
     _fields_ = [
         ("filename", ctypes.c_char_p),
@@ -180,7 +188,7 @@ class LanguageRegistry:
         #: Set by ``chunker.parser`` when its user-config pin file is defective.
         self._pin_file_defect: str | None = None
         self._local_rejections: dict[str, list[str]] = {}
-        self._combined_languages: dict[str, tuple[ctypes.CDLL, Path, str | None]] = {}
+        self._combined_languages: dict[str, _OpenedLibrary] = {}
         self._library_digest: str | None = None
         self._library: ctypes.CDLL | None = None
         self._languages: dict[str, tuple[Language | None, LanguageMetadata]] = {}
@@ -245,9 +253,7 @@ class LanguageRegistry:
             )
         return reason
 
-    def _open_local_library(
-        self, path: Path, language: str
-    ) -> tuple[ctypes.CDLL, Path, str | None] | None:
+    def _open_local_library(self, path: Path, language: str) -> _OpenedLibrary | None:
         """Open a local grammar library for ``language`` under the contract.
 
         A RECORD-verified file of our own wheel is loaded in place. Any other
@@ -276,7 +282,9 @@ class LanguageRegistry:
                 # An in-place dlopen may reuse an older mapping of this path.
                 # Preserve the established Python/JS RECORD identity only.
                 source_digest = digest if language in {"python", "javascript"} else None
-                return ctypes.CDLL(str(path)), path, source_digest
+                return _OpenedLibrary(
+                    ctypes.CDLL(str(path)), path, source_digest, source_digest
+                )
             except OSError as error:
                 self._reject(language, path, f"load_failed ({error})")
                 return None
@@ -286,19 +294,30 @@ class LanguageRegistry:
         # Imported here: native_admission imports chunker.grammar, whose package
         # imports this module.
         from chunker._internal.native_admission import (
-            admitted_private_copy,
+            admitted_private_image,
             forget_private_copy,
         )
 
-        result, copy = admitted_private_copy(path, language, self._trusted_artifacts)
+        result, copy = admitted_private_image(path, language, self._trusted_artifacts)
         if copy is None or result.artifact_sha256 is None:
             self._reject(language, path, result.reason)
             return None
         try:
             # Give the loader the canonical spelling of our private image so
             # dladdr can identify it without resolving a pathname after load.
-            loaded_path = copy.resolve()
-            return ctypes.CDLL(str(loaded_path)), loaded_path, result.artifact_sha256
+            loaded_path = copy.path.resolve()
+            digest = (
+                result.artifact_sha256
+                if language in {"python", "javascript"}
+                or copy.runtime_dependencies_only
+                else None
+            )
+            return _OpenedLibrary(
+                ctypes.CDLL(str(loaded_path)),
+                loaded_path,
+                result.artifact_sha256,
+                digest,
+            )
         except OSError as error:
             forget_private_copy(language, result.artifact_sha256)
             self._reject(language, path, f"load_failed ({error})")
@@ -365,7 +384,7 @@ class LanguageRegistry:
                     if opened is None:
                         continue
                     symbol_name = f"tree_sitter_{lang_name}"
-                    if hasattr(opened[0], symbol_name):
+                    if hasattr(opened.library, symbol_name):
                         self._combined_languages[lang_name] = opened
                         symbols.append((lang_name, symbol_name))
             else:
@@ -483,24 +502,23 @@ class LanguageRegistry:
             opened = self._open_local_library(library_path, library_path.stem)
             if opened is None:
                 return False
-            lib, loaded_path, digest = opened
             # Check if the symbol exists (only on a supplied or admitted library)
-            if hasattr(lib, symbol_name):
+            if hasattr(opened.library, symbol_name):
                 # Additional validation: try to create a Language object
                 try:
                     self._language_from_ctypes_symbol(
-                        lib,
+                        opened.library,
                         symbol_name,
-                        loaded_path,
+                        opened.path,
                         library_path.stem,
-                        digest=digest,
+                        digest=opened.cache_digest,
                     )
                     return True
                 except Exception as e:
                     from chunker._internal.native_admission import forget_private_copy
 
-                    if digest is not None:
-                        forget_private_copy(library_path.stem, digest)
+                    if opened.digest is not None:
+                        forget_private_copy(library_path.stem, opened.digest)
                     self._reject(
                         library_path.stem,
                         Path(library_path).absolute(),
@@ -628,19 +646,19 @@ class LanguageRegistry:
                     if combined is not None:
                         try:
                             loaded = self._language_from_ctypes_symbol(
-                                combined[0],
+                                combined.library,
                                 symbol_name,
-                                combined[1],
+                                combined.path,
                                 lang_name,
-                                digest=combined[2],
+                                digest=combined.cache_digest,
                             )
                         except (AttributeError, OSError, ValueError) as exc:
                             from chunker._internal.native_admission import (
                                 forget_private_copy,
                             )
 
-                            if combined[2] is not None:
-                                forget_private_copy(lang_name, combined[2])
+                            if combined.digest is not None:
+                                forget_private_copy(lang_name, combined.digest)
                             combined_error = exc
                             self._reject(
                                 lang_name, self._library_path, f"load_failed ({exc})"
@@ -800,14 +818,13 @@ class LanguageRegistry:
                         opened = self._open_local_library(path_candidate, name)
                         if opened is None:
                             continue
-                        lib, loaded_path, digest = opened
                         symbol_name = f"tree_sitter_{name}"
                         language = self._language_from_ctypes_symbol(
-                            lib,
+                            opened.library,
                             symbol_name,
-                            loaded_path,
+                            opened.path,
                             name,
-                            digest=digest,
+                            digest=opened.cache_digest,
                         )
                         logger.info(
                             "Loaded '%s' from individual library %s",
@@ -825,8 +842,8 @@ class LanguageRegistry:
                             forget_private_copy,
                         )
 
-                        if opened is not None and opened[2] is not None:
-                            forget_private_copy(name, opened[2])
+                        if opened is not None and opened.digest is not None:
+                            forget_private_copy(name, opened.digest)
                         if opened is not None:
                             self._reject(
                                 name, path_candidate.absolute(), f"load_failed ({e})"

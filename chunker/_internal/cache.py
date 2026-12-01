@@ -10,10 +10,10 @@ Each entry is keyed by file path, language and an extraction identity: the
 extraction mode (``"core"`` or ``"streaming"``), the chunker, Tree-sitter and
 language-pack versions, the loaded grammar's ABI, node count, symbol and
 provenance, and a fingerprint of the effective language configuration and
-metadata extractors. When the grammar has no recorded provenance (today, every
-language except Python and JavaScript) or the configuration cannot be
-fingerprinted, there is no identity and the cache is bypassed: nothing is read
-or written for that language.
+metadata extractors. Pinned private images can supply provenance when they own
+the grammar and declare only recognized platform runtime dependencies. A
+grammar without provenance or a configuration without a stable fingerprint
+bypasses both cache reads and writes.
 
 Example:
     cache = ASTCache(Path("~/.cache/chunker"))
@@ -160,9 +160,10 @@ def chunk_cache_identity(language: str, extraction: str = "core") -> str | None:
     the grammar to read this metadata is the same load extraction performs.
 
     Returns ``None`` when there is no reliable identity: the selected grammar
-    has no recorded provenance (for example, a language-pack grammar), or the configuration includes code outside the chunker
-    package or state without a stable value (functions, objects ``vars()``
-    cannot read, cyclic or too deeply nested state). Callers must then bypass
+    has no recorded provenance (for example, a language-pack grammar), or the
+    configuration includes code outside the chunker package or state without a
+    stable value (functions, objects ``vars()`` cannot read, cyclic or too
+    deeply nested state). Callers must then bypass
     the cache. Classes and functions are identified by name only, so runtime
     patches to chunker code do not change the identity.
 

@@ -18,6 +18,7 @@ import base64
 import ctypes
 import json
 import os
+import platform
 import subprocess
 import sys
 import textwrap
@@ -101,6 +102,22 @@ def combined_library(tmp_path_factory: pytest.TempPathFactory) -> bytes:
     return _build(
         tmp_path_factory.mktemp("combined"), ["alpha", "beta"], "languages"
     ).read_bytes()
+
+
+# The native CI fixtures are ordinary 64-bit system linker outputs. PE and
+# other architectures deliberately get parsing with cache bypass.
+_CACHEABLE_FIXTURE = sys.platform in {
+    "linux",
+    "darwin",
+} and platform.machine().lower() in {
+    "x86_64",
+    "aarch64",
+    "arm64",
+}
+
+
+def _expected_source(data: bytes) -> str | None:
+    return f"custom:sha256:{sha256(data).hexdigest()}" if _CACHEABLE_FIXTURE else None
 
 
 def _pin(data: bytes) -> dict[str, str]:
@@ -434,9 +451,9 @@ def test_combined_library_admits_each_language_on_its_own_pin(
     )
     for name in ("alpha", "beta"):
         assert _parses(both.get_language(name))
-        assert both.get_metadata(name).capabilities["grammar_source"] == (
-            f"custom:sha256:{sha256(combined_library).hexdigest()}"
-        )
+        assert both.get_metadata(name).capabilities.get(
+            "grammar_source"
+        ) == _expected_source(combined_library)
 
 
 def test_individual_libraries_are_admitted_per_requested_language(
@@ -817,6 +834,13 @@ def test_admitted_build_cache_reuses_only_its_own_chunks(
             assert worker.cache.get_cached_chunks(source, "c_sharp") is None
         _, chunks = worker._process_single_file(source)
         assert [c.node_type for c in chunks] == [kind, "field_declaration"]
+        if not _CACHEABLE_FIXTURE:
+            assert (
+                parser.get_language_info("c_sharp").capabilities.get("grammar_source")
+                is None
+            )
+            assert worker.cache.get_cached_chunks(source, "c_sharp") is None
+            continue
         assert worker.cache.get_cached_chunks(source, "c_sharp") == chunks
         with monkeypatch.context() as guard:
             from chunker import parallel
@@ -899,9 +923,9 @@ def test_unlisted_selection_survives_probes_and_metadata_edits(
         assert registry.has_language(LANGUAGE)
         assert LANGUAGE in registry.list_languages()
         assert registry.get_language(LANGUAGE) is selected
-        assert registry.get_metadata(LANGUAGE).capabilities["grammar_source"] == (
-            f"custom:sha256:{sha256(fixture_library).hexdigest()}"
-        )
+        assert registry.get_metadata(LANGUAGE).capabilities.get(
+            "grammar_source"
+        ) == _expected_source(fixture_library)
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="uses ELF dependency symbol lookup")
@@ -938,3 +962,64 @@ def test_admitted_library_with_dependency_owned_grammar_bypasses_cache(
         assert not parser.get_parser(name).parse(SAMPLE).root_node.has_error
         assert "grammar_source" not in parser.get_language_info(name).capabilities
         assert chunk_cache_identity(name) is None
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="uses ELF shared and static linking"
+)
+@pytest.mark.parametrize("shared", [True, False], ids=["shared-data", "static-data"])
+def test_admitted_grammar_with_linked_data(tmp_path, isolated, shared):
+    """The same grammar with a separately built data object or shared library."""
+    data = tmp_path / "version.c"
+    data.write_text('const char fixture_version[] = "1.0";\n', encoding="utf-8")
+    link_input = tmp_path / ("libversion.so" if shared else "version.o")
+    subprocess.run(
+        [
+            "cc",
+            "-fPIC",
+            "-shared" if shared else "-c",
+            str(data),
+            "-o",
+            str(link_input),
+        ],
+        check=True,
+    )
+    unit = _renamed_source(tmp_path, LANGUAGE)
+    with unit.open("a", encoding="utf-8") as source:
+        source.write(
+            "extern const char fixture_version[];\n"
+            "const char *grammar_build_version(void) { return fixture_version; }\n"
+        )
+    image = _compile_probe_fixture(tmp_path, [unit, link_input])
+    candidate = image.rename(tmp_path / f"{LANGUAGE}{SUFFIX}")
+    digest = sha256(candidate.read_bytes()).hexdigest()
+    registry = LanguageRegistry(
+        tmp_path / f"missing{SUFFIX}", trusted_artifacts={LANGUAGE: {"sha256": digest}}
+    )
+    assert _parses(registry.get_language(LANGUAGE))
+    actual = registry.get_metadata(LANGUAGE).capabilities.get("grammar_source")
+    assert actual == (None if shared else _expected_source(candidate.read_bytes()))
+
+
+@pytest.mark.parametrize("unavailable", ["ownership", "mapping"])
+def test_unknown_image_provenance_preserves_parsing(
+    tmp_path, isolated, fixture_library, monkeypatch, unavailable
+):
+    from chunker._internal import native_admission
+
+    data = fixture_library
+    native_admission.forget_private_copy(LANGUAGE, sha256(data).hexdigest())
+    (tmp_path / f"{LANGUAGE}{SUFFIX}").write_bytes(data)
+    if unavailable == "ownership":
+        monkeypatch.setattr(registry_module, "_owns_grammar_image", lambda *args: False)
+    else:
+
+        def unavailable_mapping(*args, **kwargs):
+            raise OSError("image mapping unavailable")
+
+        monkeypatch.setattr(native_admission.mmap, "mmap", unavailable_mapping)
+    registry = LanguageRegistry(
+        tmp_path / f"missing{SUFFIX}", trusted_artifacts={LANGUAGE: _pin(data)}
+    )
+    assert _parses(registry.get_language(LANGUAGE))
+    assert "grammar_source" not in registry.get_metadata(LANGUAGE).capabilities
