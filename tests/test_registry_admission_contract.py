@@ -902,3 +902,39 @@ def test_unlisted_selection_survives_probes_and_metadata_edits(
         assert registry.get_metadata(LANGUAGE).capabilities["grammar_source"] == (
             f"custom:sha256:{sha256(fixture_library).hexdigest()}"
         )
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="uses ELF dependency symbol lookup")
+def test_admitted_library_with_dependency_owned_grammar_bypasses_cache(
+    tmp_path, isolated, fixture_library, monkeypatch
+):
+    from chunker import parser
+    from chunker._internal.cache import chunk_cache_identity
+
+    dependency = tmp_path / "libfixture.so"
+    dependency.write_bytes(fixture_library)
+    build = tmp_path / "build"
+    build.mkdir()
+    combined = build / "languages.so"
+    unit = tmp_path / "forward.c"
+    unit.write_text(
+        "extern const void *tree_sitter_admitfixture(void);\n"
+        "const void *tree_sitter_forward(void) { return tree_sitter_admitfixture(); }\n",
+        encoding="utf-8",
+    )
+    subprocess.run(
+        ["cc", "-shared", "-fPIC", str(unit), str(dependency), "-o", str(combined)],
+        check=True,
+    )
+    pin = _pin(combined.read_bytes())
+    _write_config(_document({LANGUAGE: pin, "forward": pin}))
+    state = parser._ParserState()
+    state.default_library_path = combined
+    monkeypatch.setattr(parser, "_state", state)
+
+    # The first export belongs to the dependency and the second to the
+    # admitted library. Both return the dependency's actual grammar table.
+    for name in (LANGUAGE, "forward"):
+        assert not parser.get_parser(name).parse(SAMPLE).root_node.has_error
+        assert "grammar_source" not in parser.get_language_info(name).capabilities
+        assert chunk_cache_identity(name) is None

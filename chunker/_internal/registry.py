@@ -103,6 +103,57 @@ def _baml_metadata() -> LanguageMetadata:
 type _LoadedGrammar = tuple[Language, str | None]
 
 
+class _DlInfo(ctypes.Structure):
+    _fields_ = [
+        ("filename", ctypes.c_char_p),
+        ("base", ctypes.c_void_p),
+        ("symbol", ctypes.c_char_p),
+        ("symbol_address", ctypes.c_void_p),
+    ]
+
+
+def _owns_grammar_image(
+    lib: ctypes.CDLL, private_path: Path, export: int, table: int
+) -> bool:
+    """Do both addresses belong to the admitted private image?
+
+    Symbol lookup can find a dependency's export, and a local export can
+    return a dependency's TSLanguage. An unknown owner cannot supply a key.
+    """
+    try:
+        if sys.platform == "win32":
+            owner = ctypes.WinDLL("kernel32")["GetModuleHandleExW"]
+            owner.argtypes = [
+                ctypes.c_uint32,
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_void_p),
+            ]
+            owner.restype = ctypes.c_int
+            handle = ctypes.c_void_p()
+            # FROM_ADDRESS | UNCHANGED_REFCOUNT: inspect an existing mapping.
+            return all(
+                owner(0x6, address, ctypes.byref(handle))
+                and handle.value == lib._handle
+                for address in (export, table)
+            )
+        if sys.platform not in {"linux", "darwin"}:
+            return False
+        # Resolve dladdr from the running process, without loading a library.
+        dladdr = ctypes.pythonapi["dladdr"]
+        dladdr.argtypes = [ctypes.c_void_p, ctypes.POINTER(_DlInfo)]
+        dladdr.restype = ctypes.c_int
+        info = _DlInfo()
+        # Admission creates this filename exclusively for this image. Compare
+        # the loader's recorded spelling; never reopen its reported pathname.
+        filename = os.fsencode(private_path)
+        return all(
+            dladdr(address, ctypes.byref(info)) and info.filename == filename
+            for address in (export, table)
+        )
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
 class LanguageRegistry:
     """Registry for discovering and managing tree-sitter languages."""
 
@@ -244,7 +295,10 @@ class LanguageRegistry:
             self._reject(language, path, result.reason)
             return None
         try:
-            return ctypes.CDLL(str(copy)), copy, result.artifact_sha256
+            # Give the loader the canonical spelling of our private image so
+            # dladdr can identify it without resolving a pathname after load.
+            loaded_path = copy.resolve()
+            return ctypes.CDLL(str(loaded_path)), loaded_path, result.artifact_sha256
         except OSError as error:
             forget_private_copy(language, result.artifact_sha256)
             self._reject(language, path, f"load_failed ({error})")
@@ -504,6 +558,12 @@ class LanguageRegistry:
         language = Language(capsule)
         if digest is None and language_name in {"python", "javascript"}:
             raise ValueError(f"{library_path}: no admitted digest for {language_name}")
+        if digest is not None and language_name not in {"python", "javascript"}:
+            export = ctypes.cast(func, ctypes.c_void_p).value
+            if export is None or not _owns_grammar_image(
+                lib, library_path, export, lang_ptr
+            ):
+                digest = None
         return language, f"custom:sha256:{digest}" if digest else None
 
     def _select(self, loaded: _LoadedGrammar, metadata: LanguageMetadata) -> Language:

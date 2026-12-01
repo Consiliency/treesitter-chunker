@@ -128,8 +128,11 @@ Some languages have no reliable identity, and for them the cache is bypassed
 entirely: nothing is read or written, and every request is extracted.
 
 - **Grammar provenance.** A compiled grammar loaded from its admitted private
-  copy has a `custom:sha256:<digest>` source. Updating the pinned image gives
-  it a distinct cache entry. Python and JavaScript also retain their official
+  copy has a `custom:sha256:<digest>` source when the platform loader
+  identifies that image as the owner of both the grammar export and its
+  returned language table. A grammar supplied by a linked dependency or with
+  unknown ownership bypasses the cache. Updating an eligible pinned image
+  gives it a distinct cache entry. Python and JavaScript also retain their official
   wheel and custom-library identities. Other grammars loaded in place from the
   installed wheel, the language pack, and the BAML companion bypass the cache
   because their loaders cannot identify the selected image.
