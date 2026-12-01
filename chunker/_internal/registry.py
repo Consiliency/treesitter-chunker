@@ -187,6 +187,7 @@ class LanguageRegistry:
         self._trusted_artifacts = copy_trusted_artifacts(trusted_artifacts)
         #: Set by ``chunker.parser`` when its user-config pin file is defective.
         self._pin_file_defect: str | None = None
+        self._pack_failure = threading.local()
         self._local_rejections: dict[str, list[str]] = {}
         self._combined_languages: dict[str, _OpenedLibrary] = {}
         self._library_digest: str | None = None
@@ -229,6 +230,9 @@ class LanguageRegistry:
         defective user-config pin file, or returns ``None``.
         """
         parts = []
+        failure = getattr(self._pack_failure, "last", None)
+        if failure and failure[0] == language:
+            parts.append(failure[1])
         rejected = self._local_rejections.get(language)
         if rejected:
             parts.append(
@@ -961,7 +965,12 @@ class LanguageRegistry:
             The loaded Language and its available source, or None.
         """
         try:
-            from chunker._internal.language_pack import get_language_from_pack
+            from chunker._internal.language_pack import (
+                PackAcquisitionTimeoutError,
+                get_language_from_pack,
+            )
+
+            self._pack_failure.last = None
 
             language = get_language_from_pack(name)
             if language is None:
@@ -974,6 +983,9 @@ class LanguageRegistry:
         except ImportError:
             # language_pack module not available (shouldn't happen with our deps)
             logger.debug("language_pack module not available")
+            return None
+        except PackAcquisitionTimeoutError as exc:
+            self._pack_failure.last = (name, str(exc))
             return None
 
     def _get_all_available_languages(self) -> list[str]:
