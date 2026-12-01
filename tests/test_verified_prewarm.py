@@ -423,7 +423,9 @@ def test_first_use_timeout_preserves_public_error_and_cli_recovery(mirror, monke
     from chunker import parser
     from chunker.exceptions import LanguageNotFoundError
 
-    parser.clear_cache()
+    # An earlier test may already have loaded TypeScript in this process, and
+    # clear_cache() keeps the registry's languages. First use needs a new registry.
+    monkeypatch.setattr(parser, "_state", parser._ParserState())
 
     def timed_out(name):
         raise pack.DownloadError(
