@@ -1,13 +1,8 @@
 """Streaming support for large file processing.
 
 Streams ``CodeChunk`` objects from a file without materializing the full chunk
-list. The lazy memory-mapped traversal yields each chunk as its node is visited
-(so a >100MB file never holds all chunks in memory at once). Chunk *selection* —
-which node types are chunkable — is delegated to the shared
-``core.resolve_chunk_predicates`` so every language is chunked exactly as
-non-streaming ``core.chunk_file`` would be. The module no longer hardcodes the
-three Python node types (which silently yielded nothing for Rust/Go/JS/Java and
-every other non-Python language).
+list. The memory-mapped traversal shares language predicates, declaration
+selection and Svelte template markers with the regular file walker.
 
 Classes:
     StreamingChunker: Stream chunks from a file using memory-mapped I/O.
@@ -38,12 +33,14 @@ from .core import (
     _lone_cr_parse_copy,
     _chunk_line_offsets,
     _physical_row,
+    _select_declaration,
+    _svelte_control_flow_chunks,
     resolve_chunk_predicates,
 )
 from .exceptions import ParsingError
 from .languages import language_config_registry
 from .parser import get_parser
-from .types import CodeChunk, compute_node_id
+from .types import CodeChunk, compute_symbol_id
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -89,20 +86,9 @@ def get_file_metadata(file_path: Path | str) -> FileMetadata:
 class StreamingChunker:
     """Stream chunks from a file, yielding each as its node is visited.
 
-    The former hand-rolled traversal hardcoded the three Python node types
-    (``function_definition``/``class_definition``/``method_definition``), so
-    streaming any other language silently yielded nothing. The traversal stays
-    lazy (one chunk in flight at a time, memory-mapped source), but the
-    chunkable-node PREDICATE is now derived per-language from
-    ``core.resolve_chunk_predicates``. For mainstream languages
-    (Python/Go/Rust/JS/TS/Java/C/C++/Ruby/C#) the selected node set matches
-    non-streaming ``chunk_file`` exactly (spans + ids). Streaming does NOT yet
-    replicate ``_walk``'s per-language span ADJUSTMENTS — Dart signature→body
-    merge, R ``setClass`` force-chunk, Elixir ``call`` reinterpretation, Svelte
-    control-flow — so for those four languages a streamed chunk's node_type/span
-    (and therefore node_id) can differ from ``chunk_file``. This is a strict
-    improvement over the prior silent-empty output and is tracked in
-    ``docs/development/xfail-inventory.md`` (SCALE follow-up).
+    The regular and streaming walkers share declaration selection and Svelte
+    template markers. Streaming builds path-based IDs as it visits each node,
+    keeping only the active ancestor chain for parent links.
     """
 
     def __init__(self, language: str):
@@ -146,6 +132,16 @@ class StreamingChunker:
                 should_chunk = default_chunk
             if should_ignore is None:
                 should_ignore = default_ignore
+        if self.language == "svelte" and node.type in {"document", "source_file"}:
+            for marker in _svelte_control_flow_chunks(
+                mmap_data, bool(line_offsets), file_path
+            ):
+                if include_retrieval_metadata:
+                    marker.metadata = _build_retrieval_metadata(marker)
+                    marker.symbol_id = compute_symbol_id(
+                        self.language, file_path, "template"
+                    )
+                yield marker
         if should_ignore(node.type) or (
             self.language in {"ruby", "python"} and not node.is_named
         ):
@@ -154,52 +150,44 @@ class StreamingChunker:
         parent_route = (parent_route or []).copy()
         parent_qualified_route = (parent_qualified_route or []).copy()
 
-        if should_chunk(node.type):
+        selection = _select_declaration(node, mmap_data, self.language, should_chunk)
+        if selection is not None:
+            kind, end_node = selection
             # Extract content from the memory-mapped (or bytes) source.
-            text = mmap_data[node.start_byte : node.end_byte].decode(
+            text = mmap_data[node.start_byte : end_node.end_byte].decode(
                 "utf-8",
                 errors="strict" if self.language == "baml" else "replace",
             )
-            current_route = [*parent_route, node.type]
+            current_route = [*parent_route, kind]
             start_line = node.start_point[0] + 1
             def_name = _extract_definition_name(node, mmap_data, self.language)
             if def_name:
-                qualified_name = f"{node.type}:{def_name}"
+                qualified_name = f"{kind}:{def_name}"
             else:
-                qualified_name = f"{node.type}:anon@{start_line}"
+                qualified_name = f"{kind}:anon@{start_line}"
             current_qualified_route = [*parent_qualified_route, qualified_name]
             chunk = CodeChunk(
                 language=self.language,
                 file_path=file_path,
-                node_type=node.type,
+                node_type=kind,
                 start_line=(
                     _physical_row(line_offsets, node.start_byte)
                     if line_offsets
                     else start_line
                 ),
                 end_line=(
-                    _physical_row(line_offsets, node.end_byte)
+                    _physical_row(line_offsets, end_node.end_byte)
                     if line_offsets
-                    else node.end_point[0] + 1
+                    else end_node.end_point[0] + 1
                 ),
                 byte_start=node.start_byte,
-                byte_end=node.end_byte,
+                byte_end=end_node.end_byte,
                 parent_context=parent_ctx or "",
                 content=text,
                 parent_chunk_id=(parent_chunk.node_id if parent_chunk else None),
                 parent_route=current_route,
                 qualified_route=current_qualified_route,
             )
-            # Ensure node_id reflects the real file path (streaming ids stay
-            # byte-identical to chunk_file — the test_spans_roundtrip contract).
-            chunk.node_id = compute_node_id(
-                file_path,
-                chunk.language,
-                chunk.qualified_route or chunk.parent_route,
-                chunk.byte_start,
-                chunk.content,
-            )
-            chunk.chunk_id = chunk.node_id
             if include_retrieval_metadata:
                 chunk.metadata = _build_retrieval_metadata(chunk)
             yield chunk

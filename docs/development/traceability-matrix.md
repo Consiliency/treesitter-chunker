@@ -50,14 +50,14 @@ Audited against `d0afb3dbdab1dae8a97bc813cacd7d7b00e53cbb` for Consiliency/trees
 
 Each UTF-8 fixture below ends with a newline. Parse it with `get_parser(language).parse(source)` and check that the root has no errors. Compare `(node_type, byte_start, byte_end)` from `chunk_file(path, language)` and `list(chunk_file_streaming(path, language))` on the same file. The public comparison for mainstream grammars lives in `tests/test_streaming_languages.py`.
 
-| Language | Fixture (literal `\n` denotes newline) | Regular output | Streaming output | Disposition |
+| Language | Fixture (literal `\n` denotes newline) | Regular output | Streaming at audit | Current disposition |
 | --- | --- | --- | --- | --- |
-| Dart | `class A { int twice(int n) { return n + n; } }` | class_declaration 0–46, method_declaration 10–44, function_declaration 10–26 | class_definition 0–46, method_signature and function_signature 10–26 | unresolved defect · method body omitted from method span |
-| R | `setClass("Person", slots = c(name = "character"))` | setClass 0–49 | empty | unresolved defect · declaration missing |
-| Elixir | `defmodule Demo do\n  def double(n), do: n + n\nend` | module_definition 0–48, function_definition 20–44, call 24–33 | all three are call | unresolved defect · declaration kinds lost |
-| Svelte | `{#each items as item}\n  <p>{item}</p>\n{/each}` | each_block 0–21 | empty | unresolved defect · control-flow chunk missing |
+| Dart | `class A { int twice(int n) { return n + n; } }` | class_declaration 0–46, method_declaration 10–44, function_declaration 10–26 | class_definition 0–46, method_signature and function_signature 10–26 | streaming matches the listed regular output |
+| R | `setClass("Person", slots = c(name = "character"))` | setClass 0–49 | empty | streaming matches the listed regular output |
+| Elixir | `defmodule Demo do\n  def double(n), do: n + n\nend` | module_definition 0–48, function_definition 20–44, call 24–33 | all three are call | streaming matches the listed regular output |
+| Svelte | `{#each items as item}\n  <p>{item}</p>\n{/each}` | each_block 0–21 | empty | streaming matches the listed regular output |
 
-These are four separate implementation dispositions. The Svelte streaming result comes from the core streaming walker. Consiliency/treesitter-chunker#265 concerns a different entry point, `SveltePlugin.get_semantic_chunks`. Both the pinned pack and the configured Himujjal grammar at `60ea1d67` emit `each_statement > each_start_expr`. On the audited main, an inline each opener produces no semantic record. Its fix and regression test belong to the separate Svelte PR.
+The public streaming regressions in `tests/test_streaming_languages.py` pin the listed kinds, source spans and occurrence IDs. Svelte template markers use the established synthetic offsets described in [Chunk identity](../chunk-identity.md). Consiliency/treesitter-chunker#265 covers the separate `SveltePlugin.get_semantic_chunks` entry point.
 
 ### Other residuals
 
