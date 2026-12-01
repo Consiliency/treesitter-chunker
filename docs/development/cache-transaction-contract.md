@@ -1310,12 +1310,42 @@ Execution Notes (`specs/phase-plans-v4.md`):
   `GrammarInstaller(trusted_artifacts=)` change (decision D-a). It rebases on
   treesitter-chunker#323.
 
+## Compiled grammar cache identity (Consiliency/treesitter-chunker#543)
+
+The parallel chunk cache uses the admitted private image's SHA-256 when the
+selected grammar owns its native export and language table and the image's
+declared dependencies pass inspection. Admission inspects the still-open
+private copy and keeps that verdict with the copy across subsequent loads.
+Failure to recognize the dependency metadata leaves parsing available with
+cache reads and writes bypassed. Python and JavaScript retain their existing
+identity rules.
+
+- On Linux, the inspector reads the mapped ELF64 dynamic segment. It accepts
+  exact SONAMEs for glibc, libm, libstdc++, libgcc and the x86-64 or AArch64
+  loader. Search paths, filter and auxiliary libraries, audit tags and unknown
+  dynamic tags bypass.
+- On macOS, a recognized thin 64-bit Mach-O image may import
+  `/usr/lib/libSystem.B.dylib` and `/usr/lib/libc++.1.dylib`. Universal
+  images bypass because native and translated processes can select different
+  embedded grammars under the same file digest. A dylib's own install name may
+  contain `@rpath`. Search-path commands, weak loads, re-exports, upward or
+  lazy loads and unknown commands bypass.
+- Windows PE images bypass, including DLLs with ordinary imports, delay imports
+  or forwarded exports. Proving their full dependency list would require an
+  additional PE inspector.
+
+This identity covers the libraries declared to the loader. It assumes a stable
+platform runtime and process loader environment, including library search
+overrides, preloads and globally loaded modules. Native scanner code can also
+consult files or load plugins explicitly at runtime. Such inputs are outside
+the declared dependency list and are outside this cache contract.
+
 ## Hermetic no-provenance regression (treesitter-chunker#635)
 
 `test_grammar_without_identity_is_never_served_from_cache` uses the locked
 Python wheel and removes only `grammar_source` through `get_language_info`.
-Go was incidental: the registry records no provenance for it, but loading its
-metadata also downloads its pack grammar on a cold machine. No skip is needed;
+The earlier Go fixture used an unidentified pack grammar. Reading its
+metadata downloaded that grammar on a cold machine. No skip is needed;
 CI must fail on a broken cache contract.
 
 The test seeds a real stale identified entry, removes provenance, and exercises

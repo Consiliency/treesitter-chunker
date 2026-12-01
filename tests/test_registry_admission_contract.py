@@ -18,6 +18,7 @@ import base64
 import ctypes
 import json
 import os
+import platform
 import subprocess
 import sys
 import textwrap
@@ -38,6 +39,7 @@ from chunker._internal.trusted_artifacts import (
 from chunker.exceptions import LanguageNotFoundError
 from tests.test_compiled_grammar_analysis_contract import (
     FIXTURE,
+    SOURCE,
     _compile_probe_fixture,
 )
 from tests.native_policy import skip_policy_error, skip_policy_subprocess
@@ -100,6 +102,22 @@ def combined_library(tmp_path_factory: pytest.TempPathFactory) -> bytes:
     return _build(
         tmp_path_factory.mktemp("combined"), ["alpha", "beta"], "languages"
     ).read_bytes()
+
+
+# The native CI fixtures are ordinary 64-bit system linker outputs. PE and
+# other architectures deliberately get parsing with cache bypass.
+_CACHEABLE_FIXTURE = sys.platform in {
+    "linux",
+    "darwin",
+} and platform.machine().lower() in {
+    "x86_64",
+    "aarch64",
+    "arm64",
+}
+
+
+def _expected_source(data: bytes) -> str | None:
+    return f"custom:sha256:{sha256(data).hexdigest()}" if _CACHEABLE_FIXTURE else None
 
 
 def _pin(data: bytes) -> dict[str, str]:
@@ -431,7 +449,11 @@ def test_combined_library_admits_each_language_on_its_own_pin(
             "beta": _pin(combined_library),
         },
     )
-    require(_parses(both.get_language("beta")), "beta with its own pin")
+    for name in ("alpha", "beta"):
+        assert _parses(both.get_language(name))
+        assert both.get_metadata(name).capabilities.get(
+            "grammar_source"
+        ) == _expected_source(combined_library)
 
 
 def test_individual_libraries_are_admitted_per_requested_language(
@@ -593,6 +615,7 @@ def test_record_verified_package_grammar_loads_without_pin(
     registry = LanguageRegistry(tmp_path / f"missing{SUFFIX}", trusted_artifacts={})
     require(_parses(registry.get_language(LANGUAGE)), "package grammar parses")
     require(set(loads) == {build / f"{LANGUAGE}{SUFFIX}"}, f"loaded in place {loads}")
+    assert "grammar_source" not in registry.get_metadata(LANGUAGE).capabilities
 
 
 def test_package_grammar_mismatching_record_fails_closed_even_with_pin(
@@ -770,3 +793,233 @@ def test_discovery_scan_never_loads_unpinned_library(
         any("untrusted" in note for note in registry._local_rejections[LANGUAGE]),
         "rejection recorded",
     )
+
+
+def test_admitted_build_cache_reuses_only_its_own_chunks(
+    tmp_path, isolated, monkeypatch
+):
+    from chunker import parser
+    from chunker.parallel import ParallelChunker
+
+    # Use the same native parser tables with two different names for a
+    # chunkable node. Compile both so each platform can sign/load its own image.
+    source = tmp_path / "sample.cs"
+    source.write_bytes(b"class Cat {\n  name string\n}\n")
+    build = tmp_path / "build"
+    build.mkdir()
+    candidate = build / f"csharp{SUFFIX}"
+    # Raw registry lookup can select a separate grammar for the alias.
+    alias = _build(tmp_path / "alias", ["c_sharp"], "c_sharp")
+    alias_bytes = alias.read_bytes()
+    (build / alias.name).write_bytes(alias_bytes)
+    worker = ParallelChunker("c_sharp", num_workers=1, cache_dir=tmp_path / "cache")
+    parser_c = (SOURCE / "parser.c").read_text(encoding="utf-8")
+    previous = None
+    for kind in ("class_declaration", "struct_declaration"):
+        directory = tmp_path / kind
+        directory.mkdir()
+        unit = directory / "grammar.c"
+        unit.write_text(
+            "#define tree_sitter_baml tree_sitter_csharp\n"
+            + parser_c.replace('"class_declaration"', f'"{kind}"'),
+            encoding="utf-8",
+        )
+        data = _compile_probe_fixture(directory, [unit]).read_bytes()
+        candidate.write_bytes(data)
+        _write_config(_document({"csharp": _pin(data), "c_sharp": _pin(alias_bytes)}))
+        state = parser._ParserState()
+        state.default_library_path = build / f"missing{SUFFIX}"
+        monkeypatch.setattr(parser, "_state", state)
+        if previous is not None:
+            assert worker.cache.get_cached_chunks(source, "c_sharp") is None
+        _, chunks = worker._process_single_file(source)
+        assert [c.node_type for c in chunks] == [kind, "field_declaration"]
+        if not _CACHEABLE_FIXTURE:
+            assert (
+                parser.get_language_info("c_sharp").capabilities.get("grammar_source")
+                is None
+            )
+            assert worker.cache.get_cached_chunks(source, "c_sharp") is None
+            continue
+        assert worker.cache.get_cached_chunks(source, "c_sharp") == chunks
+        with monkeypatch.context() as guard:
+            from chunker import parallel
+
+            guard.setattr(
+                parallel,
+                "_chunk_file_snapshot",
+                lambda *args: pytest.fail("cold on warm read"),
+            )
+            guard.setattr(
+                state.registry,
+                "_open_local_library",
+                lambda *args: pytest.fail("reopened on warm read"),
+            )
+            assert worker._process_single_file(source)[1] == chunks
+        expected = f"custom:sha256:{sha256(data).hexdigest()}"
+        info = parser.get_language_info("c_sharp")
+        assert (info.name, info.capabilities["grammar_source"]) == ("csharp", expected)
+        assert state.registry.get_metadata("c_sharp").capabilities[
+            "grammar_source"
+        ] == (f"custom:sha256:{sha256(alias_bytes).hexdigest()}")
+        assert sha256(alias_bytes).digest() != sha256(data).digest()
+        kinds = (info.version, info.node_types_count)
+        if previous is not None:
+            old_registry, old_language, old_source, old_kinds = previous
+            assert old_source != expected and old_kinds == kinds
+            assert old_registry.get_language("csharp") is old_language
+            assert (
+                old_registry.get_metadata("csharp").capabilities["grammar_source"]
+                == old_source
+            )
+        previous = (
+            state.registry,
+            state.registry.get_language("csharp"),
+            expected,
+            kinds,
+        )
+
+
+def test_unlisted_selection_survives_probes_and_metadata_edits(
+    tmp_path, isolated, fixture_library, monkeypatch
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    candidate = tmp_path / f"{LANGUAGE}{SUFFIX}"
+    registry = LanguageRegistry(
+        tmp_path / f"missing{SUFFIX}",
+        trusted_artifacts={LANGUAGE: _pin(fixture_library)},
+    )
+    assert LANGUAGE not in registry.list_languages()
+    candidate.write_bytes(fixture_library)
+    assert registry.has_language(LANGUAGE)
+    start = Barrier(2)
+    loads = _record_loads(monkeypatch)
+
+    def select():
+        start.wait(timeout=30)
+        return registry.get_language(LANGUAGE)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        calls = [pool.submit(select) for _ in range(2)]
+        selected, concurrent = [call.result(timeout=30) for call in calls]
+    assert len(loads) == 1
+    assert concurrent is selected
+    assert _parses(selected)
+    assert registry._validate_language_library(candidate, f"tree_sitter_{LANGUAGE}")
+    for info in (
+        registry.discover_languages()[LANGUAGE],
+        registry.get_all_metadata()[LANGUAGE],
+        registry.get_metadata(LANGUAGE),
+    ):
+        info.capabilities["grammar_source"] = "annotation"
+    with monkeypatch.context() as guard:
+        guard.setattr(
+            registry,
+            "_open_local_library",
+            lambda *args: pytest.fail("reopened selected grammar"),
+        )
+        assert registry.has_language(LANGUAGE)
+        assert LANGUAGE in registry.list_languages()
+        assert registry.get_language(LANGUAGE) is selected
+        assert registry.get_metadata(LANGUAGE).capabilities.get(
+            "grammar_source"
+        ) == _expected_source(fixture_library)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="uses ELF dependency symbol lookup")
+def test_admitted_library_with_dependency_owned_grammar_bypasses_cache(
+    tmp_path, isolated, fixture_library, monkeypatch
+):
+    from chunker import parser
+    from chunker._internal.cache import chunk_cache_identity
+
+    dependency = tmp_path / "libfixture.so"
+    dependency.write_bytes(fixture_library)
+    build = tmp_path / "build"
+    build.mkdir()
+    combined = build / "languages.so"
+    unit = tmp_path / "forward.c"
+    unit.write_text(
+        "extern const void *tree_sitter_admitfixture(void);\n"
+        "const void *tree_sitter_forward(void) { return tree_sitter_admitfixture(); }\n",
+        encoding="utf-8",
+    )
+    subprocess.run(
+        ["cc", "-shared", "-fPIC", str(unit), str(dependency), "-o", str(combined)],
+        check=True,
+    )
+    pin = _pin(combined.read_bytes())
+    _write_config(_document({LANGUAGE: pin, "forward": pin}))
+    state = parser._ParserState()
+    state.default_library_path = combined
+    monkeypatch.setattr(parser, "_state", state)
+
+    # The first export belongs to the dependency and the second to the
+    # admitted library. Both return the dependency's actual grammar table.
+    for name in (LANGUAGE, "forward"):
+        assert not parser.get_parser(name).parse(SAMPLE).root_node.has_error
+        assert "grammar_source" not in parser.get_language_info(name).capabilities
+        assert chunk_cache_identity(name) is None
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="uses ELF shared and static linking"
+)
+@pytest.mark.parametrize("shared", [True, False], ids=["shared-data", "static-data"])
+def test_admitted_grammar_with_linked_data(tmp_path, isolated, shared):
+    """The same grammar with a separately built data object or shared library."""
+    data = tmp_path / "version.c"
+    data.write_text('const char fixture_version[] = "1.0";\n', encoding="utf-8")
+    link_input = tmp_path / ("libversion.so" if shared else "version.o")
+    subprocess.run(
+        [
+            "cc",
+            "-fPIC",
+            "-shared" if shared else "-c",
+            str(data),
+            "-o",
+            str(link_input),
+        ],
+        check=True,
+    )
+    unit = _renamed_source(tmp_path, LANGUAGE)
+    with unit.open("a", encoding="utf-8") as source:
+        source.write(
+            "extern const char fixture_version[];\n"
+            "const char *grammar_build_version(void) { return fixture_version; }\n"
+        )
+    image = _compile_probe_fixture(tmp_path, [unit, link_input])
+    candidate = image.rename(tmp_path / f"{LANGUAGE}{SUFFIX}")
+    digest = sha256(candidate.read_bytes()).hexdigest()
+    registry = LanguageRegistry(
+        tmp_path / f"missing{SUFFIX}", trusted_artifacts={LANGUAGE: {"sha256": digest}}
+    )
+    assert _parses(registry.get_language(LANGUAGE))
+    actual = registry.get_metadata(LANGUAGE).capabilities.get("grammar_source")
+    assert actual == (None if shared else _expected_source(candidate.read_bytes()))
+
+
+@pytest.mark.parametrize("unavailable", ["ownership", "mapping"])
+def test_unknown_image_provenance_preserves_parsing(
+    tmp_path, isolated, fixture_library, monkeypatch, unavailable
+):
+    from chunker._internal import native_admission
+
+    data = fixture_library
+    native_admission.forget_private_copy(LANGUAGE, sha256(data).hexdigest())
+    (tmp_path / f"{LANGUAGE}{SUFFIX}").write_bytes(data)
+    if unavailable == "ownership":
+        monkeypatch.setattr(registry_module, "_owns_grammar_image", lambda *args: False)
+    else:
+
+        def unavailable_mapping(*args, **kwargs):
+            raise OSError("image mapping unavailable")
+
+        monkeypatch.setattr(native_admission.mmap, "mmap", unavailable_mapping)
+    registry = LanguageRegistry(
+        tmp_path / f"missing{SUFFIX}", trusted_artifacts={LANGUAGE: _pin(data)}
+    )
+    assert _parses(registry.get_language(LANGUAGE))
+    assert "grammar_source" not in registry.get_metadata(LANGUAGE).capabilities

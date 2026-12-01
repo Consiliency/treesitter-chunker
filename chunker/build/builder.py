@@ -42,6 +42,7 @@ _REQUIRED_WHEEL_PAYLOAD = frozenset(
         "chunker/_internal/factory.py",
         "chunker/_internal/file_utils.py",
         "chunker/_internal/gc_tuning.py",
+        "chunker/_internal/grammar_dependencies.py",
         "chunker/_internal/grammar_management.py",
         "chunker/_internal/language_pack.py",
         "chunker/_internal/native_admission.py",

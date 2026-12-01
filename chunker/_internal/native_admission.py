@@ -24,6 +24,7 @@ import hashlib
 import hmac
 import json
 import logging
+import mmap
 import os
 import platform
 import shutil
@@ -33,10 +34,12 @@ import sysconfig
 import tempfile
 import threading
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
+from chunker._internal.grammar_dependencies import runtime_dependencies_only
 from chunker._internal.package_supplier import (
     MISMATCH,
     SUPPLIED,
@@ -64,13 +67,20 @@ _DEFAULT_SAMPLE = b""
 _READ_FLAGS = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
 _HEX64 = frozenset("0123456789abcdef")
 
+
+@dataclass(frozen=True)
+class _PrivateImage:
+    path: Path
+    runtime_dependencies_only: bool
+
+
 _lock = threading.RLock()
 #: verdict key -> stored inspector metadata (``None`` for probe-only verdicts)
 _verdicts: dict[str, Any] = {}
 #: (language, content digest) -> verdict keys, so a load failure drops them all
 _verdict_index: dict[tuple[str, str], set[str]] = {}
 #: (language, digest) -> admitted private copy
-_copies: dict[tuple[str, str], Path] = {}
+_copies: dict[tuple[str, str], _PrivateImage] = {}
 #: (language, digest) -> lock held across check, create and register
 _copy_locks: dict[tuple[str, str], threading.Lock] = {}
 _copy_roots: list[Path] = []
@@ -367,7 +377,7 @@ def _register_copy_root(root: Path) -> None:
             _cleanup_registered = True
 
 
-def _copy_candidate(candidate: Path, root: Path) -> Path:
+def _copy_candidate(candidate: Path, root: Path) -> _PrivateImage:
     """Copy ``candidate`` from one open regular file into an exclusive file."""
     source_fd = os.open(candidate, _READ_FLAGS)
     try:
@@ -384,9 +394,16 @@ def _copy_candidate(candidate: Path, root: Path) -> Path:
                     written = os.write(destination_fd, view)
                     view = view[written:]
             os.fsync(destination_fd)
+            # Inspect the bytes on the still-open exclusive copy descriptor.
+            # An image we cannot inspect remains usable for normal admission.
+            try:
+                with mmap.mmap(destination_fd, 0, access=mmap.ACCESS_READ) as image:
+                    runtime_only = runtime_dependencies_only(image)
+            except (OSError, ValueError, OverflowError, MemoryError):
+                runtime_only = False
         finally:
             os.close(destination_fd)
-        return Path(name)
+        return _PrivateImage(Path(name), runtime_only)
     finally:
         os.close(source_fd)
 
@@ -410,6 +427,20 @@ def admitted_private_copy(
     Returns:
         ``(result, copy)``; ``copy`` is ``None`` unless ``result.supported``.
     """
+    result, image = admitted_private_image(
+        path, language, trusted_artifacts, probe=probe
+    )
+    return result, image.path if image is not None else None
+
+
+def admitted_private_image(
+    path: Path,
+    language: str,
+    trusted_artifacts: Mapping[str, Any] | None,
+    *,
+    probe: Callable[..., NativeProbeResult] | None = None,
+) -> tuple[NativeProbeResult, _PrivateImage | None]:
+    """Return the verified copy together with its declared dependency verdict."""
     candidate = Path(path)
     if not os.path.lexists(candidate):
         return NativeProbeResult(False, "missing", None), None
@@ -442,7 +473,7 @@ def admitted_private_copy(
                 level="probe",
                 inspector="none",
             )
-            if has_verdict(key) and hash_regular_file(existing) == digest:
+            if has_verdict(key) and hash_regular_file(existing.path) == digest:
                 return NativeProbeResult(True, "ok", digest), existing
         return _create_private_copy(candidate, language, record, digest, probe)
 
@@ -453,7 +484,7 @@ def _create_private_copy(
     record: dict[str, str],
     digest: str,
     probe: Callable[..., NativeProbeResult] | None,
-) -> tuple[NativeProbeResult, Path | None]:
+) -> tuple[NativeProbeResult, _PrivateImage | None]:
     root = Path(tempfile.mkdtemp(prefix="chunker-admitted-"))
     keep = False
     try:
@@ -465,14 +496,14 @@ def _create_private_copy(
             return NativeProbeResult(False, "untrusted", None), None
         except OSError:
             return NativeProbeResult(False, "child_failed", None), None
-        if copy.stat().st_size == 0:
+        if copy.path.stat().st_size == 0:
             return NativeProbeResult(False, "empty", None), None
         try:
-            verify_artifact(copy, record)
+            verify_artifact(copy.path, record)
         except ArtifactIntegrityError:
             return NativeProbeResult(False, "integrity_mismatch", None), None
         result, _ = admit_native_candidate(
-            copy, language, {language: record}, probe=probe
+            copy.path, language, {language: record}, probe=probe
         )
         if not result.supported:
             return result, None

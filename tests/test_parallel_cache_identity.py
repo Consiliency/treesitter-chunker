@@ -17,6 +17,8 @@ import os
 import pickle
 import shutil
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -887,3 +889,85 @@ def test_concurrent_processes_share_the_cache_without_losing_entries(tmp_path):
     for source in sources:
         assert cache.get_cached_chunks(Path(source), "python") is not None
     assert _pre_release_rows(cache_dir) == 1
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "kind"),
+    [
+        ("rust", b"fn f() {}\n", "function_item"),
+        ("baml", b"class Cat {\n  name string\n}\n", "class_declaration"),
+    ],
+)
+def test_unidentified_provider_bypasses_worker_cache(
+    tmp_path, monkeypatch, language, text, kind
+):
+    if language == "baml":
+        pytest.importorskip("treesitter_chunker_baml_grammar")
+    source = tmp_path / language
+    source.write_bytes(text)
+    state = parser_module._ParserState()
+    state.default_library_path = tmp_path / "missing"
+    monkeypatch.setattr(parser_module, "_state", state)
+    monkeypatch.setattr(state, "_user_config_pins", lambda path: ({}, None))
+    worker = ParallelChunker(language, num_workers=1, cache_dir=tmp_path / "cache")
+    for method in ("_lookup", "_store"):
+        monkeypatch.setattr(
+            worker.cache, method, lambda *args: pytest.fail("cache accessed")
+        )
+    info = parser_module.get_language_info(language)
+    assert "grammar_source" not in info.capabilities
+    info.capabilities["grammar_source"] = "annotation"
+    assert chunk_cache_identity(language) is None
+    assert kind in [c.node_type for c in worker._process_single_file(source)[1]]
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="uses a modified ELF parser image"
+)
+def test_pack_cache_with_different_rust_images_stays_unidentified(tmp_path):
+    import tree_sitter_language_pack as pack
+
+    # Each process configures its own global pack before the first lookup.
+    pack.get_language("rust")
+    filename = "libtree_sitter_rust.so"
+    original = (Path(pack.cache_dir()) / filename).read_bytes()
+    script = """
+import os, sys
+from pathlib import Path
+from unittest.mock import patch
+import tree_sitter_language_pack as pack
+from chunker import parser
+from chunker._internal.cache import chunk_cache_identity
+from chunker.parallel import ParallelChunker
+
+root = Path(sys.argv[1])
+os.umask(0o077)
+pack.configure(pack.PackConfig(cache_dir=str(root)))
+target = Path(pack.cache_dir()) / "libtree_sitter_rust.so"
+target.parent.mkdir(parents=True, exist_ok=True)
+target.write_bytes((root / "image").read_bytes())
+parser._state.default_library_path = root / "missing"
+with patch.object(parser._state, "_user_config_pins", return_value=({}, None)):
+    tree = parser.get_parser("rust").parse(b"fn f() {}")
+info = parser.get_language_info("rust")
+assert tree.root_node.named_children[0].type == sys.argv[2]
+assert (info.version, info.node_types_count) == ("14", 355)
+assert "grammar_source" not in info.capabilities
+assert chunk_cache_identity("rust") is None
+src = root / "sample.rs"
+src.write_bytes(b"fn f() {}")
+worker = ParallelChunker("rust", num_workers=1, cache_dir=root / "results")
+with patch.object(worker.cache, "_lookup", side_effect=AssertionError("read")), patch.object(
+    worker.cache, "_store", side_effect=AssertionError("write")
+):
+    worker._process_single_file(src)
+"""
+    for label in ("function_item", "function_demo"):
+        root = tmp_path / label
+        root.mkdir(mode=0o700)
+        (root / "image").write_bytes(
+            original.replace(b"function_item\0", label.encode("ascii") + b"\0")
+        )
+        subprocess.run(
+            [sys.executable, "-c", script, str(root), label], check=True, timeout=60
+        )
