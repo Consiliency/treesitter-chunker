@@ -1922,8 +1922,7 @@ FOLD1_POSITIVES: dict[str, tuple[dict[str, str], tuple[str, str], str, list[str]
     ),
     "local-module-and-require-names": (
         {
-            "svc.ts": SVC,
-            "use.ts": USE,
+            **DEFAULT_PROBE,
             "x.ts": (
                 "export function plan(module: string) { return module.length; }\n"
                 "export function load(require: any, n: string) { return require(n); }\n"
@@ -5491,3 +5490,45 @@ def test_module_system_scopes_unreadable_dependency(tmp_path: Path, scope: str) 
         assert on == off
     else:
         assert _resolved_file(on, root) == "svc.ts"
+
+
+@pytest.mark.parametrize(
+    ("dependency", "test_file"),
+    [
+        ("import './tests/probe%23.js';", "probe#.js"),
+        ("require('./tests/probe#.js');", "probe#.js"),
+        pytest.param(
+            "import './tests/probe%3F.js';",
+            "probe?.js",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="question mark in filename"
+            ),
+        ),
+    ],
+)
+def test_module_system_keeps_veto_for_uncertain_test_dependency(
+    tmp_path: Path, dependency: str, test_file: str
+) -> None:
+    root = _write(
+        tmp_path,
+        {
+            **OTHERS,
+            "svc.ts": SVC,
+            "use.ts": USE,
+            "hook.js": HOOK,
+            "setup.js": dependency,
+            f"tests/{test_file}": "import 'node:vm';",
+        },
+    )
+    off, _, on, label = _run(root, "use.ts", "t")
+    assert on == off and label == "none(run-tainted:module-system)"
+
+
+def test_module_system_test_only_cause_allows_named_test_import(tmp_path: Path) -> None:
+    root = _write(
+        tmp_path,
+        {**OTHERS, "svc.ts": SVC, "use.test.ts": TEST_USE, "hook.test.js": HOOK},
+    )
+    _, _, on, _ = _run(root, "use.test.ts", "t")
+    assert _resolved_file(on, root) == "svc.ts"
+    assert on["provenance"]["call_rules"] == ["t2.import"]

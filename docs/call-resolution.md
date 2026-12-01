@@ -208,7 +208,9 @@ can change what runs. The edge identifies the statically imported declaration.
 This exception requires a bare call with the same name as its imported value,
 a complete filename inventory from `module_layout` and agreement on the implementation at every
 re-export hop. An undecodable static dependency or URL-unstable dependency
-path in the applicable scope still withholds the proof. CommonJS writes,
+path in the applicable scope still withholds the proof. This includes relative
+paths with a query, hash, percent escape or backslash. Node can read these
+differently as URLs and CommonJS filenames. CommonJS writes,
 ambiguous files and all other binding and module checks still apply.
 Default, namespace and renamed imports keep the run-wide veto.
 

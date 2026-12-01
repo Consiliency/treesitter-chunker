@@ -767,6 +767,16 @@ def build_module_run(
         if any(s != s.strip(_C0_AND_SPACE) or _URL_NOISE.search(s) for s in sources)
     }
     uncertain_dependencies.update(unstable_paths)
+    # ESM strips URL fragments/queries before percent-decoding. CommonJS
+    # can instead open the literal filename. The O-2 and taint walks may
+    # therefore miss a file on a relative dependency elsewhere in the run.
+    for path, sources in edges.items():
+        if any(
+            source.startswith(("./", "../", ".\\", "..\\"))
+            and not _UNREAD_CHARACTERS.isdisjoint(source)
+            for source in sources
+        ):
+            uncertain_dependencies.add(path)
     module_system = {CAUSE_MODULE_SYSTEM}
     production_exception = shutoff[
         True

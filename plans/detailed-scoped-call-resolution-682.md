@@ -1767,6 +1767,10 @@ scope facts version 33 records `module_bindings.unreadable_dependency` so
 that such a source retains its veto. The production and test decisions use
 all source files in scope, including those beyond the logged representative.
 URL-unstable dependencies and uncertain filesystem evidence also withhold.
+A relative dependency containing a query, hash, percent sign or backslash
+can hide a reached file or a known CommonJS writer. For example, ES import
+decodes `./tests/probe%23.js` to a filename containing a hash; CommonJS
+can load that filename using its literal spelling.
 The ordinary proof still needs a unique relative implementation through every
 hop. On the newly eligible path JavaScript explicit-extension imports and
 re-exports must also agree with TypeScript's substitution candidates.
