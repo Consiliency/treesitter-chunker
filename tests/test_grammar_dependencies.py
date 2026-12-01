@@ -111,9 +111,12 @@ def fat(second):
     )
 
 
-def test_mach_runtime_and_all_universal_slices():
+def test_mach_thin_runtime_and_universal_bypass():
     assert runtime_dependencies_only(mach(), "darwin")
-    assert runtime_dependencies_only(fat(mach(b"/usr/lib/libc++.1.dylib")), "darwin")
+    assert runtime_dependencies_only(mach(b"/usr/lib/libc++.1.dylib"), "darwin")
+    # Even with only allowed dependencies in both slices, a shared container
+    # digest cannot distinguish an arm64 selection from an x86-64 selection.
+    assert not runtime_dependencies_only(fat(mach()), "darwin")
     assert not runtime_dependencies_only(
         fat(mach(b"/other/libSystem.B.dylib")), "darwin"
     )

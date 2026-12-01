@@ -206,36 +206,6 @@ _MACH_METADATA = {
 }
 
 
-def _mach(data: memoryview) -> bool:
-    if bytes(data[:4]) != b"\xca\xfe\xba\xbe":
-        return _mach_slice(data)
-    (count,) = struct.unpack_from(">I", data, 4)
-    end = 8 + 20 * count
-    if not 1 <= count <= 16 or end > len(data):
-        return False
-    previous_end = end
-    for pos in range(8, end, 20):
-        cpu, subtype, offset, size, align = struct.unpack_from(">5I", data, pos)
-        if (
-            align > 20
-            or offset % (1 << align)
-            or offset < previous_end
-            or offset + size > len(data)
-            or size < 32
-        ):
-            return False
-        # dyld can recognize an extra architecture entry in header padding.
-        if pos == 8 and any(data[end : min(end + 20, offset)]):
-            return False
-        member = data[offset : offset + size]
-        if struct.unpack_from("<II", member, 4) != (cpu, subtype) or not _mach_slice(
-            member
-        ):
-            return False
-        previous_end = offset + size
-    return True
-
-
 def runtime_dependencies_only(
     image: mmap.mmap | bytes, platform: str = sys.platform
 ) -> bool:
@@ -245,7 +215,9 @@ def runtime_dependencies_only(
             if platform == "linux":
                 return _elf(data)
             if platform == "darwin":
-                return _mach(data)
+                # A universal file has one pinned digest but can select different
+                # embedded grammars in native and translated processes.
+                return _mach_slice(data)
         except (struct.error, OverflowError):
             pass
     # In particular, PE ordinary imports alone miss delay imports and export

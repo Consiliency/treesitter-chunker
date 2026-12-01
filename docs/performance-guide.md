@@ -132,7 +132,7 @@ entirely: nothing is read or written, and every request is extracted.
   table must both belong to that image, and its declared libraries must all
   be recognized platform runtimes. Ordinary 64-bit x86 and Arm grammar builds
   can qualify on Linux and macOS. Extra libraries, custom library search paths,
-  unrecognized images and Windows DLLs bypass the cache. Parsing still works.
+  universal macOS binaries, unrecognized images and Windows DLLs bypass the cache. Parsing still works.
   Changing a qualifying image gives it a distinct cache entry. Python and
   JavaScript retain their established official-wheel and custom-library
   identities. Pack grammars, the BAML companion and other grammars loaded in

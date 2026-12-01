@@ -1324,9 +1324,10 @@ identity rules.
   exact SONAMEs for glibc, libm, libstdc++, libgcc and the x86-64 or AArch64
   loader. Search paths, filter and auxiliary libraries, audit tags and unknown
   dynamic tags bypass.
-- On macOS, each recognized 64-bit Mach-O slice may import
-  `/usr/lib/libSystem.B.dylib` and `/usr/lib/libc++.1.dylib`. Ordinary
-  universal images must qualify in every slice. A dylib's own install name may
+- On macOS, a recognized thin 64-bit Mach-O image may import
+  `/usr/lib/libSystem.B.dylib` and `/usr/lib/libc++.1.dylib`. Universal
+  images bypass because native and translated processes can select different
+  embedded grammars under the same file digest. A dylib's own install name may
   contain `@rpath`. Search-path commands, weak loads, re-exports, upward or
   lazy loads and unknown commands bypass.
 - Windows PE images bypass, including DLLs with ordinary imports, delay imports
