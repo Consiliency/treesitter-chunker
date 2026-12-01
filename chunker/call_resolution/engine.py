@@ -221,7 +221,8 @@ def build_run_context(
             facts,
             language_filter,
             directory_symlinks,
-            variant_paths if variant_paths is not None else extensionless_paths,
+            variant_paths,
+            extensionless_paths,
         )
         if mode == MODE_IMPORTS
         else None
@@ -339,7 +340,8 @@ def proof(
     ``member`` is the property of a namespace member call (``ns.f()``);
     ``span_key`` the call's callee span key (Python import groups and member
     chains are keyed by it); ``head`` the reference's first name, the
-    caller's own binding a Python Tier 2 proof starts from.
+    caller's spelling for an ordinary named JS import or the first binding
+    of a Python Tier 2 proof.
     """
     if outcome is None:
         return frozenset(), _none("no-binding-fact"), ()
@@ -400,6 +402,7 @@ def proof(
         file_context.language,
         binding,
         member,
+        caller_name=head if not alias else None,
     )
     if resolved.get("outcome") != "local":
         return frozenset(), resolved, ()

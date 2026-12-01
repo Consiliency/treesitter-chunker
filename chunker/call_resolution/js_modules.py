@@ -328,6 +328,7 @@ class _ModuleFacts:
         # Edges whose targets cannot be computed (fold 4): a production file
         # with one promotes every test file (O-2).
         self.uncomputable = False
+        self.unreadable_dependency = False
         self._names: dict[str, list[Any]] | None = None
         self._rebound: bool | None = None
         # P5-13: literal targets of ``createRequire(__filename)``.
@@ -462,6 +463,7 @@ class _ModuleFacts:
         ):
             self.opaque = True
             if specifier is None:
+                self.unreadable_dependency = True
                 self.shutoff.add(CAUSE_MODULE_SYSTEM)
             elif is_relative_specifier(specifier):
                 # ``export … from './m' with {…}`` still reads ``./m``.
@@ -589,6 +591,8 @@ class _ModuleFacts:
             elif kind == "import_require_clause":
                 source_node = node.child_by_field_name("source")
                 specifier = _literal_value(source_node, self.source)
+                if specifier is None:
+                    self.unreadable_dependency = True
                 if specifier is not None and specifier not in _MODULE_SYSTEM_SPECIFIERS:
                     if not _has_token(node.parent, "type"):
                         # ``import p = require('process')`` is never exempt:
@@ -612,6 +616,8 @@ class _ModuleFacts:
                         )
                     elif not _has_token(node, "type"):
                         self._mark_node_builtin_load(specifier)
+                    if specifier is None:
+                        self.unreadable_dependency = True
                     if specifier is None or (
                         specifier in _MODULE_SYSTEM_SPECIFIERS
                         and not self._inert_module_import(node)
@@ -1514,6 +1520,7 @@ class _ModuleFacts:
             "taints": sorted(self.taints),
             "imports": sorted(self.imports),
             "uncomputable": self.uncomputable,
+            "unreadable_dependency": self.unreadable_dependency,
             "filename_taints": sorted(self.filename_taints),
             "ns_uses": [list(use) for use in sorted(self.ns_uses)],
             "shutoff": sorted(self.shutoff),
