@@ -44,11 +44,14 @@ def evaluate(needs: dict, event: str, phase: str) -> tuple[bool, list[str]]:
             raise ValueError("code requires docs")
         decision = needs["nightly-decision"]
         scheduled = event == "schedule"
-        if decision["result"] != ("success" if scheduled else "skipped"):
-            raise ValueError("unexpected nightly decision job result")
         reuse = outputs.get("reuse")
         if reuse:
-            if not scheduled or phase != "C" or reuse != decision["outputs"]["reuse"]:
+            if (
+                not scheduled
+                or phase != "C"
+                or decision["result"] != "success"
+                or reuse != decision["outputs"]["reuse"]
+            ):
                 raise ValueError("unverified reuse output")
             from ci_nightly import identity, validate_receipt
 
@@ -79,8 +82,11 @@ def evaluate(needs: dict, event: str, phase: str) -> tuple[bool, list[str]]:
             job: ("success",) if needed else ("success", "skipped")
             for job, needed in required.items()
         }
-        allowed["nightly-decision"] = ("success",) if scheduled else ("skipped",)
+        allowed["nightly-decision"] = (
+            ("success", "failure", "cancelled") if scheduled else ("skipped",)
+        )
         if reuse:
+            allowed["nightly-decision"] = ("success",)
             allowed["test"] = allowed["platform"] = ("skipped",)
         passed = True
         for job in sorted(JOBS):

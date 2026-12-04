@@ -493,6 +493,13 @@ def assert_topology(ci):
     decision = jobs["nightly-decision"]
     assert decision["if"] == "${{ github.event_name == 'schedule' }}"
     assert decision["runs-on"] == "ubuntu-latest"
+    decide = next(step for step in decision["steps"] if step.get("id") == "decide")
+    assert decide["timeout-minutes"] == 4 < decision["timeout-minutes"]
+    assert decide["continue-on-error"] is True
+    assert (
+        decision["outputs"]["reuse"]
+        == "${{ steps.decide.outcome == 'success' && steps.decide.outputs.reuse || '' }}"
+    )
     assert jobs["changes"]["needs"] == "nightly-decision"
     assert jobs["changes"]["if"] == "${{ !cancelled() }}"
     for job in ("changes", "ci-gate", "nightly-decision"):
@@ -662,9 +669,10 @@ def test_scripts_compile_and_gate_env_only(tmp_path):
     assert '"auto"' not in (ROOT / "scripts/run_ci_smoke.py").read_text()
 
 
-def test_scheduled_full_gate_requires_all_lanes_after_fallback():
+@pytest.mark.parametrize("result", ["success", "failure", "cancelled"])
+def test_scheduled_full_gate_requires_all_lanes_after_fallback(result):
     data = needs(full="true")
-    data["nightly-decision"] = {"result": "success", "outputs": {}}
+    data["nightly-decision"] = {"result": result, "outputs": {}}
     assert gate.evaluate(data, "schedule", "C")[0]
     for job in ("test", "platform", "controlled-linux", "policy", "docs"):
         bad = copy.deepcopy(data)

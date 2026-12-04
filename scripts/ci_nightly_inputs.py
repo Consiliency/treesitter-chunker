@@ -10,19 +10,35 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import unquote
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 REPOSITORY = "Consiliency/treesitter-chunker"
 WORKFLOW = ".github/workflows/ci.yml"
 GRAMMARS = ("python", "javascript", "rust")
 LABELS = {"linux": "ubuntu-latest", "macos": "macos-latest", "windows": "windows-2025"}
+DEPLOYMENT_GIST = "79267492faab096d04cdd25ce7014cec"
+
+
+def github_json(path: str, *, authenticated: bool = True) -> dict:
+    request = Request(f"https://api.github.com/{path}")
+    if authenticated and (token := os.environ.get("GH_TOKEN")):
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+    with urlopen(request, timeout=10) as response:
+        return json.load(response)
+
+
+def tool_env() -> dict[str, str]:
+    return {
+        k: v for k, v in os.environ.items() if k not in {"GH_TOKEN", "GITHUB_TOKEN"}
+    }
 
 
 def command(*args: str) -> str:
     return subprocess.check_output(
-        args, stderr=subprocess.STDOUT, text=True, timeout=45
+        args, stderr=subprocess.STDOUT, text=True, timeout=45, env=tool_env()
     ).strip()
 
 
@@ -90,7 +106,7 @@ def conda_builds(packages: list[dict]) -> list[str]:
 def resolve_graphviz(lane: str, catalog: str) -> list[str]:
     # Compare all resolved packages, including builds of the same tool version.
     # Solve for the published target without installing any packages on Ubuntu.
-    env = dict(os.environ, MAMBA_DOWNLOAD_THREADS="2", MAMBA_EXTRACT_THREADS="1")
+    env = dict(tool_env(), MAMBA_DOWNLOAD_THREADS="2", MAMBA_EXTRACT_THREADS="1")
     target = "win-64"
     if lane == "macos":
         target = "osx-arm64"
@@ -155,17 +171,33 @@ def observed(lane: str) -> dict:
     return values
 
 
-def image_catalog(label: str, index: str, base: str) -> str:
+def deployment_files(snapshot: dict, now: datetime) -> dict:
+    # Date the commit that supplied the badge contents, not the HTTP response.
+    committed = datetime.fromisoformat(snapshot["history"][0]["committed_at"])
+    if (
+        snapshot["id"] != DEPLOYMENT_GIST
+        or snapshot["owner"]["login"] != "hosted-runners-images-bot"
+        or not timedelta(0) <= now - committed <= timedelta(hours=10)
+    ):
+        raise ValueError(
+            "image rollout is unsettled: stale or untrusted deployment record"
+        )
+    return snapshot["files"]
+
+
+def image_catalog(label: str, index: str, base: str, files: dict) -> str:
     # Bind the published software manifest to the current runner label. During a
     # label migration an ambiguous mapping cannot establish the tool versions.
     row = match(rf"^(\|[^\n]*`{re.escape(label)}`[^\n]*)$", index)
     alias = match(r"\| \[([\w.-]+)\] \|$", row)
-    badge_url = match(
-        r"(https://gist\.githubusercontent\.com/hosted-runners-images-bot/[a-f0-9]+/raw/[\w.-]+\.json)\)",
+    filename = match(
+        rf"https://gist\.githubusercontent\.com/hosted-runners-images-bot/{DEPLOYMENT_GIST}/raw/([\w.-]+\.json)\)",
         unquote(row),
     )
-    with urlopen(badge_url, timeout=10) as response:
-        badge = json.load(response)
+    file = files[filename]
+    if file["truncated"] is not False:
+        raise ValueError(f"{label} deployment record is incomplete")
+    badge = json.loads(file["content"])
     if badge["schemaVersion"] != 1 or badge["message"] != "Deployed":
         raise ValueError(f"{label} image rollout is unsettled")
     path = match(
@@ -184,9 +216,10 @@ def expected() -> dict[str, dict]:
     base = "https://raw.githubusercontent.com/actions/runner-images/main"
     with urlopen(f"{base}/README.md", timeout=10) as response:
         index = response.read().decode()
+    files = deployment_files(github_json(f"gists/{DEPLOYMENT_GIST}"), datetime.now(UTC))
     result = {}
     for lane, label in LABELS.items():
-        catalog = image_catalog(label, index, base)
+        catalog = image_catalog(label, index, base, files)
         cache = match(r"^#### Python\n((?:- [\d.]+\n)+)", catalog)
         values = common(
             match(r"^- Image Version: ([\d.]+)\s*$", catalog),

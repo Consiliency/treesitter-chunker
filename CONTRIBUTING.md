@@ -281,10 +281,15 @@ The decision checks every required job, its runner label, the suite steps,
 three full reports, three platform-core reports, documentation and recorded
 tool inputs. The lockfile, project metadata, upstream grammar SHAs, hosted
 image deployments, Python patch, Graphviz packages, Codecov CLI and platform
-compiler/SDK observations must agree. An image rollout in progress runs full.
+compiler/SDK observations must agree. GitHub refreshes its rollout record about
+twice daily. A visible rollout or a record older than 10 hours requires full
+coverage. At 03:17 UTC the record is typically about nine hours old. A rollout
+that starts after the last refresh can reach a runner during a reused tick.
 An intervening failure, cancellation, missing tick or evidence, unknown input,
-API error or drift selects full coverage. The gate records the source and
-freshness. The changes job records the decision job's actual runner-minutes.
+API error during eligibility checks or drift selects full coverage. A failed or timed-out
+decision also runs all tiers. Their results determine the gate. The gate
+records the source and freshness. The changes job logs actual decision-job
+runner-minutes, or null and the lookup error if timing is unavailable.
 
 Moving hosted images and externally resolved tools can change between samples.
 Reuse cannot establish today's environment. Fresh coverage at least every

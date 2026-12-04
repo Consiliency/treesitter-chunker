@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      reuse: ${{ steps.decide.outputs.reuse }}
+      reuse: ${{ steps.decide.outcome == 'success' && steps.decide.outputs.reuse || '' }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -49,6 +49,8 @@ jobs:
           post-cleanup: all
       - id: decide
         if: steps.solver.outcome == 'success'
+        timeout-minutes: 4
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/ci_nightly.py
@@ -77,6 +79,7 @@ jobs:
           python-version: '3.14'
       - id: scope
         env:
+          GH_TOKEN: ${{ github.event_name == 'schedule' && github.token || '' }}
           NIGHTLY_RESULT: ${{ needs.nightly-decision.result }}
           NIGHTLY_REUSE: ${{ needs.nightly-decision.outputs.reuse }}
         run: python scripts/ci_changes.py
@@ -686,8 +689,8 @@ jobs:
           if-no-files-found: error
 
   nightly-failure:
-    needs: [changes, policy, test, platform, controlled-linux, docs, ci-gate]
-    if: ${{ github.event_name == 'schedule' && failure() }}
+    needs: ci-gate
+    if: ${{ always() && github.event_name == 'schedule' && needs.ci-gate.result == 'failure' }}
     permissions:
       issues: write
     runs-on: ubuntu-latest

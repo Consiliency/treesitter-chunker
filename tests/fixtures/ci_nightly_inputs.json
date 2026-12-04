@@ -1,0 +1,145 @@
+{
+  "runner_images": {
+    "README.md": [
+      "| Ubuntu 26.04<br>![Endpoint Badge](https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2Fhosted-runners-images-bot%2F79267492faab096d04cdd25ce7014cec%2Fraw%2Fubuntu26.json) | x64 | `ubuntu-latest` or `ubuntu-26.04` | [ubuntu-26.04] |",
+      "| macOS 26 Arm64<br>![Endpoint Badge](https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2Fhosted-runners-images-bot%2F79267492faab096d04cdd25ce7014cec%2Fraw%2Fmacos-26-arm64.json) | arm64 | `macos-latest`, `macos-26` or `macos-26-xlarge` | [macOS-26-arm64] |",
+      "| Windows Server 2025<br>![Endpoint Badge](https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2Fhosted-runners-images-bot%2F79267492faab096d04cdd25ce7014cec%2Fraw%2Fwin25-vs2026.json) | x64 | `windows-latest`, `windows-2025`, or `windows-2025-vs2026` | [windows-2025-vs2026] |",
+      "[ubuntu-26.04]: https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2604-Readme.md",
+      "[windows-2025-vs2026]: https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-VS2026-Readme.md",
+      "[macOS-26-arm64]: https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md"
+    ],
+    "images/ubuntu/Ubuntu2604-Readme.md": [
+      "- OS Version: 26.04.1 LTS",
+      "- Image Version: 20261122.9.1",
+      "#### Python",
+      "- 3.11.18",
+      "- 3.12.16",
+      "- 3.13.18",
+      "- 3.14.10",
+      "- 3.15.2"
+    ],
+    "images/macos/macos-26-arm64-Readme.md": [
+      "- OS Version: macOS 26.7.2 (25G332)",
+      "- Image Version: 20261123.0526.1",
+      "- Clang/LLVM 21.0.0",
+      "- Clang/LLVM (Homebrew) 20.1.8 - available on `$(brew --prefix llvm@20)/bin/clang`",
+      "| 26.6 (default) | 17F113 | /Applications/Xcode_26.6.app   | /Applications/Xcode_26.6.0.app<br>/Applications/Xcode.app |",
+      "| macOS 26.5                | macosx26.5           | 26.5, 26.6    |",
+      "#### Python",
+      "- 3.11.9",
+      "- 3.12.10",
+      "- 3.13.17",
+      "- 3.14.10",
+      "- 3.15.2"
+    ],
+    "images/windows/Windows2025-VS2026-Readme.md": [
+      "- OS Version: 10.0.26100 Build 33828",
+      "- Image Version: 20261123.321.1",
+      "- gcc 15.2.0",
+      "#### Python",
+      "- 3.11.9",
+      "- 3.12.10",
+      "- 3.13.17",
+      "- 3.14.10",
+      "- 3.15.2"
+    ]
+  },
+  "gist": {
+    "files": {
+      "macos-26-arm64.json": {
+        "content": "{\"schemaVersion\":1,\"message\":\"Deployed\",\"label\":\"20261123.0526\",\"color\":\"#17781c\"}",
+        "truncated": false
+      },
+      "ubuntu26.json": {
+        "content": "{\"schemaVersion\":1,\"message\":\"Deployed\",\"label\":\"20261122.9\",\"color\":\"#17781c\"}",
+        "truncated": false
+      },
+      "win25-vs2026.json": {
+        "content": "{\"schemaVersion\":1,\"message\":\"Deployed\",\"label\":\"20261123.321\",\"color\":\"#17781c\"}",
+        "truncated": false
+      }
+    },
+    "history": [
+      {
+        "committed_at": "2026-11-28T18:03:03Z"
+      }
+    ],
+    "id": "79267492faab096d04cdd25ce7014cec",
+    "owner": {
+      "login": "hosted-runners-images-bot"
+    }
+  },
+  "dry_run": {
+    "osx-arm64": {
+      "actions": {
+        "LINK": [
+          {
+            "name": "libexpat",
+            "version": "2.11.0",
+            "build": "h367fcd6_0",
+            "sha256": "d65a925b2a1c9356d37ee9417ff6e03bf31b91dfb0c3dc519ca5948488b17305"
+          },
+          {
+            "name": "graphviz",
+            "version": "12.2.1",
+            "build": "hff64154_1",
+            "sha256": "54e3ce5668b17ea41fed515e57fbd9e805969df468eaf7ff65389d7f53b46d54"
+          }
+        ]
+      }
+    },
+    "win-64": {
+      "actions": {
+        "LINK": [
+          {
+            "name": "libexpat",
+            "version": "2.11.0",
+            "build": "h5461014_0",
+            "sha256": "3821f2020adeeb3f9f43d25a160f97f062b75406cc66e651af62620eaeccd53b"
+          },
+          {
+            "name": "graphviz",
+            "version": "12.2.1",
+            "build": "hf40819d_1",
+            "sha256": "f68aa78450917dd0e3c18340b249bdaed05425e0ab5d64e1ebbe16c1416b807c"
+          }
+        ]
+      }
+    }
+  },
+  "conda_meta": {
+    "macos": [
+      {
+        "name": "graphviz",
+        "version": "12.2.1",
+        "build": "hff64154_1",
+        "sha256": "54e3ce5668b17ea41fed515e57fbd9e805969df468eaf7ff65389d7f53b46d54"
+      },
+      {
+        "name": "libexpat",
+        "version": "2.11.0",
+        "build": "h367fcd6_0",
+        "sha256": "d65a925b2a1c9356d37ee9417ff6e03bf31b91dfb0c3dc519ca5948488b17305"
+      }
+    ],
+    "windows": [
+      {
+        "name": "graphviz",
+        "version": "12.2.1",
+        "build": "hf40819d_1",
+        "sha256": "f68aa78450917dd0e3c18340b249bdaed05425e0ab5d64e1ebbe16c1416b807c"
+      },
+      {
+        "name": "libexpat",
+        "version": "2.11.0",
+        "build": "h5461014_0",
+        "sha256": "3821f2020adeeb3f9f43d25a160f97f062b75406cc66e651af62620eaeccd53b"
+      }
+    ]
+  },
+  "codecov": {
+    "artifact": {
+      "hash": "cc7889e71ab1461573de54438beabd46644907229e913c9b532cb0d4e3813dc3"
+    }
+  }
+}

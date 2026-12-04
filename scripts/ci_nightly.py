@@ -5,13 +5,21 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import urlopen
 
-from ci_nightly_inputs import LABELS, REPOSITORY, WORKFLOW, expected, identity, marker
+from ci_nightly_inputs import (
+    LABELS,
+    REPOSITORY,
+    WORKFLOW,
+    command,
+    expected,
+    github_json,
+    identity,
+    marker,
+)
 
 WORKFLOW_RUNS = "actions/workflows/ci.yml/runs"
 MATRIX_JOB = "test (${{ matrix.python-version }}, ${{ matrix.platform }}, ${{ matrix.platform-family }})"
@@ -37,10 +45,7 @@ def require(condition, message):
 
 
 def api(path):
-    result = subprocess.check_output(
-        ["gh", "api", f"repos/{REPOSITORY}/{path}"], text=True, timeout=20
-    )
-    return json.loads(result)
+    return github_json(f"repos/{REPOSITORY}/{path}")
 
 
 def page(data, field):
@@ -174,16 +179,47 @@ def job_results(read, run, reused):
     )
 
 
+def interval_runs(read, cutoff):
+    for event in ("schedule", "workflow_dispatch"):
+        query = urlencode(
+            {
+                "branch": "main",
+                "event": event,
+                "created": ">=" + cutoff.isoformat(),
+                "per_page": 100,
+            }
+        )
+        seen = set()
+        number = 1
+        total = None
+        while True:
+            data = read(f"{WORKFLOW_RUNS}?{query}&page={number}")
+            if total is None:
+                total = data["total_count"]
+            batch = data["workflow_runs"]
+            require(
+                data["total_count"] == total
+                and len(batch) == min(100, total - len(seen)),
+                "incomplete interval history",
+            )
+            for run in batch:
+                require(
+                    run["event"] == event and run["id"] not in seen,
+                    "inconsistent interval page",
+                )
+                seen.add(run["id"])
+                yield run
+            if len(seen) == total:
+                break
+            number += 1
+
+
 def check_interval(read, source, runs, revision, repo_id):
     # Include manual runs which started before the source but failed after it.
     # Workflow runs can last 35 days. Partial history always selects full.
     cutoff = timestamp(source["created_at"]) - timedelta(days=35)
-    interval = urlencode(
-        {"branch": "main", "created": ">=" + cutoff.isoformat(), "per_page": 100}
-    )
-    records = page(read(f"{WORKFLOW_RUNS}?{interval}"), "workflow_runs")
     scheduled = []
-    for other in records:
+    for other in interval_runs(read, cutoff):
         before_source = timestamp(other["created_at"]) < timestamp(source["created_at"])
         if (
             before_source
@@ -269,12 +305,27 @@ def decide(read, revision, repo_id, tick_id, current_inputs):
         check_interval(read, run, runs[: distance + 1], revision, repo_id)
         tools = current_inputs()
         require(set(tools) == {"test", *LABELS}, "missing current input observations")
+        missing = []
+        details = []
+        for lane, values in tools.items():
+            key = marker(lane, revision, values)
+            present = key in names
+            if not present:
+                missing.append(lane)
+            details.append(
+                {"lane": lane, "marker": key, "present": present, "expected": values}
+            )
+        report = (
+            "Expected nightly tool evidence\n\n```json\n"
+            + json.dumps(details, indent=2)
+            + "\n```\n"
+        )
+        print(report)
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with Path(summary).open("a", encoding="utf-8") as stream:
+                stream.write(report)
         require(
-            all(
-                marker(lane, revision, values) in names
-                for lane, values in tools.items()
-            ),
-            "runner, tooling or revision evidence is missing or has changed",
+            not missing, "missing or changed tool evidence for: " + ", ".join(missing)
         )
         return receipt
     raise ValueError("no full result in the two preceding ticks")
@@ -298,48 +349,59 @@ def decision():
         output.write("reuse=" + json.dumps(receipt) + "\n")
 
 
-def route(result, raw):
-    """Finish measurement after the decision runner has actually stopped."""
-    receipt = None
-    minutes = None
-    sha = os.environ["GITHUB_SHA"]
-    tree = subprocess.check_output(
-        ["git", "rev-parse", "HEAD^{tree}"], text=True
-    ).strip()
-    tick_id = int(os.environ["GITHUB_RUN_ID"])
+def decision_minutes(tick_id: int, attempt: int) -> float:
+    path = f"repos/{REPOSITORY}/actions/runs/{tick_id}/attempts/{attempt}/jobs?per_page=100"
     try:
-        attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
-        # This public endpoint needs no token. Only the scheduled decision job
-        # receives actions:read. No decision can reuse after a telemetry API error.
-        url = f"https://api.github.com/repos/{REPOSITORY}/actions/runs/{tick_id}/attempts/{attempt}/jobs?per_page=100"
-        with urlopen(url, timeout=10) as response:
-            jobs = page(json.load(response), "jobs")
-        (job,) = [
-            j
-            for j in jobs
-            if j["name"] == "nightly-decision" and j["run_id"] == tick_id
-        ]
-        require(job["status"] == "completed", "decision job is unfinished")
-        seconds = (
-            timestamp(job["completed_at"]) - timestamp(job["started_at"])
-        ).total_seconds()
-        require(seconds >= 0, "invalid decision job time")
-        minutes = seconds / 60
-        if result == "success" and raw:
+        data = github_json(path)
+    except HTTPError as error:
+        # The routing job has contents:read. If Actions denies its token, the
+        # completed public job record is also available without credentials.
+        if (
+            error.code != 403
+            or b"Resource not accessible by integration" not in error.read()
+        ):
+            raise
+        data = github_json(path, authenticated=False)
+    (job,) = [
+        j
+        for j in page(data, "jobs")
+        if j["name"] == "nightly-decision" and j["run_id"] == tick_id
+    ]
+    require(job["status"] == "completed", "decision job is unfinished")
+    seconds = (
+        timestamp(job["completed_at"]) - timestamp(job["started_at"])
+    ).total_seconds()
+    require(seconds >= 0, "invalid decision job time")
+    return seconds / 60
+
+
+def route(result, raw):
+    """Revalidate the receipt. Measure the completed decision job independently."""
+    receipt = None
+    tick_id = int(os.environ["GITHUB_RUN_ID"])
+    if result == "success" and raw:
+        try:
             candidate = json.loads(raw)
             validate_receipt(candidate, identity(), tick_id)
             receipt = candidate
+        except Exception as error:
+            print(f"Run all three OSes: {error}")
+    timing_error = None
+    try:
+        minutes = decision_minutes(tick_id, int(os.environ["GITHUB_RUN_ATTEMPT"]))
     except Exception as error:
-        print(f"Run all three OSes: {error}")
+        minutes = None
+        timing_error = str(error)
     measurement = {
         "tick_id": tick_id,
         "decision": "reuse" if receipt else "full",
-        "sha": sha,
-        "tree": tree,
+        "sha": os.environ["GITHUB_SHA"],
+        "tree": command("git", "rev-parse", "HEAD^{tree}"),
         "run_id": receipt["run_id"] if receipt else None,
         "completed_at": receipt["completed_at"] if receipt else None,
         "age_seconds": receipt["age_seconds"] if receipt else None,
         "decision_runner_minutes": minutes,
+        "timing_error": timing_error,
         "timing_url": f"https://github.com/{REPOSITORY}/actions/runs/{tick_id}/attempts/{os.environ['GITHUB_RUN_ATTEMPT']}",
     }
     print(json.dumps(measurement))

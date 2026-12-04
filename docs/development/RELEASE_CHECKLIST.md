@@ -123,7 +123,9 @@ successful scheduled full from the same repository, SHA, tree and workflow
 revision. It verifies the expected jobs, reports and runner/tool inputs. The
 full must have finished less than 48 hours before the tick. First and every
 third tick on a SHA run full, as do input drift, prior failure or cancellation,
-missing evidence and inconclusive API results. A skip preserves the original
+missing evidence and inconclusive authorization checks. Use a full run when
+GitHub's twice-daily deployment record shows a rollout or is over 10 hours old.
+A rollout can begin after the last refresh. A skip preserves the original
 completion time. Hosted images and external tooling can change between samples,
 so only a fresh full exercises today's environment. Check that the schedule
 started and use manual full dispatch to recover a missed tick.
