@@ -34,6 +34,7 @@ POLICIES = {
     "test_hygiene_reachability.py",
     "test_repo_hygiene.py",
     "test_ci_scope_policy.py",
+    "test_ci_nightly_policy.py",
 }
 
 
@@ -389,8 +390,17 @@ def test_full_events(event, full):
     }
 
 
+def test_only_schedule_can_route_to_verified_full_evidence():
+    receipt = {"run_id": 123}
+    scheduled = changes.detect("schedule", {}, receipt)
+    assert scheduled == {**ALL_PR_LANES, "reuse": '{"run_id": 123}'}
+    for event in ("workflow_dispatch", "merge_group", "push"):
+        assert changes.detect(event, {}, receipt) == changes.detect(event, {})
+
+
 def needs(code="true", docs="true", full="false"):
     data = {job: {"result": "success"} for job in gate.JOBS}
+    data["nightly-decision"]["result"] = "skipped"
     data["changes"]["outputs"] = {
         "schema": "1",
         "code": code,
@@ -457,7 +467,12 @@ def test_gate_skip_contract_and_mutations():
 
 def assert_topology(ci):
     jobs = ci["jobs"]
-    phase = jobs["ci-gate"]["steps"][-1]["env"]["CI_PHASE"]
+    gate_step = next(
+        s
+        for s in jobs["ci-gate"]["steps"]
+        if s.get("name") == "Evaluate required results"
+    )
+    phase = gate_step["env"]["CI_PHASE"]
     assert phase in {"A", "C"}
     triggers = ci.get("on", ci.get(True))
     assert set(triggers["pull_request"]) == {"types"}
@@ -473,10 +488,14 @@ def assert_topology(ci):
     assert set(jobs["ci-gate"]["needs"]) == gate.JOBS
     assert jobs["ci-gate"]["if"] == "${{ always() }}"
     assert jobs["ci-gate"]["name"] == "CI gate"
-    gate_step = jobs["ci-gate"]["steps"][-1]
     assert gate_step["env"]["NEEDS_JSON"] == "${{ toJSON(needs) }}"
     assert gate_step["run"] == "python scripts/ci_gate.py"
-    for job in ("changes", "ci-gate"):
+    decision = jobs["nightly-decision"]
+    assert decision["if"] == "${{ github.event_name == 'schedule' }}"
+    assert decision["runs-on"] == "ubuntu-latest"
+    assert jobs["changes"]["needs"] == "nightly-decision"
+    assert jobs["changes"]["if"] == "${{ !cancelled() }}"
+    for job in ("changes", "ci-gate", "nightly-decision"):
         setup = [
             s
             for s in jobs[job]["steps"]
@@ -493,11 +512,16 @@ def assert_topology(ci):
         if phase == "A":
             assert "if" not in jobs[job]
         else:
-            assert (
-                jobs[job]["if"] == "${{ needs.changes.outputs." + flag + " == 'true' }}"
-            )
+            condition = f"!cancelled() && needs.changes.result == 'success' && needs.changes.outputs.{flag} == 'true'"
+            if job in {"platform", "test"}:
+                condition += " && needs.changes.outputs.reuse == ''"
+            assert jobs[job]["if"] == "${{ " + condition + " }}"
         assert not jobs[job].get("continue-on-error")
     assert jobs["policy"]["needs"] == "changes"
+    assert (
+        jobs["policy"]["if"]
+        == "${{ !cancelled() && needs.changes.result == 'success' }}"
+    )
     policy = jobs["policy"]["steps"][-1]["run"]
     assert {
         s.removeprefix("tests/") for s in policy.split() if s.startswith("tests/")
@@ -622,7 +646,7 @@ def test_scripts_compile_and_gate_env_only(tmp_path):
     requires = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     floor = requires["project"]["requires-python"].removeprefix(">=")
     major, minor = (int(part) for part in floor.split("."))
-    for name in ("ci_changes", "ci_gate"):
+    for name in ("ci_changes", "ci_gate", "ci_nightly", "ci_nightly_inputs"):
         py_compile.compile(
             str(ROOT / "scripts" / f"{name}.py"),
             cfile=str(tmp_path / f"{name}.pyc"),
@@ -636,3 +660,13 @@ def test_scripts_compile_and_gate_env_only(tmp_path):
     assert 'os.environ["NEEDS_JSON"]' in source
     assert "sys.argv" not in source and "argparse" not in source
     assert '"auto"' not in (ROOT / "scripts/run_ci_smoke.py").read_text()
+
+
+def test_scheduled_full_gate_requires_all_lanes_after_fallback():
+    data = needs(full="true")
+    data["nightly-decision"] = {"result": "success", "outputs": {}}
+    assert gate.evaluate(data, "schedule", "C")[0]
+    for job in ("test", "platform", "controlled-linux", "policy", "docs"):
+        bad = copy.deepcopy(data)
+        bad[job]["result"] = "skipped"
+        assert not gate.evaluate(bad, "schedule", "C")[0]

@@ -6,7 +6,15 @@ import json
 import os
 from pathlib import Path
 
-JOBS = {"changes", "policy", "test", "platform", "controlled-linux", "docs"}
+JOBS = {
+    "nightly-decision",
+    "changes",
+    "policy",
+    "test",
+    "platform",
+    "controlled-linux",
+    "docs",
+}
 
 
 def evaluate(needs: dict, event: str, phase: str) -> tuple[bool, list[str]]:
@@ -34,32 +42,53 @@ def evaluate(needs: dict, event: str, phase: str) -> tuple[bool, list[str]]:
                 raise ValueError(f"invalid {flag}")
         if outputs["code"] == "true" and outputs["docs"] != "true":
             raise ValueError("code requires docs")
-        if (outputs["full"] == "true") != (event in {"schedule", "workflow_dispatch"}):
+        decision = needs["nightly-decision"]
+        scheduled = event == "schedule"
+        if decision["result"] != ("success" if scheduled else "skipped"):
+            raise ValueError("unexpected nightly decision job result")
+        reuse = outputs.get("reuse")
+        if reuse:
+            if not scheduled or phase != "C" or reuse != decision["outputs"]["reuse"]:
+                raise ValueError("unverified reuse output")
+            from ci_nightly import identity, validate_receipt
+
+            receipt = json.loads(reuse)
+            validate_receipt(receipt, identity(), int(os.environ["GITHUB_RUN_ID"]))
+            lines.insert(
+                0,
+                f"Reused successful full run {receipt['run_id']} ({receipt['age_seconds']} seconds old).\n",
+            )
+        if (outputs["full"] == "true") != (
+            event == "workflow_dispatch" or (scheduled and not reuse)
+        ):
             raise ValueError("inconsistent full/event")
         if event != "pull_request" and (outputs["code"], outputs["docs"]) != (
             "true",
             "true",
         ):
             raise ValueError("non-PR must run all lanes")
-        expected = {
+        required = {
             "changes": True,
             "policy": True,
             "docs": phase == "A" or outputs["docs"] == "true",
+            "test": phase == "A" or outputs["code"] == "true",
+            "platform": phase == "A" or outputs["code"] == "true",
+            "controlled-linux": phase == "A" or outputs["code"] == "true",
         }
-        expected.update(
-            {
-                job: phase == "A" or outputs["code"] == "true"
-                for job in ("test", "platform", "controlled-linux")
-            }
-        )
+        allowed = {
+            job: ("success",) if needed else ("success", "skipped")
+            for job, needed in required.items()
+        }
+        allowed["nightly-decision"] = ("success",) if scheduled else ("skipped",)
+        if reuse:
+            allowed["test"] = allowed["platform"] = ("skipped",)
         passed = True
         for job in sorted(JOBS):
             result = needs[job]["result"]
-            required = expected[job]
-            valid = result == "success" or (not required and result == "skipped")
+            valid = result in allowed[job]
             passed &= valid
             lines.append(
-                f"| {job} | {'success' if required else 'success or skipped'} | {result} ({'accepted' if valid else 'rejected'}) |"
+                f"| {job} | {' or '.join(allowed[job])} | {result} ({'accepted' if valid else 'rejected'}) |"
             )
         return passed, lines
     except (KeyError, TypeError, ValueError) as error:
@@ -79,6 +108,11 @@ def main() -> None:
     print(summary)
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:
         stream.write(summary)
+    reuse = needs["changes"].get("outputs", {}).get("reuse") if passed else None
+    if reuse:
+        (Path(os.environ["RUNNER_TEMP"]) / "nightly-reuse.json").write_text(
+            reuse, encoding="utf-8"
+        )
     raise SystemExit(0 if passed else 1)
 
 

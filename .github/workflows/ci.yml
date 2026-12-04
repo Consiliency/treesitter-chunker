@@ -23,12 +23,45 @@ env:
   MAKEFLAGS: '-j2'
 
 jobs:
+  nightly-decision:
+    if: ${{ github.event_name == 'schedule' }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      reuse: ${{ steps.decide.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14'
+      - name: Set up the full-tier package solver
+        id: solver
+        continue-on-error: true
+        uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462
+        with:
+          micromamba-version: 2.3.3-0
+          init-shell: none
+          post-cleanup: all
+      - id: decide
+        if: steps.solver.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci_nightly.py
+
   changes:
+    needs: nightly-decision
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      reuse: ${{ steps.scope.outputs.reuse }}
       schema: ${{ steps.scope.outputs.schema }}
       code: ${{ steps.scope.outputs.code }}
       docs: ${{ steps.scope.outputs.docs }}
@@ -43,9 +76,13 @@ jobs:
         with:
           python-version: '3.14'
       - id: scope
+        env:
+          NIGHTLY_RESULT: ${{ needs.nightly-decision.result }}
+          NIGHTLY_REUSE: ${{ needs.nightly-decision.outputs.reuse }}
         run: python scripts/ci_changes.py
 
   policy:
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
     needs: changes
     permissions:
       contents: read
@@ -63,10 +100,10 @@ jobs:
       - run: python -m pip install uv==0.12.11
       - run: uv sync --locked --all-extras
       - name: Routing and repository policies
-        run: uv run --locked --all-extras pytest -q -p no:cacheprovider tests/test_release_hygiene_policy.py tests/test_workflow_permissions_policy.py tests/test_lint_path_policy.py tests/test_type_gate_policy.py tests/test_scratch_root_policy.py tests/test_hygiene_reachability.py tests/test_repo_hygiene.py tests/test_ci_scope_policy.py
+        run: uv run --locked --all-extras pytest -q -p no:cacheprovider tests/test_release_hygiene_policy.py tests/test_workflow_permissions_policy.py tests/test_lint_path_policy.py tests/test_type_gate_policy.py tests/test_scratch_root_policy.py tests/test_hygiene_reachability.py tests/test_repo_hygiene.py tests/test_ci_scope_policy.py tests/test_ci_nightly_policy.py
 
   test:
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' && needs.changes.outputs.reuse == '' }}
     needs: changes
     timeout-minutes: ${{ needs.changes.outputs.full == 'true' && 90 || 25 }}
     permissions:
@@ -252,8 +289,20 @@ jobs:
           path: ${{ runner.temp }}/full-suite-skips.json
           if-no-files-found: warn
 
+      - name: Record nightly tools
+        if: github.event_name == 'schedule'
+        id: nightly-tools
+        run: python scripts/ci_nightly_inputs.py test
+      - name: Upload nightly tool evidence
+        if: steps.nightly-tools.outputs.marker != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ${{ steps.nightly-tools.outputs.marker }}
+          path: ${{ runner.temp }}/nightly-inputs.json
+          if-no-files-found: error
+
   platform:
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' && needs.changes.outputs.reuse == '' }}
     needs: changes
     timeout-minutes: ${{ needs.changes.outputs.full == 'true' && 120 || matrix.pr-timeout }}
     # Branch protection requires only "CI gate", which reads this job's
@@ -529,8 +578,22 @@ jobs:
         fail_ci_if_error: false
         verbose: true
 
+    - name: Record nightly tools
+      if: github.event_name == 'schedule'
+      id: nightly-tools
+      env:
+        GRAPHVIZ_ENV: ${{ steps.graphviz.outputs.environment-path }}
+      run: python scripts/ci_nightly_inputs.py ${{ matrix.platform-family }}
+    - name: Upload nightly tool evidence
+      if: steps.nightly-tools.outputs.marker != ''
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: ${{ steps.nightly-tools.outputs.marker }}
+        path: ${{ runner.temp }}/nightly-inputs.json
+        if-no-files-found: error
+
   controlled-linux:
-    if: ${{ needs.changes.outputs.code == 'true' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' }}
     needs: changes
     timeout-minutes: 15
     permissions:
@@ -556,7 +619,7 @@ jobs:
       run: uv run --locked --all-extras python scripts/run_builder_mutations.py
 
   docs:
-    if: ${{ needs.changes.outputs.docs == 'true' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs == 'true' }}
     needs: changes
     timeout-minutes: 20
     runs-on: ubuntu-latest
@@ -595,7 +658,7 @@ jobs:
 
   ci-gate:
     name: CI gate
-    needs: [changes, policy, test, platform, controlled-linux, docs]
+    needs: [nightly-decision, changes, policy, test, platform, controlled-linux, docs]
     if: ${{ always() }}
     permissions:
       contents: read
@@ -613,6 +676,14 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
           CI_PHASE: C
         run: python scripts/ci_gate.py
+
+      - name: Preserve verified reuse provenance
+        if: github.event_name == 'schedule' && needs.changes.outputs.reuse != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: nightly-reuse-${{ fromJSON(needs.changes.outputs.reuse).run_id }}
+          path: ${{ runner.temp }}/nightly-reuse.json
+          if-no-files-found: error
 
   nightly-failure:
     needs: [changes, policy, test, platform, controlled-linux, docs, ci-gate]

@@ -116,8 +116,17 @@ their parent. Unknown paths, executable documentation and deleted build inputs
 run all lanes. The gate rejects failed, cancelled or unexpectedly skipped jobs.
 `[skip ci]` leaves the gate pending, which blocks merge.
 
-Nightly and manual full dispatch run tests/ and spec_tests/ on Linux, macOS and
-Windows using Python 3.14, the supported minimum; every platform check runs 3.14.
+Manual CI dispatch runs the full `tests/` and `spec_tests/` suites on Linux,
+macOS and Windows with Python 3.14. Require fresh release-specific full
+evidence on the exact release candidate. The daily main check may cite a
+successful scheduled full from the same repository, SHA, tree and workflow
+revision. It verifies the expected jobs, reports and runner/tool inputs. The
+full must have finished less than 48 hours before the tick. First and every
+third tick on a SHA run full, as do input drift, prior failure or cancellation,
+missing evidence and inconclusive API results. A skip preserves the original
+completion time. Hosted images and external tooling can change between samples,
+so only a fresh full exercises today's environment. Check that the schedule
+started and use manual full dispatch to recover a missed tick.
 Interpreters stay fixed across events. Main publication builds its docs artifact
 once for deployment; it does not run another test suite. Publication may coalesce
 pending revisions while an active deploy finishes. A targeted three-OS cache
