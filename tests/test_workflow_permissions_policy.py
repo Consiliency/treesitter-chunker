@@ -253,9 +253,20 @@ def test_ci_read_permissions_and_nightly_issue_isolation() -> None:
         "controlled-linux",
     ):
         assert jobs[name]["permissions"] == {"contents": "read"}
+    assert jobs["nightly-decision"]["permissions"] == {
+        "contents": "read",
+        "actions": "read",
+    }
+    assert [name for name, job in jobs.items() if "actions" in job["permissions"]] == [
+        "nightly-decision"
+    ]
     nightly = jobs["nightly-failure"]
     assert nightly["permissions"] == {"issues": "write"}
-    assert nightly["if"] == "${{ github.event_name == 'schedule' && failure() }}"
+    assert nightly["needs"] == "ci-gate"
+    assert (
+        nightly["if"]
+        == "${{ always() && github.event_name == 'schedule' && needs.ci-gate.result == 'failure' }}"
+    )
     assert not _actions(nightly)
     assert "nightly-failure" not in jobs["ci-gate"]["needs"]
     assert _load(ROOT / ".github/workflows/language-pack-cache.yml")["jobs"]["warm"][

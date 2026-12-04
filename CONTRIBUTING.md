@@ -43,6 +43,20 @@ Use an isolated branch and worktree for each change. Probe
   `/mnt/workspace/worktrees/<project>-<branch>`.
 - Otherwise, use the usual Git worktree conventions.
 
+Use a task branch from current protected main for independent work. For a
+genuinely coupled handoff, a coordinator may assemble a short-lived integration
+branch. Name the consumers, base commit, shared-file owners and promotion time.
+Each consumer pins the reviewed handoff SHA. Include its tree SHA, review
+disposition, locked test commands, platform and evidence location.
+
+Open one protected promotion PR within two hours of the first ready handoff,
+or split the batch. The coordinator syncs main, resolves overlaps, tests the
+coupled changes and records the PR test-merge SHA, tree, workflow revision and
+successful CI gate. Revalidate any changed candidate and verify the landed
+main tree equals the tested tree. Retire the branch when consumers have
+repinned to reachable main commits. This workflow has no standing development
+branch. Releases come from guarded version tags on tested main commits.
+
 ## Make a focused change
 
 Follow existing patterns and keep each PR limited to one behavior or repair.
@@ -76,7 +90,7 @@ checks that they match.
 The mypy gate blocks new errors against the committed baseline; it does not
 require clearing all existing type debt. Pull-request CI runs the fast smoke
 lane, and the CI platform matrix confirms platform-core behavior on Linux,
-macOS, and Windows. The scheduled CI job and release validation run the full
+macOS, and Windows. Fresh scheduled CI runs and release validation exercise the full
 `tests/` and `spec_tests/` suite.
 
 The explicitly listed governed tools use a separate zero-error body-type check
@@ -256,15 +270,39 @@ run all lanes. A valid Git pathname containing non-UTF-8 bytes runs all PR lanes
 even when its suffix looks like prose. The gate rejects failed, cancelled or unexpectedly skipped jobs.
 `[skip ci]` leaves the gate pending, which blocks merge.
 
-Nightly and manual full dispatch run tests/ and spec_tests/ on Linux, macOS and
-Windows using Python 3.14, the supported minimum; every platform check runs 3.14.
+The daily schedule starts with a fresh Linux, macOS and Windows full suite on
+each main SHA. Every third scheduled tick on that SHA also runs full. On other
+ticks CI may reuse a completed, successful scheduled full run from this
+repository on the exact commit, tree and workflow revision. Its completion
+must precede the tick start by strictly less than 48 hours. A reused tick
+always cites the original full and never refreshes its age.
+
+The decision checks every required job, its runner label, the suite steps,
+three full reports, three platform-core reports, documentation and recorded
+tool inputs. The lockfile, project metadata, upstream grammar SHAs, hosted
+image deployments, Python patch, Graphviz packages, Codecov CLI and platform
+compiler/SDK observations must agree. GitHub refreshes its rollout record about
+twice daily. A visible rollout or a record older than 10 hours requires full
+coverage. At 03:17 UTC the record is typically about nine hours old. A rollout
+that starts after the last refresh can reach a runner during a reused tick.
+An intervening failure, cancellation, missing tick or evidence, unknown input,
+API error during eligibility checks or drift selects full coverage. A failed or timed-out
+decision also runs all tiers. Their results determine the gate. The gate
+records the source and freshness. The changes job logs actual decision-job
+runner-minutes, or null and the lookup error if timing is unavailable.
+
+Moving hosted images and externally resolved tools can change between samples.
+Reuse cannot establish today's environment. Fresh coverage at least every
+third tick bounds that sampling interval. Manual CI dispatch always runs
+`tests/` and `spec_tests/` on all three OSes with Python 3.14. Release owners
+must still obtain release-specific full evidence for the exact candidate.
 Interpreters stay fixed across events. Main publication builds its docs artifact
 once for deployment; it does not run another test suite. Publication may coalesce
 pending revisions while an active deploy finishes. A targeted three-OS cache
 warmer and nightly maintain language-pack caches; eviction and a cold new key
 can still require working upstream downloads.
 
-The nightly is the only full run after merge. A failed nightly opens or updates a
+A failed nightly opens or updates a
 `ci-nightly-failure` issue, but it cannot report a run that never started (for
 example after a workflow edit GitHub rejects). GitHub also disables scheduled
 workflows after 60 days without repository activity. After editing workflows,
