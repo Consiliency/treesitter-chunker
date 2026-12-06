@@ -47,9 +47,11 @@ before offline BAML parsing, which then needs no network or compiler.
 The owner approved **PyPI-only v5 distribution on 2026-09-11**. Debian, RPM and
 Homebrew distribution remains suspended for 8.0.0. `.github/workflows/packages.yml` has no tag
 trigger, build, artifact upload or release job. Manual dispatch fails with an
-explicit suspension notice. The recipes under `packaging/` are retained for
-future repair, but are not supported installation methods. This decision does
-not disable local source builds or local grammar compilation.
+explicit suspension notice. The Debian and RPM recipes under `packaging/` remain
+available for repair. The three Homebrew formulas and the conda recipe were
+retired (treesitter-chunker#679). None of these is a supported installation
+method. This decision does not disable local source builds or local grammar
+compilation.
 
 ### Native distribution rebuild backlog
 
@@ -61,9 +63,11 @@ before restoring native release triggers or advertising native installation:
   clean installation with no undeclared dependencies.
 - **RPM:** derive the version from the release source, declare complete runtime
   dependencies, and correct architecture metadata for bundled native libraries.
-- **Homebrew:** replace the obsolete source URL/version, placeholder checksum,
-  Python/runtime resources and CLI test with verified release inputs.
-- **All three:** establish grammar artifact hashes, acquisition and offline cache
+- **Homebrew and conda:** build any future recipe from a published release with
+  a verified source URL, version and checksum. Verify hashes and complete Python
+  3.14-compatible runtime dependencies, and exercise both `treesitter-chunker`
+  and `tsc`.
+- **All formats:** establish grammar artifact hashes, acquisition and offline cache
   behavior for the supported OS/architecture matrix; run clean package install,
   CLI, parser and dependency checks. Record supported platform minimums.
 - **Publication:** require the accepted source-validation gate and verified
