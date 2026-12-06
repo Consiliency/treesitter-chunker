@@ -9,10 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python `structural` and `imports` call resolution withholds lexical proofs
+  from callers with uncertain parsing, including function-local lookups
+  (treesitter-chunker#812). Refresh stored Python scoped graphs and Boundary
+  IR. Python scoped caches refill once at fact version 47.
 - Scheduled CI reads the public runner-image deployment record anonymously.
   When an evidence lookup fails, the decision log identifies the lookup and
   reports the available HTTP status and rate-limit information before running
   the full suite (Consiliency/treesitter-chunker#825).
+
+### Removed
+
+- Retired the stale Homebrew and conda source templates
+  `homebrew/treesitter-chunker.rb`, `packaging/homebrew/treesitter-chunker.rb`,
+  `treesitter-chunker.rb` and `conda/meta.yaml`. They carried placeholder
+  checksums and outdated versions and have not been a supported way to install
+  since 5.0.0.
+  Install the main package from PyPI; see [docs/packaging.md](docs/packaging.md)
+  for the native package status (treesitter-chunker#679).
 
 ## [8.0.0] - 2026-12-01
 

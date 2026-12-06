@@ -1137,9 +1137,12 @@ def extract_boundary_ir(
     (``t2.import``, ``t2.namespace``); more than one file variant of the
     specifier leaves the edge unchanged. Python calls bound by an import or a
     module member chain resolve to the one definition the target module
-    proves. Cross-file writes and escapes can withhold imported bindings and
-    same-file proofs in packages or files with uncertain parsing or an evaluator.
-    Other Python modules keep their same-file proofs.
+    proves. Cross-file writes and escapes can withhold import proofs and same-file proofs in packages
+    or callers with an evaluator. Both scoped modes withhold local proofs in
+    a Python caller with a parse hazard. Imports into a flagged target also
+    yield no binding proof. Name-only singletons can survive. Clean callers
+    and evaluator-only callers can still prove local declarations. A clean
+    package can miss a write hidden in another flagged file.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"

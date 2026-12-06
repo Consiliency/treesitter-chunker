@@ -5,7 +5,7 @@ each file with the bytes it already read and stores ``facts["scope_facts"]``.
 Scope facts are never emitted. They are stored only in on-mode Boundary cache
 records, whose keys carry the file family's fact version.
 
-Schema (fact version ``"33"`` for the ``js`` family and ``"46"`` for
+Schema (fact version ``"33"`` for the ``js`` family and ``"47"`` for
 ``python``; both analyzers are real):
 
 ``version``
@@ -25,8 +25,8 @@ Schema (fact version ``"33"`` for the ``js`` family and ``"46"`` for
     ``import`` or ``export`` statement, otherwise ``"script"``. Python:
     ``"module"``. ``None`` when unsupported.
 ``bindings``
-    ``{"<callee_byte_start>:<callee_byte_end>": outcome}`` for every call fact
-    of the file, keyed by its callee byte span (section 5.4). An outcome is
+    ``{"<callee_byte_start>:<callee_byte_end>": outcome}`` for recorded calls,
+    keyed by callee byte span (section 5.4). An outcome is
     ``{"outcome": "none", "reason": <reason>}``,
     ``{"outcome": "local", "proof": [[node_type, byte_start, byte_end], ...],
     "rules": [<group rule id>, ...]}`` (the declarations the group rule
@@ -47,8 +47,9 @@ Schema (fact version ``"33"`` for the ``js`` family and ``"46"`` for
     [as y]`` (``import a.b`` binds ``a``, ``import a.b as y`` binds
     ``a.b``), or ``{"form": "from", "module": <module, with any leading
     dots>, "name": <imported name>}``.
-    A call whose callee span matches no node has no entry
-    (``no-binding-fact``).
+    A span that matches no node has no entry. Both Python scoped modes also
+    omit local outcomes when ``parse_hazard`` flags the caller. A missing
+    entry yields ``no-binding-fact``.
 ``script_globals``
     JavaScript and TypeScript: the sorted globals the file declares or may
     write (section 7.2). In a script, every name its top level binds, and
@@ -325,7 +326,8 @@ logger = logging.getLogger(__name__)
 # js "32": callable-return sites add callee spans to the bindings map.
 # Python 46 records own-source __path__ mentions for package-local proofs.
 # JS 33 distinguishes undecodable static dependencies from runtime module access.
-CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "33", "python": "46"}
+# Python 47 omits local callee spans in files with a parse hazard.
+CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "33", "python": "47"}
 
 ANALYZED_LANGUAGES = frozenset({"python", "javascript", "typescript", "tsx"})
 # Extensions that make a JavaScript/TypeScript file an ES module.

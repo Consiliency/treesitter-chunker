@@ -170,6 +170,8 @@ The full and platform-core runners print pytest skip reasons. CI and release
 validation also upload skip reports as artifacts. To write the same JSON report
 locally, set `CHUNKER_PYTEST_SKIP_REPORT` to an output filename in an existing
 directory. Each row contains the pytest `nodeid` and `reason`.
+On Linux, platform-core also prints the CPU model and usable logical CPU count
+where available, and each pytest phase that takes at least one second.
 
 Use representative full-suite coverage to find behavior gaps; do not use
 unsupported coverage claims or a blanket 95% requirement. Coverage slices
