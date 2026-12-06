@@ -141,20 +141,53 @@ from the Python source inventory. An existing package proof can still miss
 such a collision. Setting `mod.__path__` from another file to turn an
 ordinary module into a package is runtime replacement.
 
-The previous checks also apply when the caller’s own module facts mark
-the source `unparsed` or record an `evaluator` cause (R5-X1-4). For
-example, CPython can decode an encoded newline inside a UTF-7 comment
-and see a new binding there. A UTF-8 declaration still permits recovery
-when the file passes the other checks. An evaluator in a different file
-continues to affect import proofs.
+Both `structural` and `imports` withhold every Python lexical proof that
+originates in a file with a parse hazard, including calls to function-local
+definitions. This supersedes the unparsed-caller clause of R5-X1-4. For
+example, even a benign Latin-1 cookie flags a caller. A clean UTF-8 caller
+can still prove its own declaration. An evaluator alone keeps the existing
+external-write checks in `imports` and prevents nested substitution. An
+otherwise proven lexical binding can still resolve.
+
+A flagged module cannot supply an incoming import proof. An edge already
+resolved by name can still point into or originate in that file. Family and
+kind filters can still narrow an ambiguous call to two or more candidates.
+A clean package initializer, or a clean caller whose source mentions
+`__path__`, can miss a write hidden in another flagged file. Its call can
+therefore resolve to the package declaration even when Python calls the
+replacement.
 
 Python import lookup uses the source tree. Under R5-EDGE-3, external
 `PYTHONPATH`, `.pth` files, pytest path settings, and configured plugins
 are outside the declaration contract. Code that edits `sys.path` itself
 still withholds import proofs for the affected callers.
 
-Refresh persisted Python `imports` graphs to pick up recovered edges.
-Python fact version 46 records whether the source mentions `__path__`.
+Python fact version 46 introduced the record of whether the source mentions
+`__path__`. Version 47 omits withheld local callee spans in both scoped
+modes. Refresh stored Python `structural` and `imports` graphs and Boundary
+IR. Compare rows by `call_site_id`. A former lexical target can become
+ambiguous or recover additional candidates. Python scoped caches refill once.
+
+### Cost of withholding proofs in flagged callers
+
+The eight frozen Python projections compare base `9420a3a9` with the
+version 47 resolver in `9a62d152`. Each row compares complete call edges
+by `call_site_id` within the same mode. The projections overlap.
+
+| Python root | Call sites per mode | Unsupported files per mode | Changed structural edges | Changed imports edges |
+| --- | ---: | ---: | ---: | ---: |
+| spec | 39,514 | 1 | 0 | 0 |
+| spec-src | 7,351 | 0 | 0 | 0 |
+| Code-Index-MCP | 105,704 | 16 | 0 | 0 |
+| cim-mcp2 | 31,851 | 1 | 0 | 0 |
+| pmcp | 52,376 | 0 | 0 | 0 |
+| pmcp-src | 10,349 | 0 | 0 | 0 |
+| chunker-only | 24,694 | 0 | 0 | 0 |
+| chunker | 73,099 | 4 | 0 | 0 |
+
+Every supported caller in these projections passed the parse-hazard check.
+No call lost a lexical resolution or regained candidates. The [change record](https://github.com/Consiliency/treesitter-chunker/issues/812)
+links to the per-mode measurements and the exact tested revision.
 
 ### Reference corpus results
 

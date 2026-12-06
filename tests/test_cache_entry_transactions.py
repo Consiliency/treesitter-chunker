@@ -147,16 +147,25 @@ if commit_timeout is not None or fail_probe:
     # keep ``build_timeout``, so a slow ``make`` cannot reach the deadline.
     # ``TXN_FAIL_COMPILER_PROBE=1`` makes the compiler's ``--version`` probe
     # exit nonzero (treesitter-chunker#621: a failed probe still installs).
+    from unittest.mock import patch
+
     from chunker.grammar_management._transactions import StagedRun
 
     run_staged = installer._run_staged
+    real_run_in_staging = _transactions.run_in_staging
+
+    def record_commit_run(staging, argv, *, timeout, **kwargs):
+        if argv[1:] == ["rev-parse", "HEAD"]:
+            commit_limits.append(timeout)
+        return real_run_in_staging(staging, argv, timeout=timeout, **kwargs)
 
     def _run_staged(staging, argv, *, what, **kwargs):
         if what == "Compiler version" and fail_probe:
             return StagedRun(1, "", "probe patched to fail", False, True)
         if what == "Git rev-parse" and commit_timeout is not None:
             kwargs["timeout"] = commit_timeout
-            commit_limits.append(commit_timeout)
+            with patch.object(_transactions, "run_in_staging", record_commit_run):
+                return run_staged(staging, argv, what=what, **kwargs)
         return run_staged(staging, argv, what=what, **kwargs)
 
     installer._run_staged = _run_staged
@@ -1200,7 +1209,9 @@ def test_aborted_commit_lookup_fails_the_install(tmp_path, shim, fault):
     """Codex P2: a timed-out or unconfirmed ``git rev-parse`` fails the install.
 
     The commit is resolved before installation, so nothing is installed.
-    Mutation ``swallow_commit_abort`` reports success.
+    Mutation ``swallow_commit_abort`` reports success. Mutation "drop the
+    commit-lookup limit" (delete the ``kwargs["timeout"]`` assignment in
+    ``INSTALL``) gives the staged runner the ordinary 30-second limit.
     """
     cache = tmp_path / "cache"
     # No src/: the build is the real make fallback copying a prebuilt library.
@@ -1221,7 +1232,7 @@ def test_aborted_commit_lookup_fails_the_install(tmp_path, shim, fault):
     finally:
         _kill_pidfile(pidfile)
     assert not done["success"]
-    # The override reached the real commit lookup, exactly once.
+    # The staged runner received the short limit for the lookup, exactly once.
     assert done["commit_limits"] == [3.0]
     reason = {
         "timeout": "timed out",
@@ -2315,3 +2326,177 @@ def test_outside_pipe_holder_prevents_safe_staging_discard(tmp_path, request, st
 @pytest.mark.timeout(_READER_N["sticky"])
 def test_confirmed_later_run_does_not_clear_prior_staging_marks(tmp_path, request):
     _reader_case(tmp_path, request, hold=True, kind="sticky")
+
+
+INTERRUPT_PROBE = """
+emit("ready")
+wait()
+try:
+    _transactions._seam("run.waiting", {"program": "probe"})
+    emit("done", interrupted=False)
+except KeyboardInterrupt:
+    emit("done", interrupted=True)
+"""
+
+UNDELIVERED_INTERRUPT = r"""
+from pathlib import Path
+
+root, pidfile = Path(ARGS[0]), ARGS[1]
+worker = (
+    "import os, sys, time\n"
+    "with open(sys.argv[1] + '.tmp', 'w', encoding='utf-8') as handle:\n"
+    "    handle.write(str(os.getpid()))\n"
+    "os.replace(sys.argv[1] + '.tmp', sys.argv[1])\n"
+    "time.sleep(3600)\n"
+)
+root.mkdir()
+staging = _transactions.create_staging(root)
+signal.signal(signal.SIGINT, signal.SIG_IGN)  # the interrupt cannot arrive
+emit("ready")
+wait()
+run = _transactions.run_in_staging(
+    staging,
+    [sys.executable, "-c", worker, pidfile],
+    cwd=staging.path("builds"),
+    timeout=2,  # reached only by a harness that carries on after a lost interrupt
+)
+emit("done", timed_out=run.timed_out)
+"""
+
+SIGINT_STATE = """
+import signal
+
+handler = signal.getsignal(signal.SIGINT)
+if handler == signal.SIG_IGN:
+    print("ignored")
+elif handler == signal.default_int_handler:
+    print("default")
+else:
+    raise AssertionError(f"unexpected SIGINT disposition: {handler!r}")
+"""
+
+SIGINT_LAUNCHER = """
+import os, signal, sys
+
+handler = signal.SIG_IGN if sys.argv[1] == "ignored" else signal.SIG_DFL
+signal.signal(signal.SIGINT, handler)
+os.execv(sys.argv[2], sys.argv[2:])
+"""
+
+POSIX_SIGINT = pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX children inherit an ignored SIGINT"
+)
+
+
+def _launched_with_sigint(inherited):
+    return [sys.executable, "-I", "-c", SIGINT_LAUNCHER, inherited]
+
+
+def _sigint_state(launcher):
+    probe = subprocess.run(
+        [*launcher, sys.executable, "-I", "-c", SIGINT_STATE],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=SAFETY_TIMEOUT,
+    )
+    return probe.stdout.strip()
+
+
+@POSIX_SIGINT
+@pytest.mark.parametrize("inherited", ["default", "ignored"])
+def test_interrupt_at_interrupts_whatever_sigint_disposition_is_inherited(
+    monkeypatch, inherited
+):
+    launcher = _launched_with_sigint(inherited)
+    monkeypatch.setattr("tests.txn_barrier.LAUNCHER", launcher)
+    assert _sigint_state(launcher) == inherited
+    with participants() as children:
+        child = Child(
+            INTERRUPT_PROBE, [], pauses=[interrupt_at("run.waiting", program="probe")]
+        )
+        children.append(child)
+        child.expect("ready")
+        child.release()
+        done = child.finish()
+    assert done["interrupted"] is True
+
+
+@POSIX_SIGINT
+@pytest.mark.parametrize("read", ["expect", "expect_any"])
+def test_interrupt_that_does_not_arrive_fails_the_child_with_a_diagnostic(
+    tmp_path, read
+):
+    pidfile = tmp_path / "worker.pid"
+    try:
+        with participants() as children:
+            child = Child(
+                UNDELIVERED_INTERRUPT,
+                [tmp_path / "cache", pidfile],
+                pauses=[interrupt_at("run.waiting", await_file=str(pidfile))],
+            )
+            children.append(child)
+            child.expect("ready")
+            child.release()
+            with pytest.raises(
+                AssertionError,
+                match=r"SIGINT at run\.waiting did not raise KeyboardInterrupt \(handler .*SIG_IGN",
+            ):
+                if read == "expect":
+                    child.finish()
+                else:
+                    child.expect_any("done")
+            assert child.process.returncode == 70
+            assert all(item["event"] != "done" for item in child.seen)
+            assert _gone(int(pidfile.read_text(encoding="utf-8")))
+    finally:
+        _kill_pidfile(pidfile)
+
+
+def test_participants_report_each_child_when_the_block_fails(capsys, monkeypatch):
+    with pytest.raises(pytest.fail.Exception, match="boom"):
+        with participants() as children:
+            first = Child('emit("ready")\nwait()', [])
+            children.append(first)
+            second = Child(
+                'emit("ready")\nwait()\nemit("ahead", phase="held")\nwait()', []
+            )
+            children.append(second)
+            first.expect("ready")
+            second.expect("ready")
+
+            queued = threading.Event()
+            put = second._events.put
+
+            def record_put(item):
+                put(item)
+                if item is not None and item["event"] == "ahead":
+                    queued.set()
+
+            monkeypatch.setattr(second._events, "put", record_put)
+            second.release()
+            assert queued.wait(SAFETY_TIMEOUT)
+            pytest.fail("boom")
+
+    lines = capsys.readouterr().err.splitlines()
+    assert (
+        f"txn child pid={first.process.pid} returncode=None seen ['ready'] "
+        "latest {'event': 'ready'}"
+    ) in lines
+    assert (
+        f"txn child pid={second.process.pid} returncode=None seen ['ready'] "
+        "latest {'event': 'ahead', 'phase': 'held'}"
+    ) in lines
+
+
+@POSIX_SHIM
+@pytest.mark.parametrize("point", ["run.after_launch", "run.waiting"])
+def test_interrupted_run_is_interrupted_when_sigint_is_inherited_ignored(
+    tmp_path, shim, monkeypatch, point
+):
+    launcher = _launched_with_sigint("ignored")
+    monkeypatch.setattr("tests.txn_barrier.LAUNCHER", launcher)
+    assert _sigint_state(launcher) == "ignored"
+    test_interrupted_run_never_leaves_a_live_writer_without_its_staging(
+        tmp_path, shim, point
+    )

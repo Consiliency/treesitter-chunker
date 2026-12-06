@@ -1077,6 +1077,14 @@ Tests install the seam inside a subprocess, filter on the context, and block on
 a pipe or event file, never on sleeps. The seam only pauses execution (or, in
 crash tests, calls `os._exit`); it never replaces behavior.
 
+At `run.after_launch` or `run.waiting`, the harness can raise SIGINT in the
+child's main thread once the named event file exists. The interrupt action
+installs Python's default SIGINT handler and preserves the signal mask. If
+raising SIGINT returns, `SystemExit(70)` unwinds through staged-process
+shutdown. An exit callback then emits `harness.error` with the seam point and
+handler. The controller waits for the child to exit before raising the
+diagnostic and includes any exit timeout or status other than 70.
+
 **Reader-start fault exception (treesitter-chunker#577).** The targeted reader
 lifecycle tests may wrap `threading.Thread.start` only inside the isolated
 transaction-runner subprocess R, never in pytest or an xdist worker. The wrapper
