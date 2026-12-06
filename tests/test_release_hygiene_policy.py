@@ -1237,7 +1237,7 @@ def test_baml_companion_abi_floor_comes_from_its_build_config():
 
 def test_primary_python_runs_ci_full_tier_and_release():
     """CI (smoke and scheduled full tier), platform checks and release run on the
-    3.14 floor; no new jobs (treesitter-chunker#599)."""
+    3.14 floor (treesitter-chunker#599)."""
     floor = _floor_text()
     assert floor == PRIMARY_PYTHON
 
@@ -1251,6 +1251,7 @@ def test_primary_python_runs_ci_full_tier_and_release():
         "docs",
         "ci-gate",
         "nightly-failure",
+        "nightly-decision",
     }
     job = ci["test"]
     assert str(job["env"]["UV_PYTHON"]) == PRIMARY_PYTHON

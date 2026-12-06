@@ -155,31 +155,40 @@ def pr_changes(event: dict) -> list[tuple[str, str]]:
     return changes
 
 
-def detect(event_name: str, event: dict) -> dict[str, str]:
+def detect(event_name: str, event: dict, receipt: dict | None = None) -> dict[str, str]:
     if event_name == "pull_request":
         return classify(pr_changes(event))
     if event_name not in {"schedule", "workflow_dispatch", "merge_group", "push"}:
         raise ValueError("unsupported event")
-    return {
+    outputs = {
         "schema": SCHEMA,
         "code": "true",
         "docs": "true",
         "policy": "true",
         "full": str(event_name in {"schedule", "workflow_dispatch"}).lower(),
     }
+    if event_name == "schedule" and receipt:
+        return {**outputs, "full": "false", "reuse": json.dumps(receipt)}
+    return outputs
 
 
 def main() -> None:
     event = json.loads(
         Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8")
     )
-    outputs = detect(os.environ["GITHUB_EVENT_NAME"], event)
+    event_name = os.environ["GITHUB_EVENT_NAME"]
+    receipt = None
+    if event_name == "schedule":
+        from ci_nightly import route
+
+        receipt = route(os.environ["NIGHTLY_RESULT"], os.environ["NIGHTLY_REUSE"])
+    outputs = detect(event_name, event, receipt)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
         for key, value in outputs.items():
             stream.write(f"{key}={value}\n")
     summary = "CI routing (schema 1): " + json.dumps(outputs, sort_keys=True)
     summary += "\nReason: " + (
-        "full event"
+        "event routing"
         if os.environ["GITHUB_EVENT_NAME"] != "pull_request"
         else "union of default/base merge-base diffs; unknown/build inputs force code and docs"
     )
