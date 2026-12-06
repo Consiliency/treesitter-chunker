@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The BAML grammar wheel now builds and installs on the macOS 15 Apple Silicon
+  runner and keeps its macOS 11.0 deployment target (treesitter-chunker#536).
 - Scheduled CI reads the public runner-image deployment record anonymously.
   When an evidence lookup fails, the decision log identifies the lookup and
   reports the available HTTP status and rate-limit information before running
