@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -417,6 +418,32 @@ def test_acquire_fails_closed_after_three_rounds(monkeypatch, capsys):
     assert "verified bundle ready" not in out
 
 
+@pytest.mark.parametrize("initial", [None, "caller's manifest"])
+@pytest.mark.parametrize("error", [None, RuntimeError, TimeoutError, KeyboardInterrupt])
+def test_upstream_attempt_restores_environment(monkeypatch, initial, error):
+    if initial is None:
+        monkeypatch.delenv(MANIFEST, raising=False)
+    else:
+        monkeypatch.setenv(MANIFEST, initial)
+    before = caller_environment()
+    calls = []
+
+    def verify(*, deadline):
+        calls.append((os.environ[MANIFEST], deadline))
+        if error:
+            raise error("verification interrupted")
+        return b"verified"
+
+    monkeypatch.setattr(api, "prewarm", verify)
+    if error:
+        with pytest.raises(error, match="verification interrupted"):
+            tool._attempt("upstream", UPSTREAM, 90)
+    else:
+        assert tool._attempt("upstream", UPSTREAM, 90) == b"verified"
+    assert calls == [(UPSTREAM, 90)]
+    assert caller_environment() == before
+
+
 def test_mirror_only_never_asks_upstream(monkeypatch, capsys):
     calls = []
 
@@ -477,26 +504,33 @@ def test_verified_cache_hit_and_invalid_cache_make_no_source_requests(
 
 def test_blocked_manifest_adapter_is_reaped_on_deadline(sites, cache, capsys):
     mirror, upstream, _ = sites
+    # The adapter, coordinator and transport all start before the first request.
+    attempt_seconds = 60
+    cleanup_grace = 15
     entered, release = threading.Event(), threading.Event()
 
     def stall():
         entered.set()
-        release.wait(30)
+        release.wait()
         return b""
 
     mirror.assets["/parsers.json"] = stall
     before = caller_environment()
     original = {p.pid for p in multiprocessing.active_children()}
     with ThreadPoolExecutor(max_workers=1) as executor:
+        deadline = time.monotonic() + attempt_seconds
         future = executor.submit(
-            tool.main, ["acquire", "--mirror-only", "--deadline", "5"]
+            tool.main, ["acquire", "--mirror-only", "--deadline", str(attempt_seconds)]
         )
         try:
-            assert entered.wait(15)
+            assert entered.wait(attempt_seconds), "mirror request never reached handler"
             active = {p.pid for p in multiprocessing.active_children()} - original
             assert len(active) == 1
             helper = psutil.Process(active.pop())
-            assert future.result(timeout=15) == 1
+            assert (
+                future.result(timeout=deadline + cleanup_grace - time.monotonic()) == 1
+            )
+            assert time.monotonic() >= deadline
             assert "deadline exceeded" in capsys.readouterr().err
             assert not helper.is_running()
             assert caller_environment() == before
