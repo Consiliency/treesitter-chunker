@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Scheduled CI reads the public runner-image deployment record anonymously.
+  When an evidence lookup fails, the decision log identifies the lookup and
+  reports the available HTTP status and rate-limit information before running
+  the full suite (Consiliency/treesitter-chunker#825).
+
 ## [8.0.0] - 2026-12-01
 
 This major release hardens grammar installs, adds experimental scope-aware call

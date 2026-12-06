@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -127,19 +130,26 @@ def interval_page(path, rows):
     }
 
 
-def decide(nightly, records):
-    def read(path):
-        if "head_sha=" in path:
-            return records["ticks"]
-        if "created=" in path:
-            return interval_page(path, records["recent"]["workflow_runs"])
-        if "/artifacts?" in path:
-            return records["artifacts"]
-        if "/attempts/1/jobs?" in path:
-            return records["jobs"]
-        pytest.fail(f"unexpected API request {path}")
+def read_record(records, path):
+    if "head_sha=" in path:
+        return records["ticks"]
+    if "created=" in path:
+        return interval_page(path, records["recent"]["workflow_runs"])
+    if "/artifacts?" in path:
+        return records["artifacts"]
+    if "/attempts/1/jobs?" in path:
+        return records["jobs"]
+    pytest.fail(f"unexpected API request {path}")
 
-    return nightly.decide(read, REVISION, REPO_ID, 22, lambda: records["tools"])
+
+def decide(nightly, records):
+    return nightly.decide(
+        lambda path: read_record(records, path),
+        REVISION,
+        REPO_ID,
+        22,
+        lambda: records["tools"],
+    )
 
 
 def test_reuse_gate(nightly, records, monkeypatch):
@@ -264,7 +274,7 @@ def test_ineligible_runs_full(nightly, records, change):
         decide(nightly, records)
 
 
-def test_api_error_requests_full(nightly, monkeypatch, tmp_path):
+def test_api_error_requests_full(nightly, monkeypatch, tmp_path, capsys):
     def unavailable(_):
         raise OSError("API down")
 
@@ -276,7 +286,96 @@ def test_api_error_requests_full(nightly, monkeypatch, tmp_path):
     monkeypatch.setattr(nightly, "identity", lambda: REVISION)
     monkeypatch.setattr(nightly, "api", unavailable)
     nightly.decision()
+    assert (
+        capsys.readouterr().out
+        == "Run all three OSes: scheduled tick history: OSError\n"
+    )
     assert destination.read_text() == ""
+
+
+@pytest.mark.parametrize(
+    ("fail_at", "headers", "reason"),
+    [
+        ("head_sha=", {}, "scheduled tick history: HTTP 403"),
+        ("/artifacts?", {}, "run artifacts: HTTP 403"),
+        ("/jobs?", {}, "run jobs: HTTP 403"),
+        ("event=schedule&created=", {}, "schedule interval history: HTTP 403"),
+        ("event=workflow_dispatch", {}, "workflow_dispatch interval history: HTTP 403"),
+        ("/README.md", {}, "runner image index: HTTP 403"),
+        ("images/ubuntu/", {}, "ubuntu-latest image catalog: HTTP 403"),
+        ("images/macos/", {}, "macos-latest image catalog: HTTP 403"),
+        ("images/windows/", {}, "windows-2025 image catalog: HTTP 403"),
+        ("cli.codecov.io", {}, "Codecov CLI checksum: HTTP 403"),
+        ("/gists/", None, "deployment record: HTTP 403"),
+        (
+            "/gists/",
+            {"x-ratelimit-remaining": "59"},
+            "deployment record: HTTP 403 (x-ratelimit-remaining=59)",
+        ),
+        (
+            "/gists/",
+            {"x-ratelimit-remaining": "0"},
+            "deployment record: HTTP 403 (x-ratelimit-remaining=0)",
+        ),
+        (
+            "/gists/",
+            {"retry-after": "60"},
+            "deployment record: HTTP 403 (retry-after=60)",
+        ),
+        (
+            "/gists/",
+            {"x-ratelimit-remaining": "private header"},
+            "deployment record: HTTP 403",
+        ),
+    ],
+)
+def test_lookup_failure_runs_full(
+    nightly,
+    records,
+    published_inputs,
+    monkeypatch,
+    tmp_path,
+    capsys,
+    fail_at,
+    headers,
+    reason,
+):
+    import ci_nightly_inputs as inputs
+
+    output = tmp_path / "output"
+    output.touch()
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("GITHUB_REPOSITORY_ID", str(REPO_ID))
+    monkeypatch.setenv("GITHUB_RUN_ID", "22")
+    monkeypatch.setattr(nightly, "identity", lambda: REVISION)
+    api_prefix = f"https://api.github.com/repos/{inputs.REPOSITORY}/actions/"
+    gist_url = f"https://api.github.com/gists/{inputs.DEPLOYMENT_GIST}"
+    calls = []
+    public_fetch = inputs.urlopen
+
+    def fetch(request, *, timeout):
+        if isinstance(request, inputs.Request):
+            url, auth = request.full_url, request.get_header("Authorization")
+        else:
+            url, auth = request, None
+        calls.append((url, auth))
+        if fail_at in url:
+            raise HTTPError(
+                url, 403, "private reason", headers, BytesIO(b"private body")
+            )
+        if url.startswith(api_prefix):
+            return BytesIO(json.dumps(read_record(records, url)).encode())
+        return public_fetch(request, timeout=timeout)
+
+    monkeypatch.setattr(inputs, "urlopen", fetch)
+    nightly.decision()
+    assert capsys.readouterr().out == f"Run all three OSes: {reason}\n"
+    assert output.read_text() == ""
+    assert sum(fail_at in url for url, _ in calls) == 1
+    for url, auth in calls:
+        assert auth == ("Bearer fixture" if url.startswith(api_prefix) else None)
+    if fail_at == "/gists/":
+        assert calls[-1] == (gist_url, None)
 
 
 def test_measure_after_job_completion(nightly, records, monkeypatch, tmp_path):
@@ -401,8 +500,6 @@ def test_reused_tick_matrix_must_be_skipped(nightly, skipped_tick):
     ],
 )
 def test_hosted_image_deployment(nightly, monkeypatch, status, deployed, eligible):
-    from io import BytesIO
-
     import ci_nightly_inputs as inputs
 
     index = (
@@ -536,6 +633,17 @@ def input_samples():
     return json.loads(path.read_bytes())
 
 
+@pytest.mark.parametrize("wrong", ["id", "owner"])
+def test_deployment_snapshot_identity(nightly, input_samples, wrong):
+    import ci_nightly_inputs as inputs
+
+    snapshot = input_samples["gist"]
+    now = datetime.fromisoformat(snapshot["history"][0]["committed_at"])
+    snapshot[wrong] = "another-id" if wrong == "id" else {"login": "another-owner"}
+    with pytest.raises(ValueError, match="untrusted deployment record"):
+        inputs.deployment_files(snapshot, now)
+
+
 @pytest.mark.parametrize(
     ("age", "fresh"),
     [
@@ -559,11 +667,9 @@ def test_deployment_snapshot_age(nightly, input_samples, age, fresh):
             inputs.deployment_files(snapshot, now)
 
 
-def test_full_job_and_decision_tool_markers_agree(
-    nightly, input_samples, tmp_path, monkeypatch
-):
-    """Replay published catalogs and solver output against host commands and conda-meta files."""
-    from io import BytesIO
+@pytest.fixture
+def published_inputs(nightly, input_samples, monkeypatch):
+    """Replay public catalogs and solver output with the same tools as the full jobs."""
     from unittest.mock import Mock
 
     import ci_nightly_inputs as inputs
@@ -583,7 +689,7 @@ def test_full_job_and_decision_tool_markers_agree(
             assert (
                 url.full_url == f"https://api.github.com/gists/{inputs.DEPLOYMENT_GIST}"
             )
-            assert url.get_header("Authorization") == "Bearer fixture"
+            assert url.get_header("Authorization") is None
             return BytesIO(json.dumps(samples["gist"]).encode())
         if url == "https://cli.codecov.io/api/linux/latest":
             return BytesIO(json.dumps(samples["codecov"]).encode())
@@ -632,18 +738,74 @@ def test_full_job_and_decision_tool_markers_agree(
     monkeypatch.setenv("GH_TOKEN", "fixture")
     monkeypatch.setenv("GITHUB_TOKEN", "fixture")
     monkeypatch.setenv("ImageVersion", image_versions["linux"])
+    return image_versions
+
+
+@pytest.mark.parametrize(
+    ("argument", "diagnostic", "reason"),
+    [
+        (
+            "apt-get",
+            "E: Failed to fetch https://mirror/index  403  Forbidden",
+            "APT package index: HTTP 403",
+        ),
+        (
+            "osx-arm64",
+            "Transfer finalized, status: 403 [url]",
+            "macos Graphviz solve: HTTP 403",
+        ),
+        (
+            "win-64",
+            "Transfer finalized, status: 503 [url]",
+            "windows Graphviz solve: HTTP 503",
+        ),
+        (
+            "ls-remote",
+            "The requested URL returned error: 403",
+            "python grammar HEAD: HTTP 403",
+        ),
+        ("ls-remote", "unable to resolve host", "python grammar HEAD: exit 1"),
+    ],
+)
+def test_tool_lookup_failure(
+    published_inputs, monkeypatch, argument, diagnostic, reason
+):
+    import ci_nightly_inputs as inputs
+
+    command = inputs.subprocess.check_output
+
+    def fail(args, **kwargs):
+        if argument in args:
+            # micromamba keeps stdout JSON separate from stderr.
+            if args[0] == "micromamba":
+                assert kwargs["stderr"] == subprocess.PIPE
+                raise subprocess.CalledProcessError(1, args, stderr=diagnostic)
+            raise subprocess.CalledProcessError(1, args, output=diagnostic)
+        return command(args, **kwargs)
+
+    monkeypatch.setattr(inputs.subprocess, "check_output", fail)
+    with pytest.raises(ValueError) as captured:
+        inputs.expected()
+    assert str(captured.value) == reason
+
+
+def test_full_job_and_decision_tool_markers_agree(
+    published_inputs, input_samples, tmp_path, monkeypatch
+):
+    import ci_nightly_inputs as inputs
+
     monkeypatch.chdir(tmp_path)
     # Small known bytes exercise the Codecov checksum without shipping an executable.
     (tmp_path / "codecov").write_bytes(b"fixture Codecov CLI\n")
     expected = inputs.expected()
-    assert expected.keys() == image_versions.keys()
-    for lane, image in image_versions.items():
+    assert expected.keys() == published_inputs.keys()
+    for lane, image in published_inputs.items():
         monkeypatch.setenv("ImageVersion", image)
-        if lane in samples["conda_meta"]:
+        if lane in input_samples["conda_meta"]:
             prefix = tmp_path / lane
             (prefix / "conda-meta").mkdir(parents=True)
             monkeypatch.setenv("GRAPHVIZ_ENV", str(prefix))
-            for pkg in samples["conda_meta"][lane]:
+            for pkg in input_samples["conda_meta"][lane]:
                 (prefix / "conda-meta" / f"{pkg['name']}.json").write_text(
                     json.dumps(pkg), encoding="utf-8"
                 )
@@ -655,9 +817,6 @@ def test_full_job_and_decision_tool_markers_agree(
 
 
 def test_measurement_permission_fallback(nightly, monkeypatch):
-    from io import BytesIO
-    from urllib.error import HTTPError
-
     calls = []
 
     def lookup(path, *, authenticated=True):
