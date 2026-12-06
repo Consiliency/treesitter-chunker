@@ -272,6 +272,12 @@ run all lanes. A valid Git pathname containing non-UTF-8 bytes runs all PR lanes
 even when its suffix looks like prose. The gate rejects failed, cancelled or unexpectedly skipped jobs.
 `[skip ci]` leaves the gate pending, which blocks merge.
 
+If the head fork was deleted, `changes` cannot classify the PR and `CI gate`
+blocks the merge. When the event reports a missing head repository, the changes
+log says the PR head repository no longer exists. If an older run still names
+the fork, its rerun can fail fetching the head commit. Push the commits to a
+live branch and open a new PR from that branch.
+
 The daily schedule starts with a fresh Linux, macOS and Windows full suite on
 each main SHA. Every third scheduled tick on that SHA also runs full. On other
 ticks CI may reuse a completed, successful scheduled full run from this
