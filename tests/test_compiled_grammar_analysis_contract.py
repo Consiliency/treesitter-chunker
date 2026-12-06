@@ -1604,7 +1604,6 @@ def test_native_barrier_persistent_denial_keeps_deadline_and_error(
     tmp_path, monkeypatch
 ):
     import errno
-    import re
 
     path = tmp_path / "returned"
     publish_text(path, "{}")
@@ -1633,9 +1632,8 @@ def test_native_barrier_persistent_denial_keeps_deadline_and_error(
 
     # An already-expired phase opens nothing.
     caught, raised, times, sleeps, attempts = run(0)
-    assert type(caught) is AssertionError and re.search(
-        re.escape(str(path)), str(caught)
-    )
+    assert type(caught) is AssertionError
+    assert str(caught) == f"barrier phase expired before opening {path}"
     assert attempts == [] and raised == [] and sleeps == []
 
     # 25 ms left: distinct denials, the last sleep clipped to the remainder.
@@ -1794,9 +1792,10 @@ def test_native_barrier_classifies_exit_at_deadline(tmp_path, policy):
             )
         assert drains == [5]
         if not policy:
-            assert "barrier-exit-token-609" in str(caught.value)
-            assert "supervised controller exited before unpublished" in str(
-                caught.value
+            # The whole message: the marker's name, then (stdout, stderr).
+            assert str(caught.value) == (
+                "supervised controller exited before unpublished: "
+                "('', 'barrier-exit-token-609')"
             )
     finally:
         if process.poll() is None:
@@ -1882,8 +1881,13 @@ def test_native_barrier_observes_worker_before_waiting_for_payload(
     path, worker, controller, opens = arrange(tmp_path / "withheld", False)
     started = time.monotonic()
     deadline = started + 0.2
-    with pytest.raises(AssertionError, match="missing barrier: .*-published"):
+    with pytest.raises(AssertionError) as missing:
         _observe_driver_record(path, controller, worker, deadline)
+    # The assertion's own message is the first line; pytest appends its
+    # explanation of the failed comparison after it.
+    assert str(missing.value).split("\n", 1)[0] == (
+        f"missing barrier: {published_signal(path)}"
+    )
     assert time.monotonic() - started < 5, "the missing-signal wait is bounded"
     assert opens == [] and reads == [] and worker.samples == [True]
     assert waits == [(name + "-published", deadline)]
@@ -1907,14 +1911,31 @@ def test_native_barrier_driver_uses_both_published_records(
 ):
     import errno
     import logging
+    import re
     import warnings
     from tests import native_barrier
 
     module = sys.modules[__name__]
     monkeypatch.setattr(native_barrier, "_is_windows", lambda: True)
     payloads = {tmp_path / "cleanup": 0, tmp_path / "returned": 0}
-    injected, reads = dict(payloads), dict(payloads)
+    injected, reads = {}, dict(payloads)
     opened, opened_attempts = tmp_path / "opened", []
+    # Every denial this process saw at an open, per path, as the reader's
+    # ``first_error`` field would show it. Injected or real, in order.
+    denied = {tmp_path / "cleanup": [], tmp_path / "returned": [], opened: []}
+
+    def deny(path, text):
+        error = PermissionError(errno.EACCES, text, str(path))
+        denied[path].append(repr(error))
+        return error
+
+    def really_open(path, *args, **kwargs):
+        try:
+            return real_open(path, *args, **kwargs)
+        except PermissionError as error:
+            denied[path].append(repr(error))
+            raise
+
     return_observed = tmp_path / "return-observed"
     events, recording = [], [True]
     real_open, real_touch, real_wait = Path.open, Path.touch, _wait_for_file
@@ -1924,9 +1945,8 @@ def test_native_barrier_driver_uses_both_published_records(
         if self == opened:
             opened_attempts.append(self)
             if len(opened_attempts) <= opened_denials:
-                raise PermissionError(
-                    errno.EACCES, "environmental sharing denial", str(self)
-                )
+                raise deny(self, "environmental sharing denial")
+            return really_open(self, *args, **kwargs)
         if self in payloads:
             assert published_signal(
                 self
@@ -1936,15 +1956,13 @@ def test_native_barrier_driver_uses_both_published_records(
                 if recording[0]:
                     events.append("open:" + self.name)
                 # Deny the first open of each parent payload; permit the next.
-                injected[self] += 1
-                raise PermissionError(
-                    errno.EACCES, "injected sharing denial", str(self)
-                )
+                error = deny(self, "injected sharing denial")
+                assert self not in injected
+                injected[self] = repr(error)
+                raise error
             if self.name == "returned" and payloads[self] <= 1 + environmental:
-                raise PermissionError(
-                    errno.EACCES, "environmental sharing denial", str(self)
-                )
-            stream = real_open(self, *args, **kwargs)
+                raise deny(self, "environmental sharing denial")
+            stream = really_open(self, *args, **kwargs)
             reads[self] += 1
             return stream
         return real_open(self, *args, **kwargs)
@@ -1987,43 +2005,51 @@ def test_native_barrier_driver_uses_both_published_records(
         else:
             test_native_probe_worker_exits_before_snapshot_cleanup(tmp_path, exercise)
     # The injected denial happened and each record was then read exactly once.
-    assert set(injected.values()) == {1} and set(reads.values()) == {1}
+    assert set(injected) == set(payloads) and set(reads.values()) == {1}
     assert payloads[tmp_path / "returned"] >= 2 + environmental
     recovered = [
         r.getMessage() for r in caplog.records if r.name == "tests.native_barrier"
     ]
     assert [str(w.message) for w in warned if w.category is RuntimeWarning] == recovered
-    # Group the recoveries by path. A record for any other path fails.
-    by_path = {tmp_path / "cleanup": [], tmp_path / "returned": [], opened: []}
+    # Parse every recovery into its fields with one anchored pattern, taken
+    # from the reader's format. Nothing below matches a prefix or a substring.
+    record_format = re.compile(
+        r"recovered barrier open: path=(?P<path>.*) first_error=(?P<first>.*) "
+        r"denials=(?P<denials>0|[1-9][0-9]*) "
+        r"elapsed=(?P<elapsed>(?:0|[1-9][0-9]*)\.[0-9]{3})s",
+        re.DOTALL,
+    )
+    cleanup, returned = tmp_path / "cleanup", tmp_path / "returned"
+    by_path = {cleanup: [], returned: [], opened: []}
     for position, message in enumerate(recovered):
-        owners = [
-            path
-            for path in by_path
-            if message.startswith(f"recovered barrier open: path={path} first_error=")
-        ]
-        assert len(owners) == 1, f"recovery for an unexpected path: {message}"
-        by_path[owners[0]].append((position, message))
-    # ``cleanup`` and ``returned``: exactly one record each, in that order.
+        fields = record_format.fullmatch(message)
+        assert fields is not None, f"malformed recovery record: {message!r}"
+        path = Path(fields["path"])
+        assert path in by_path, f"recovery for an unexpected path: {message!r}"
+        # The reader formats the very path object it was given.
+        assert fields["path"] == str(path), f"respelled path: {message!r}"
+        by_path[path].append((position, fields["first"], int(fields["denials"])))
+    # ``cleanup`` and ``returned``: exactly one record each, in that order,
+    # naming the injected denial and counting every denied attempt observed.
     positions = []
-    for name in ("cleanup", "returned"):
-        assert len(by_path[tmp_path / name]) == 1, (name, recovered)
-        position, message = by_path[tmp_path / name][0]
+    for path in (cleanup, returned):
+        assert len(by_path[path]) == 1, (path.name, recovered)
+        position, first, count = by_path[path][0]
         positions.append(position)
-        # The reported count is every denied attempt that was observed.
-        denials = payloads[tmp_path / name] - 1
-        assert "injected sharing denial" in message
-        assert f" denials={denials} " in message
+        assert first == injected[path] == denied[path][0]
+        assert count == len(denied[path]) == payloads[path] - 1
     assert positions == sorted(positions), recovered
     # ``opened`` is read once, by the worker exercise alone: one record if and
-    # only if that read was denied, reporting every denied attempt.
+    # only if that read was denied, with the same two fields.
     if exercise == "no_entry":
         assert opened_attempts == []
     else:
-        assert len(opened_attempts) >= 1 + opened_denials
-    opened_recoveries = len(opened_attempts) - 1 if opened_attempts else 0
-    assert len(by_path[opened]) == (1 if opened_recoveries else 0), recovered
-    for _position, message in by_path[opened]:
-        assert f" denials={opened_recoveries} " in message
+        assert len(denied[opened]) >= opened_denials
+        assert len(opened_attempts) == len(denied[opened]) + 1
+    assert len(by_path[opened]) == (1 if denied[opened] else 0), recovered
+    for _position, first, count in by_path[opened]:
+        assert first == denied[opened][0]
+        assert count == len(denied[opened])
     if exercise == "no_entry":
         assert events == ["wait:returned-published", "open:cleanup", "open:returned"]
     else:

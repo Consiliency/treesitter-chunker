@@ -1663,6 +1663,7 @@ def test_native_barrier_control_cleanup_confirms_exit_and_reports_errors(
 
 def test_native_pre_ready_teardown_tolerates_exit_before_kill(tmp_path, monkeypatch):
     """A released worker that exits between the sample and the kill is fine."""
+    import os
     import psutil
     from chunker.grammar import integrity
     from tests.test_compiled_grammar_analysis_contract import _NativeObserver
@@ -1714,7 +1715,11 @@ def test_native_pre_ready_teardown_tolerates_exit_before_kill(tmp_path, monkeypa
         # Whatever happened above, the worker is released.
         real_touch(release)
     assert len(races) == 1, "the control must exercise the exit-before-kill race"
-    assert len(roots) == 1 and not roots[0].exists()
+    assert len(roots) == 1
+    # ``Path.exists`` reports every OSError as "absent". Only a missing root
+    # means it was removed; any other error is reported.
+    with pytest.raises(FileNotFoundError):
+        os.lstat(roots[0])
 
 
 @pytest.mark.parametrize("variant", ["swallowed", "probe-raises", "secondary-teardown"])
