@@ -573,28 +573,19 @@ jobs:
         path: ${{ runner.temp }}/full-suite-skips.json
         if-no-files-found: warn
 
+    # The token goes through env, not `with`: the action would export a `with` token to later steps. Keep the SHA exact; the wrapper variable is undocumented.
     - name: Upload coverage
       if: runner.os == 'Linux'
+      continue-on-error: true
       uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f
+      env:
+        CC_TOKEN_VAR: CODECOV_UPLOAD_TOKEN
+        CODECOV_UPLOAD_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       with:
-        token: ${{ secrets.CODECOV_TOKEN }}
         files: ./coverage.xml
         disable_search: true
-        fail_ci_if_error: false
+        fail_ci_if_error: true
         verbose: true
-
-    # codecov-action exports these names, CC_TOKEN among them, to later steps.
-    - name: Clear Codecov upload environment
-      if: always() && runner.os == 'Linux'
-      run: |
-        {
-          echo "CC_BRANCH="
-          echo "CC_FORK="
-          echo "CC_PR="
-          echo "CC_SHA="
-          echo "CC_TOKEN="
-          echo "TOKENLESS="
-        } >> "$GITHUB_ENV"
 
     - name: Record nightly tools
       if: github.event_name == 'schedule'

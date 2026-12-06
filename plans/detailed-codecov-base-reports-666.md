@@ -241,47 +241,80 @@ The text above is kept as reviewed at `6d169ec5`. This section records what chan
 
   Every one of these uploads still reported `Found 2 coverage files to report`. Codecov commented on each PR whose upload it accepted and posted a `codecov/patch` check run on the PR head. The comments carry patch coverage only. No scheduled or manual main run has uploaded since the app was installed, so an accepted main snapshot is still unobserved. The GitHub half of the read-only reproduction returned the same values as above on 2026-12-06. The four `api.codecov.io` requests were not repeated that day.
 
-### Scrub design (replaces "keep the upload last")
+### Token delivery design (replaces "keep the upload last")
 
-- `Upload coverage` gains `token: ${{ secrets.CODECOV_TOKEN }}` and `disable_search: true`, as planned.
-- One new step, `Clear Codecov upload environment`, follows it directly. Its condition is `always() && runner.os == 'Linux'`, so it runs wherever the upload can run and also after a failed or cancelled upload. It appends an empty assignment for each of the six exported names to `$GITHUB_ENV` and does nothing else.
-- GitHub documents that a step can update a variable through `GITHUB_ENV` and that all subsequent steps of the job see the update. The runner applies the file's assignments in order, so the later empty value replaces the token. A later step sees `CC_TOKEN` set to the empty string. The variable is emptied, not removed. [Setting an environment variable](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#setting-an-environment-variable)
-- The only steps allowed after the scrub are `Record nightly tools` and `Upload nightly tool evidence`, in that order. Neither may mention `CC_TOKEN`, `CODECOV_TOKEN` or `secrets.`.
-- Limits. The scrub does not change what the upload step itself can do with the token. The behaviour of the downloaded CLI binary beyond the wrapper's command line was not audited. The effect of the scrub on a hosted scheduled run is unobserved until the next nightly: the two later steps do not run on a PR.
+The upload step keeps the pinned action and becomes:
+
+```yaml
+- name: Upload coverage
+  if: runner.os == 'Linux'
+  continue-on-error: true
+  uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f
+  env:
+    CC_TOKEN_VAR: CODECOV_UPLOAD_TOKEN
+    CODECOV_UPLOAD_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+  with:
+    files: ./coverage.xml
+    disable_search: true
+    fail_ci_if_error: true
+    verbose: true
+```
+
+- **The wrapper reads the token through an indirection.** When `CC_TOKEN_VAR` is set, `dist/codecov.sh` takes the token from the variable it names: `if [ -n "$CC_TOKEN_VAR" ]; then token="$(eval echo \$$CC_TOKEN_VAR)"`. [`codecov.sh:252-254`](https://github.com/codecov/codecov-action/blob/fb8b3582c8e4def4969c97caa2f19720cb33a72f/dist/codecov.sh#L252-L254)
+- **The action then writes no `CC_TOKEN`.** Its "Get and set token" step writes `CC_TOKEN` to `$GITHUB_ENV` only for `use_oidc`, a non-empty `env.CODECOV_TOKEN` or a non-empty `with.token`. None is present, which is why the step variable is not named `CODECOV_TOKEN`. [`action.yml:247-270`](https://github.com/codecov/codecov-action/blob/fb8b3582c8e4def4969c97caa2f19720cb33a72f/action.yml#L247-L270)
+- **Step `env` reaches the action's inner steps.** The runner merges the environment of a step that uses a composite action into each embedded step. [`CompositeActionHandler.cs:260-294`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/Handlers/CompositeActionHandler.cs#L260-L294)
+- **An unverifiable uploader never gets the token.** With `fail_ci_if_error: true` the wrapper exits when the signature or checksum check of the downloaded CLI fails, before it reads the token. `continue-on-error: true` on the step keeps any upload failure, including the action's dependency preflight, from failing the job.
+- The token therefore exists only in the upload step's environment and on the CLI's command line. No step order is frozen and `scripts/ci_nightly_inputs.py` is unchanged.
+
+**The scrub design was tried first and withdrawn.** The first head of the implementation PR (`b1fecee7`) passed `with.token` and added a step that wrote empty values for the exported names to `$GITHUB_ENV`. Review found two defects, verified in the runner source at v2.338.2 and the action at `fb8b3582`:
+
+- Each step gets its own `$GITHUB_ENV` command file, and the runner removes those files only when the job completes. The file holding `CC_TOKEN=<token>` stayed readable by every later step, and the scrub step's own shell still started with the token set.
+- With `fail_ci_if_error: false` the wrapper's `exit_if_error` does not exit. A failed signature or checksum check was only logged, and the downloaded binary still ran with the token.
+
+It also overclaimed that the upload could never fail the job: the action's dependency preflight exits 1 whatever `fail_ci_if_error` says, and the step had no `continue-on-error`.
+
+**Limits.**
+
+- The token is visible on the CLI's command line for the duration of the upload, to code already inside this plan's trust boundary (the Linux `platform` job).
+- Every inner step of the action receives the step environment, including its pinned `actions/github-script` step.
+- The design depends on `CC_TOKEN_VAR`, a wrapper variable Codecov does not document. That is why the action SHA is pinned exactly and the test fixes it. A new action revision needs the three source facts checked again.
+- The wrapper prints `Token length:` and a command line with `-t <redacted>`. The CLI source read on 2026-12-06 removes the token from the arguments it logs under `--verbose`. The action downloads the `latest` CLI binary, whose behaviour can change without a change here.
+- An accepted PR-head upload does not show that the token was used, because PR heads are accepted without one. The wrapper's non-zero `Token length:` line does. Main snapshots stay unverified until a scheduled run uploads.
 
 ### Revised `tests/test_ci_scope_policy.py` contract
 
 `test_codecov_upload_uses_repository_token_without_gating_ci` requires all of the following.
 
-- No `pull_request_target` trigger. Exactly one `secrets.CODECOV_TOKEN`, one `CODECOV_TOKEN` and one `codecov/codecov-action@` occurrence in the raw workflow. No `secrets[`, `toJSON(secrets` or `secrets: inherit` spelling. No `CODECOV_TOKEN` key in any workflow, job or step `env`.
-- Exactly one Codecov step in `jobs.platform.steps`, with keys `name`, `if`, `uses` and `with` only, the Linux condition, and exactly the inputs `token`, `files`, `disable_search`, `fail_ci_if_error` and `verbose`. That excludes `use_oidc` and an upload `url`.
-- The next step equals the scrub step exactly: name, condition and the six assignments.
-- The steps after the scrub are the two named nightly steps and reference no token.
+- No `pull_request_target` trigger. Exactly one `secrets` reference in the raw workflow, and it is `secrets.CODECOV_TOKEN`. Exactly one `codecov/codecov-action` occurrence.
+- Exactly one Codecov step in `jobs.platform.steps`, with the keys `name`, `if`, `continue-on-error`, `uses`, `env` and `with` only; the exact action SHA; the Linux condition; `continue-on-error` true.
+- `env` equal to exactly `CC_TOKEN_VAR: CODECOV_UPLOAD_TOKEN` and `CODECOV_UPLOAD_TOKEN: ${{ secrets.CODECOV_TOKEN }}`.
+- `with` equal to exactly `files`, `disable_search`, `fail_ci_if_error` and `verbose`, with `fail_ci_if_error` true. That excludes `token`, `use_oidc`, `url`, `binary`, `skip_validation`, `use_pypi` and `version`.
+- No mention of `CC_TOKEN`, `CC_TOKEN_VAR`, `CODECOV_TOKEN`, `CODECOV_UPLOAD_TOKEN` or `secrets` anywhere outside that step: not at workflow level, in a job or in any other step.
 
 ### Revised mutation list
 
-Each is applied alone to the candidate workflow. The first eighteen must fail the new Codecov test. The last two must fail `test_topology_and_mutations`.
+Each is applied alone to the candidate workflow. The first seventeen must fail the new Codecov test. The last two must fail `test_topology_and_mutations`.
 
 | Mutation | Expected rejection |
 | --- | --- |
-| Remove `with.token` | Tokenless configuration. |
+| Add `with.token` (with the secret moved there; separately with the `env` kept) | Token exported through `$GITHUB_ENV`. |
+| Rename the `env` key to `CODECOV_TOKEN` | The action's own `env.CODECOV_TOKEN` path, which exports it. |
+| Drop `CC_TOKEN_VAR` | Token never reaches the wrapper. |
+| Set `fail_ci_if_error: false` | Unverified uploader receives the token. |
+| Remove `continue-on-error` | Upload failure fails the job. |
+| Add `skip_validation: true`; separately add `binary:` | Integrity check bypassed. |
+| Change the action SHA | Unreviewed wrapper. |
+| Move `CODECOV_UPLOAD_TOKEN` to the job `env` | Token in every step of the job. |
+| Reference `CODECOV_UPLOAD_TOKEN` in a later step; separately add a new `secrets.` reference there | Another step reading the token or a secret. |
 | Remove `disable_search` | Automatic report discovery. |
 | Add a `pull_request_target` trigger | Privileged PR trigger. |
-| Insert a step between `Upload coverage` and the scrub | A step that runs while the token is exported. |
-| Append a step after `Upload nightly tool evidence` | A step outside the allow-list. |
-| Insert a step directly after the scrub | A step outside the allow-list. |
-| Remove the scrub step | Token exported to the nightly steps. |
-| Remove `always()` from the scrub condition | Scrub skipped after a failed upload. |
-| Drop `CC_TOKEN` from the scrub; separately drop `TOKENLESS` | Partial scrub. |
-| Put `${{ secrets.CODECOV_TOKEN }}` in the `platform` job `env`; separately add a literal `CODECOV_TOKEN` key to the job `env` and to a step `env`; separately set `use_oidc: true` | Each independently. |
-| Reference `CC_TOKEN` from `Record nightly tools` | A later step reading the token. |
-| Set `fail_ci_if_error: true` | Service failures blocking CI. |
+| Set `use_oidc: true` | OIDC path, which exports `CC_TOKEN`. |
 | Change the path to `./missing.xml`; separately switch the upload to Windows | Wrong report path or producer. |
 | Restore a `push` trigger under Phase C; separately remove `platform` from `ci-gate.needs` | Existing `test_topology_and_mutations`. |
 
 ### Revised acceptance wording
 
-- The second criterion's last sentence becomes: the workflow diff adds `token` and `disable_search` under the existing step's `with`, and the one scrub step directly after it. Nothing else in the workflow changes.
+- The second criterion's last sentence becomes: the workflow diff changes only the `Upload coverage` step, to the shape above, and adds the comment above it. Nothing else in the workflow changes.
 - The third criterion is unchanged. The paragraph keeps the dated 2026-12-01 rejection as history and adds the dated 2026-12-06 observations. It does not say that uploads are rejected today, and it does not ask readers to wait for a maintainer to provision the token. It treats publication of main snapshots as unverified until a scheduled or manual main run shows an accepted upload. It reports the current comment and `codecov/patch` check as observed and promises neither.
 - Files owned for this lane become: `.github/workflows/ci.yml`, `tests/test_ci_scope_policy.py`, `CONTRIBUTING.md`, this plan and `specs/phase-plans-v5.md` (IF-0-WFPOL-1 and the lines that restate it).
-- Steps 3 and 4 of "Dependencies & order" and the fourth criterion stay with the executive. Step 2 is done.
+- Steps 3 and 4 of "Dependencies & order" and the fourth criterion stay with the executive. Step 2 is done. The executive also checks that the first scheduled run after merge still records `codecov_sha256`.

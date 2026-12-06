@@ -275,13 +275,14 @@ even when its suffix looks like prose. The gate rejects failed, cancelled or une
 **Coverage reporting** (Consiliency/treesitter-chunker#666): on Linux,
 platform-core measures its selected tests against `chunker` and writes
 `coverage.xml`. The Linux `platform` job uploads only that file to Codecov,
-authenticated by the repository secret `CODECOV_TOKEN`. The step after the
-upload clears the variables the upload action exports, so later steps do not
-receive the token. The report covers the platform-core selection, not the
+authenticated by the repository secret `CODECOV_TOKEN`. The token is passed
+only in the upload step's own environment, so no other step receives it. The
+report covers the platform-core selection, not the
 full suite. On a PR the job measures GitHub's synthetic merge checkout (the PR
 head merged into the target tip), and the uploader attributes that report to
-the PR head SHA. The upload never fails the job: its step reports success even
-when Codecov rejects the report. `CI gate` remains the sole required check.
+the PR head SHA. An unverifiable uploader stops before the token is used. A
+rejected or failed upload marks that step failed, but the job continues and
+`CI gate` is unaffected. `CI gate` remains the sole required check.
 
 What has been observed: on 2026-12-01 every sampled upload was rejected with
 `Token required - not valid tokenless upload` while the upload step reported
