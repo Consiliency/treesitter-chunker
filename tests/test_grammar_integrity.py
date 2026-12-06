@@ -1576,16 +1576,26 @@ def _remove_root_after_exit(worker, root, *, timeout=10, remover=None):
     holder still alive at the deadline raises ``psutil.TimeoutExpired`` with
     the root untouched. A removal error is reported, never retried.
     """
+    import os
+
     # The real remover, whatever a fixture has installed under this module's name.
     from tests.native_probe_lifetime import remove_retained_probe_root as remove
 
     worker.wait(timeout=timeout)
-    if Path(root).exists():
-        remove(root, remover=remover)
+    try:
+        # ``Path.exists`` reports every OSError as "absent". Only a missing
+        # root means there is nothing to remove.
+        os.lstat(root)
+    except FileNotFoundError:
+        return
+    remove(root, remover=remover)
 
 
-def test_native_barrier_control_cleanup_confirms_exit_and_reports_errors(tmp_path):
+def test_native_barrier_control_cleanup_confirms_exit_and_reports_errors(
+    tmp_path, monkeypatch
+):
     import errno
+    import os
     import subprocess
     import psutil
 
@@ -1619,10 +1629,29 @@ def test_native_barrier_control_cleanup_confirms_exit_and_reports_errors(tmp_pat
         assert calls == [] and root.exists() and holder.poll() is None
         release.touch()
         holder.wait(timeout=10)
+        # An exited holder and a probe that cannot tell whether the root is
+        # there: reported at once, with no removal attempted.
+        probe_failure = OSError(errno.EIO, "injected probe failure", str(root))
+        real_lstat = os.lstat
+
+        def lstat(path, *args, **kwargs):
+            if os.fspath(path) == str(root):
+                raise probe_failure
+            return real_lstat(path, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "lstat", lstat)
+            with pytest.raises(OSError) as caught:
+                _remove_root_after_exit(worker, root, remover=failing_remover)
+        assert caught.value is probe_failure and calls == [] and root.exists()
         # An exited holder and one unrelated removal error: reported at once.
         with pytest.raises(OSError) as caught:
             _remove_root_after_exit(worker, root, remover=failing_remover)
         assert caught.value is injected and calls == [root] and root.exists()
+        # A root that never existed: nothing to remove.
+        never = tmp_path / "chunker-native-probe-never"
+        assert _remove_root_after_exit(worker, never, remover=failing_remover) is None
+        assert calls == [root]
         _remove_root_after_exit(worker, root)
         assert not root.exists()
     finally:
@@ -1640,16 +1669,27 @@ def test_native_pre_ready_teardown_tolerates_exit_before_kill(tmp_path, monkeypa
 
     release = tmp_path / "release-worker"
     real_alive, real_kill = _NativeObserver.alive, psutil.Process.kill
-    real_read = integrity._read_child
-    races, roots = [], []
+    real_read, real_touch = integrity._read_child, Path.touch
+    races, roots, withheld, performed = [], [], [], []
+
+    def touch(self, *args, **kwargs):
+        if self == release and not withheld:
+            # The fixture's teardown release: recorded here, performed inside
+            # the liveness sample that follows it.
+            withheld.append(self)
+            return
+        real_touch(self, *args, **kwargs)
 
     def alive(self):
-        result = real_alive(self)
-        if result and release.exists():
-            # Teardown sampled a live worker. Let it finish exiting before
-            # the kill that follows.
-            self.process.wait(timeout=10)
-        return result
+        if not withheld or performed:
+            return real_alive(self)
+        # Teardown samples a worker that is still unreleased, so it is alive.
+        # Release it and let it finish exiting before the kill that follows.
+        assert real_alive(self) is True
+        performed.append(release)
+        real_touch(release)
+        self.process.wait(timeout=10)
+        return True
 
     def kill(self):
         try:
@@ -1662,12 +1702,17 @@ def test_native_pre_ready_teardown_tolerates_exit_before_kill(tmp_path, monkeypa
         roots.append(Path(cwd))
         return real_read(command, cwd, timeout, **kwargs)
 
+    monkeypatch.setattr(Path, "touch", touch)
     monkeypatch.setattr(_NativeObserver, "alive", alive)
     monkeypatch.setattr(psutil.Process, "kill", kill)
     monkeypatch.setattr(integrity, "_read_child", read)
-    test_native_pre_ready_uncertainty_retains_snapshot(
-        tmp_path, monkeypatch, "launcher_loss"
-    )
+    try:
+        test_native_pre_ready_uncertainty_retains_snapshot(
+            tmp_path, monkeypatch, "launcher_loss"
+        )
+    finally:
+        # Whatever happened above, the worker is released.
+        real_touch(release)
     assert len(races) == 1, "the control must exercise the exit-before-kill race"
     assert len(roots) == 1 and not roots[0].exists()
 

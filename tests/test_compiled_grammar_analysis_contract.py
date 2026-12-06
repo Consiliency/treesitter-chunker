@@ -1890,17 +1890,20 @@ def test_native_barrier_observes_worker_before_waiting_for_payload(
 
 
 @pytest.mark.parametrize(
-    ("exercise", "environmental"),
+    ("exercise", "environmental", "opened_denials"),
     [
-        pytest.param("no_entry", 0, id="no_entry"),
-        pytest.param("stdout_overflow", 0, id="stdout_overflow"),
+        pytest.param("no_entry", 0, 0, id="no_entry"),
+        pytest.param("stdout_overflow", 0, 0, id="stdout_overflow"),
         # A real sharing denial can follow the injected one. That recovery is
         # valid too, so no exact open count is required.
-        pytest.param("no_entry", 1, id="no_entry-environmental-denial"),
+        pytest.param("no_entry", 1, 0, id="no_entry-environmental-denial"),
+        # The worker exercise also reads ``opened`` through the bounded open.
+        # A denial there is a third, equally valid, recovery.
+        pytest.param("stdout_overflow", 0, 1, id="stdout_overflow-opened-denial"),
     ],
 )
 def test_native_barrier_driver_uses_both_published_records(
-    tmp_path, monkeypatch, caplog, exercise, environmental
+    tmp_path, monkeypatch, caplog, exercise, environmental, opened_denials
 ):
     import errno
     import logging
@@ -1911,12 +1914,19 @@ def test_native_barrier_driver_uses_both_published_records(
     monkeypatch.setattr(native_barrier, "_is_windows", lambda: True)
     payloads = {tmp_path / "cleanup": 0, tmp_path / "returned": 0}
     injected, reads = dict(payloads), dict(payloads)
+    opened, opened_attempts = tmp_path / "opened", []
     return_observed = tmp_path / "return-observed"
     events, recording = [], [True]
     real_open, real_touch, real_wait = Path.open, Path.touch, _wait_for_file
     real_init, real_alive = _NativeObserver.__init__, _NativeObserver.alive
 
     def controlled_open(self, *args, **kwargs):
+        if self == opened:
+            opened_attempts.append(self)
+            if len(opened_attempts) <= opened_denials:
+                raise PermissionError(
+                    errno.EACCES, "environmental sharing denial", str(self)
+                )
         if self in payloads:
             assert published_signal(
                 self
@@ -1983,15 +1993,37 @@ def test_native_barrier_driver_uses_both_published_records(
         r.getMessage() for r in caplog.records if r.name == "tests.native_barrier"
     ]
     assert [str(w.message) for w in warned if w.category is RuntimeWarning] == recovered
-    assert len(recovered) == 2
-    for message, name in zip(recovered, ("cleanup", "returned"), strict=True):
-        assert message.startswith(
-            f"recovered barrier open: path={tmp_path / name} first_error="
-        )
+    # Group the recoveries by path. A record for any other path fails.
+    by_path = {tmp_path / "cleanup": [], tmp_path / "returned": [], opened: []}
+    for position, message in enumerate(recovered):
+        owners = [
+            path
+            for path in by_path
+            if message.startswith(f"recovered barrier open: path={path} first_error=")
+        ]
+        assert len(owners) == 1, f"recovery for an unexpected path: {message}"
+        by_path[owners[0]].append((position, message))
+    # ``cleanup`` and ``returned``: exactly one record each, in that order.
+    positions = []
+    for name in ("cleanup", "returned"):
+        assert len(by_path[tmp_path / name]) == 1, (name, recovered)
+        position, message = by_path[tmp_path / name][0]
+        positions.append(position)
         # The reported count is every denied attempt that was observed.
         denials = payloads[tmp_path / name] - 1
         assert "injected sharing denial" in message
         assert f" denials={denials} " in message
+    assert positions == sorted(positions), recovered
+    # ``opened`` is read once, by the worker exercise alone: one record if and
+    # only if that read was denied, reporting every denied attempt.
+    if exercise == "no_entry":
+        assert opened_attempts == []
+    else:
+        assert len(opened_attempts) >= 1 + opened_denials
+    opened_recoveries = len(opened_attempts) - 1 if opened_attempts else 0
+    assert len(by_path[opened]) == (1 if opened_recoveries else 0), recovered
+    for _position, message in by_path[opened]:
+        assert f" denials={opened_recoveries} " in message
     if exercise == "no_entry":
         assert events == ["wait:returned-published", "open:cleanup", "open:returned"]
     else:
