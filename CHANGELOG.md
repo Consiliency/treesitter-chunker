@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Retired the stale Homebrew and conda source templates
   `homebrew/treesitter-chunker.rb`, `packaging/homebrew/treesitter-chunker.rb`,
   `treesitter-chunker.rb` and `conda/meta.yaml`. They carried placeholder
-  checksums and outdated versions and were never a supported way to install.
+  checksums and outdated versions and are not a supported way to install as of 8.0.0.
   Install the main package from PyPI; see [docs/packaging.md](docs/packaging.md)
   for the native package status (treesitter-chunker#679).
 
