@@ -7,7 +7,7 @@ This component provides cross-platform build support for tree-sitter grammars an
 The build system handles:
 - Cross-platform grammar compilation (Windows, macOS, Linux)
 - Platform-specific wheel building
-- Conda package creation
+- Legacy local conda builds from a caller-supplied recipe
 - Build artifact verification
 - Platform detection and dependency management
 
@@ -17,7 +17,11 @@ The build system handles:
 
 - **BuildSystem**: Main build orchestrator with core functionality
   - Compiles grammars for target platforms
-  - Builds distribution packages (wheels, conda)
+  - Builds wheels
+  - Runs a legacy local conda build when conda-build is installed and the
+    caller supplies `conda/meta.yaml` at the root of a source checkout. The
+    repository ships no recipe, and an installed wheel contains none, so the
+    call otherwise reports failure
   - Verifies build artifacts
   
 - **PlatformSupport**: Platform detection and setup
@@ -150,7 +154,8 @@ pytest tests/test_phase13_build_integration_real.py -v
 
 - **Build tools**: Platform-specific compilers
 - **Python packages**: setuptools, wheel
-- **Optional**: conda-build for conda packages
+- **Optional**: conda-build plus a caller-supplied `conda/meta.yaml` at the
+  root of a source checkout, for the legacy local conda builder
 
 ## Future Enhancements
 

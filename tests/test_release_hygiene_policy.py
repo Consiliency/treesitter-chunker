@@ -1,6 +1,7 @@
 """Release hygiene policy checks for warnings and tracked skip markers."""
 
 import re
+import subprocess
 import sys
 import tomllib
 import zipfile
@@ -220,30 +221,28 @@ def test_pyproject_classifiers_respect_python_floor():
     assert all(version >= floor for version in versions)
 
 
-def test_conda_recipe_respects_python_floor():
-    """The conda recipe's build, host and run Python pins match the floor."""
-    text = (ROOT / "conda/meta.yaml").read_text(encoding="utf-8")
-    pins = re.findall(r"^\s*-\s*python\s*>=\s*(\d+\.\d+)\s*$", text, re.MULTILINE)
-    assert len(pins) == 3, pins
-    assert set(pins) == {_floor_text()}
+_RETIRED_NATIVE_PACKAGE_TEMPLATES = [
+    "conda/meta.yaml",
+    "homebrew/treesitter-chunker.rb",
+    "packaging/homebrew/treesitter-chunker.rb",
+    "treesitter-chunker.rb",
+]
 
 
 @pytest.mark.parametrize(
-    "formula",
-    [
-        "homebrew/treesitter-chunker.rb",
-        "packaging/homebrew/treesitter-chunker.rb",
-        "treesitter-chunker.rb",
-    ],
+    "path",
+    _RETIRED_NATIVE_PACKAGE_TEMPLATES,
+    ids=_RETIRED_NATIVE_PACKAGE_TEMPLATES,
 )
-def test_homebrew_formulas_respect_python_floor(formula):
-    """Every Homebrew formula depends on, and installs into, the floor Python."""
-    floor = _floor_text()
-    text = (ROOT / formula).read_text(encoding="utf-8")
-    depends = re.findall(r'depends_on\s+"python@(\d+\.\d+)"', text)
-    assert depends == [floor]
-    site_packages = re.findall(r"python(\d+\.\d+)/site-packages", text)
-    assert set(site_packages) <= {floor}
+def test_retired_native_package_template_is_untracked(path):
+    """The retired Homebrew and conda templates stay out of the Git index."""
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z", "--", path],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    ).stdout
+    assert tracked == b"", path
 
 
 @pytest.mark.parametrize("dockerfile", ["Dockerfile", "Dockerfile.alpine"])

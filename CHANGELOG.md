@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reports the available HTTP status and rate-limit information before running
   the full suite (Consiliency/treesitter-chunker#825).
 
+### Removed
+
+- Retired the stale Homebrew and conda source templates
+  `homebrew/treesitter-chunker.rb`, `packaging/homebrew/treesitter-chunker.rb`,
+  `treesitter-chunker.rb` and `conda/meta.yaml`. They carried placeholder
+  checksums and outdated versions and were never a supported way to install.
+  Install the main package from PyPI; see [docs/packaging.md](docs/packaging.md)
+  for the native package status (treesitter-chunker#679).
+
 ## [8.0.0] - 2026-12-01
 
 This major release hardens grammar installs, adds experimental scope-aware call
