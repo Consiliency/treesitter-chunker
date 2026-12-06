@@ -147,16 +147,25 @@ if commit_timeout is not None or fail_probe:
     # keep ``build_timeout``, so a slow ``make`` cannot reach the deadline.
     # ``TXN_FAIL_COMPILER_PROBE=1`` makes the compiler's ``--version`` probe
     # exit nonzero (treesitter-chunker#621: a failed probe still installs).
+    from unittest.mock import patch
+
     from chunker.grammar_management._transactions import StagedRun
 
     run_staged = installer._run_staged
+    real_run_in_staging = _transactions.run_in_staging
+
+    def record_commit_run(staging, argv, *, timeout, **kwargs):
+        if argv[1:] == ["rev-parse", "HEAD"]:
+            commit_limits.append(timeout)
+        return real_run_in_staging(staging, argv, timeout=timeout, **kwargs)
 
     def _run_staged(staging, argv, *, what, **kwargs):
         if what == "Compiler version" and fail_probe:
             return StagedRun(1, "", "probe patched to fail", False, True)
         if what == "Git rev-parse" and commit_timeout is not None:
             kwargs["timeout"] = commit_timeout
-            commit_limits.append(commit_timeout)
+            with patch.object(_transactions, "run_in_staging", record_commit_run):
+                return run_staged(staging, argv, what=what, **kwargs)
         return run_staged(staging, argv, what=what, **kwargs)
 
     installer._run_staged = _run_staged
@@ -1200,7 +1209,9 @@ def test_aborted_commit_lookup_fails_the_install(tmp_path, shim, fault):
     """Codex P2: a timed-out or unconfirmed ``git rev-parse`` fails the install.
 
     The commit is resolved before installation, so nothing is installed.
-    Mutation ``swallow_commit_abort`` reports success.
+    Mutation ``swallow_commit_abort`` reports success. Mutation "drop the
+    commit-lookup limit" (delete the ``kwargs["timeout"]`` assignment in
+    ``INSTALL``) gives the staged runner the ordinary 30-second limit.
     """
     cache = tmp_path / "cache"
     # No src/: the build is the real make fallback copying a prebuilt library.
@@ -1221,7 +1232,7 @@ def test_aborted_commit_lookup_fails_the_install(tmp_path, shim, fault):
     finally:
         _kill_pidfile(pidfile)
     assert not done["success"]
-    # The override reached the real commit lookup, exactly once.
+    # The staged runner received the short limit for the lookup, exactly once.
     assert done["commit_limits"] == [3.0]
     reason = {
         "timeout": "timed out",
