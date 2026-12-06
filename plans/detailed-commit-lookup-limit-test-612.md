@@ -13,7 +13,7 @@ automation:
 
 Files owned: `tests/test_cache_entry_transactions.py`
 
-Depends on: None. Base is `6d169ec5` (8.0.0).
+Depends on: None. The relevant installer and test code at `6d169ec5` matches `origin/main` at `3d66d91c`.
 
 Conflicts with: treesitter-chunker#590 shares the file. The two plans own different functions.
 
@@ -23,19 +23,16 @@ override belongs to the test fixture. The installer retains its production timeo
 
 ## Research summary
 
-`$PROBES` below is the private planning evidence folder. Those probe commands are historical evidence; implementation does not need them.
-
 At `tests/test_cache_entry_transactions.py:158-159`, the child assigns the requested timeout and immediately appends that same input to `commit_limits`.
 At `chunker/grammar_management/core.py:1561`, the ordinary lookup requests `min(30, self._build_timeout)`, so deleting the assignment gives the lookup **30 seconds** when the build gets 120.
 The real `GrammarInstaller._run_staged` forwards its timeout to `_transactions.run_in_staging` and raises on a timeout or unconfirmed group (`chunker/grammar_management/core.py:924`).
 The parent already expects exactly one value, checks each abort reason and inspects both publication destinations (`tests/test_cache_entry_transactions.py:1223`).
 
-**Scratch reproduction on Linux, Python 3.14.10.** From the repo root, the following definitions and commands ran the copied test modules against the checkout's installer and fixtures.
+**Scratch reproduction on Linux, Python 3.14.10.** From the repo root, the following commands ran the copied test modules against the checkout's installer and fixtures. For the three historical runs, `scratch612` held the directory containing the saved test copies. Verification step 2 sets it to a fresh directory.
 
 ```bash
 set -o pipefail
 repo612=$(git rev-parse --show-toplevel)
-scratch612=$PROBES/612
 file612=test_cache_entry_transactions.py
 case612=test_aborted_commit_lookup_fails_the_install
 run612() {
@@ -111,8 +108,8 @@ and user-visible behavior keep their existing contracts.
 ## Dependencies & order
 
 Implement the child observer first, then update the test commentary and run the controls.
-treesitter-chunker#590 owns the `INTERRUPTED` child and the interrupted-writer test
-at `tests/test_cache_entry_transactions.py:1125` and `:1156`, plus its barrier work.
+treesitter-chunker#590 plans to append barrier regression tests to the shared file
+and update the barrier helper used by the interrupted-writer test.
 treesitter-chunker#612 owns only the `INSTALL` instrumentation and the commit-lookup
 test commentary. Either change can land first. Apply by symbol if line numbers move.
 
@@ -156,6 +153,8 @@ test commentary. Either change can land first. Apply by symbol if line numbers m
    ```
 
    The ordinary Ruff, Black and `scripts/mypy_gate.py` repository gates still apply at PR closeout.
+
+4. [executive] Once verification passes, use `Closes Consiliency/treesitter-chunker#612` in the implementation PR.
 
 ## Acceptance criteria
 
