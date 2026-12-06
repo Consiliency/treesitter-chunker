@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Linux platform-core logs now identify each pytest phase taking at least one
+  second and report the CPU model and usable logical CPU count when available
+  (treesitter-chunker#654).
+
 ### Fixed
 
 - Scheduled CI reads the public runner-image deployment record anonymously.

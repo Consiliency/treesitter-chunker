@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
+from pathlib import Path
 
 
 COMMON_TESTS = [
@@ -134,6 +136,26 @@ def tests_for_platform(platform: str) -> list[str]:
     return tests
 
 
+def linux_cpu_summary(cpuinfo: Path = Path("/proc/cpuinfo")) -> str:
+    model = "unknown"
+    try:
+        with cpuinfo.open(encoding="utf-8", errors="replace") as fields:
+            for line in fields:
+                key, sep, value = line.partition(":")
+                if sep and key.strip() == "model name":
+                    model = value.strip() or "unknown"
+                    break
+    except OSError:
+        pass
+
+    try:
+        count = os.process_cpu_count()
+    except OSError:
+        count = None
+    usable = count if count is not None else "unknown"
+    return f"platform-core CPU model={model} usable_logical={usable}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -156,7 +178,13 @@ def main() -> int:
         *tests,
     ]
     if args.platform == "linux":
-        cmd += ["--cov=chunker", "--cov-report=xml"]
+        cmd += [
+            "--cov=chunker",
+            "--cov-report=xml",
+            "--durations=0",
+            "--durations-min=1.0",
+        ]
+        print(linux_cpu_summary(), flush=True)
     print(f"Running platform core batch for {args.platform}:")
     for test in tests:
         print(f"- {test}")
