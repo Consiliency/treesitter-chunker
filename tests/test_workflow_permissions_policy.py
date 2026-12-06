@@ -110,22 +110,33 @@ def test_workflow_and_jobs_declare_least_privilege(path: Path) -> None:
                 assert action in _actions(job), f"{where}: {action} not used"
 
 
-# Write-checkout policy (treesitter-chunker#576, treesitter-chunker#670). It
-# reads the direct steps of every job that holds a write scope and does not
-# open the actions those steps call. Two rules follow:
+# Write-checkout policy (treesitter-chunker#576, treesitter-chunker#670). In
+# every job that holds a write scope it reads each step the workflow file
+# declares: the entries of ``steps`` and the members of a ``parallel`` group.
+# It does not open the actions those steps call. Three rules follow:
 #
 # * every checkout step sets ``persist-credentials: false``, at any position
-#   in the job and however ``actions/checkout`` is spelled;
+#   in the job, inside or outside a group, and however ``actions/checkout``
+#   is spelled;
 # * no step uses an action from this repository by a local form (``./...``,
 #   ``.\...`` or ``$/...``). A local composite action could check out with a
 #   persisted token where this policy cannot see it, so a wrapper stays
-#   rejected until a reviewed change teaches the policy to read it.
+#   rejected until a reviewed change teaches the policy to read it;
+# * a step entry the policy does not understand fails. The step forms are
+#   those of the workflow parser (``actions/languageservices`` at
+#   ``8e5973b4``, ``workflow-parser/src/model/converter/steps.ts``): a
+#   ``run`` or ``uses`` step, the control steps ``wait``, ``wait-all`` and
+#   ``cancel`` (they name step ids and run nothing), and a ``parallel`` group
+#   whose members are ``run`` or ``uses`` steps. A new form must be taught to
+#   this policy before a write job may use it.
 #
 # Not covered: what a remote action does internally (that includes an action
 # of this repository named as ``owner/repo/path@ref``), and jobs without a
 # write scope. This is not a recursive trust boundary and not a guarantee
 # against token exfiltration.
 CHECKOUT_ACTION = "actions/checkout"
+# Step forms that cannot carry ``uses`` or ``run``.
+CONTROL_STEP_KEYS = ("wait", "wait-all", "cancel")
 
 
 def _action_repository(uses: str) -> str:
@@ -142,6 +153,22 @@ def _action_repository(uses: str) -> str:
     return "/".join([part for part in path.split("/") if part][:2])
 
 
+def _assert_step_is_safe(step: dict, where: str) -> None:
+    # No coercion: a step that is not a mapping, or a ``uses`` that is not a
+    # string, raises and so fails the policy. ``uses`` is read whatever other
+    # keys the step has (``background``, ``wait``, ``parallel``, ...).
+    uses = step.get("uses", "")
+    # A value starting with a dot (``./``, ``.\``) or a dollar sign (``$/``)
+    # is treated as an action from this repository.
+    assert not uses.strip().startswith(
+        (".", "$")
+    ), f"{where}: local action {uses!r} in a write job"
+    if _action_repository(uses) == CHECKOUT_ACTION:
+        assert (step.get("with") or {}).get(
+            "persist-credentials"
+        ) is False, f"{where}: checkout must set persist-credentials: false"
+
+
 def _assert_write_checkouts_do_not_persist(workflow: dict, where: str) -> None:
     for name, job in workflow["jobs"].items():
         # A job mapping replaces the workflow mapping, including an empty one.
@@ -151,21 +178,30 @@ def _assert_write_checkouts_do_not_persist(workflow: dict, where: str) -> None:
         )
         if not holds_write:
             continue
-        # No coercion: a step that is not a mapping, or a ``uses`` that is not
-        # a string, raises and so fails the policy.
-        for step in job.get("steps", []):
-            uses = step.get("uses", "")
-            # A value starting with a dot (``./``, ``.\``) or a dollar sign
-            # (``$/``) is treated as an action from this repository.
-            assert not uses.strip().startswith(
-                (".", "$")
-            ), f"{where}:{name}: local action {uses!r} in a write job"
-            if _action_repository(uses) == CHECKOUT_ACTION:
-                assert (step.get("with") or {}).get(
-                    "persist-credentials"
-                ) is False, (
-                    f"{where}:{name}: checkout must set persist-credentials: false"
-                )
+        for index, step in enumerate(job.get("steps", [])):
+            at = f"{where}:{name}"
+            _assert_step_is_safe(step, at)
+            if "parallel" in step:
+                # Checked even when the step also has ``run`` or ``uses``.
+                members = step["parallel"]
+                assert (
+                    isinstance(members, list) and members
+                ), f"{at}: step {index}: parallel must be a non-empty list"
+                for member in members:
+                    assert isinstance(
+                        member, dict
+                    ), f"{at}: step {index}: parallel member must be a mapping"
+                    assert (
+                        "parallel" not in member
+                    ), f"{at}: step {index}: nested parallel group"
+                    assert (
+                        "run" in member or "uses" in member
+                    ), f"{at}: step {index}: parallel member needs run or uses"
+                    _assert_step_is_safe(member, at)
+            else:
+                assert any(
+                    key in step for key in ("run", "uses", *CONTROL_STEP_KEYS)
+                ), f"{at}: step {index}: unknown step form {list(step)}"
 
 
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: path.name)
@@ -340,6 +376,273 @@ def test_write_checkout_policy_ignores_local_actions_without_write(
 def test_write_checkout_policy_fails_closed_on_malformed_steps(steps: object) -> None:
     with pytest.raises((AssertionError, AttributeError, TypeError)):
         _assert_write_checkouts_do_not_persist(_write_job(steps), "fixture.yml")
+
+
+def _group(*members: object) -> dict:
+    return {"parallel": list(members)}
+
+
+LOCAL_USES = [
+    "./.github/actions/checkout-wrapper",
+    ".\\windows",
+    "$/.github/actions/checkout-wrapper",
+]
+
+
+@pytest.mark.parametrize(
+    "members",
+    [
+        [SAFE_CHECKOUT, {"run": "true"}, UNSAFE_CHECKOUT],
+        [UNSAFE_CHECKOUT, {"run": "true"}, SAFE_CHECKOUT],
+        [SAFE_CHECKOUT, UNSAFE_CHECKOUT, SAFE_CHECKOUT],
+        [{"uses": "Actions\\Checkout@pin"}],
+        [{"uses": "actions/checkout@pin", "with": {"persist-credentials": "false"}}],
+    ],
+    ids=[
+        "unsafe-last-member",
+        "unsafe-first-member",
+        "unsafe-between-safe",
+        "respelled",
+        "string-false",
+    ],
+)
+@pytest.mark.parametrize("inherited", [False, True])
+def test_write_checkout_policy_checks_every_parallel_member(
+    inherited: bool, members: list
+) -> None:
+    workflow = _write_job([_group(*members)])
+    if inherited:
+        workflow["permissions"] = workflow["jobs"]["publish"].pop("permissions")
+    with pytest.raises(AssertionError, match="checkout must set persist-credentials"):
+        _assert_write_checkouts_do_not_persist(workflow, "fixture.yml")
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [SAFE_CHECKOUT, {"run": "true"}, _group(UNSAFE_CHECKOUT)],
+        [_group(UNSAFE_CHECKOUT), {"run": "true"}, SAFE_CHECKOUT],
+        [_group(SAFE_CHECKOUT), UNSAFE_CHECKOUT],
+        [UNSAFE_CHECKOUT, _group(SAFE_CHECKOUT)],
+        [_group(SAFE_CHECKOUT), _group(UNSAFE_CHECKOUT)],
+        [_group(UNSAFE_CHECKOUT), _group(SAFE_CHECKOUT)],
+    ],
+    ids=[
+        "safe-direct-then-unsafe-group",
+        "unsafe-group-then-safe-direct",
+        "safe-group-then-unsafe-direct",
+        "unsafe-direct-then-safe-group",
+        "safe-group-then-unsafe-group",
+        "unsafe-group-then-safe-group",
+    ],
+)
+def test_write_checkout_policy_checks_groups_at_every_position(steps: list) -> None:
+    with pytest.raises(AssertionError, match="checkout must set persist-credentials"):
+        _assert_write_checkouts_do_not_persist(_write_job(steps), "fixture.yml")
+
+
+def test_write_checkout_policy_accepts_safe_parallel_members() -> None:
+    steps = [
+        SAFE_CHECKOUT,
+        _group(SAFE_CHECKOUT, {"run": "true"}, {"uses": "other/action@pin"}),
+        _group(
+            {"uses": "Actions/Checkout@pin", "with": {"persist-credentials": False}}
+        ),
+        SAFE_CHECKOUT,
+    ]
+    _assert_write_checkouts_do_not_persist(_write_job(steps), "fixture.yml")
+
+
+@pytest.mark.parametrize("inherited", [False, True])
+@pytest.mark.parametrize("uses", LOCAL_USES)
+@pytest.mark.parametrize("position", ["first", "last"])
+def test_write_checkout_policy_rejects_local_actions_in_parallel_groups(
+    position: str, uses: str, inherited: bool
+) -> None:
+    members = [{"run": "true"}, SAFE_CHECKOUT]
+    members.insert(0 if position == "first" else len(members), {"uses": uses})
+    workflow = _write_job([SAFE_CHECKOUT, _group(*members)], {"id-token": "write"})
+    if inherited:
+        workflow["permissions"] = workflow["jobs"]["publish"].pop("permissions")
+    with pytest.raises(AssertionError, match="local action"):
+        _assert_write_checkouts_do_not_persist(workflow, "fixture.yml")
+
+
+@pytest.mark.parametrize("permissions", [{}, {"contents": "read"}])
+@pytest.mark.parametrize(
+    "step",
+    [
+        _group({"uses": "./.github/actions/setup"}),
+        _group(UNSAFE_CHECKOUT),
+        _group(_group(UNSAFE_CHECKOUT)),
+        {"parallel": None},
+        {"name": "no run and no uses"},
+    ],
+    ids=["local-action", "unsafe-checkout", "nested", "null-group", "unknown-form"],
+)
+def test_write_checkout_policy_ignores_groups_and_forms_without_write(
+    permissions: dict, step: dict
+) -> None:
+    job = {"permissions": permissions, "steps": [step]}
+    _assert_write_checkouts_do_not_persist(
+        {"permissions": {"contents": "write"}, "jobs": {"build": job}}, "fixture.yml"
+    )
+
+
+@pytest.mark.parametrize(
+    ("step", "message"),
+    [
+        ({"parallel": UNSAFE_CHECKOUT}, "parallel must be a non-empty list"),
+        ({"parallel": "actions/checkout@pin"}, "parallel must be a non-empty list"),
+        ({"parallel": None}, "parallel must be a non-empty list"),
+        ({"parallel": []}, "parallel must be a non-empty list"),
+        ({"parallel": 7}, "parallel must be a non-empty list"),
+        (_group("actions/checkout@pin"), "parallel member must be a mapping"),
+        (_group(None), "parallel member must be a mapping"),
+        (_group([UNSAFE_CHECKOUT]), "parallel member must be a mapping"),
+        (_group(SAFE_CHECKOUT, "run"), "parallel member must be a mapping"),
+        (_group(_group(UNSAFE_CHECKOUT)), "nested parallel group"),
+        (_group(_group({"run": "true"})), "nested parallel group"),
+        (
+            _group({"run": "true", "parallel": [UNSAFE_CHECKOUT]}),
+            "nested parallel group",
+        ),
+        (
+            _group({"uses": "other/action@pin", "parallel": [{"run": "true"}]}),
+            "nested parallel group",
+        ),
+        (_group({"wait": "build"}), "parallel member needs run or uses"),
+        (_group({"wait-all": True}), "parallel member needs run or uses"),
+        (_group({"cancel": "build"}), "parallel member needs run or uses"),
+        (_group({"name": "nothing"}), "parallel member needs run or uses"),
+        (_group({}), "parallel member needs run or uses"),
+        (_group({"run": "true"}, {"Uses": "x/y@pin"}), "parallel member needs run"),
+    ],
+    ids=[
+        "group-is-a-mapping",
+        "group-is-a-string",
+        "group-is-null",
+        "group-is-empty",
+        "group-is-a-number",
+        "member-is-a-string",
+        "member-is-null",
+        "member-is-a-list",
+        "later-member-is-a-string",
+        "nested-unsafe",
+        "nested-harmless",
+        "nested-beside-run",
+        "nested-beside-uses",
+        "member-is-wait",
+        "member-is-wait-all",
+        "member-is-cancel",
+        "member-has-no-form",
+        "member-is-empty",
+        "member-key-case",
+    ],
+)
+def test_write_checkout_policy_fails_closed_on_malformed_groups(
+    step: dict, message: str
+) -> None:
+    with pytest.raises(AssertionError, match=f"fixture.yml:publish: step 1: {message}"):
+        _assert_write_checkouts_do_not_persist(
+            _write_job([SAFE_CHECKOUT, step]), "fixture.yml"
+        )
+
+
+@pytest.mark.parametrize(
+    "member",
+    [{"uses": None}, {"uses": 7}, {"uses": ["actions/checkout@pin"]}],
+    ids=["uses-is-null", "uses-is-a-number", "uses-is-a-list"],
+)
+def test_write_checkout_policy_fails_closed_on_malformed_member_uses(
+    member: dict,
+) -> None:
+    with pytest.raises(AttributeError):
+        _assert_write_checkouts_do_not_persist(
+            _write_job([_group(member)]), "fixture.yml"
+        )
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {},
+        {"name": "nothing to run"},
+        {"with": {"persist-credentials": False}},
+        {"Uses": "actions/checkout@pin"},
+        {"background": True},
+        {"steps": [UNSAFE_CHECKOUT]},
+        {"group": [UNSAFE_CHECKOUT]},
+    ],
+    ids=[
+        "empty",
+        "name-only",
+        "with-only",
+        "key-case",
+        "background-only",
+        "steps-key",
+        "invented-group-key",
+    ],
+)
+def test_write_checkout_policy_rejects_unknown_step_forms(step: dict) -> None:
+    with pytest.raises(
+        AssertionError, match="fixture.yml:publish: step 2: unknown step form"
+    ):
+        _assert_write_checkouts_do_not_persist(
+            _write_job([SAFE_CHECKOUT, {"run": "true"}, step]), "fixture.yml"
+        )
+
+
+def test_write_checkout_policy_accepts_every_known_step_form() -> None:
+    steps = [
+        {"run": "true", "id": "build", "background": True},
+        {**SAFE_CHECKOUT, "id": "fetch", "background": True},
+        {"wait": "build"},
+        {"wait": ["build", "fetch"]},
+        {"cancel": "fetch"},
+        {"wait-all": True},
+        {"wait-all": None},
+        _group({"run": "true"}, SAFE_CHECKOUT),
+    ]
+    _assert_write_checkouts_do_not_persist(_write_job(steps), "fixture.yml")
+
+
+@pytest.mark.parametrize(
+    ("step", "message"),
+    [
+        ({**UNSAFE_CHECKOUT, "background": True}, "checkout must set persist"),
+        ({**UNSAFE_CHECKOUT, "wait": "build"}, "checkout must set persist"),
+        ({**UNSAFE_CHECKOUT, "wait-all": True}, "checkout must set persist"),
+        ({**UNSAFE_CHECKOUT, "cancel": "build"}, "checkout must set persist"),
+        ({**UNSAFE_CHECKOUT, "run": "true"}, "checkout must set persist"),
+        ({**UNSAFE_CHECKOUT, "parallel": [{"run": "true"}]}, "checkout must set"),
+        ({"run": "true", "parallel": [UNSAFE_CHECKOUT]}, "checkout must set persist"),
+        ({"wait": "build", "parallel": [UNSAFE_CHECKOUT]}, "checkout must set"),
+        ({"uses": "./local", "background": True}, "local action"),
+        ({"uses": "./local", "wait": "build"}, "local action"),
+        ({"uses": "$/local", "cancel": "build"}, "local action"),
+        ({"run": "true", "parallel": [{"uses": "./local"}]}, "local action"),
+    ],
+    ids=[
+        "checkout-background",
+        "checkout-beside-wait",
+        "checkout-beside-wait-all",
+        "checkout-beside-cancel",
+        "checkout-beside-run",
+        "checkout-beside-group",
+        "group-beside-run",
+        "group-beside-wait",
+        "local-background",
+        "local-beside-wait",
+        "local-beside-cancel",
+        "local-group-beside-run",
+    ],
+)
+def test_write_checkout_policy_reads_uses_in_every_step_form(
+    step: dict, message: str
+) -> None:
+    with pytest.raises(AssertionError, match=message):
+        _assert_write_checkouts_do_not_persist(_write_job([step]), "fixture.yml")
 
 
 def test_every_write_grant_is_still_needed() -> None:
