@@ -18,6 +18,7 @@ from ci_nightly_inputs import (
     expected,
     github_json,
     identity,
+    lookup,
     marker,
 )
 
@@ -109,7 +110,9 @@ def check_run(run, revision, repo_id, workflow_id):
 
 def evidence(read, run, repo_id):
     run_id = run["id"]
-    items = page(read(f"actions/runs/{run_id}/artifacts?per_page=100"), "artifacts")
+    with lookup("run artifacts"):
+        data = read(f"actions/runs/{run_id}/artifacts?per_page=100")
+    items = page(data, "artifacts")
     names = set()
     for item in items:
         origin = item["workflow_run"]
@@ -133,7 +136,9 @@ def evidence(read, run, repo_id):
 
 def job_results(read, run, reused):
     run_id = run["id"]
-    rows = page(read(f"actions/runs/{run_id}/attempts/1/jobs?per_page=100"), "jobs")
+    with lookup("run jobs"):
+        data = read(f"actions/runs/{run_id}/attempts/1/jobs?per_page=100")
+    rows = page(data, "jobs")
     jobs = {job["name"]: job for job in rows}
     matrix = {
         f"test (3.14, {label}, {os_name})": label for os_name, label in LABELS.items()
@@ -193,7 +198,8 @@ def interval_runs(read, cutoff):
         number = 1
         total = None
         while True:
-            data = read(f"{WORKFLOW_RUNS}?{query}&page={number}")
+            with lookup(f"{event} interval history"):
+                data = read(f"{WORKFLOW_RUNS}?{query}&page={number}")
             if total is None:
                 total = data["total_count"]
             batch = data["workflow_runs"]
@@ -247,7 +253,8 @@ def decide(read, revision, repo_id, tick_id, current_inputs):
             "per_page": 3,
         }
     )
-    history = read(f"{WORKFLOW_RUNS}?{query}")
+    with lookup("scheduled tick history"):
+        history = read(f"{WORKFLOW_RUNS}?{query}")
     runs = history["workflow_runs"]
     tick = history["total_count"]
     require(

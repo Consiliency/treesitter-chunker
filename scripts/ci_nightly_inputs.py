@@ -10,8 +10,12 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from http.client import HTTPException
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import unquote
 from urllib.request import Request, urlopen
 
@@ -20,6 +24,41 @@ WORKFLOW = ".github/workflows/ci.yml"
 GRAMMARS = ("python", "javascript", "rust")
 LABELS = {"linux": "ubuntu-latest", "macos": "macos-latest", "windows": "windows-2025"}
 DEPLOYMENT_GIST = "79267492faab096d04cdd25ce7014cec"
+
+
+@contextmanager
+def lookup(operation: str) -> Iterator[None]:
+    """Report the failed evidence source without echoing URLs or server output."""
+    try:
+        yield
+    except HTTPError as error:
+        state = []
+        headers = error.headers or {}
+        for header in ("x-ratelimit-remaining", "retry-after"):
+            value = headers.get(header, "")
+            if re.fullmatch(r"[0-9]{1,10}", value):
+                state.append(f"{header}={value}")
+        detail = f" ({', '.join(state)})" if state else ""
+        raise ValueError(f"{operation}: HTTP {error.code}{detail}") from None
+    except subprocess.CalledProcessError as error:
+        # Git, APT and micromamba expose HTTP errors in their own diagnostics.
+        # If the tool supplied no recognizable status, report only its exit code.
+        diagnostic = f"{error.stdout or ''}\n{error.stderr or ''}"
+        status = re.search(
+            r"(?:returned error: |Failed to fetch \S+\s+|Transfer finalized, status: )([45][0-9]{2})\b",
+            diagnostic,
+        )
+        detail = f"HTTP {status[1]}" if status else f"exit {error.returncode}"
+        raise ValueError(f"{operation}: {detail}") from None
+    except (
+        OSError,
+        HTTPException,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.TimeoutExpired,
+    ) as error:
+        raise ValueError(f"{operation}: {type(error).__name__}") from None
 
 
 def github_json(path: str, *, authenticated: bool = True) -> dict:
@@ -111,27 +150,30 @@ def resolve_graphviz(lane: str, catalog: str) -> list[str]:
     if lane == "macos":
         target = "osx-arm64"
         env["CONDA_OVERRIDE_OSX"] = match(r"^- OS Version: macOS ([\d.]+) ", catalog)
-    result = subprocess.check_output(
-        [
-            env["MAMBA_EXE"],
-            "create",
-            "--dry-run",
-            "--json",
-            "--platform",
-            target,
-            "--no-rc",
-            "--override-channels",
-            "-c",
-            "conda-forge",
-            "-n",
-            f"nightly-{target}",
-            "graphviz=12.2.1",
-        ],
-        env=env,
-        text=True,
-        timeout=75,
-    )
-    return conda_builds(json.loads(result)["actions"]["LINK"])
+    with lookup(f"{lane} Graphviz solve"):
+        result = subprocess.check_output(
+            [
+                env["MAMBA_EXE"],
+                "create",
+                "--dry-run",
+                "--json",
+                "--platform",
+                target,
+                "--no-rc",
+                "--override-channels",
+                "-c",
+                "conda-forge",
+                "-n",
+                f"nightly-{target}",
+                "graphviz=12.2.1",
+            ],
+            env=env,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=75,
+        )
+        packages = json.loads(result)["actions"]["LINK"]
+    return conda_builds(packages)
 
 
 def observed(lane: str) -> dict:
@@ -204,7 +246,10 @@ def image_catalog(label: str, index: str, base: str, files: dict) -> str:
         rf"^\[{re.escape(alias)}\]: https://github\.com/actions/runner-images/blob/main/(images/[\w./-]+\.md)$",
         index,
     )
-    with urlopen(f"{base}/{path}", timeout=10) as response:
+    with (
+        lookup(f"{label} image catalog"),
+        urlopen(f"{base}/{path}", timeout=10) as response,
+    ):
         catalog = response.read().decode()
     version = match(r"^- Image Version: ([\d.]+)\s*$", catalog)
     if version.rsplit(".", 1)[0] != badge["label"]:
@@ -214,9 +259,16 @@ def image_catalog(label: str, index: str, base: str, files: dict) -> str:
 
 def expected() -> dict[str, dict]:
     base = "https://raw.githubusercontent.com/actions/runner-images/main"
-    with urlopen(f"{base}/README.md", timeout=10) as response:
+    with (
+        lookup("runner image index"),
+        urlopen(f"{base}/README.md", timeout=10) as response,
+    ):
         index = response.read().decode()
-    files = deployment_files(github_json(f"gists/{DEPLOYMENT_GIST}"), datetime.now(UTC))
+    # The public gist accepts anonymous reads. The Actions installation token
+    # is scoped to the repository and is unsupported by the gists endpoint.
+    with lookup("deployment record"):
+        snapshot = github_json(f"gists/{DEPLOYMENT_GIST}", authenticated=False)
+    files = deployment_files(snapshot, datetime.now(UTC))
     result = {}
     for lane, label in LABELS.items():
         catalog = image_catalog(label, index, base, files)
@@ -244,28 +296,30 @@ def expected() -> dict[str, dict]:
         platform.python_version(),
     ):
         raise ValueError("Ubuntu image differs from the published label")
-    command("sudo", "apt-get", "-qq", "-o", "APT::Update::Error-Mode=any", "update")
+    with lookup("APT package index"):
+        command("sudo", "apt-get", "-qq", "-o", "APT::Update::Error-Mode=any", "update")
     package = match(
         r"^\s*Candidate: ([\w.+:~-]+)$", command("apt-cache", "policy", "graphviz")
     )
     result["test"] = {**result["linux"], "graphviz_package": package}
-    with urlopen("https://cli.codecov.io/api/linux/latest", timeout=10) as response:
+    with (
+        lookup("Codecov CLI checksum"),
+        urlopen("https://cli.codecov.io/api/linux/latest", timeout=10) as response,
+    ):
         checksum = json.load(response)["artifact"]["hash"]
     if not re.fullmatch(r"[0-9a-f]{64}", checksum):
         raise ValueError("missing Codecov CLI build")
     result["linux"]["codecov_sha256"] = checksum
-    grammars = {
-        name: match(
-            r"^([0-9a-f]{40})\s+HEAD$",
-            command(
+    grammars = {}
+    for name in GRAMMARS:
+        with lookup(f"{name} grammar HEAD"):
+            ref = command(
                 "git",
                 "ls-remote",
                 f"https://github.com/tree-sitter/tree-sitter-{name}",
                 "HEAD",
-            ),
-        )
-        for name in GRAMMARS
-    }
+            )
+        grammars[name] = match(r"^([0-9a-f]{40})\s+HEAD$", ref)
     for values in result.values():
         values["grammars"] = grammars
     return result
