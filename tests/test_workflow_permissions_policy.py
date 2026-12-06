@@ -62,8 +62,28 @@ DEPLOY_ACTIONS = {
 }
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that fails when two keys of one mapping load as one key.
+
+    PyYAML keeps the last of repeated keys and reads ``yes``/``true``/``on``
+    (``no``/``off``/``false``, ``null``/``NULL``) as one Python key; GitHub keeps
+    such job IDs apart, so a write job could vanish before any rule reads it.
+    A single ``on:`` still loads as ``True``.
+    """
+
+    def construct_mapping(self, node, deep=False):
+        mapping = super().construct_mapping(node, deep=deep)
+        if len(mapping) != len(node.value):
+            raise yaml.constructor.ConstructorError(
+                None, None, "two keys of this mapping load as one", node.start_mark
+            )
+        return mapping
+
+
 def _load(path: Path) -> dict:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    # A SafeLoader subclass: it constructs the same plain types as safe_load.
+    text = path.read_text(encoding="utf-8")
+    return yaml.load(text, Loader=_UniqueKeyLoader)  # noqa: S506
 
 
 def _actions(job: dict) -> set[str]:
@@ -85,6 +105,86 @@ def _scopes(permissions: object, where: str) -> dict[str, str]:
 
 def test_workflows_exist() -> None:
     assert WORKFLOWS
+
+
+def _load_text(tmp_path: Path, text: str) -> dict:
+    path = tmp_path / "fixture.yml"
+    path.write_bytes(text.encode("utf-8"))
+    return _load(path)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("yes", "true"),
+        ("true", "yes"),
+        ("on", "ON"),
+        ("off", "false"),
+        ("null", "NULL"),
+        ("a", "a"),
+    ],
+)
+def test_load_rejects_job_ids_that_load_as_one_key(
+    tmp_path: Path, first: str, second: str
+) -> None:
+    text = (
+        "permissions: {}\n"
+        "jobs:\n"
+        f"  {first}:\n"
+        "    permissions:\n"
+        "      contents: write\n"
+        "    steps:\n"
+        "      - uses: ./wrapper\n"
+        f"  {second}:\n"
+        "    permissions:\n"
+        "      contents: read\n"
+        "    steps:\n"
+        "      - run: 'true'\n"
+    )
+    with pytest.raises(yaml.YAMLError, match="load as one"):
+        _load_text(tmp_path, text)
+
+
+def test_load_rejects_repeated_keys_in_nested_mappings(tmp_path: Path) -> None:
+    text = (
+        "permissions: {}\n"
+        "jobs:\n"
+        "  publish:\n"
+        "    permissions:\n"
+        "      contents: write\n"
+        "    steps:\n"
+        "      - uses: actions/checkout@v4\n"
+        "        with:\n"
+        "          persist-credentials: false\n"
+        "          persist-credentials: true\n"
+    )
+    with pytest.raises(yaml.YAMLError, match="load as one"):
+        _load_text(tmp_path, text)
+
+
+def test_load_reads_a_parallel_group_from_yaml_text(tmp_path: Path) -> None:
+    text = (
+        "permissions: {}\n"
+        "jobs:\n"
+        "  publish:\n"
+        "    permissions:\n"
+        "      contents: write\n"
+        "    steps:\n"
+        "      - run: 'true'\n"
+        "      - parallel:\n"
+        "          - run: 'true'\n"
+        "          - uses: actions/checkout@v4\n"
+    )
+    workflow = _load_text(tmp_path, text)
+    with pytest.raises(AssertionError, match="checkout must set persist"):
+        _assert_write_checkouts_do_not_persist(workflow, "fixture.yml")
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: path.name)
+def test_load_reads_real_workflows_like_safe_load(path: Path) -> None:
+    workflow = _load(path)
+    assert workflow == yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert True in workflow or "on" in workflow
 
 
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: path.name)
