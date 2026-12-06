@@ -110,6 +110,38 @@ def test_workflow_and_jobs_declare_least_privilege(path: Path) -> None:
                 assert action in _actions(job), f"{where}: {action} not used"
 
 
+# Write-checkout policy (treesitter-chunker#576, treesitter-chunker#670). It
+# reads the direct steps of every job that holds a write scope and does not
+# open the actions those steps call. Two rules follow:
+#
+# * every checkout step sets ``persist-credentials: false``, at any position
+#   in the job and however ``actions/checkout`` is spelled;
+# * no step uses an action from this repository by a local form (``./...``,
+#   ``.\...`` or ``$/...``). A local composite action could check out with a
+#   persisted token where this policy cannot see it, so a wrapper stays
+#   rejected until a reviewed change teaches the policy to read it.
+#
+# Not covered: what a remote action does internally (that includes an action
+# of this repository named as ``owner/repo/path@ref``), and jobs without a
+# write scope. This is not a recursive trust boundary and not a guarantee
+# against token exfiltration.
+CHECKOUT_ACTION = "actions/checkout"
+
+
+def _action_repository(uses: str) -> str:
+    """Return the case-folded ``owner/repo`` of a ``uses:`` value.
+
+    Case, padding, a backslash separator, an empty path segment or a trailing
+    slash must not let a checkout skip the rule. The path after ``owner/repo``
+    is ignored, so every action in the checkout repository must set the input:
+    this policy does not decide which paths (``.``, ``sub/..``) name the root
+    action. The match is deliberately wide (fail closed); it does not claim
+    that GitHub resolves each spelling.
+    """
+    path = uses.split("@", 1)[0].strip().casefold().replace("\\", "/")
+    return "/".join([part for part in path.split("/") if part][:2])
+
+
 def _assert_write_checkouts_do_not_persist(workflow: dict, where: str) -> None:
     for name, job in workflow["jobs"].items():
         # A job mapping replaces the workflow mapping, including an empty one.
@@ -119,8 +151,16 @@ def _assert_write_checkouts_do_not_persist(workflow: dict, where: str) -> None:
         )
         if not holds_write:
             continue
+        # No coercion: a step that is not a mapping, or a ``uses`` that is not
+        # a string, raises and so fails the policy.
         for step in job.get("steps", []):
-            if step.get("uses", "").split("@", 1)[0] == "actions/checkout":
+            uses = step.get("uses", "")
+            # A value starting with a dot (``./``, ``.\``) or a dollar sign
+            # (``$/``) is treated as an action from this repository.
+            assert not uses.strip().startswith(
+                (".", "$")
+            ), f"{where}:{name}: local action {uses!r} in a write job"
+            if _action_repository(uses) == CHECKOUT_ACTION:
                 assert (step.get("with") or {}).get(
                     "persist-credentials"
                 ) is False, (
@@ -173,6 +213,133 @@ def test_write_checkout_policy_accepts_safe_checkout(
     _assert_write_checkouts_do_not_persist(
         {"permissions": {"contents": "write"}, "jobs": {"publish": job}}, "fixture.yml"
     )
+
+
+SAFE_CHECKOUT = {"uses": "actions/checkout@pin", "with": {"persist-credentials": False}}
+UNSAFE_CHECKOUT = {"uses": "actions/checkout@pin"}
+
+
+def _write_job(steps: object, permissions: object = None) -> dict:
+    # ``None`` means the default; an explicit ``{}`` is kept as given.
+    if permissions is None:
+        permissions = {"contents": "write"}
+    job = {"permissions": permissions, "steps": steps}
+    return {"permissions": {}, "jobs": {"publish": job}}
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        "Actions/Checkout@pin",
+        "ACTIONS/CHECKOUT@pin",
+        "actions/Checkout@pin",
+        " actions/checkout@pin",
+        "actions/checkout/@pin",
+        "actions/checkout/sub@pin",
+        "actions/checkout/.@pin",
+        "actions\\checkout@pin",
+        "actions//checkout@pin",
+        "/actions/checkout@pin",
+    ],
+)
+def test_write_checkout_policy_normalizes_action_spelling(spelling: str) -> None:
+    with pytest.raises(AssertionError, match="checkout must set persist-credentials"):
+        _assert_write_checkouts_do_not_persist(
+            _write_job([{"uses": spelling}]), "fixture.yml"
+        )
+    safe = {"uses": spelling, "with": {"persist-credentials": False}}
+    _assert_write_checkouts_do_not_persist(_write_job([safe]), "fixture.yml")
+
+
+@pytest.mark.parametrize(
+    "uses",
+    [
+        "actions/checkout-extra@pin",
+        "other/checkout@pin",
+        "actions/setup-python@pin",
+        "checkout@pin",
+    ],
+)
+def test_write_checkout_policy_ignores_other_actions(uses: str) -> None:
+    _assert_write_checkouts_do_not_persist(_write_job([{"uses": uses}]), "fixture.yml")
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [SAFE_CHECKOUT, {"run": "true"}, UNSAFE_CHECKOUT],
+        [UNSAFE_CHECKOUT, {"run": "true"}, SAFE_CHECKOUT],
+        [SAFE_CHECKOUT, UNSAFE_CHECKOUT, SAFE_CHECKOUT],
+    ],
+    ids=["safe-first-unsafe-later", "unsafe-first-safe-later", "unsafe-between-safe"],
+)
+def test_write_checkout_policy_checks_every_checkout_step(steps: list) -> None:
+    with pytest.raises(AssertionError, match="checkout must set persist-credentials"):
+        _assert_write_checkouts_do_not_persist(_write_job(steps), "fixture.yml")
+
+
+def test_write_checkout_policy_accepts_several_safe_checkouts() -> None:
+    steps = [SAFE_CHECKOUT, {"run": "true"}, SAFE_CHECKOUT]
+    _assert_write_checkouts_do_not_persist(_write_job(steps), "fixture.yml")
+
+
+@pytest.mark.parametrize("inherited", [False, True])
+@pytest.mark.parametrize(
+    "uses",
+    [
+        "./.github/actions/checkout-wrapper",
+        "./",
+        " ./padded",
+        "../outside",
+        ".\\windows",
+        "$/.github/actions/checkout-wrapper",
+    ],
+)
+def test_write_checkout_policy_rejects_local_actions(
+    inherited: bool, uses: str
+) -> None:
+    workflow = _write_job([SAFE_CHECKOUT, {"uses": uses}], {"id-token": "write"})
+    if inherited:
+        workflow["permissions"] = workflow["jobs"]["publish"].pop("permissions")
+    with pytest.raises(AssertionError, match="local action"):
+        _assert_write_checkouts_do_not_persist(workflow, "fixture.yml")
+
+
+@pytest.mark.parametrize("permissions", [{}, {"contents": "read"}])
+@pytest.mark.parametrize("uses", ["./.github/actions/setup", "$/examples/hello-world"])
+def test_write_checkout_policy_ignores_local_actions_without_write(
+    permissions: dict, uses: str
+) -> None:
+    job = {"permissions": permissions, "steps": [{"uses": uses}]}
+    _assert_write_checkouts_do_not_persist(
+        {"permissions": {"contents": "write"}, "jobs": {"build": job}}, "fixture.yml"
+    )
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        ["actions/checkout@pin"],
+        [None],
+        [{"uses": None}],
+        [{"uses": 7}],
+        [{"uses": "actions/checkout@pin", "with": None}],
+        [{"uses": "actions/checkout@pin", "with": "persist-credentials"}],
+        None,
+    ],
+    ids=[
+        "step-is-a-string",
+        "step-is-null",
+        "uses-is-null",
+        "uses-is-a-number",
+        "with-is-null",
+        "with-is-a-string",
+        "steps-is-null",
+    ],
+)
+def test_write_checkout_policy_fails_closed_on_malformed_steps(steps: object) -> None:
+    with pytest.raises((AssertionError, AttributeError, TypeError)):
+        _assert_write_checkouts_do_not_persist(_write_job(steps), "fixture.yml")
 
 
 def test_every_write_grant_is_still_needed() -> None:
