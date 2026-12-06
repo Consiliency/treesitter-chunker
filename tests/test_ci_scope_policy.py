@@ -6,6 +6,7 @@ import ast
 import copy
 import importlib.util
 import py_compile
+import re
 import subprocess
 import tomllib
 from pathlib import Path
@@ -585,6 +586,133 @@ def test_topology_and_mutations():
     bad["jobs"]["test"]["if"] = "${{ needs.changes.outputs.code }}"
     with pytest.raises(AssertionError):
         assert_topology(bad)
+
+
+# Every name the pinned codecov-action writes to $GITHUB_ENV (treesitter-chunker#666).
+CODECOV_EXPORTS = ("CC_BRANCH", "CC_FORK", "CC_PR", "CC_SHA", "CC_TOKEN", "TOKENLESS")
+CODECOV_SCRUB = {
+    "name": "Clear Codecov upload environment",
+    "if": "always() && runner.os == 'Linux'",
+    "run": "{\n"
+    + "".join(f'  echo "{name}="\n' for name in CODECOV_EXPORTS)
+    + '} >> "$GITHUB_ENV"\n',
+}
+AFTER_CODECOV_SCRUB = ["Record nightly tools", "Upload nightly tool evidence"]
+
+
+def assert_codecov_upload(ci, raw):
+    assert "pull_request_target" not in ci.get("on", ci.get(True))
+    assert raw.count("secrets.CODECOV_TOKEN") == 1
+    assert raw.count("CODECOV_TOKEN") == 1
+    # Spellings that reach the secret without naming it.
+    assert not re.search(r"secrets\s*\[|toJSON\(\s*secrets|secrets:\s*inherit", raw)
+    assert raw.count("codecov/codecov-action@") == 1
+    scopes = [ci, *ci["jobs"].values()]
+    scopes += [step for job in ci["jobs"].values() for step in job.get("steps", [])]
+    for scope in scopes:
+        assert "CODECOV_TOKEN" not in (scope.get("env") or {})
+
+    steps = ci["jobs"]["platform"]["steps"]
+    uploads = [
+        index
+        for index, step in enumerate(steps)
+        if str(step.get("uses", "")).startswith("codecov/codecov-action@")
+    ]
+    assert len(uploads) == 1
+    upload = steps[uploads[0]]
+    assert set(upload) == {"name", "if", "uses", "with"}
+    assert upload["if"] == "runner.os == 'Linux'"
+    inputs = upload["with"]
+    assert inputs.get("token") == "${{ secrets.CODECOV_TOKEN }}"
+    assert set(inputs) == {
+        "token",
+        "files",
+        "disable_search",
+        "fail_ci_if_error",
+        "verbose",
+    }
+    assert inputs["files"] == "./coverage.xml"
+    assert inputs["disable_search"] is True
+    assert inputs["fail_ci_if_error"] is False
+
+    # The action exports the token to later steps, so the next step clears it.
+    later = steps[uploads[0] + 1 :]
+    assert later[:1] == [CODECOV_SCRUB]
+    assert [step.get("name") for step in later[1:]] == AFTER_CODECOV_SCRUB
+    for step in later[1:]:
+        text = yaml.safe_dump(step)
+        for forbidden in ("CC_TOKEN", "CODECOV_TOKEN", "secrets."):
+            assert forbidden not in text
+
+
+def test_codecov_upload_uses_repository_token_without_gating_ci():
+    raw = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    ci = workflow()
+    assert_codecov_upload(ci, raw)
+
+    def platform(data):
+        return data["jobs"]["platform"]["steps"]
+
+    def upload(data):
+        return next(s for s in platform(data) if "codecov" in s.get("uses", ""))
+
+    def scrub(data):
+        return platform(data)[platform(data).index(upload(data)) + 1]
+
+    extra = {"name": "Extra", "run": "true"}
+    token = "${{ secrets.CODECOV_TOKEN }}"
+    mutations = {
+        "tokenless": lambda d: upload(d)["with"].pop("token"),
+        "report search": lambda d: upload(d)["with"].pop("disable_search"),
+        "privileged trigger": lambda d: d.get("on", d.get(True)).update(
+            pull_request_target={}
+        ),
+        "step before scrub": lambda d: platform(d).insert(
+            platform(d).index(scrub(d)), extra
+        ),
+        "step after allow-list": lambda d: platform(d).append(extra),
+        "no scrub": lambda d: platform(d).remove(scrub(d)),
+        "scrub skipped after failure": lambda d: scrub(d).update(
+            {"if": "runner.os == 'Linux'"}
+        ),
+        "partial scrub": lambda d: scrub(d).update(
+            run=CODECOV_SCRUB["run"].replace('  echo "CC_TOKEN="\n', "")
+        ),
+        "scrub does more": lambda d: scrub(d).update(
+            run=CODECOV_SCRUB["run"] + "env\n"
+        ),
+        "later step reads token": lambda d: platform(d)[-2]
+        .setdefault("env", {})
+        .update(SEEN="${{ env.CC_TOKEN }}"),
+        "job env": lambda d: d["jobs"]["platform"]
+        .setdefault("env", {})
+        .update({"CODECOV_TOKEN": "x"}),
+        "step env": lambda d: platform(d)[0]
+        .setdefault("env", {})
+        .update({"CODECOV_TOKEN": "x"}),
+        "oidc": lambda d: upload(d)["with"].update(use_oidc=True),
+        "redirected upload": lambda d: upload(d)["with"].update(url="https://x.test"),
+        "blocking": lambda d: upload(d)["with"].update(fail_ci_if_error=True),
+        "wrong report": lambda d: upload(d)["with"].update(files="./missing.xml"),
+        "wrong producer": lambda d: upload(d).update({"if": "runner.os == 'Windows'"}),
+        "second upload": lambda d: platform(d).insert(0, copy.deepcopy(upload(d))),
+    }
+    for name, mutate in mutations.items():
+        bad = copy.deepcopy(ci)
+        mutate(bad)
+        with pytest.raises(AssertionError):
+            assert_codecov_upload(bad, raw)
+        assert bad != ci, name
+    for bad_raw in (
+        raw + f"\n# {token}\n",
+        raw.replace(token, "x"),
+        raw + "\n# codecov/codecov-action@0\n",
+        raw + "\n# ${{ secrets['CODECOV' + '_TOKEN'] }}\n",
+        raw + "\n# ${{ toJSON(secrets) }}\n",
+        raw + "\n# secrets: inherit\n",
+    ):
+        with pytest.raises(AssertionError):
+            assert_codecov_upload(ci, bad_raw)
 
 
 def test_no_duplicate_pr_contexts():

@@ -272,6 +272,51 @@ run all lanes. A valid Git pathname containing non-UTF-8 bytes runs all PR lanes
 even when its suffix looks like prose. The gate rejects failed, cancelled or unexpectedly skipped jobs.
 `[skip ci]` leaves the gate pending, which blocks merge.
 
+**Coverage reporting** (Consiliency/treesitter-chunker#666): on Linux,
+platform-core measures its selected tests against `chunker` and writes
+`coverage.xml`. The Linux `platform` job uploads only that file to Codecov,
+authenticated by the repository secret `CODECOV_TOKEN`. The step after the
+upload clears the variables the upload action exports, so later steps do not
+receive the token. The report covers the platform-core selection, not the
+full suite. On a PR the job measures GitHub's synthetic merge checkout (the PR
+head merged into the target tip), and the uploader attributes that report to
+the PR head SHA. The upload never fails the job: its step reports success even
+when Codecov rejects the report. `CI gate` remains the sole required check.
+
+What has been observed: on 2026-12-01 every sampled upload was rejected with
+`Token required - not valid tokenless upload` while the upload step reported
+success ([treesitter-chunker#813](https://github.com/Consiliency/treesitter-chunker/pull/813) ·
+[Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/46561827976/job/142351216942)).
+On 2026-12-06, after the Codecov app was installed for this repository and
+before the workflow passed a token, PR-head uploads were accepted
+([Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47684882086/job/146194115691)).
+Codecov currently comments and posts a `codecov/patch` check on PRs whose
+upload is processed; neither is required and neither affects merge.
+Publication of main snapshots stays unverified until a scheduled or manual
+main run shows an accepted upload: the scheduled upload of 2026-12-06 was
+still rejected
+([Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47602962997/job/145935252123)).
+Fork PRs do not receive the secret, and their uploads are unverified.
+
+When to expect data: a PR that runs the platform job attempts one upload for
+its head; a prose-only PR skips that job and uploads nothing. A scheduled run
+that executes the suite, or a manual dispatch on main, can publish a main
+snapshot; a scheduled tick that reuses an earlier full run uploads nothing.
+A merge that lands between two snapshots can lack a measured base. When
+Codecov reports a substitute base, the comparison is approximate. When nothing
+shows which base was used, the delta is unavailable. Name the base whenever
+you quote a delta whose base differs from the Git merge base or is not
+disclosed. A missing result carries no numerical value and does not block
+merge.
+
+To check a comparison: open the `Upload coverage` step of the Linux platform
+job and read its `Upload queued for processing` line; look up the PR head SHA
+and the Git merge base in Codecov; then open the PR comparison and check the
+SHAs it displays against those two. Codecov's
+[comparison rules](https://docs.codecov.com/docs/comparing-commits) say when it
+substitutes a base. Do not expect every nightly to publish, every PR to get a
+comment, or a delta to be exact.
+
 The daily schedule starts with a fresh Linux, macOS and Windows full suite on
 each main SHA. Every third scheduled tick on that SHA also runs full. On other
 ticks CI may reuse a completed, successful scheduled full run from this

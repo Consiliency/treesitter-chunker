@@ -215,3 +215,73 @@ fi
 - **Alternative A — tokenless uploads.** [owner] If accepting unauthenticated reports is preferable, sign in to Codecov and set *Settings → Global Upload Token → token authentication for public repositories* to *Not required*. Omit `with.token` and its assertion, retain XML-only selection and verify delivery. This stores no GitHub credential and allows anyone to submit coverage for the organization's public repositories, including this one.
 - **Alternative B — OIDC.** [owner] If short-lived identity is required, commission a separate plan for `use_oidc: true`. It needs `id-token: write`. The permissions test for `platform` requires `contents: read` alone, `WRITE_GRANTS` excludes Codecov, and `test_oidc_publishing_runs_only_behind_an_environment` restricts job environment, actions and run steps. Isolate upload in an environment-protected job with an artifact handoff and explicit permissions-policy changes. This avoids a stored upload credential.
 - **Alternative C — retire external reporting.** [owner] If choosing CI-only measurement, authorize removal of the upload and published badge (`README.md:6`), revise the badge claim (`README.md:133–136`), and document in `CONTRIBUTING.md` that coverage is measured locally in CI. This alternative also owns `README.md`. It closes treesitter-chunker#666 on the documented contract and gives up hosted PR comparisons.
+
+## Amendment, 2026-12-06
+
+The text above is kept as reviewed at `6d169ec5`. This section records what changed on main afterwards and replaces the parts named below. Where the two differ, this section governs.
+
+### What changed on main since `6d169ec5`
+
+- **The upload is no longer the last step of the `platform` job.** treesitter-chunker#825 (`46238bd9`) added `Record nightly tools` and `Upload nightly tool evidence` after `Upload coverage`. `Record nightly tools` runs `scripts/ci_nightly_inputs.py linux`, which hashes the `codecov` binary that the upload step downloads, so it cannot move before the upload. Both steps run on Linux only when the event is `schedule`.
+- **The token would reach those steps.** With `with.token` set, the pinned action writes `CC_TOKEN` to `$GITHUB_ENV`, which every later step of the job inherits. It writes five other names the same way: `CC_FORK`, `CC_BRANCH`, `CC_SHA`, `CC_PR` and, for a fork without a token, `TOKENLESS`. It declares no outputs. Its wrapper script passes the token to the CLI as a command-line argument and writes it to no file. [Pinned action steps](https://github.com/codecov/codecov-action/blob/fb8b3582c8e4def4969c97caa2f19720cb33a72f/action.yml#L218-L304) · [pinned wrapper](https://github.com/codecov/codecov-action/blob/fb8b3582c8e4def4969c97caa2f19720cb33a72f/dist/codecov.sh#L250-L275)
+- **Owner decision D-666 was made on 2026-12-06: the default.** The owner signed the organization in to Codecov, installed its app for this repository and stored the repository upload token as the Actions secret `CODECOV_TOKEN`.
+- **PR-head uploads are accepted without a token; main snapshots are not yet observed.** Read on 2026-12-06 from the Linux `platform` job logs:
+
+| Event, UTC | Result | Evidence |
+| --- | --- | --- |
+| Dec 4 03:44 scheduled, `3d66d91c` | HTTP 400, `Token required - not valid tokenless upload` | [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47258817037/job/144792933766) |
+| Dec 5 03:45 scheduled, `cfb5677c` | Same rejection | [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47472831425/job/145525346734) |
+| Dec 6 03:40 scheduled, `cfb5677c` | Same rejection | [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47602962997/job/145935252123) |
+| Dec 6 06:05 PR CI, `cfb5677c → 345ebedc` | Same rejection | [treesitter-chunker#827](https://github.com/Consiliency/treesitter-chunker/pull/827) · [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47614336088/job/145970978598) |
+| Dec 6 18:34 PR CI, `9420a3a9 → d80c109c` | `Upload queued for processing complete`, `status_code=200` | [treesitter-chunker#829](https://github.com/Consiliency/treesitter-chunker/pull/829) · [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47684248583/job/146192161698) |
+| Dec 6 18:35 PR CI, `9420a3a9 → b4180bc8` | Accepted | [treesitter-chunker#830](https://github.com/Consiliency/treesitter-chunker/pull/830) · [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47684431688/job/146192722853) |
+| Dec 6 18:40 PR CI, `9420a3a9 → d134e1ee` | Accepted | [treesitter-chunker#834](https://github.com/Consiliency/treesitter-chunker/pull/834) · [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47684882086/job/146194115691) |
+| Dec 6 19:20 PR CI, `9420a3a9 → 400dc012` | Accepted | [treesitter-chunker#836](https://github.com/Consiliency/treesitter-chunker/pull/836) · [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47688341562/job/146204971391) |
+| Dec 6 19:27 PR CI, `9420a3a9 → cf9a3866` | Accepted | [treesitter-chunker#839](https://github.com/Consiliency/treesitter-chunker/pull/839) · [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47689357797/job/146208257520) |
+
+  Every one of these uploads still reported `Found 2 coverage files to report`. Codecov commented on each PR whose upload it accepted and posted a `codecov/patch` check run on the PR head. The comments carry patch coverage only. No scheduled or manual main run has uploaded since the app was installed, so an accepted main snapshot is still unobserved. The GitHub half of the read-only reproduction returned the same values as above on 2026-12-06. The four `api.codecov.io` requests were not repeated that day.
+
+### Scrub design (replaces "keep the upload last")
+
+- `Upload coverage` gains `token: ${{ secrets.CODECOV_TOKEN }}` and `disable_search: true`, as planned.
+- One new step, `Clear Codecov upload environment`, follows it directly. Its condition is `always() && runner.os == 'Linux'`, so it runs wherever the upload can run and also after a failed or cancelled upload. It appends an empty assignment for each of the six exported names to `$GITHUB_ENV` and does nothing else.
+- GitHub documents that a step can update a variable through `GITHUB_ENV` and that all subsequent steps of the job see the update. The runner applies the file's assignments in order, so the later empty value replaces the token. A later step sees `CC_TOKEN` set to the empty string. The variable is emptied, not removed. [Setting an environment variable](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#setting-an-environment-variable)
+- The only steps allowed after the scrub are `Record nightly tools` and `Upload nightly tool evidence`, in that order. Neither may mention `CC_TOKEN`, `CODECOV_TOKEN` or `secrets.`.
+- Limits. The scrub does not change what the upload step itself can do with the token. The behaviour of the downloaded CLI binary beyond the wrapper's command line was not audited. The effect of the scrub on a hosted scheduled run is unobserved until the next nightly: the two later steps do not run on a PR.
+
+### Revised `tests/test_ci_scope_policy.py` contract
+
+`test_codecov_upload_uses_repository_token_without_gating_ci` requires all of the following.
+
+- No `pull_request_target` trigger. Exactly one `secrets.CODECOV_TOKEN`, one `CODECOV_TOKEN` and one `codecov/codecov-action@` occurrence in the raw workflow. No `secrets[`, `toJSON(secrets` or `secrets: inherit` spelling. No `CODECOV_TOKEN` key in any workflow, job or step `env`.
+- Exactly one Codecov step in `jobs.platform.steps`, with keys `name`, `if`, `uses` and `with` only, the Linux condition, and exactly the inputs `token`, `files`, `disable_search`, `fail_ci_if_error` and `verbose`. That excludes `use_oidc` and an upload `url`.
+- The next step equals the scrub step exactly: name, condition and the six assignments.
+- The steps after the scrub are the two named nightly steps and reference no token.
+
+### Revised mutation list
+
+Each is applied alone to the candidate workflow. The first eighteen must fail the new Codecov test. The last two must fail `test_topology_and_mutations`.
+
+| Mutation | Expected rejection |
+| --- | --- |
+| Remove `with.token` | Tokenless configuration. |
+| Remove `disable_search` | Automatic report discovery. |
+| Add a `pull_request_target` trigger | Privileged PR trigger. |
+| Insert a step between `Upload coverage` and the scrub | A step that runs while the token is exported. |
+| Append a step after `Upload nightly tool evidence` | A step outside the allow-list. |
+| Insert a step directly after the scrub | A step outside the allow-list. |
+| Remove the scrub step | Token exported to the nightly steps. |
+| Remove `always()` from the scrub condition | Scrub skipped after a failed upload. |
+| Drop `CC_TOKEN` from the scrub; separately drop `TOKENLESS` | Partial scrub. |
+| Put `${{ secrets.CODECOV_TOKEN }}` in the `platform` job `env`; separately add a literal `CODECOV_TOKEN` key to the job `env` and to a step `env`; separately set `use_oidc: true` | Each independently. |
+| Reference `CC_TOKEN` from `Record nightly tools` | A later step reading the token. |
+| Set `fail_ci_if_error: true` | Service failures blocking CI. |
+| Change the path to `./missing.xml`; separately switch the upload to Windows | Wrong report path or producer. |
+| Restore a `push` trigger under Phase C; separately remove `platform` from `ci-gate.needs` | Existing `test_topology_and_mutations`. |
+
+### Revised acceptance wording
+
+- The second criterion's last sentence becomes: the workflow diff adds `token` and `disable_search` under the existing step's `with`, and the one scrub step directly after it. Nothing else in the workflow changes.
+- The third criterion is unchanged. The paragraph keeps the dated 2026-12-01 rejection as history and adds the dated 2026-12-06 observations. It does not say that uploads are rejected today, and it does not ask readers to wait for a maintainer to provision the token. It treats publication of main snapshots as unverified until a scheduled or manual main run shows an accepted upload. It reports the current comment and `codecov/patch` check as observed and promises neither.
+- Files owned for this lane become: `.github/workflows/ci.yml`, `tests/test_ci_scope_policy.py`, `CONTRIBUTING.md`, this plan and `specs/phase-plans-v5.md` (IF-0-WFPOL-1 and the lines that restate it).
+- Steps 3 and 4 of "Dependencies & order" and the fourth criterion stay with the executive. Step 2 is done.
