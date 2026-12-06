@@ -1889,9 +1889,18 @@ def test_native_barrier_observes_worker_before_waiting_for_payload(
     assert waits == [(name + "-published", deadline)]
 
 
-@pytest.mark.parametrize("exercise", ["no_entry", "stdout_overflow"])
+@pytest.mark.parametrize(
+    ("exercise", "environmental"),
+    [
+        pytest.param("no_entry", 0, id="no_entry"),
+        pytest.param("stdout_overflow", 0, id="stdout_overflow"),
+        # A real sharing denial can follow the injected one. That recovery is
+        # valid too, so no exact open count is required.
+        pytest.param("no_entry", 1, id="no_entry-environmental-denial"),
+    ],
+)
 def test_native_barrier_driver_uses_both_published_records(
-    tmp_path, monkeypatch, caplog, exercise
+    tmp_path, monkeypatch, caplog, exercise, environmental
 ):
     import errno
     import logging
@@ -1901,6 +1910,7 @@ def test_native_barrier_driver_uses_both_published_records(
     module = sys.modules[__name__]
     monkeypatch.setattr(native_barrier, "_is_windows", lambda: True)
     payloads = {tmp_path / "cleanup": 0, tmp_path / "returned": 0}
+    injected, reads = dict(payloads), dict(payloads)
     return_observed = tmp_path / "return-observed"
     events, recording = [], [True]
     real_open, real_touch, real_wait = Path.open, Path.touch, _wait_for_file
@@ -1916,9 +1926,17 @@ def test_native_barrier_driver_uses_both_published_records(
                 if recording[0]:
                     events.append("open:" + self.name)
                 # Deny the first open of each parent payload; permit the next.
+                injected[self] += 1
                 raise PermissionError(
                     errno.EACCES, "injected sharing denial", str(self)
                 )
+            if self.name == "returned" and payloads[self] <= 1 + environmental:
+                raise PermissionError(
+                    errno.EACCES, "environmental sharing denial", str(self)
+                )
+            stream = real_open(self, *args, **kwargs)
+            reads[self] += 1
+            return stream
         return real_open(self, *args, **kwargs)
 
     def touch(self, *args, **kwargs):
@@ -1958,7 +1976,9 @@ def test_native_barrier_driver_uses_both_published_records(
             test_cleanup_driver_reports_probe_without_native_entry_unreleased(tmp_path)
         else:
             test_native_probe_worker_exits_before_snapshot_cleanup(tmp_path, exercise)
-    assert payloads == {tmp_path / "cleanup": 2, tmp_path / "returned": 2}
+    # The injected denial happened and each record was then read exactly once.
+    assert set(injected.values()) == {1} and set(reads.values()) == {1}
+    assert payloads[tmp_path / "returned"] >= 2 + environmental
     recovered = [
         r.getMessage() for r in caplog.records if r.name == "tests.native_barrier"
     ]
@@ -1968,7 +1988,10 @@ def test_native_barrier_driver_uses_both_published_records(
         assert message.startswith(
             f"recovered barrier open: path={tmp_path / name} first_error="
         )
-        assert "injected sharing denial" in message and " denials=1 " in message
+        # The reported count is every denied attempt that was observed.
+        denials = payloads[tmp_path / name] - 1
+        assert "injected sharing denial" in message
+        assert f" denials={denials} " in message
     if exercise == "no_entry":
         assert events == ["wait:returned-published", "open:cleanup", "open:returned"]
     else:

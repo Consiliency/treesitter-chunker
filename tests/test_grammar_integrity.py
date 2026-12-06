@@ -1533,6 +1533,8 @@ def test_native_pre_ready_uncertainty_retains_snapshot(tmp_path, monkeypatch, ev
 
 def _settle_pre_ready_worker(marker, observer, roots, saved):
     """Reap the fixture's bound worker, then remove roots known to be free."""
+    import psutil
+
     if marker.exists() and saved is None:
         assert (
             observer is not None
@@ -1542,7 +1544,13 @@ def _settle_pre_ready_worker(marker, observer, roots, saved):
         # observer was bound before launcher loss; never reopen or
         # reread a PID here.
         if observer.alive():
-            observer.process.kill()
+            try:
+                observer.process.kill()
+            except psutil.NoSuchProcess:
+                # Released just before this, the worker exited between the
+                # sample and the signal. The identity-bound wait below is the
+                # confirmation either way.
+                pass
         if observer.handle is not None:
             assert (
                 observer.api.WaitForSingleObject(observer.handle, 10000) == 0
@@ -1561,11 +1569,113 @@ def _settle_pre_ready_worker(marker, observer, roots, saved):
                 remove_retained_probe_root(root)
 
 
+def _remove_root_after_exit(worker, root, *, timeout=10, remover=None):
+    """Confirm the holder's exit, then remove its probe root exactly once.
+
+    ``worker`` is a ``psutil.Process`` bound while the holder was alive. A
+    holder still alive at the deadline raises ``psutil.TimeoutExpired`` with
+    the root untouched. A removal error is reported, never retried.
+    """
+    # The real remover, whatever a fixture has installed under this module's name.
+    from tests.native_probe_lifetime import remove_retained_probe_root as remove
+
+    worker.wait(timeout=timeout)
+    if Path(root).exists():
+        remove(root, remover=remover)
+
+
+def test_native_barrier_control_cleanup_confirms_exit_and_reports_errors(tmp_path):
+    import errno
+    import subprocess
+    import psutil
+
+    root, release = tmp_path / "chunker-native-probe-held", tmp_path / "release"
+    root.mkdir()
+    holder = subprocess.Popen(
+        [
+            sys._base_executable,
+            "-I",
+            "-c",
+            "import sys,time; from pathlib import Path; r=Path(sys.argv[1]); "
+            "deadline=time.monotonic()+60\n"
+            "while not r.exists() and time.monotonic() < deadline: time.sleep(0.01)\n",
+            str(release),
+        ],
+        cwd=root,
+    )
+    calls = []
+    injected = OSError(errno.EIO, "injected removal failure", str(root))
+
+    def failing_remover(path):
+        calls.append(Path(path))
+        raise injected
+
+    try:
+        worker = psutil.Process(holder.pid)
+        worker.create_time()
+        # A live holder: no removal is attempted.
+        with pytest.raises(psutil.TimeoutExpired):
+            _remove_root_after_exit(worker, root, timeout=0.2, remover=failing_remover)
+        assert calls == [] and root.exists() and holder.poll() is None
+        release.touch()
+        holder.wait(timeout=10)
+        # An exited holder and one unrelated removal error: reported at once.
+        with pytest.raises(OSError) as caught:
+            _remove_root_after_exit(worker, root, remover=failing_remover)
+        assert caught.value is injected and calls == [root] and root.exists()
+        _remove_root_after_exit(worker, root)
+        assert not root.exists()
+    finally:
+        release.touch()
+        if holder.poll() is None:
+            holder.kill()
+        holder.wait(timeout=10)
+
+
+def test_native_pre_ready_teardown_tolerates_exit_before_kill(tmp_path, monkeypatch):
+    """A released worker that exits between the sample and the kill is fine."""
+    import psutil
+    from chunker.grammar import integrity
+    from tests.test_compiled_grammar_analysis_contract import _NativeObserver
+
+    release = tmp_path / "release-worker"
+    real_alive, real_kill = _NativeObserver.alive, psutil.Process.kill
+    real_read = integrity._read_child
+    races, roots = [], []
+
+    def alive(self):
+        result = real_alive(self)
+        if result and release.exists():
+            # Teardown sampled a live worker. Let it finish exiting before
+            # the kill that follows.
+            self.process.wait(timeout=10)
+        return result
+
+    def kill(self):
+        try:
+            return real_kill(self)
+        except psutil.NoSuchProcess as error:
+            races.append(error)
+            raise
+
+    def read(command, cwd, timeout, **kwargs):
+        roots.append(Path(cwd))
+        return real_read(command, cwd, timeout, **kwargs)
+
+    monkeypatch.setattr(_NativeObserver, "alive", alive)
+    monkeypatch.setattr(psutil.Process, "kill", kill)
+    monkeypatch.setattr(integrity, "_read_child", read)
+    test_native_pre_ready_uncertainty_retains_snapshot(
+        tmp_path, monkeypatch, "launcher_loss"
+    )
+    assert len(races) == 1, "the control must exercise the exit-before-kill race"
+    assert len(roots) == 1 and not roots[0].exists()
+
+
 @pytest.mark.parametrize("variant", ["swallowed", "probe-raises", "secondary-teardown"])
 def test_native_barrier_pre_ready_keeps_denial(tmp_path, monkeypatch, variant):
     """A denied ``worker`` read survives the child_failed result and teardown."""
     import errno
-    import time
     import psutil
     from chunker.grammar import integrity
     from tests import native_barrier
@@ -1575,13 +1685,19 @@ def test_native_barrier_pre_ready_keeps_denial(tmp_path, monkeypatch, variant):
     monkeypatch.setattr(native_barrier, "_is_windows", lambda: True)
     real_open, real_touch, real_read = Path.open, Path.touch, integrity._read_child
     real_probe = integrity.probe_native_grammar
-    raised, roots, fired = [], [], []
+    raised, roots, fired, workers = [], [], [], []
     secondary = RuntimeError("injected secondary failure")
 
     def denied_open(self, *args, **kwargs):
         if self != marker:
             return real_open(self, *args, **kwargs)
         assert published_signal(marker).exists()
+        if not workers:
+            # This control binds the worker the fixture will fail to bind,
+            # while it is alive and unreleased.
+            with real_open(self, encoding="utf-8") as stream:
+                workers.append(psutil.Process(int(stream.read())))
+            workers[0].create_time()
         raised.append(
             PermissionError(errno.EACCES, "injected sharing denial", str(self))
         )
@@ -1603,16 +1719,6 @@ def test_native_barrier_pre_ready_keeps_denial(tmp_path, monkeypatch, variant):
             # A later failure must not displace the barrier error either.
             raise secondary
         return result
-
-    def retrying_remove(root):
-        deadline = time.monotonic() + 10
-        while Path(root).exists():
-            try:
-                integrity.shutil.rmtree(root)
-            except OSError:
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(0.05)
 
     monkeypatch.setattr(Path, "open", denied_open)
     monkeypatch.setattr(Path, "touch", touch)
@@ -1638,18 +1744,11 @@ def test_native_barrier_pre_ready_keeps_denial(tmp_path, monkeypatch, variant):
             assert error.__context__ is secondary
     finally:
         # This control owns the worker the fixture could not bind: release it,
-        # wait for that exit without signalling, then remove the retained root.
+        # confirm that exit without signalling, then remove the retained root.
         real_touch(release)
-        if marker.exists():
-            with real_open(marker, encoding="utf-8") as stream:
-                pid = int(stream.read())
-            try:
-                psutil.Process(pid).wait(timeout=10)
-            except psutil.NoSuchProcess:
-                pass
         for root in roots:
-            if root.exists():
-                remove_retained_probe_root(root, remover=retrying_remove)
+            if workers:
+                _remove_root_after_exit(workers[0], root)
 
 
 @pytest.mark.parametrize(

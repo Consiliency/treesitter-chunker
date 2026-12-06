@@ -12,7 +12,9 @@ pytestmark = pytest.mark.usefixtures(
 )
 import psutil
 from chunker.grammar import integrity
+from tests import test_grammar_integrity as grammar
 from tests.test_grammar_integrity import (
+    _remove_root_after_exit,
     test_native_invalid_registration_never_targets_unrelated_pid as exercise,
 )
 from tests.native_barrier import published_signal, read_published_text
@@ -104,22 +106,34 @@ def test_invalid_registration_fixture_owns_its_directory_holder(
                 flush=True,
             )
 
+    real_remove = grammar.remove_retained_probe_root
+
+    def remove(root, **kwargs):
+        if (
+            captured["barrier_error"] is not None
+            and captured["observer"] is None
+            and Path(root) == captured["root"]
+        ):
+            # The barrier read failed before the worker was bound, so nothing
+            # has confirmed its exit and it has not been released. Its root
+            # stays until someone confirms that exit.
+            return
+        real_remove(root, **kwargs)
+
     monkeypatch.setattr(subprocess, "Popen", popen)
     monkeypatch.setattr(integrity, "_discover", discover)
+    monkeypatch.setattr(grammar, "remove_retained_probe_root", remove)
     try:
         if fixture == "invalid_registration":
             exercise(tmp_path, monkeypatch, "ppid_bool")
+        elif fixture == "invalid_ready":
+            grammar.test_native_windows_ready_open_recovery_keeps_invalid_record_rejected(
+                tmp_path, monkeypatch, "nonce"
+            )
         else:
-            from tests import test_grammar_integrity as grammar
-
-            if fixture == "invalid_ready":
-                grammar.test_native_windows_ready_open_recovery_keeps_invalid_record_rejected(
-                    tmp_path, monkeypatch, "nonce"
-                )
-            else:
-                grammar.test_native_lifecycle_faults_retain_unsafe_root(
-                    tmp_path, monkeypatch, "read"
-                )
+            grammar.test_native_lifecycle_faults_retain_unsafe_root(
+                tmp_path, monkeypatch, "read"
+            )
     finally:
         saved, root = captured["barrier_error"], captured["root"]
         observer, secondary = captured["observer"], None
@@ -150,7 +164,11 @@ def test_invalid_registration_fixture_owns_its_directory_holder(
             saved.add_note(f"barrier marker: {marker}")
             saved.add_note(
                 f"probe root: {root}"
-                + (" (retained)" if root is not None and root.exists() else "")
+                + (
+                    " (retained)"
+                    if root is not None and root.exists()
+                    else " (absent before the worker's exit was confirmed)"
+                )
             )
             if secondary is not None:
                 saved.add_note(f"secondary teardown failure: {secondary!r}")
@@ -160,28 +178,13 @@ def test_invalid_registration_fixture_owns_its_directory_holder(
     ), "the engaged hook bound no observer for the actual worker"
 
 
-def _remove_released_root(root, timeout=10):
-    """Remove a probe root whose released holders are exiting."""
-    deadline = time.monotonic() + timeout
-    while root.exists():
-        try:
-            integrity.shutil.rmtree(root)
-        except OSError:
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(0.05)
-
-
-@pytest.mark.parametrize(
-    "variant", ["swallowed", "nested-raises", "secondary-teardown"]
-)
+@pytest.mark.parametrize("variant", ["swallowed", "probe-raises", "secondary-teardown"])
 def test_native_barrier_invalid_registration_keeps_denial(
     tmp_path, monkeypatch, variant
 ):
     """A denied ``actual-worker`` read survives the product and teardown."""
     import errno
     from tests import native_barrier
-    from tests import test_grammar_integrity as grammar
 
     marker, released = tmp_path / "actual-worker", tmp_path / "release"
     # Make the nested launch match ``sys.executable``, so the unchanged hook
@@ -190,59 +193,78 @@ def test_native_barrier_invalid_registration_keeps_denial(
     monkeypatch.setattr(sys, "executable", sys._base_executable)
     monkeypatch.setattr(native_barrier, "_is_windows", lambda: True)
     real_open, real_touch = Path.open, Path.touch
-    real_remove = grammar.remove_retained_probe_root
-    raised, roots, fired = [], [], []
+    real_read, real_probe = integrity._read_child, integrity.probe_native_grammar
+    raised, roots, fired, workers, held = [], [], [], [], []
     secondary = RuntimeError("injected secondary failure")
 
     def denied_open(self, *args, **kwargs):
         if self != marker:
             return real_open(self, *args, **kwargs)
         assert published_signal(marker).exists()
+        if not workers:
+            # This control binds the worker the fixture will fail to bind,
+            # while it is alive and unreleased.
+            with real_open(self, encoding="utf-8") as stream:
+                workers.append(psutil.Process(json.load(stream)["pid"]))
+            workers[0].create_time()
         raised.append(
             PermissionError(errno.EACCES, "injected sharing denial", str(self))
         )
         raise raised[-1]
 
     def touch(self, *args, **kwargs):
+        if self == released and not held:
+            # The fixture's first release: until now the worker was neither
+            # released nor confirmed gone, so its root must still be there.
+            held.append((workers[0].is_running(), [root.exists() for root in roots]))
         real_touch(self, *args, **kwargs)
         if self == released and variant == "secondary-teardown" and not fired:
             fired.append(self)
             raise secondary
 
-    def remove(root, **kwargs):
-        roots.append(Path(root))
-        try:
-            real_remove(root, **kwargs)
-        finally:
-            if variant == "nested-raises":
-                raise secondary
+    def read(command, cwd, timeout, **kwargs):
+        roots.append(Path(cwd))
+        return real_read(command, cwd, timeout, **kwargs)
+
+    def probe(*args, **kwargs):
+        result = real_probe(*args, **kwargs)
+        if variant == "probe-raises":
+            # A nested failure must not displace the barrier error either.
+            raise secondary
+        return result
 
     monkeypatch.setattr(Path, "open", denied_open)
     monkeypatch.setattr(Path, "touch", touch)
-    monkeypatch.setattr(grammar, "remove_retained_probe_root", remove)
+    monkeypatch.setattr(integrity, "_read_child", read)
+    monkeypatch.setattr(integrity, "probe_native_grammar", probe)
     try:
         with pytest.raises(PermissionError) as caught:
             test_invalid_registration_fixture_owns_its_directory_holder(
                 tmp_path, monkeypatch, "invalid_registration"
             )
         assert released.exists(), "the fixture released its unbound worker"
+        # Retention at the fixture boundary: the unconfirmed worker's root was
+        # there at release and is still there when the fixture returns.
+        assert len(roots) == 1 and roots[0].exists()
+        assert held == [(True, [True])]
+        error = caught.value
+        assert len(raised) > 1 and error is raised[-1]
+        assert error.filename == str(marker) and error.errno == errno.EACCES
+        notes = error.__notes__
+        assert f"barrier marker: {marker}" in notes
+        assert f"probe root: {roots[0]} (retained)" in notes
+        assert (f"secondary teardown failure: {secondary!r}" in notes) == (
+            variant == "secondary-teardown"
+        )
+        if variant == "probe-raises":
+            assert error.__context__ is secondary
     finally:
-        # A mutated fixture must not leave the worker waiting.
+        # A mutated fixture must not leave the worker waiting. Confirm its
+        # exit, then remove the root once; a removal error is reported.
         real_touch(released)
         for root in roots:
-            _remove_released_root(root)
-    error = caught.value
-    assert len(raised) > 1 and error is raised[-1]
-    assert error.filename == str(marker) and error.errno == errno.EACCES
-    assert len(roots) == 1
-    notes = error.__notes__
-    assert f"barrier marker: {marker}" in notes
-    assert any(note.startswith(f"probe root: {roots[0]}") for note in notes)
-    assert (f"secondary teardown failure: {secondary!r}" in notes) == (
-        variant == "secondary-teardown"
-    )
-    if variant == "nested-raises":
-        assert error.__context__ is secondary
+            if workers:
+                _remove_root_after_exit(workers[0], root)
 
 
 @pytest.mark.skipif(
