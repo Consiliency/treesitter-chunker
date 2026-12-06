@@ -13,6 +13,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   When an evidence lookup fails, the decision log identifies the lookup and
   reports the available HTTP status and rate-limit information before running
   the full suite (Consiliency/treesitter-chunker#825).
+- `chunk_file_streaming`, VFS streaming (including files over 10 MiB) and
+  `ParallelChunker(use_streaming=True)` classify Scala, Clojure and SQL chunks
+  as regular chunking does. Scala methods and case classes, Clojure defining
+  forms such as `defn` and `def`, and SQL statements such as
+  `select_statement` and `create_table_statement` get the regular kinds. So
+  does `CREATE PROCEDURE` and `CREATE FUNCTION` text the SQL grammar rejects
+  (Consiliency/treesitter-chunker#815).
+
+  This change is for 9.0.0. Streaming output in 8.x keeps the earlier kinds
+  and IDs. Apply the following when adopting 9.0.0.
+
+  Relabelled chunks get new kinds. Their routes, definition IDs and occurrence
+  IDs change, as do those of their descendants. Children of chunks whose IDs
+  change get updated parent links. With retrieval metadata enabled, a changed
+  normalized kind also updates `metadata["kind"]` and
+  `metadata["semantic_text"]`. Rechunk affected streamed Scala, Clojure and SQL
+  collections and refresh stored retrieval records. Spans, content, lines and
+  regular output are preserved. See
+  [Chunk identity](docs/chunk-identity.md#streaming-kinds-for-scala-clojure-and-sql).
 
 ## [8.0.0] - 2026-12-01
 

@@ -56,6 +56,11 @@ Each UTF-8 fixture below ends with a newline. Parse it with `get_parser(language
 | R | `setClass("Person", slots = c(name = "character"))` | setClass 0–49 | empty | streaming matches the listed regular output |
 | Elixir | `defmodule Demo do\n  def double(n), do: n + n\nend` | module_definition 0–48, function_definition 20–44, call 24–33 | all three are call | streaming matches the listed regular output |
 | Svelte | `{#each items as item}\n  <p>{item}</p>\n{/each}` | each_block 0–21 | empty | streaming matches the listed regular output |
+| Scala | `tests/fixtures/language_smoke/samples/sample.scala` | object_definition 0–106, method_definition 19–65, method_definition 68–104 | object_definition 0–106, function_definition 19–65, function_definition 68–104 | streaming matches the listed regular output |
+| Clojure | `tests/fixtures/language_smoke/samples/sample.clj` | defn 0–38, list_lit 21–37, defn 40–66, list_lit 58–65 | list_lit 0–38, list_lit 21–37, list_lit 40–66, list_lit 58–65 | streaming matches the listed regular output |
+| SQL | `tests/fixtures/language_smoke/samples/sample.sql` | statement 0–56, create_table_statement 0–56, statement 59–96, select_statement 59–70 | statement 0–56, create_table 0–56, statement 59–96, select 59–70 | streaming matches the listed regular output |
+
+The Scala, Clojure and SQL rows were audited against `6d169ec5` for Consiliency/treesitter-chunker#815, comparing `chunk_file(path, language, extract_metadata=False)` with streaming on the named sample files. The four rows above them keep the `d0afb3d` audit.
 
 The public streaming regressions in `tests/test_streaming_languages.py` pin the listed kinds, source spans and occurrence IDs. Svelte template markers use the established synthetic offsets described in [Chunk identity](../chunk-identity.md). Consiliency/treesitter-chunker#265 covers the separate `SveltePlugin.get_semantic_chunks` entry point.
 
