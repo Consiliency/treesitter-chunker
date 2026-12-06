@@ -1235,6 +1235,35 @@ def test_baml_companion_abi_floor_comes_from_its_build_config():
     assert builds == ["cp312-*"]
 
 
+@pytest.mark.parametrize("job_name", ["wheel", "test-wheel"])
+def test_baml_macos_runner_matrix(job_name):
+    job = _workflow("baml-grammar-wheels.yml")["jobs"][job_name]
+    assert job["runs-on"] == "${{ matrix.runner }}"
+    matrix = job["strategy"]["matrix"]
+    for target, runner, arch in [
+        ("macos-arm64", "macos-15", "arm64"),
+        ("macos-x86_64", "macos-15-intel", "x86_64"),
+    ]:
+        (row,) = [row for row in matrix["include"] if row["target"] == target]
+        assert row["runner"] == runner, target
+        if job_name == "wheel":
+            assert row["arch"] == arch, target
+        else:
+            assert matrix["target"].count(target) == 1, target
+
+
+def test_baml_arm64_build_pins_macos_deployment_target():
+    job = _workflow("baml-grammar-wheels.yml")["jobs"]["wheel"]
+    (build,) = [
+        step
+        for step in job["steps"]
+        if re.search(r"^\s*python -m cibuildwheel\s", step.get("run", ""), re.MULTILINE)
+    ]
+    assert build["env"].get("CIBW_ENVIRONMENT_MACOS") == (
+        "${{ matrix.target == 'macos-arm64' && 'MACOSX_DEPLOYMENT_TARGET=11.0' || '' }}"
+    )
+
+
 def test_primary_python_runs_ci_full_tier_and_release():
     """CI (smoke and scheduled full tier), platform checks and release run on the
     3.14 floor (treesitter-chunker#599)."""
