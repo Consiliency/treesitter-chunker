@@ -1023,8 +1023,12 @@ def extract_symbol_graph(
     ``m.t()``, ``pkg.mod.t()``) resolves when the module resolves from the
     root to one file whose binding proves one definition; two or more imports
     of the name narrow to their group. Cross-file writes and escapes can
-    withhold import proofs and same-file proofs in packages or files with
-    uncertain parsing or an evaluator. Other modules keep their own proofs.
+    withhold import proofs and same-file proofs in packages
+    or callers with an evaluator. Both scoped modes withhold local proofs in
+    a Python caller with a parse hazard. Imports into a flagged target also
+    yield no binding proof. Name-only singletons can survive. Clean callers
+    and evaluator-only callers can still prove local declarations. A clean
+    package can miss a write hidden in another flagged file.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"

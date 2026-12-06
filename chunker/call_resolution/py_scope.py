@@ -5822,6 +5822,14 @@ def own_module_names(path: str) -> frozenset[str]:
     return frozenset({stem, *(part for part in stem.split(".") if part)})
 
 
+def _without_local_proofs(bindings: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: outcome
+        for key, outcome in bindings.items()
+        if outcome["outcome"] != "local"
+    }
+
+
 def analyze(
     root: Any,
     source: bytes,
@@ -5830,7 +5838,9 @@ def analyze(
     path: str | None = None,
     tier2: bool = True,
 ) -> dict[str, Any]:
-    """Return partial scope facts: the goal and one outcome per call.
+    """Return the goal and bindings for calls whose callee spans match the tree.
+
+    A parse hazard withholds local outcomes, including function-local proofs.
 
     With ``tier2`` (``imports`` mode), also the Tier 2 module facts of
     :mod:`.py_modules`; other modes never read them (#705 E6-8).
@@ -5884,6 +5894,10 @@ def analyze(
             if chain is not None:
                 chains[key] = chain
     if not tier2:
+        if any(record["outcome"] == "local" for record in bindings.values()) and (
+            py_modules.parse_hazard(source, root) is not None
+        ):
+            bindings = _without_local_proofs(bindings)
         return {"goal": "module", "bindings": bindings}
     own = path or ""
     own_ref = py_modules.dotted_name(own)[0] if own.endswith(".py") else ""
@@ -5891,8 +5905,11 @@ def analyze(
         analysis, groups, chains, own_ref
     )
     if py_modules.file_wide_proof_hazard(module_bindings):
-        for outcome in bindings.values():
-            outcome.pop("nested_name", None)
+        if module_bindings["unparsed"]:
+            bindings = _without_local_proofs(bindings)
+        else:
+            for outcome in bindings.values():
+                outcome.pop("nested_name", None)
     return {
         "goal": "module",
         "bindings": bindings,

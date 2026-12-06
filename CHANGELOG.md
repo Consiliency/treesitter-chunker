@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python `structural` and `imports` call resolution withholds lexical proofs
+  from callers with uncertain parsing, including function-local lookups
+  (treesitter-chunker#812). Refresh stored Python scoped graphs and Boundary
+  IR. Python scoped caches refill once at fact version 47.
 - Scheduled CI reads the public runner-image deployment record anonymously.
   When an evidence lookup fails, the decision log identifies the lookup and
   reports the available HTTP status and rate-limit information before running
