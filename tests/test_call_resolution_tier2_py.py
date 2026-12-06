@@ -931,13 +931,17 @@ def test_unparsed_caller_withholds_local_proofs(
 ) -> None:
     if case == "nested":
         source = preamble + _NESTED_CALLER
-        other = {"other.py": _NESTED_OTHER}
+        other = _NESTED_OTHER
         reference, entry = "helper", "outer"
     else:
         source = preamble + f"def t():\n{indent}return 1\ndef run():\n    return t()\n"
-        other = OTHER
+        other = OTHER["other.py"]
         reference, entry = "t", "run"
-    root = _write(tmp_path / "tree", {"svc.py": source, **other})
+    # The pinned call-site IDs include byte offsets in this LF fixture.
+    source_bytes = source.encode("utf-8")
+    root = _write(
+        tmp_path / "tree", {"svc.py": source_bytes, "other.py": other.encode("utf-8")}
+    )
     assert runpy.run_path(str(root / "svc.py"))[entry]() == 1
     off = extract_symbol_graph(root)
     before = _call(off, "svc.py", reference)
@@ -953,8 +957,9 @@ def test_unparsed_caller_withholds_local_proofs(
         "svc.py",
     ]
     assert all(symbols[k]["name"] == reference for k in before["candidates"])
-    start = source.index("return " + reference + "()") + len("return ")
-    key = f"{start}:{start + len(reference)}"
+    callee = reference.encode("ascii")
+    start = source_bytes.index(b"return " + callee + b"()") + len(b"return ")
+    key = f"{start}:{start + len(callee)}"
     for mode in ("structural", "imports"):
         facts, graph, context = _context(root, mode)
         scope = next(item["scope_facts"] for item in facts if item["path"] == "svc.py")
