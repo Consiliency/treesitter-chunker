@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   When an evidence lookup fails, the decision log identifies the lookup and
   reports the available HTTP status and rate-limit information before running
   the full suite (Consiliency/treesitter-chunker#825).
+- The native worker-lifetime tests no longer fail on Windows when a freshly
+  published barrier record briefly denies an open. Each test publisher now
+  signals separately once its record is complete, and the reader retries only
+  that open, for at most one second, with a warning. A record that stays
+  unreadable still fails the test with its original OS error
+  (Consiliency/treesitter-chunker#609).
 
 ## [8.0.0] - 2026-12-01
 

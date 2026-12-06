@@ -1400,8 +1400,10 @@ def test_native_invalid_registration_never_targets_unrelated_pid(
 @pytest.mark.parametrize("event", ["cancel", "launcher_loss", "creation_boundary"])
 def test_native_pre_ready_uncertainty_retains_snapshot(tmp_path, monkeypatch, event):
     import gc
+    import time
     import psutil
     from chunker.grammar import integrity
+    from tests.native_barrier import published_signal, read_published_text
     from tests.test_compiled_grammar_analysis_contract import (
         _wait_for_file,
         _NativeObserver,
@@ -1410,12 +1412,18 @@ def test_native_pre_ready_uncertainty_retains_snapshot(tmp_path, monkeypatch, ev
     candidate = tmp_path / "candidate.so"
     candidate.write_bytes(b"reviewed startup-only fixture")
     go, marker = tmp_path / "go", tmp_path / "worker"
-    roots, states, scans = [], [], []
+    release = tmp_path / "release-worker"
+    roots, states, scans, barrier_errors = [], [], [], []
     original_read, original_discover = integrity._read_child, integrity._discover
+    # Complete PID text first, then the separate completion signal; the worker
+    # then lives until the fixture releases it (60 seconds at most).
     worker_code = (
-        "import os,time; from pathlib import Path; Path("
-        + repr(str(marker))
-        + ").write_text(str(os.getpid())); time.sleep(60)"
+        "import os,time; from pathlib import Path; "
+        f"p=Path({str(marker)!r}); q=p.with_name(p.name+'.tmp'); "
+        "q.write_text(str(os.getpid()),encoding='utf-8'); q.replace(p); "
+        f"Path({str(published_signal(marker))!r}).write_bytes(b'1'); "
+        f"r=Path({str(release)!r}); deadline=time.monotonic()+60"
+        "\nwhile not r.exists() and time.monotonic() < deadline: time.sleep(0.01)\n"
     )
     launcher_code = (
         "import subprocess,sys,time; from pathlib import Path; "
@@ -1442,8 +1450,16 @@ def test_native_pre_ready_uncertainty_retains_snapshot(tmp_path, monkeypatch, ev
             state.launcher.pid
         }, "first scan precedes actual worker creation"
         go.touch()
-        _wait_for_file(marker)
-        pid = int(marker.read_text())
+        try:
+            deadline = time.monotonic() + 45
+            _wait_for_file(published_signal(marker), deadline=deadline)
+            pid = int(read_published_text(marker, deadline=deadline))
+        except Exception as error:
+            # The product turns OS and value errors into the very child_failed
+            # result launcher_loss expects. Keep the first barrier failure.
+            if not barrier_errors:
+                barrier_errors.append(error)
+            raise
         observer = _NativeObserver(pid, None)
         # Driver binds identity while the delayed, unregistered worker is alive.
         identity = psutil.Process(pid)
@@ -1476,38 +1492,164 @@ def test_native_pre_ready_uncertainty_retains_snapshot(tmp_path, monkeypatch, ev
                         "sha256": hashlib.sha256(candidate.read_bytes()).hexdigest()
                     },
                 )
-        pid = int(marker.read_text())
-        assert psutil.Process(
-            pid
-        ).is_running(), "unknown worker is alive before emergency cleanup"
+        if barrier_errors:
+            raise barrier_errors[0]
+        assert observer is not None, "the published worker was never bound"
+        assert observer.alive(), "unknown worker is alive before emergency cleanup"
         assert states[0].worker is None and not states[0].cleanup_safe
         assert roots[0].exists()
         gc.collect()
         assert roots[0].exists(), "no finalizer may reclaim an uncertain root"
         assert not (roots[0] / integrity._READY_NAME).exists()
     finally:
-        if marker.exists():
+        saved = barrier_errors[0] if barrier_errors else None
+        secondary = None
+        try:
+            try:
+                # Release the worker on every unwind, including before its
+                # identity was acquired.
+                release.touch()
+            finally:
+                _settle_pre_ready_worker(marker, observer, roots, saved)
+        except BaseException as error:
+            if saved is None:
+                raise
+            secondary = error
+        if saved is not None:
+            # The barrier failure outranks the probe result, a later assertion
+            # and teardown: it is the first thing that went wrong.
+            saved.add_note(f"barrier marker: {marker}")
+            saved.add_note(
+                "probe roots: "
+                + ", ".join(
+                    str(root) + (" (retained)" if root.exists() else "")
+                    for root in roots
+                )
+            )
+            if secondary is not None:
+                saved.add_note(f"secondary teardown failure: {secondary!r}")
+            raise saved
+
+
+def _settle_pre_ready_worker(marker, observer, roots, saved):
+    """Reap the fixture's bound worker, then remove roots known to be free."""
+    if marker.exists() and saved is None:
+        assert (
+            observer is not None
+        ), f"No retained observer for the worker published at {marker}; root retained"
+    if observer is not None:
+        # This deliberately unknown worker belongs to the fixture. Its
+        # observer was bound before launcher loss; never reopen or
+        # reread a PID here.
+        if observer.alive():
+            observer.process.kill()
+        if observer.handle is not None:
             assert (
-                observer is not None
-            ), f"No retained observer for probe PID {marker.read_text()}; root retained"
-            # This deliberately unknown worker belongs to the fixture. Its
-            # observer was bound before launcher loss; never reopen a PID here.
-            if observer.alive():
-                observer.process.kill()
-            if observer.handle is not None:
-                assert (
-                    observer.api.WaitForSingleObject(observer.handle, 10000) == 0
-                ), f"Retained probe PID {observer.process.pid} outlived teardown deadline"
-            else:
-                observer.process.wait(timeout=10)
-            assert (
-                not observer.alive()
-            ), f"Retained probe PID {observer.process.pid} still alive"
-        if observer is not None:
-            observer.close()
+                observer.api.WaitForSingleObject(observer.handle, 10000) == 0
+            ), f"Retained probe PID {observer.process.pid} outlived teardown deadline"
+        else:
+            observer.process.wait(timeout=10)
+        assert (
+            not observer.alive()
+        ), f"Retained probe PID {observer.process.pid} still alive"
+        observer.close()
+    # Without a bound observer the worker's exit is unconfirmed, so the
+    # roots are retained rather than removed.
+    if saved is None or observer is not None:
         for root in roots:
             if root.exists():
                 remove_retained_probe_root(root)
+
+
+@pytest.mark.parametrize("variant", ["swallowed", "probe-raises", "secondary-teardown"])
+def test_native_barrier_pre_ready_keeps_denial(tmp_path, monkeypatch, variant):
+    """A denied ``worker`` read survives the child_failed result and teardown."""
+    import errno
+    import time
+    import psutil
+    from chunker.grammar import integrity
+    from tests import native_barrier
+    from tests.native_barrier import published_signal
+
+    marker, release = tmp_path / "worker", tmp_path / "release-worker"
+    monkeypatch.setattr(native_barrier, "_is_windows", lambda: True)
+    real_open, real_touch, real_read = Path.open, Path.touch, integrity._read_child
+    real_probe = integrity.probe_native_grammar
+    raised, roots, fired = [], [], []
+    secondary = RuntimeError("injected secondary failure")
+
+    def denied_open(self, *args, **kwargs):
+        if self != marker:
+            return real_open(self, *args, **kwargs)
+        assert published_signal(marker).exists()
+        raised.append(
+            PermissionError(errno.EACCES, "injected sharing denial", str(self))
+        )
+        raise raised[-1]
+
+    def touch(self, *args, **kwargs):
+        real_touch(self, *args, **kwargs)
+        if self == release and variant == "secondary-teardown" and not fired:
+            fired.append(self)
+            raise secondary
+
+    def read(command, cwd, timeout, **kwargs):
+        roots.append(Path(cwd))
+        return real_read(command, cwd, timeout, **kwargs)
+
+    def probe(*args, **kwargs):
+        result = real_probe(*args, **kwargs)
+        if variant == "probe-raises":
+            # A later failure must not displace the barrier error either.
+            raise secondary
+        return result
+
+    def retrying_remove(root):
+        deadline = time.monotonic() + 10
+        while Path(root).exists():
+            try:
+                integrity.shutil.rmtree(root)
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
+
+    monkeypatch.setattr(Path, "open", denied_open)
+    monkeypatch.setattr(Path, "touch", touch)
+    monkeypatch.setattr(integrity, "_read_child", read)
+    monkeypatch.setattr(integrity, "probe_native_grammar", probe)
+    try:
+        with pytest.raises(PermissionError) as caught:
+            test_native_pre_ready_uncertainty_retains_snapshot(
+                tmp_path, monkeypatch, "launcher_loss"
+            )
+        assert release.exists(), "the fixture released its unbound worker"
+        error = caught.value
+        assert len(raised) > 1 and error is raised[-1]
+        assert error.filename == str(marker) and error.errno == errno.EACCES
+        assert len(roots) == 1 and roots[0].exists()
+        notes = error.__notes__
+        assert f"barrier marker: {marker}" in notes
+        assert f"probe roots: {roots[0]} (retained)" in notes
+        assert (f"secondary teardown failure: {secondary!r}" in notes) == (
+            variant == "secondary-teardown"
+        )
+        if variant == "probe-raises":
+            assert error.__context__ is secondary
+    finally:
+        # This control owns the worker the fixture could not bind: release it,
+        # wait for that exit without signalling, then remove the retained root.
+        real_touch(release)
+        if marker.exists():
+            with real_open(marker, encoding="utf-8") as stream:
+                pid = int(stream.read())
+            try:
+                psutil.Process(pid).wait(timeout=10)
+            except psutil.NoSuchProcess:
+                pass
+        for root in roots:
+            if root.exists():
+                remove_retained_probe_root(root, remover=retrying_remove)
 
 
 @pytest.mark.parametrize(

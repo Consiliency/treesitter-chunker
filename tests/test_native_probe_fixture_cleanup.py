@@ -15,6 +15,7 @@ from chunker.grammar import integrity
 from tests.test_grammar_integrity import (
     test_native_invalid_registration_never_targets_unrelated_pid as exercise,
 )
+from tests.native_barrier import published_signal, read_published_text
 from tests.test_compiled_grammar_analysis_contract import (
     _wait_for_file,
     _NativeObserver,
@@ -34,11 +35,19 @@ def test_invalid_registration_fixture_owns_its_directory_holder(
     real_discover = integrity._discover
     go, marker = tmp_path / "spawn", tmp_path / "actual-worker"
     released = tmp_path / "release"
-    captured = {"observer": None, "root": None, "calls": 0, "worker": None}
+    captured = {
+        "observer": None,
+        "root": None,
+        "calls": 0,
+        "worker": None,
+        "barrier_error": None,
+    }
     worker = (
         "import os,time,json; from pathlib import Path; "
         f'p=Path({str(marker)!r}); q=p.with_suffix(".tmp"); '
         'q.write_text(json.dumps({"pid":os.getpid(),"ppid":os.getppid()}),encoding="utf-8"); q.replace(p); '
+        # Visibility is not completion on Windows: signal after replace returns.
+        f"Path({str(published_signal(marker))!r}).write_bytes(b'1'); "
         f"r=Path({str(released)!r}); "
         "\nwhile not r.exists(): time.sleep(0.01)\n"
     )
@@ -66,8 +75,18 @@ def test_invalid_registration_fixture_owns_its_directory_holder(
         if captured["root"] is not None and captured["calls"] == 2:
             assert set(state.known) == {state.launcher.pid}
             go.touch()
-            _wait_for_file(marker, state.launcher, timeout=10)
-            record = json.loads(marker.read_text(encoding="utf-8"))
+            try:
+                deadline = time.monotonic() + 10
+                _wait_for_file(
+                    published_signal(marker), state.launcher, deadline=deadline
+                )
+                record = json.loads(read_published_text(marker, deadline=deadline))
+            except Exception as error:
+                # Product stop and the outer probe turn OS and value errors into
+                # a result. Keep the first barrier failure for the fixture.
+                if captured["barrier_error"] is None:
+                    captured["barrier_error"] = error
+                raise
             child = psutil.Process(record["pid"])
             child.create_time()
             assert child.ppid() == state.launcher.pid == record["ppid"]
@@ -102,17 +121,128 @@ def test_invalid_registration_fixture_owns_its_directory_holder(
                     tmp_path, monkeypatch, "read"
                 )
     finally:
-        released.touch()
-        if captured["observer"] is not None:
-            observer = captured["observer"]
-            assert (
-                observer.api.WaitForSingleObject(observer.handle, 10000) == 0
-            ), f"Retained probe PID {observer.process.pid} outlived teardown deadline"
-            assert not observer.alive()
-            observer.close()
-        if captured["root"] is not None and captured["root"].exists():
-            integrity.shutil.rmtree(captured["root"])
-            assert not captured["root"].exists()
+        saved, root = captured["barrier_error"], captured["root"]
+        observer, secondary = captured["observer"], None
+        try:
+            try:
+                # Release the worker on every unwind, bound observer or not.
+                released.touch()
+            finally:
+                if observer is not None:
+                    assert (
+                        observer.api.WaitForSingleObject(observer.handle, 10000) == 0
+                    ), f"Retained probe PID {observer.process.pid} outlived teardown deadline"
+                    assert not observer.alive()
+                    observer.close()
+                # Without a bound observer the worker's exit is unconfirmed, so
+                # a root it may still hold is retained rather than removed.
+                unconfirmed = saved is not None and observer is None
+                if root is not None and root.exists() and not unconfirmed:
+                    integrity.shutil.rmtree(root)
+                    assert not root.exists()
+        except BaseException as error:
+            if saved is None:
+                raise
+            secondary = error
+        if saved is not None:
+            # The barrier failure outranks the nested result, a nested failure
+            # and teardown: it is the first thing that went wrong.
+            saved.add_note(f"barrier marker: {marker}")
+            saved.add_note(
+                f"probe root: {root}"
+                + (" (retained)" if root is not None and root.exists() else "")
+            )
+            if secondary is not None:
+                saved.add_note(f"secondary teardown failure: {secondary!r}")
+            raise saved
+    assert (
+        captured["root"] is None or captured["observer"] is not None
+    ), "the engaged hook bound no observer for the actual worker"
+
+
+def _remove_released_root(root, timeout=10):
+    """Remove a probe root whose released holders are exiting."""
+    deadline = time.monotonic() + timeout
+    while root.exists():
+        try:
+            integrity.shutil.rmtree(root)
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
+@pytest.mark.parametrize(
+    "variant", ["swallowed", "nested-raises", "secondary-teardown"]
+)
+def test_native_barrier_invalid_registration_keeps_denial(
+    tmp_path, monkeypatch, variant
+):
+    """A denied ``actual-worker`` read survives the product and teardown."""
+    import errno
+    from tests import native_barrier
+    from tests import test_grammar_integrity as grammar
+
+    marker, released = tmp_path / "actual-worker", tmp_path / "release"
+    # Make the nested launch match ``sys.executable``, so the unchanged hook
+    # engages. Every process stays a base interpreter: a venv redirector pair
+    # would put a second PID in the launcher's known set on Windows.
+    monkeypatch.setattr(sys, "executable", sys._base_executable)
+    monkeypatch.setattr(native_barrier, "_is_windows", lambda: True)
+    real_open, real_touch = Path.open, Path.touch
+    real_remove = grammar.remove_retained_probe_root
+    raised, roots, fired = [], [], []
+    secondary = RuntimeError("injected secondary failure")
+
+    def denied_open(self, *args, **kwargs):
+        if self != marker:
+            return real_open(self, *args, **kwargs)
+        assert published_signal(marker).exists()
+        raised.append(
+            PermissionError(errno.EACCES, "injected sharing denial", str(self))
+        )
+        raise raised[-1]
+
+    def touch(self, *args, **kwargs):
+        real_touch(self, *args, **kwargs)
+        if self == released and variant == "secondary-teardown" and not fired:
+            fired.append(self)
+            raise secondary
+
+    def remove(root, **kwargs):
+        roots.append(Path(root))
+        try:
+            real_remove(root, **kwargs)
+        finally:
+            if variant == "nested-raises":
+                raise secondary
+
+    monkeypatch.setattr(Path, "open", denied_open)
+    monkeypatch.setattr(Path, "touch", touch)
+    monkeypatch.setattr(grammar, "remove_retained_probe_root", remove)
+    try:
+        with pytest.raises(PermissionError) as caught:
+            test_invalid_registration_fixture_owns_its_directory_holder(
+                tmp_path, monkeypatch, "invalid_registration"
+            )
+        assert released.exists(), "the fixture released its unbound worker"
+    finally:
+        # A mutated fixture must not leave the worker waiting.
+        real_touch(released)
+        for root in roots:
+            _remove_released_root(root)
+    error = caught.value
+    assert len(raised) > 1 and error is raised[-1]
+    assert error.filename == str(marker) and error.errno == errno.EACCES
+    assert len(roots) == 1
+    notes = error.__notes__
+    assert f"barrier marker: {marker}" in notes
+    assert any(note.startswith(f"probe root: {roots[0]}") for note in notes)
+    assert (f"secondary teardown failure: {secondary!r}" in notes) == (
+        variant == "secondary-teardown"
+    )
+    if variant == "nested-raises":
+        assert error.__context__ is secondary
 
 
 @pytest.mark.skipif(
@@ -297,12 +427,14 @@ def test_native_marker_consumer_waits_for_publication_completion(tmp_path, monke
         code.write_text(source.replace(point, point + model), encoding="utf-8")
         return original_compile(directory, sources)
 
-    def wait(path, process=None, timeout=45):
-        if path.name in {"opened", "opened-published"} and not owners:
+    def wait(path, process=None, timeout=45, *, deadline=None):
+        if deadline is None:
             deadline = time.monotonic() + timeout
+        if path.name in {"opened", "opened-published"} and not owners:
+            # The held-handle wait spends the caller's phase, not a new budget.
             while not (signals := list(tmp_path.glob(held_prefix.name + ".*"))):
                 if process.poll() is not None:
-                    return original_wait(path, process, timeout)
+                    return original_wait(path, process, deadline=deadline)
                 assert (
                     time.monotonic() < deadline
                 ), "publisher never acquired its handle"
@@ -317,7 +449,7 @@ def test_native_marker_consumer_waits_for_publication_completion(tmp_path, monke
             # owns its exclusive handle. The completion consumer waits for release.
             if path.name == "opened-published":
                 unlock.touch()
-        return original_wait(path, process, timeout)
+        return original_wait(path, process, deadline=deadline)
 
     monkeypatch.setattr(compiled, "_compile_probe_fixture", compile_fixture)
     monkeypatch.setattr(compiled, "_wait_for_file", wait)
@@ -338,7 +470,9 @@ def test_native_marker_consumer_waits_for_publication_completion(tmp_path, monke
             owner.close()
         marker = tmp_path / "opened"
         if owners and marker.exists():
-            root = Path(marker.read_text(encoding="utf-8").splitlines()[1]).parent
+            # Every exclusive owner has exited; only a transient denial remains.
+            text = read_published_text(marker, deadline=time.monotonic() + 10)
+            root = Path(text.splitlines()[1]).parent
             if root.exists():
                 integrity.shutil.rmtree(root)
 
@@ -432,11 +566,13 @@ def test_discovered_descendant_outliving_noop_stop_is_named(
     stops, real_discover = [], integrity._discover
 
     def discover(state):
+        nonlocal pid
         real_discover(state)
-        if (
-            published.exists()
-            and int(marker.read_text(encoding="utf-8")) in state.known
-        ):
+        if pid is None and published.exists():
+            # Read once at first visibility of the completion signal; every
+            # later check and assertion reuses this PID.
+            pid = int(read_published_text(marker, deadline=time.monotonic() + 1))
+        if pid is not None and pid in state.known:
             discovered.touch()
 
     def noop_stop(state):
@@ -453,7 +589,7 @@ def test_discovered_descendant_outliving_noop_stop_is_named(
         )
         assert reply[0] == 0 and not reply[3] and not reply[4], reply
         assert discovered.exists() and len(stops) == 1
-        pid = int(marker.read_text(encoding="utf-8"))
+        assert pid is not None
         assert set(stops[0].known) == {stops[0].launcher.pid, pid}
         assert stops[0].launcher.poll() == 0
         with pytest.raises(AssertionError, match=rf"PID\(s\) \[{pid}\].*root="):
