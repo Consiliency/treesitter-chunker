@@ -168,6 +168,27 @@ modes. Refresh stored Python `structural` and `imports` graphs and Boundary
 IR. Compare rows by `call_site_id`. A former lexical target can become
 ambiguous or recover additional candidates. Python scoped caches refill once.
 
+### Cost of withholding proofs in flagged callers
+
+The eight frozen Python projections compare base `9420a3a9` with the
+version 47 resolver in `9a62d152`. Each row compares complete call edges
+by `call_site_id` within the same mode. The projections overlap.
+
+| Python root | Call sites per mode | Unsupported files per mode | Changed structural edges | Changed imports edges |
+| --- | ---: | ---: | ---: | ---: |
+| spec | 39,514 | 1 | 0 | 0 |
+| spec-src | 7,351 | 0 | 0 | 0 |
+| Code-Index-MCP | 105,704 | 16 | 0 | 0 |
+| cim-mcp2 | 31,851 | 1 | 0 | 0 |
+| pmcp | 52,376 | 0 | 0 | 0 |
+| pmcp-src | 10,349 | 0 | 0 | 0 |
+| chunker-only | 24,694 | 0 | 0 | 0 |
+| chunker | 73,099 | 4 | 0 | 0 |
+
+Every supported caller in these projections passed the parse-hazard check.
+No call lost a lexical resolution or regained candidates. The [change record](https://github.com/Consiliency/treesitter-chunker/issues/812)
+links to the per-mode measurements and the exact tested revision.
+
 ### Reference corpus results
 
 On the eight overlapping Python reference roots, `imports` resolved
