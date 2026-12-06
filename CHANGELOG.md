@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   When an evidence lookup fails, the decision log identifies the lookup and
   reports the available HTTP status and rate-limit information before running
   the full suite (Consiliency/treesitter-chunker#825).
+- The install-abort test reads the commit-lookup time limit where the staged
+  runner receives it, so the test fails when the three-second override does
+  not reach `git rev-parse HEAD` (treesitter-chunker#612).
 
 ## [8.0.0] - 2026-12-01
 
