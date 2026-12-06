@@ -7,7 +7,13 @@ import argparse
 import os
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
 
 
 COMMON_TESTS = [
@@ -108,6 +114,7 @@ COMMON_TESTS = [
     "tests/test_factory.py::TestParserFactory::test_492_incompatible_custom_never_uses_pack",
     "tests/test_factory.py::TestParserFactory::test_492_required_grammar_failure_never_uses_pack_or_build",
     "tests/test_supported_wheel_verification.py",
+    "tests/test_platform_core_pack_partition.py",
 ]
 
 WINDOWS_EXTRA_TESTS = [
@@ -121,6 +128,88 @@ MACOS_EXTRA_TESTS = [
 LINUX_EXTRA_TESTS = [
     "tests/test_factory.py",
 ]
+
+
+PACK_LEDGER = "_CHUNKER_PYTEST_PACK_LEDGER"
+
+
+@dataclass
+class PackDenial:
+    env: dict[str, str]
+    ledger: Path
+    recorder_error: OSError | None = None
+
+    def finish(self, pytest_status: int) -> int:
+        """Check after the caller has waited for pytest and its children."""
+        try:
+            if self.recorder_error is not None:
+                raise self.recorder_error
+            requests = self.ledger.read_text(encoding="utf-8").splitlines()
+            reported = int(self.ledger.with_suffix(".reported").read_text("ascii"))
+            if not 0 <= reported <= len(requests):
+                raise ValueError("invalid reported request count")
+        except (OSError, ValueError) as error:
+            print(f"PACK <run> :: request ledger error: {error}", flush=True)
+            return pytest_status or 1
+
+        for request in requests[reported:]:
+            print(f"PACK <run> :: {request}", flush=True)
+        return pytest_status or int(bool(requests))
+
+
+@contextmanager
+def hermetic_env() -> Iterator[PackDenial]:
+    """Keep a private pack cache and a supervising manifest recorder alive."""
+    with TemporaryDirectory(prefix="pack-denial-") as scratch:
+        cache = Path(scratch) / "cache"
+        cache.mkdir()
+        ledger = Path(scratch) / "requests"
+        ledger.touch(exist_ok=False)
+        ledger.with_suffix(".reported").write_text("0", encoding="ascii")
+        run = PackDenial(os.environ.copy(), ledger)
+
+        class DenyManifest(BaseHTTPRequestHandler):
+            # Bound shutdown even when a client connects and sends no headers.
+            timeout = 5
+
+            def parse_request(self) -> bool:
+                if super().parse_request():
+                    try:
+                        with ledger.open("a", encoding="utf-8") as out:
+                            out.write(f"{self.command} {self.path}\n")
+                    except OSError as error:
+                        run.recorder_error = error
+                    self.send_error(404)
+                # Every method has received its denial. Skip method dispatch.
+                return False
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), DenyManifest) as server:
+            proxy_bypass = dict.fromkeys(
+                entry.strip()
+                for key in ("NO_PROXY", "no_proxy")
+                for entry in run.env.get(key, "").split(",")
+                if entry.strip()
+            )
+            proxy_bypass["127.0.0.1"] = None
+            run.env.update(
+                TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL=(
+                    f"http://127.0.0.1:{server.server_port}/parsers.json"
+                ),
+                TREE_SITTER_LANGUAGE_PACK_CACHE_DIR=str(cache),
+                NO_PROXY=",".join(proxy_bypass),
+                no_proxy=",".join(proxy_bypass),
+            )
+            run.env[PACK_LEDGER] = str(ledger)
+            thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
+            thread.start()
+            try:
+                yield run
+            finally:
+                server.shutdown()
+                thread.join()
 
 
 def tests_for_platform(platform: str) -> list[str]:
