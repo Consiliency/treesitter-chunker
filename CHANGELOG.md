@@ -7,16 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- Linux platform-core logs now identify each pytest phase taking at least one
-  second and report the CPU model and usable logical CPU count when available
-  (treesitter-chunker#654).
-
 ### Fixed
 
-- The BAML grammar wheel now builds and installs on the macOS 15 Apple Silicon
-  runner and keeps its macOS 11.0 deployment target (treesitter-chunker#536).
 - Python `structural` and `imports` call resolution withholds lexical proofs
   from callers with uncertain parsing, including function-local lookups
   (treesitter-chunker#812). Refresh stored Python scoped graphs and Boundary
@@ -25,9 +17,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   When an evidence lookup fails, the decision log identifies the lookup and
   reports the available HTTP status and rate-limit information before running
   the full suite (Consiliency/treesitter-chunker#825).
-- The install-abort test reads the commit-lookup time limit where the staged
-  runner receives it, so the test fails when the three-second override does
-  not reach `git rev-parse HEAD` (treesitter-chunker#612).
 
 ### Removed
 
