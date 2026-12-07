@@ -548,20 +548,26 @@ def assert_topology(ci):
         m["platform-family"]: m["pr-timeout"]
         for m in platform["strategy"]["matrix"]["include"]
     } == {"linux": 90, "macos": 45, "windows": 45}
-    assert "120" in platform["timeout-minutes"]
-    assert "90 || 25" in jobs["test"]["timeout-minutes"]
-    limits = {name: job.get("timeout-minutes") for name, job in jobs.items()}
-    # The platform bound is an expression over the values pinned above; a step
-    # bound must fit its smallest value.
-    limits["platform"] = min(
-        m["pr-timeout"] for m in platform["strategy"]["matrix"]["include"]
+    assert platform["timeout-minutes"] == (
+        "${{ needs.changes.outputs.full == 'true' && 120 || matrix.pr-timeout }}"
     )
+    assert "90 || 25" in jobs["test"]["timeout-minutes"]
     for name, job in jobs.items():
         assert "timeout-minutes" in job
         for step in job.get("steps", []):
-            if "timeout-minutes" in step:
-                assert isinstance(limits[name], int)
-                assert step["timeout-minutes"] <= limits[name]
+            if "timeout-minutes" not in step:
+                continue
+            # One exception: the Codecov upload, bounded far below every value
+            # the platform expression pinned above can take.
+            if (
+                name == "platform"
+                and step.get("name") == CODECOV_UPLOAD["name"]
+                and step.get("uses") == CODECOV_UPLOAD["uses"]
+            ):
+                assert same_literal(step["timeout-minutes"], 5)
+                continue
+            assert isinstance(job["timeout-minutes"], int)
+            assert step["timeout-minutes"] <= job["timeout-minutes"]
     for job in jobs.values():
         for step in job.get("steps", []):
             if "matrix." in str(step.get("if", "")):
@@ -591,16 +597,46 @@ def test_topology_and_mutations():
     bad["jobs"]["test"]["if"] = "${{ needs.changes.outputs.code }}"
     with pytest.raises(AssertionError):
         assert_topology(bad)
-    for job, minutes in (("platform", 46), ("test", 1)):
+
+    def upload(data):
+        steps = data["jobs"]["platform"]["steps"]
+        return next(s for s in steps if s.get("name") == CODECOV_UPLOAD["name"])
+
+    def first(job, **values):
+        return lambda d: d["jobs"][job]["steps"][0].update(
+            {key.replace("_", "-"): value for key, value in values.items()}
+        )
+
+    timeout_mutations = {
+        "bound on another platform step": first("platform", timeout_minutes=1),
+        "bound on a test step": first("test", timeout_minutes=1),
+        "shorter platform job": lambda d: d["jobs"]["platform"].update(
+            {
+                "timeout-minutes": "${{ needs.changes.outputs.full == 'true' && 120 || 1 }}"
+            }
+        ),
+        "longer upload bound": lambda d: upload(d).update({"timeout-minutes": 46}),
+        "upload name on another action": first(
+            "platform", name=CODECOV_UPLOAD["name"], timeout_minutes=5
+        ),
+        "upload action under another name": lambda d: upload(d).update(
+            {"name": "Upload"}
+        ),
+        "step bound above a literal job bound": first(
+            "nightly-decision", timeout_minutes=6
+        ),
+    }
+    for name, mutate in timeout_mutations.items():
         bad = copy.deepcopy(ci)
-        bad["jobs"][job]["steps"][0]["timeout-minutes"] = minutes
+        mutate(bad)
+        assert bad != ci, name
         with pytest.raises(AssertionError):
             assert_topology(bad)
 
 
 # The Codecov upload is tokenless by owner decision (treesitter-chunker#666):
-# no credential, telemetry off, a verified uploader, and a bounded step that
-# cannot fail the job.
+# no Codecov token for the CLI, telemetry and verbose logging off, a verified
+# uploader, and a bounded step whose failure does not fail the job.
 CODECOV_UPLOAD = {
     "name": "Upload coverage",
     "if": "runner.os == 'Linux'",
@@ -612,7 +648,7 @@ CODECOV_UPLOAD = {
         "disable_search": True,
         "disable_telem": True,
         "fail_ci_if_error": True,
-        "verbose": True,
+        "verbose": False,
     },
 }
 CODECOV_CREDENTIAL_NAMES = (
@@ -700,7 +736,7 @@ def test_codecov_upload_is_tokenless_bounded_and_never_gates_ci():
         "upload in another job": lambda d: d["jobs"]["test"]["steps"].append(
             platform(d).pop(platform(d).index(upload(d)))
         ),
-        "quiet": inputs(verbose=False),
+        "response in public log": inputs(verbose=True),
         "renamed": step(name="Upload"),
         "report search": lambda d: upload(d)["with"].pop("disable_search"),
         "privileged trigger": lambda d: d.get("on", d.get(True)).update(

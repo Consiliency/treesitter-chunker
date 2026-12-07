@@ -306,20 +306,25 @@ can still require working upstream downloads.
 
 **Coverage reporting** (Consiliency/treesitter-chunker#666): on Linux,
 platform-core measures its selected tests against `chunker` and writes
-`coverage.xml`. The Linux `platform` job uploads only that file to Codecov.
-The report covers the platform-core selection, not the full suite. On a PR the
+`coverage.xml`. The Linux `platform` job uploads that file to Codecov as its
+only coverage report. The upload also carries commit and CI metadata and the
+list of tracked file names. The report covers the platform-core selection, not the full suite. On a PR the
 job measures GitHub's synthetic merge checkout (the PR head merged into the
 target tip), and the uploader attributes that report to the PR head SHA.
 
-Uploads are tokenless: the workflow holds no Codecov credential, and the
-repository has no `CODECOV_TOKEN` secret. Anyone can submit coverage for the
-organization's public repositories, so treat the published numbers as
-informational. The uploader's telemetry is disabled. An uploader that fails
-its signature or checksum check stops without uploading. A failed, rejected or
-timed-out upload marks only that step; the job continues and `CI gate` is
-unaffected. The one exception is shared with every pinned action in the job:
-if GitHub cannot fetch the action at all, job set-up fails. `CI gate` remains
-the sole required check.
+Uploads are tokenless: the Codecov uploader receives no Codecov token and
+requests no OIDC token, and the repository has no `CODECOV_TOKEN` secret. A
+helper step inside the upload action still holds the job's read-only
+repository token. Anyone can submit coverage for the organization's public
+repositories, so treat the published numbers as informational. The uploader's
+telemetry and verbose logging are disabled. An uploader that fails its
+signature or checksum check stops without uploading. A failed or rejected
+upload, or one that passes its five-minute limit, marks only that step; the
+job continues and `CI gate` is unaffected. There are two exceptions. If GitHub
+cannot fetch the action at all, job set-up fails, as for any pinned action in
+the job. And the five-minute limit applies only while the job has time left:
+if the job's own deadline arrives first, GitHub cancels the job, which is not
+a failed-and-continued step. `CI gate` remains the sole required check.
 
 What has been observed: on 2026-12-01 every sampled upload was rejected with
 `Token required - not valid tokenless upload` while the upload step reported

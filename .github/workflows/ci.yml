@@ -573,7 +573,7 @@ jobs:
         path: ${{ runner.temp }}/full-suite-skips.json
         if-no-files-found: warn
 
-    # Tokenless on purpose: no credential and no env here. Telemetry stays off and the SHA stays exact.
+    # The Codecov CLI gets no Codecov token and requests no OIDC token. Keep telemetry and verbose off and the SHA exact.
     - name: Upload coverage
       if: runner.os == 'Linux'
       continue-on-error: true
@@ -584,7 +584,7 @@ jobs:
         disable_search: true
         disable_telem: true
         fail_ci_if_error: true
-        verbose: true
+        verbose: false
 
     - name: Record nightly tools
       if: github.event_name == 'schedule'
