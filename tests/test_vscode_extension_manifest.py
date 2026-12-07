@@ -114,9 +114,18 @@ def _parse(version: str) -> Version:
 
 
 def _path_tail(lock_path: str) -> str | None:
-    """The ``<tail>`` of a path ending in a complete ``node_modules/<tail>``."""
+    """The package name a path ends in, or None.
+
+    The path must end in a complete ``node_modules/<pkg>`` or
+    ``node_modules/@scope/<pkg>``.
+    """
     head, separator, tail = lock_path.rpartition("node_modules/")
-    if separator and tail and (not head or head.endswith("/")):
+    if not separator or (head and not head.endswith("/")):
+        return None
+    parts = tail.split("/")
+    if len(parts) == 1 and parts[0] and not parts[0].startswith("@"):
+        return tail
+    if len(parts) == 2 and len(parts[0]) > 1 and parts[0].startswith("@") and parts[1]:
         return tail
     return None
 
@@ -128,10 +137,14 @@ def _offenders(
 ) -> list[str]:
     """Every resolved ``name`` inside an advisory range, as ``path version (advisory)``.
 
-    A record is ``name`` when its ``name`` field says so (npm writes the field
-    for an alias such as ``foo@npm:glob@8.1.0``) or, without that field, when
-    its path ends in ``node_modules/<name>``. A link, an invalid ``name`` and
-    a ``name`` record with no version are reported too, by path.
+    The root record is skipped. Any other record with a truthy ``link`` is
+    reported by path. Of the rest, a record is skipped unless its path ends in
+    a complete ``node_modules/`` followed by a package name (``<pkg>`` or
+    ``@scope/<pkg>``). Such a record is ``name`` when its ``name`` field says
+    so (npm writes the field for an alias such as ``foo@npm:glob@8.1.0``) or,
+    without that field, when that package name is ``name``. It is reported by
+    path if it has a ``name`` field that is not a non-empty string, or if it is
+    ``name`` and its version is missing, not a string or not parsable.
     """
     found = []
     for lock_path, record in packages.items():
@@ -153,7 +166,11 @@ def _offenders(
         if not isinstance(version, str):
             found.append(f"{lock_path} has no version")
             continue
-        parsed = _parse(version)
+        try:
+            parsed = _parse(version)
+        except ValueError:
+            found.append(f"{lock_path} has an unparsable version {version!r}")
+            continue
         matched = [
             advisory
             for advisory, lowest, patched in ranges
@@ -230,6 +247,33 @@ def _assert_record_cases(name: str, vulnerable: str, patched: str) -> None:
         "alias with no version": ({"node_modules/foo": {"name": name}}, True),
         "version is a number": ({named: {"version": 8}}, True),
         "another package with no version": ({"node_modules/foo": {}}, False),
+        "version does not parse": ({named: {"version": "latest"}}, True),
+        "version with a leading zero": ({named: {"version": f"0{patched}"}}, True),
+        "alias, version does not parse": (
+            {"node_modules/foo": {"name": name, "version": "latest"}},
+            True,
+        ),
+        "another package, version does not parse": (
+            {"node_modules/foo": {"version": "latest"}},
+            False,
+        ),
+        "named folder inside a package": (
+            {
+                "node_modules/unrelated/lib/config": {
+                    "name": name,
+                    "version": vulnerable,
+                }
+            },
+            False,
+        ),
+        "named record at a bare scope": (
+            {"node_modules/@x": {"name": name, "version": vulnerable}},
+            False,
+        ),
+        "named folder inside a scoped package": (
+            {"node_modules/@x/y/z": {"name": name, "version": vulnerable}},
+            False,
+        ),
     }
     root = {"": {"name": "example", "version": "1.0.0"}}
     ranges = _RANGES[name]
@@ -333,6 +377,7 @@ def test_extension_glob_stays_out_of_the_advisory_range() -> None:
         (f"node_modules/not-{name}", "8.1.0"): False,
         (f"node_modules/@types/{name}", "8.1.0"): False,
         (f"node_modules/{name}-parent", "5.1.2"): False,
+        (f"node_modules/@scope/pkg/node_modules/{name}", "8.1.0"): True,
     }
     assert _verdicts(name, GLOB_RANGES, cases) == cases
     _assert_record_cases(name, "8.1.0", "14.0.6")
@@ -344,6 +389,27 @@ def test_extension_glob_stays_out_of_the_advisory_range() -> None:
     ) == [
         "node_modules/foo is a link (link: true); links are not followed",
         "node_modules/glob 8.1.0 (GHSA-c6wh-w8c3-cv3g)",
+    ]
+    # A version that does not parse is reported and the scan goes on.
+    assert _offenders(
+        _synthetic()
+        | {
+            "node_modules/foo": {"resolved": "vendor/other", "link": True},
+            "node_modules/bar": {"name": "glob", "version": "latest"},
+        },
+        name,
+        GLOB_RANGES,
+    ) == [
+        "node_modules/bar has an unparsable version 'latest'",
+        "node_modules/foo is a link (link: true); links are not followed",
+    ]
+    assert _offenders(
+        _synthetic(("node_modules/glob", "latest"), (nested, "8.1.0")),
+        name,
+        GLOB_RANGES,
+    ) == [
+        f"{nested} 8.1.0 (GHSA-c6wh-w8c3-cv3g)",
+        "node_modules/glob has an unparsable version 'latest'",
     ]
 
     offenders = _offenders(_lock_packages(_load(LOCK)), name, GLOB_RANGES)
