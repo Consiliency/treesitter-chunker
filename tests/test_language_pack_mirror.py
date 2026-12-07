@@ -243,7 +243,7 @@ def test_build_rejects_a_manifest_that_differs_from_the_pin(sites, tmp_path, cha
 
 @pytest.mark.parametrize("corrupt", [None, *KEYS])
 def test_build_verifies_every_archive_and_writes_the_manifest_last(
-    sites, tmp_path, corrupt, capsys
+    sites, tmp_path, corrupt, capsys, monkeypatch
 ):
     mirror, upstream, _ = sites
     out = tmp_path / "assets"
@@ -263,13 +263,23 @@ def test_build_verifies_every_archive_and_writes_the_manifest_last(
             tool.build(out)
         assert list(out.iterdir()) == []
         return
-    tool.build(out)
+    expected_archives = {archive_path(k)[1:] for k in KEYS}
+    at_manifest_rename = []
+    replace = Path.replace
+
+    def observe_replace(source, destination):
+        if destination == out / "parsers.json":
+            at_manifest_rename.append({p.name for p in out.iterdir() if p.is_file()})
+        return replace(source, destination)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "replace", observe_replace)
+        tool.build(out)
+    assert len(at_manifest_rename) == 1
+    assert at_manifest_rename[0] == expected_archives
     assert len(observations) == len(KEYS)
     assert all("parsers.json" not in names for names in observations)
-    assert {p.name for p in out.iterdir()} == {
-        "parsers.json",
-        *(archive_path(k)[1:] for k in KEYS),
-    }
+    assert {p.name for p in out.iterdir()} == expected_archives | {"parsers.json"}
     emitted = capsys.readouterr().out.splitlines()
     for p in out.iterdir():
         assert p.is_file() and not p.is_symlink()
@@ -504,8 +514,11 @@ def test_verified_cache_hit_and_invalid_cache_make_no_source_requests(
 
 def test_blocked_manifest_adapter_is_reaped_on_deadline(sites, cache, capsys):
     mirror, upstream, _ = sites
-    # The adapter, coordinator and transport all start before the first request.
-    attempt_seconds = 60
+    # A 5s deadline passed on Linux but expired before the request on macOS.
+    # Under Linux platform-core coverage, mirror attempts took 1.15–1.22s and
+    # the 60s stall took 60.07s. Linux smoke caps the whole test at 60s.
+    # The 60s attempt passed on both macOS and Windows in platform core.
+    attempt_seconds = 30 if sys.platform == "linux" else 60
     cleanup_grace = 15
     entered, release = threading.Event(), threading.Event()
 
