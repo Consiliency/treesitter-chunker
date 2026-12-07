@@ -828,12 +828,14 @@ def _pin_lines(script: str) -> list[int]:
     """0-based decoded lines of ``script`` that write the .python-version pin.
 
     Covers `>`/`>>` redirection targets and the commands of _command_pin_lines,
-    spelled as bare command names in simple commands, pipelines, lists and
-    parenthesized groups. Nothing is evaluated. Not covered: eval, nested shell
-    strings, heredoc bodies, line continuations, wrappers such as sudo or env,
-    a command given by path, `>|` and `>&FILE`, non-POSIX syntax, and a path
-    built by a variable, a glob or a command substitution. The scan stops at
-    the first unterminated quote or trailing backslash."""
+    spelled as bare command names in simple commands, pipelines (including a
+    leading `!`), lists and parenthesized groups. Nothing is evaluated. Not
+    covered: eval, nested shell strings, heredoc bodies, line continuations,
+    wrappers such as sudo or env, a command given by path, a command after
+    `then`, `do`, `else` or `{` on the same line, `>|` and `>&FILE`, non-POSIX
+    syntax such as `$'...'`, and a path built by a variable, a glob or a
+    command substitution. The scan stops at the first unterminated quote or
+    trailing backslash."""
     found: list[int] = []
     argv: list[tuple[str, int]] = []
     redirect: bool | None = None  # pending target; True when it is written
@@ -853,7 +855,7 @@ def _pin_lines(script: str) -> list[int]:
                 if redirect and _is_pin(word):
                     found.append(line)
                 redirect = None
-            elif argv or not _SHELL_ASSIGNMENT.match(raw):
+            elif argv or not (_SHELL_ASSIGNMENT.match(raw) or raw == "!"):
                 argv.append((word, line))
         elif token.lastgroup == "redir":
             redirect = raw.lstrip("0123456789") in (">", ">>")
@@ -1601,6 +1603,15 @@ RUN_PIN_SOURCE_LINES = {
         [7],
     ),
     "exempt-wheel": (['- {run: "echo x > .python-version"}'], []),
+    "negated-pipeline": (["- run: '! cp version .python-version | cat'"], [7]),
+    "comment-apostrophe": (
+        ["- run: |", "    echo ok # it's fine", "    cp version .python-version"],
+        [9],
+    ),
+    "quoted-newline-line": (
+        ["- run: |", '    echo "a', '    b"', "    cp version .python-version"],
+        [10],
+    ),
 }
 
 
