@@ -5,8 +5,11 @@ from __future__ import annotations
 import ast
 import copy
 import importlib.util
+import json
+import os
 import py_compile
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -370,6 +373,112 @@ def test_non_default_base_diff_joins_the_union(tmp_path, monkeypatch):
     assert changes.detect("pull_request", event)["code"] == "true"
 
 
+@pytest.fixture
+def pr_event():
+    return {
+        "repository": {"default_branch": "main"},
+        "pull_request": {
+            "base": {
+                "sha": "a" * 40,
+                "ref": "main",
+                "repo": {"full_name": "org/base"},
+            },
+            "head": {"sha": "b" * 40, "repo": {"full_name": "fork/head"}},
+        },
+    }
+
+
+def test_deleted_head_fork_fails_changes_without_outputs(tmp_path, pr_event):
+    pr_event["pull_request"]["head"]["repo"] = None
+    event_path = tmp_path / "event.json"
+    event_path.write_bytes(json.dumps(pr_event).encode("utf-8"))
+    output_path = tmp_path / "output"
+    summary_path = tmp_path / "summary"
+    output_seed = b"seeded-output=1\n"
+    summary_seed = b"seeded summary\n"
+    output_path.write_bytes(output_seed)
+    summary_path.write_bytes(summary_seed)
+
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/ci_changes.py")],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_EVENT_PATH": str(event_path),
+            "GITHUB_OUTPUT": str(output_path),
+            "GITHUB_STEP_SUMMARY": str(summary_path),
+            "GIT_ALLOW_PROTOCOL": "",
+            "PYTHON_COLORS": "0",
+        },
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="backslashreplace",
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert output_path.read_bytes() == output_seed
+    assert summary_path.read_bytes() == summary_seed
+    assert result.stderr.splitlines()[-1] == (
+        "ValueError: The PR head repository no longer exists. "
+        "Open a new PR from a live branch."
+    )
+
+
+def _drop_head_repo(head):
+    del head["repo"]
+
+
+def _empty_head_repo(head):
+    head["repo"] = {}
+
+
+def _bad_head_repo_name(head):
+    head["repo"] = {"full_name": "bad name"}
+
+
+@pytest.mark.parametrize(
+    ("mutate", "error", "args"),
+    [
+        (_drop_head_repo, KeyError, ("repo",)),
+        (_empty_head_repo, KeyError, ("full_name",)),
+        (_bad_head_repo_name, ValueError, ("invalid repository",)),
+    ],
+)
+def test_malformed_pr_repository_is_not_a_deleted_fork(
+    monkeypatch, pr_event, mutate, error, args
+):
+    mutate(pr_event["pull_request"]["head"])
+    monkeypatch.setattr(changes, "fetch_object", lambda _url, _sha: None)
+    with pytest.raises(error) as caught:
+        changes.detect("pull_request", pr_event)
+    assert type(caught.value) is error
+    assert caught.value.args == args
+
+
+def test_live_pr_fetches_head_sha_from_fork(monkeypatch, pr_event):
+    class HeadFetchStopError(Exception):
+        pass
+
+    calls = []
+
+    def fetch_object(url, sha):
+        calls.append((url, sha))
+        if len(calls) == 2:
+            raise HeadFetchStopError
+
+    monkeypatch.setattr(changes, "fetch_object", fetch_object)
+    with pytest.raises(HeadFetchStopError):
+        changes.pr_changes(pr_event)
+    assert calls == [
+        ("https://github.com/org/base.git", "a" * 40),
+        ("https://github.com/fork/head.git", "b" * 40),
+    ]
+
+
 @pytest.mark.parametrize(
     ("event", "full"),
     [
@@ -548,14 +657,29 @@ def assert_topology(ci):
         m["platform-family"]: m["pr-timeout"]
         for m in platform["strategy"]["matrix"]["include"]
     } == {"linux": 90, "macos": 45, "windows": 45}
-    assert "120" in platform["timeout-minutes"]
+    assert platform["timeout-minutes"] == (
+        "${{ needs.changes.outputs.full == 'true' && 120 || matrix.pr-timeout }}"
+    )
     assert "90 || 25" in jobs["test"]["timeout-minutes"]
-    for job in jobs.values():
+    exempt = 0
+    for name, job in jobs.items():
         assert "timeout-minutes" in job
         for step in job.get("steps", []):
             if "timeout-minutes" in step:
+                # The one exception: the Codecov upload, at exactly five minutes.
+                if (
+                    name == "platform"
+                    and step.get("name") == "Upload coverage"
+                    and step.get("uses")
+                    == "codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f"
+                    and type(step["timeout-minutes"]) is int
+                    and step["timeout-minutes"] == 5
+                ):
+                    exempt += 1
+                    continue
                 assert isinstance(job["timeout-minutes"], int)
                 assert step["timeout-minutes"] <= job["timeout-minutes"]
+    assert exempt == 1
     for job in jobs.values():
         for step in job.get("steps", []):
             if "matrix." in str(step.get("if", "")):
@@ -585,6 +709,187 @@ def test_topology_and_mutations():
     bad["jobs"]["test"]["if"] = "${{ needs.changes.outputs.code }}"
     with pytest.raises(AssertionError):
         assert_topology(bad)
+
+    def upload(data):
+        steps = data["jobs"]["platform"]["steps"]
+        return next(s for s in steps if s.get("name") == CODECOV_UPLOAD["name"])
+
+    def first(job, **values):
+        return lambda d: d["jobs"][job]["steps"][0].update(
+            {key.replace("_", "-"): value for key, value in values.items()}
+        )
+
+    def move_upload_to_test(data):
+        steps = data["jobs"]["platform"]["steps"]
+        data["jobs"]["test"]["steps"].append(steps.pop(steps.index(upload(data))))
+
+    timeout_mutations = {
+        "longer bound on a platform step": first("platform", timeout_minutes=46),
+        "bound on the platform checkout": first("platform", timeout_minutes=1),
+        "bound on a test step": first("test", timeout_minutes=1),
+        "shorter platform job": lambda d: d["jobs"]["platform"].update(
+            {
+                "timeout-minutes": "${{ needs.changes.outputs.full == 'true' && 120 || 1 }}"
+            }
+        ),
+        "upload name on a tag": lambda d: upload(d).update(
+            {"uses": "codecov/codecov-action@v5"}
+        ),
+        "upload moved into test": move_upload_to_test,
+        "second upload in platform": lambda d: d["jobs"]["platform"]["steps"].append(
+            copy.deepcopy(upload(d))
+        ),
+        "longer upload bound": lambda d: upload(d).update({"timeout-minutes": 46}),
+        "upload bound as text": lambda d: upload(d).update({"timeout-minutes": "5"}),
+        "upload name on another action": first(
+            "platform", name="Upload coverage", timeout_minutes=5
+        ),
+        "upload action under another name": lambda d: upload(d).update(
+            {"name": "Upload"}
+        ),
+        "step bound above a literal job bound": first(
+            "nightly-decision", timeout_minutes=6
+        ),
+    }
+    for name, mutate in timeout_mutations.items():
+        bad = copy.deepcopy(ci)
+        mutate(bad)
+        assert bad != ci, name
+        with pytest.raises(AssertionError):
+            assert_topology(bad)
+
+
+# The Codecov upload is tokenless by owner decision (treesitter-chunker#666):
+# no Codecov token for the CLI, telemetry and verbose logging off, a verified
+# uploader, and a bounded step whose failure does not fail the job.
+CODECOV_UPLOAD = {
+    "name": "Upload coverage",
+    "if": "runner.os == 'Linux'",
+    "continue-on-error": True,
+    "timeout-minutes": 5,
+    "uses": "codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f",
+    "with": {
+        "files": "./coverage.xml",
+        "disable_search": True,
+        "disable_telem": True,
+        "fail_ci_if_error": True,
+        "verbose": False,
+    },
+}
+CODECOV_CREDENTIAL_NAMES = (
+    "CODECOV_TOKEN",
+    "CODECOV_UPLOAD_TOKEN",
+    "CC_TOKEN",
+    "CC_TOKEN_VAR",
+)
+
+
+def same_literal(found, expected):
+    """Equality that keeps YAML true, 1 and "true" apart."""
+    if isinstance(expected, dict):
+        return (
+            isinstance(found, dict)
+            and set(found) == set(expected)
+            and all(same_literal(found[key], expected[key]) for key in expected)
+        )
+    return type(found) is type(expected) and found == expected
+
+
+def assert_codecov_upload(ci, raw):
+    assert "pull_request_target" not in ci.get("on", ci.get(True))
+    # The runner resolves expression contexts without regard to case.
+    assert "secrets" not in raw.lower()
+    for name in CODECOV_CREDENTIAL_NAMES:
+        assert name.lower() not in raw.lower()
+    assert raw.lower().count("codecov/codecov-action") == 1
+
+    uploads = [
+        (job, step)
+        for job, body in ci["jobs"].items()
+        for step in body.get("steps", [])
+        if "codecov" in str(step.get("uses", "")).lower()
+    ]
+    assert len(uploads) == 1
+    job, upload = uploads[0]
+    assert job == "platform"
+    assert set(upload) == set(CODECOV_UPLOAD)
+    assert "env" not in upload
+    for key, expected in CODECOV_UPLOAD.items():
+        assert same_literal(upload[key], expected), key
+
+
+def test_codecov_upload_is_tokenless_bounded_and_never_gates_ci():
+    raw = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    ci = workflow()
+    assert_codecov_upload(ci, raw)
+
+    def platform(data):
+        return data["jobs"]["platform"]["steps"]
+
+    def upload(data):
+        return next(s for s in platform(data) if "codecov" in s.get("uses", ""))
+
+    def inputs(**values):
+        return lambda d: upload(d)["with"].update(values)
+
+    def step(**values):
+        return lambda d: upload(d).update(
+            {key.replace("_", "-"): value for key, value in values.items()}
+        )
+
+    mutations = {
+        "token input": lambda d: upload(d)["with"].update({"token": "x"}),
+        "step env": step(env={"UPLOAD": "x"}),
+        "telemetry on": inputs(disable_telem=False),
+        "telemetry default": lambda d: upload(d)["with"].pop("disable_telem"),
+        "telemetry string": inputs(disable_telem="true"),
+        "unverified uploader runs": inputs(fail_ci_if_error=False),
+        "blocking": lambda d: upload(d).pop("continue-on-error"),
+        "blocking value": step(continue_on_error=False),
+        "unbounded": lambda d: upload(d).pop("timeout-minutes"),
+        "longer bound": step(timeout_minutes=30),
+        "bound as text": step(timeout_minutes="5"),
+        "skip validation": inputs(skip_validation=True),
+        "own binary": inputs(binary="./codecov"),
+        "pypi uploader": inputs(use_pypi=True),
+        "uploader version": inputs(version="v11.3.2"),
+        "redirected upload": inputs(url="https://x.test"),
+        "oidc": inputs(use_oidc=True),
+        "other revision": step(uses="codecov/codecov-action@" + "0" * 40),
+        "tag": step(uses="codecov/codecov-action@v5"),
+        "second upload": lambda d: platform(d).insert(0, copy.deepcopy(upload(d))),
+        "upload in another job": lambda d: d["jobs"]["test"]["steps"].append(
+            platform(d).pop(platform(d).index(upload(d)))
+        ),
+        "verbose on": inputs(verbose=True),
+        "renamed": step(name="Upload"),
+        "report search": lambda d: upload(d)["with"].pop("disable_search"),
+        "privileged trigger": lambda d: d.get("on", d.get(True)).update(
+            pull_request_target={}
+        ),
+        "wrong report": inputs(files="./missing.xml"),
+        "wrong producer": lambda d: upload(d).update({"if": "runner.os == 'Windows'"}),
+        "every platform": lambda d: upload(d).pop("if"),
+    }
+    for name, mutate in mutations.items():
+        bad = copy.deepcopy(ci)
+        mutate(bad)
+        assert bad != ci, name
+        with pytest.raises(AssertionError):
+            assert_codecov_upload(bad, raw)
+    for comment in (
+        "${{ secrets.X }}",
+        "${{ SECRETS.X }}",
+        "${{ Secrets['X'] }}",
+        "secrets: inherit",
+        "$CODECOV_TOKEN",
+        "$CC_TOKEN",
+        "$CODECOV_UPLOAD_TOKEN",
+        "codecov/codecov-action@0",
+        "Codecov/Codecov-Action@0",
+    ):
+        with pytest.raises(AssertionError):
+            assert_codecov_upload(ci, f"{raw}\n# {comment}\n")
 
 
 def test_no_duplicate_pr_contexts():

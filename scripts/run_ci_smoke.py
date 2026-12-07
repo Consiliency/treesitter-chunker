@@ -102,6 +102,9 @@ CI_SMOKE_TESTS = [
     "tests/test_workflow_permissions_policy.py",
     "tests/test_type_gate_policy.py",
     "tests/test_python314_lock_wheels.py",
+    "tests/test_lock_advisory_floors.py",
+    "tests/test_api_rest_contract.py",
+    "tests/test_vscode_extension_manifest.py",
     # Workflow and release policy assertions; previously full-tier only.
     "tests/test_release_hygiene_policy.py",
     "tests/test_scratch_root_policy.py",
@@ -126,6 +129,7 @@ CI_SMOKE_TESTS = [
     # Tier 2 TS/JS import resolution (treesitter-chunker#682, PR 5).
     "tests/test_call_resolution_tier2_js.py",
     "tests/test_call_resolution_tier2_py.py",
+    "tests/test_language_pack_mirror.py",
 ]
 
 
