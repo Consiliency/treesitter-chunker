@@ -251,7 +251,7 @@ Two token-based designs were implemented in treesitter-chunker#843 and withdrawn
   - **A helper process could outlive the step.** `gpg --import` inside the action can start a `gpg-agent` that inherits the step environment.
   - **"The upload can never fail CI" had two exceptions.** If GitHub cannot fetch the action, job set-up fails before `continue-on-error` applies. A stalled transfer had no deadline.
 
-With no Codecov token given to the uploader, the first two findings have no Codecov credential to expose. The third is handled by a step timeout and by stating the two remaining exceptions.
+With no Codecov credential in the workflow, the first two findings have nothing to expose. The third is handled by a step timeout and by stating the two remaining exceptions.
 
 ### Tokenless design
 
@@ -271,12 +271,11 @@ Only the `Upload coverage` step changes:
     verbose: false
 ```
 
-- **No Codecov token for the uploader.** The step has no `token` input and no `env`, so the Codecov CLI receives no configured Codecov credential and requests no OIDC token. The repository has no `CODECOV_TOKEN` secret. This is not a credential-free step: the pinned action always runs an inner `actions/github-script` step, whose `github-token` input defaults to the job's repository token, and the runner gives that Node process an Actions runtime token. In the `platform` job that repository token is read-only (`contents: read`). The Bash step that runs the uploader receives neither. Elsewhere in the workflow, the scheduled `nightly-failure` job holds an `issues: write` token.
-- **What the `secrets` scan shows.** The test finds no `secrets` reference in the workflow file, so no repository secret is referenced there. It does not show a credential-free workflow.
+- **No Codecov credential.** The Codecov CLI receives no Codecov credential and requests no OIDC token. The action's inner `actions/github-script` step still receives the job's default `GITHUB_TOKEN` (read-only here: `contents: read`) and the Actions runtime token that every JavaScript action gets; the uploader step receives neither. The zero-`secrets` scan shows that the workflow file references no repository secret; it does not show a credential-free workflow. The step has no `token` input and no `env`, and the repository has no `CODECOV_TOKEN` secret.
 - **Verbose off.** With `verbose: true`, as on main, the CLI logs the whole Codecov response at debug level ([`upload_sender.py:125-128`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/services/upload/upload_sender.py#L125-L128), [`request.py:157-162`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/helpers/request.py#L157-L162)). That response includes `raw_upload_location`, a short-lived signed storage URL that authorises a write to the upload object, and job logs are public. With `verbose: false` the wrapper still prints the integrity result, the token length and the command line with `--disable-telem`, and the CLI still reports the file count and the transfer outcome at info level.
 - **Telemetry off.** The input becomes `CC_DISABLE_TELEM` ([`action.yml:324`](https://github.com/codecov/codecov-action/blob/fb8b3582c8e4def4969c97caa2f19720cb33a72f/action.yml#L324)), which the wrapper turns into `--disable-telem` ([`codecov.sh:162`](https://github.com/codecov/codecov-action/blob/fb8b3582c8e4def4969c97caa2f19720cb33a72f/dist/codecov.sh#L162)). The CLI stores the flag ([`main.py:73`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/main.py#L73)) and `init_telem` returns before `sentry_sdk.init` ([`opentelemetry.py:39-41`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/opentelemetry.py#L39-L41)).
 - **A verified uploader or none.** With `fail_ci_if_error: true` the wrapper exits when the signature or checksum check of the downloaded CLI fails ([`codecov.sh:131-138`](https://github.com/codecov/codecov-action/blob/fb8b3582c8e4def4969c97caa2f19720cb33a72f/dist/codecov.sh#L131-L138)).
-- **The step cannot fail the job.** `continue-on-error: true` turns a failed step into a continued one. A step that exceeds `timeout-minutes` is recorded as failed, not cancelled ([`StepsRunner.cs:322-329`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/StepsRunner.cs#L322-L329)), and continue-on-error is applied after that ([`StepsRunner.cs:353`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/StepsRunner.cs#L353), [`ExecutionContext.cs:1422-1446`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ExecutionContext.cs#L1422-L1446)). The inner steps of a composite action receive the remaining time ([`ExecutionContext.cs:500`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ExecutionContext.cs#L500)).
+- **The step cannot fail the job, with two exceptions.** If GitHub cannot fetch the pinned action at all, job set-up fails, as for every pinned action in the job. And the five-minute step limit holds only while the job has time left: if the `platform` job's own timeout expires during the upload, the runner cancels the job instead of failing and continuing the step, and `CI gate` fails. Otherwise `continue-on-error: true` turns a failed step into a continued one. A step that exceeds `timeout-minutes` is recorded as failed, not cancelled ([`StepsRunner.cs:322-329`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/StepsRunner.cs#L322-L329)), and continue-on-error is applied after that ([`StepsRunner.cs:353`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/StepsRunner.cs#L353), [`ExecutionContext.cs:1422-1446`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ExecutionContext.cs#L1422-L1446)). The inner steps of a composite action receive the remaining time ([`ExecutionContext.cs:500`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ExecutionContext.cs#L500)).
 - **Five minutes.** The upload step took 2 to 3 seconds in each of nine Linux jobs sampled between 2026-12-01 and 2026-12-06. Five minutes leaves room for the wrapper's download retries and is far below the job's smallest bound of 45 minutes.
 - **No ordering constraint.** The two nightly steps after the upload are unchanged, and `scripts/ci_nightly_inputs.py` still finds the downloaded `codecov` binary.
 
@@ -284,13 +283,11 @@ Only the `Upload coverage` step changes:
 
 - Anyone can submit coverage for the organization's public repositories. The published numbers are informational.
 - Acceptance of a tokenless upload from `main` depends on the organization's Codecov setting that makes token authentication not required for public repositories. The owner is changing it. Main snapshots stay unverified until a scheduled or manual main run shows an accepted upload.
-- If GitHub cannot fetch the pinned action at all, job set-up fails. That holds for every pinned action in the job.
 - The action downloads the `latest` CLI binary. The telemetry path was read at v11.3.2 and can change in a later release without a change here.
-- The five-minute limit works only while the job has time left. If the job's own deadline arrives first, GitHub cancels the job; that is not a failed-and-continued step.
-- A request that exhausts its retries raises `Request failed after too many retries. URL: ...` ([`request.py:82`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/helpers/request.py#L82)). For the storage transfer that URL is the signed storage URL, so a failed transfer can still put one in the log with verbose off. At info level the CLI also prints the public results URL of the upload ([`upload_sender.py:121-124`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/services/upload/upload_sender.py#L121-L124)); that one authorises nothing.
+- If the storage upload still fails after the CLI's retries, the CLI raises `Request failed after too many retries. URL: …` with the signed storage URL ([`upload_sender.py:134`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/services/upload/upload_sender.py#L134) passes it positionally; [`request.py:82`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/helpers/request.py#L82) prints it). That URL may still be valid when printed. We do not scrub it.
 - The wrapper downloads and runs the CLI in the shared job workspace. A file left there that still passes verification could run after a failed download.
 - A scheduled upload that times out before the CLI is downloaded leaves no `codecov` binary for `Record nightly tools`. That run then cannot supply nightly-reuse evidence. The job does not fail.
-- The step timeout needed one exception to an existing rule. `assert_topology` allows a step timeout only in a job whose own timeout is an integer literal, and the `platform` job's timeout is an expression. The rule is unchanged for every other step in every job, `platform` included. The one exception is the step with the exact name `Upload coverage` and the exact pinned `uses`, whose `timeout-minutes` must be exactly 5. The test now also asserts the complete `platform` timeout expression, so that bound stays below every value the expression can take (120, 90, 45).
+- The step timeout needed one exception to an existing rule. `assert_topology` keeps main's loop: a step may set `timeout-minutes` only in a job whose own timeout is an integer literal, and the step bound must not exceed it. One guard skips a step only when all of these hold: the job key is `platform`; the step's `name` is `Upload coverage`; its `uses` is `codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f`; and its `timeout-minutes` is the integer 5. Exactly one step must match. The test also asserts the complete `platform` timeout expression, `${{ needs.changes.outputs.full == 'true' && 120 || matrix.pr-timeout }}`.
 
 ### Revised `tests/test_ci_scope_policy.py` contract
 
@@ -299,7 +296,6 @@ Only the `Upload coverage` step changes:
 - No `pull_request_target` trigger.
 - No occurrence of `secrets` in the raw workflow, matched without regard to case, and none of `CODECOV_TOKEN`, `CODECOV_UPLOAD_TOKEN`, `CC_TOKEN` or `CC_TOKEN_VAR`.
 - Exactly one `codecov/codecov-action` use in the workflow, and it is in `jobs.platform.steps`.
-- The scans for `secrets` and for the four token names ignore case.
 - That step has exactly the keys `name`, `if`, `continue-on-error`, `timeout-minutes`, `uses` and `with`, so no `env`. Each equals the literal above, compared by type as well as value: the name, the Linux condition, `continue-on-error: true`, `timeout-minutes: 5`, the exact action SHA, and `with` equal to exactly `files`, `disable_search`, `disable_telem`, `fail_ci_if_error` and `verbose` with the values shown.
 
 ### Revised mutation list
@@ -320,16 +316,17 @@ Each is applied alone to the candidate workflow. The rows up to the Windows row 
 | Set `use_oidc: true` | OIDC path. |
 | Change the action SHA; separately reference the action by tag | Unreviewed action. |
 | Add a second upload step | More than one upload. |
-| Set `verbose: true` | The Codecov response, with a signed storage URL, in a public log. |
+| Set `verbose: true` | Signed storage URL printed at debug level. |
 | Rename the step | The documented step name. |
 | Remove `disable_search` | Automatic report discovery. |
 | Add a `pull_request_target` trigger | Privileged PR trigger. |
 | Change the path to `./missing.xml`; separately switch the upload to Windows | Wrong report path or producer. |
+| Put `timeout-minutes: 46` on the first `platform` step; separately `timeout-minutes: 1` on the first `test` step | A step bound in a job without a literal bound. |
 | Put `timeout-minutes: 1` on the `platform` checkout step | A step bound in a job without a literal bound. |
-| Change the `platform` job timeout to end `... && 120 \|\| 1` | The exact job timeout expression. |
-| Set the upload step's `timeout-minutes` to 46 | The one allowed bound, 5. Also fails the new Codecov test. |
-| Give another `platform` step the name `Upload coverage` and `timeout-minutes: 5` | The exception needs the name and the `uses` together. |
-| Put a step timeout on a `test` job step | A step bound in a job without a literal bound. |
+| Change the `platform` job timeout to end `&& 120 \|\| 1` | The exact job timeout expression. |
+| Keep the name `Upload coverage` and change its `uses` to `codecov/codecov-action@v5` | The exception needs the pinned `uses`. Also fails the new Codecov test. |
+| Move the upload step, timeout 5, into the `test` job | The exception applies in `platform` only. Also fails the new Codecov test. |
+| Add a second copy of the upload step to `platform` | Exactly one step may match. Also fails the new Codecov test. |
 | Restore a `push` trigger under Phase C; separately remove `platform` from `ci-gate.needs` | Existing `test_topology_and_mutations`. |
 
 ### Revised acceptance wording
@@ -337,9 +334,11 @@ Each is applied alone to the candidate workflow. The rows up to the Windows row 
 - The second criterion's last sentence becomes: the workflow diff changes only the `Upload coverage` step, to the shape above, and adds the comment above it.
 - The third criterion keeps its required terms. The paragraph names `CODECOV_TOKEN` only to say that no such secret exists. It keeps the dated 2026-12-01 rejection as history and adds the dated observations of 2026-12-04 to 2026-12-06. It states that uploads are tokenless and what that means for trust. It treats publication of main snapshots as unverified until a scheduled or manual main run shows an accepted upload. It reports the current comment and `codecov/patch` check as observed and promises neither.
 - Files owned for this lane become: `.github/workflows/ci.yml`, `tests/test_ci_scope_policy.py`, `CONTRIBUTING.md`, this plan and `specs/phase-plans-v5.md`.
-- Step 2 of "Dependencies & order" changes: the owner's step is the organization setting for tokenless uploads, not a repository secret.
-- Step 3's trigger changes. It no longer waits for a secret. It reads: [executive] once the organization's Codecov setting no longer requires token authentication for public repositories and a scheduled or manual main run shows an accepted upload, verify the implementation PR's ordinary same-repository upload, or the next eligible same-repository PR. The rest of step 3 stands.
-- Step 4 and the fourth criterion stay with the executive. The executive also checks that the first scheduled run after merge still records `codecov_sha256`.
+- Step 1 of "Dependencies & order" becomes: add `test_codecov_upload_is_tokenless_bounded_and_never_gates_ci` first and confirm it fails on main's workflow; then change the step.
+- Step 2 changes: the owner's step is the organization setting for tokenless uploads, not a repository secret.
+- Step 3 becomes: [executive] After merge, verify this PR's same-repository upload; after the owner applies the organization setting, confirm an accepted upload from a scheduled or manual main run.
+- Step 4 and the fourth criterion stay with the executive.
+- The lead sentence of "Local regression" in "Verification" ("The new test requires both upload inputs and checks their scope without a credential") is replaced by the revised test contract above.
 - The suite command in "Verification" names the removed token test. The revised command is:
 
 ```yaml
@@ -352,4 +351,4 @@ automation:
     tests/test_workflow_permissions_policy.py::test_ci_read_permissions_and_nightly_issue_isolation
 ```
 
-- Hosted evidence from the implementation PR's Linux `platform` job: `CLI integrity verified`; `Token length: 0` or no such line; the command line showing `--disable-telem`; one coverage file; the upload outcome; and no signed storage URL in the step's log (`raw_upload_location`, `X-Goog-Signature`, `X-Amz-Signature`, `Signature=`).
+- Hosted evidence from the implementation PR's Linux `platform` job: `CLI integrity verified`; `Token length: 0` or no such line; the command line showing `--disable-telem`; one coverage file; `Upload queued for processing complete` with no `Upload queued for processing failed:` line after it; the step's outcome `success`; and no signed storage URL in the step's log (`raw_upload_location`, `X-Goog-Signature`, `X-Amz-Signature`, `Signature=`). With verbose off, `status_code=200` no longer appears.

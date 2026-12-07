@@ -552,22 +552,25 @@ def assert_topology(ci):
         "${{ needs.changes.outputs.full == 'true' && 120 || matrix.pr-timeout }}"
     )
     assert "90 || 25" in jobs["test"]["timeout-minutes"]
+    exempt = 0
     for name, job in jobs.items():
         assert "timeout-minutes" in job
         for step in job.get("steps", []):
-            if "timeout-minutes" not in step:
-                continue
-            # One exception: the Codecov upload, bounded far below every value
-            # the platform expression pinned above can take.
-            if (
-                name == "platform"
-                and step.get("name") == CODECOV_UPLOAD["name"]
-                and step.get("uses") == CODECOV_UPLOAD["uses"]
-            ):
-                assert same_literal(step["timeout-minutes"], 5)
-                continue
-            assert isinstance(job["timeout-minutes"], int)
-            assert step["timeout-minutes"] <= job["timeout-minutes"]
+            if "timeout-minutes" in step:
+                # The one exception: the Codecov upload, at exactly five minutes.
+                if (
+                    name == "platform"
+                    and step.get("name") == "Upload coverage"
+                    and step.get("uses")
+                    == "codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f"
+                    and type(step["timeout-minutes"]) is int
+                    and step["timeout-minutes"] == 5
+                ):
+                    exempt += 1
+                    continue
+                assert isinstance(job["timeout-minutes"], int)
+                assert step["timeout-minutes"] <= job["timeout-minutes"]
+    assert exempt == 1
     for job in jobs.values():
         for step in job.get("steps", []):
             if "matrix." in str(step.get("if", "")):
@@ -607,17 +610,30 @@ def test_topology_and_mutations():
             {key.replace("_", "-"): value for key, value in values.items()}
         )
 
+    def move_upload_to_test(data):
+        steps = data["jobs"]["platform"]["steps"]
+        data["jobs"]["test"]["steps"].append(steps.pop(steps.index(upload(data))))
+
     timeout_mutations = {
-        "bound on another platform step": first("platform", timeout_minutes=1),
+        "longer bound on a platform step": first("platform", timeout_minutes=46),
+        "bound on the platform checkout": first("platform", timeout_minutes=1),
         "bound on a test step": first("test", timeout_minutes=1),
         "shorter platform job": lambda d: d["jobs"]["platform"].update(
             {
                 "timeout-minutes": "${{ needs.changes.outputs.full == 'true' && 120 || 1 }}"
             }
         ),
+        "upload name on a tag": lambda d: upload(d).update(
+            {"uses": "codecov/codecov-action@v5"}
+        ),
+        "upload moved into test": move_upload_to_test,
+        "second upload in platform": lambda d: d["jobs"]["platform"]["steps"].append(
+            copy.deepcopy(upload(d))
+        ),
         "longer upload bound": lambda d: upload(d).update({"timeout-minutes": 46}),
+        "upload bound as text": lambda d: upload(d).update({"timeout-minutes": "5"}),
         "upload name on another action": first(
-            "platform", name=CODECOV_UPLOAD["name"], timeout_minutes=5
+            "platform", name="Upload coverage", timeout_minutes=5
         ),
         "upload action under another name": lambda d: upload(d).update(
             {"name": "Upload"}
@@ -736,7 +752,7 @@ def test_codecov_upload_is_tokenless_bounded_and_never_gates_ci():
         "upload in another job": lambda d: d["jobs"]["test"]["steps"].append(
             platform(d).pop(platform(d).index(upload(d)))
         ),
-        "response in public log": inputs(verbose=True),
+        "verbose on": inputs(verbose=True),
         "renamed": step(name="Upload"),
         "report search": lambda d: upload(d)["with"].pop("disable_search"),
         "privileged trigger": lambda d: d.get("on", d.get(True)).update(

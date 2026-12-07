@@ -573,7 +573,7 @@ jobs:
         path: ${{ runner.temp }}/full-suite-skips.json
         if-no-files-found: warn
 
-    # The Codecov CLI gets no Codecov token and requests no OIDC token. Keep telemetry and verbose off and the SHA exact.
+    # Tokenless on purpose: no Codecov token and no step env. Telemetry stays off and the SHA stays exact.
     - name: Upload coverage
       if: runner.os == 'Linux'
       continue-on-error: true

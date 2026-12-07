@@ -368,7 +368,7 @@ Steps an agent lane cannot perform. The lane plan holds the exact command and ev
 | Publish or verify `language-pack-mirror-v1.20.0` and read back the target, notices and all seven assets. Run HR-10 before adopting the mirror | SL-644b | SL-644a merged, inputs verified and D-644-4 clearance recorded |
 | Run HR-10a and HR-11 to HR-15. Compare SL-570e’s six skip artifacts with its exact merge base. Close separately after all seven parts merge or are explicitly declined and the owner records D-570-1 | DEPS | per part, after the final rebase; issue closure after the dispositions |
 | Open the PRs with the body statements the plans require | SL-670, SL-610, SL-678e | lanes ready |
-| Verify the same-repository upload; complete the live base check when a qualifying PR exists; record the readback | SL-666 | the organization's Codecov setting no longer requires token authentication for public repositories, and a scheduled or manual main run shows an accepted upload |
+| Verify the same-repository upload and an accepted upload from a scheduled or manual main run; complete the live base check when a qualifying PR exists; record the readback | SL-666 | SL-666 merged; the main-run part after the owner applies the D-666 organization setting |
 | Run HR-16; record run ID and SHA | SL-566 | PR gates green |
 | Merge SL-594 in a quiet window or rerun CI on open `chunker/` and `cli/` PRs; file the Windows-view finding as its own issue | SL-594 | review done |
 | Investigate a red Mypy step. Use a dedicated reseed PR only for a fully explained checker, config or type-stub migration on accepted sources | SL-593, DEPS | a diagnostic change is observed |
@@ -718,10 +718,10 @@ Harden the write-checkout policy (treesitter-chunker#670), explain a deleted PR 
 - Decompose into four lanes:
   - **SL-670** owns `tests/test_workflow_permissions_policy.py` and shares no file.
   - **SL-657** owns `scripts/ci_changes.py`, its tests in `tests/test_ci_scope_policy.py` and its `CONTRIBUTING.md` paragraph.
-  - **SL-666** owns the upload step of `ci.yml`, one test and the step-timeout rule of `assert_topology` in `tests/test_ci_scope_policy.py`, its `CONTRIBUTING.md` section, its plan and the lines of this roadmap that describe it. Prefer SL-657 first on the shared test file and rebase by function.
+  - **SL-666** owns the upload step of `ci.yml`, the Codecov test and the step-timeout rule of `assert_topology` in `tests/test_ci_scope_policy.py`, its `CONTRIBUTING.md` paragraph, its plan and its roadmap rows. Prefer SL-657 first on the shared test file and rebase by function.
   - **SL-610** owns the scan block of the hygiene test (base lines 570 to 1195), the `build-distributions` job of `release.yml` and its `CONTRIBUTING.md` lines. It also updates the current-policy pointer and two historical lines in `plans/phase-plan-v4-PY314.md`. The default is three ordered PRs. Only the docs PR closes the issue after the first two merge. The plan also permits three commits in one PR.
 - SL-610 merges last among workflow-editing PRs when they are ready (soft). In any order, the PR that merges later rebases and reruns the SL-610 suite.
-- SL-666's upload is tokenless (D-666, Alternative A); no token is planned. Publication is claimed only after an accepted upload.
+- SL-666's wiring needs no token (D-666 Alternative A). Publication of main snapshots is claimed only after an accepted upload from a scheduled or manual main run.
 
 **Non-goals**
 - Extending the checkout rule to read-only jobs. OIDC upload (alternative B of D-666 is a separate plan). Promising a nightly success, a bot comment or an exact coverage delta.
@@ -1065,7 +1065,7 @@ Confirm that each of the 26 issues is closed with evidence or carries a dated di
 ## Execution Notes
 
 - **Next phase:** CORRECT — Product correctness. **Next command:** `/claude-plan-phase CORRECT`.
-- **Day one:** send the owner asks in **Owner, Executive and External Steps** (D-815, D-679, D-644-4 redistribution clearance before upload, the WIN restart, the organization's Codecov setting for tokenless uploads, the two upstream amendments and the two prompts for treesitter-chunker#481). Request the D-570-1 consumer-floor record at release planning. The `[executive]` files the follow-up issue for the in-checkout `TMPDIR` hazard and applies the interim `TMPDIR` rule.
+- **Day one:** send the owner asks in **Owner, Executive and External Steps** (D-815, D-679, D-644-4 redistribution clearance before upload, the WIN restart, the Codecov organization setting for tokenless uploads (D-666), the two upstream amendments and the two prompts for treesitter-chunker#481). Request the D-570-1 consumer-floor record at release planning. The `[executive]` files the follow-up issue for the in-checkout `TMPDIR` hazard and applies the interim `TMPDIR` rule.
 - **Planning order (priority, within the three-phase cap):**
   1. CORRECT, TESTREL, PACKCI;
   2. DEPS and WFPOL as slots free up (DEPS first: its chain is the longest);
@@ -1076,7 +1076,7 @@ Confirm that each of the 26 issues is closed with evidence or carries a dated di
 - **First lanes to start:** SL-812 (with HR-1 base measurement), SL-815 (to "ready"), SL-536, SL-612, SL-609, SL-654. SL-590 can start independently. SL-643a and SL-644a follow SL-654, and SL-570a starts when DEPS is admitted.
 - **Execution:** `/claude-execute-phase <alias>` after each plan is approved. At most three phases execute at once.
 - **Critical path (automated):** SL-570a → SL-570b → SL-570c → SL-570d → SL-570e → SL-570f → CLOSEOUT. It has six serial lock merges, five candidate full tiers and an extra base run only if SL-570e lacks a matching one. SL-536 must land before SL-570e. Start SL-570a as soon as a slot is free. **Other chains:** SL-611 → SL-613A → SL-613B, with SL-609 reconciled at part B; SL-594 → SL-593; SL-678a → (SL-678b, SL-678c, SL-678d) → SL-678e. Pending source PRs that passed the old mypy gate are rechecked after SL-594.
-- **Human and external gates:** PACKCI needs owner clearance and executive release read-back before SL-644b, then three hosted cold checks. SL-623 needs a live post-restart WIN attempt with private comparison inputs, a destination-wide reservation and headroom. Only a `PASS` permits its docs PR. Keep the issue open until each criterion has evidence or a linked owner disposition, including historical attribution, provenance, scoped trust and remedy persistence. Other gates include D-815, D-679, D-570-1, the organization's Codecov setting for tokenless uploads, the Windows fixture evidence, the coverage closure decisions, the scratch-harness and dotfiles evidence, and the upstream replies or the 2027-01-05 17:00 UTC checkpoint.
+- **Human and external gates:** PACKCI needs owner clearance and executive release read-back before SL-644b, then three hosted cold checks. SL-623 needs a live post-restart WIN attempt with private comparison inputs, a destination-wide reservation and headroom. Only a `PASS` permits its docs PR. Keep the issue open until each criterion has evidence or a linked owner disposition, including historical attribution, provenance, scoped trust and remedy persistence. Other gates include D-815, D-679, D-570-1, the Codecov organization setting for tokenless uploads (D-666), the Windows fixture evidence, the coverage closure decisions, the scratch-harness and dotfiles evidence, and the upstream replies or the 2027-01-05 17:00 UTC checkpoint.
 - **Loop stop points:**
   - **CORRECT** at SL-815's merge (`product_decision_missing`, D-815);
   - **PACKCI** before mirror publication until D-644-4 is recorded, and before CI adoption until executive read-back passes; SL-643c waits for SL-644b and the SL-654 disposition;
