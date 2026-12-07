@@ -5,9 +5,11 @@ import base64
 import json
 import runpy
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette import datastructures
 
 from api import server
 from chunker import __version__
@@ -402,3 +404,45 @@ def test_documentation_endpoints_are_served(path, media_type):
         response = client.get(path)
     assert response.status_code == 200
     assert response.headers["content-type"].split(";")[0] == media_type
+
+
+def test_slash_redirect_uses_scope_after_host_rejection(monkeypatch):
+    """Exercise the redirect fallback with an ordinary host the stub rejects."""
+    monkeypatch.setattr(
+        datastructures,
+        "_HOST_RE",
+        SimpleNamespace(fullmatch=lambda value: None),
+        raising=False,
+    )
+    status, headers, _ = asyncio.run(
+        _call_asgi("POST", "/chunk/text/", [(b"host", b"localhost")])
+    )
+    assert status == 307
+    assert headers[b"location"] == b"http://127.0.0.1:8000/chunk/text"
+
+
+def test_validation_error_body_is_documented():
+    with TestClient(server.app) as client:
+        document = client.get("/openapi.json").json()
+        schema = document["components"]["schemas"]["ValidationError"]
+        properties = set(schema["properties"])
+        for case_id in ("chunk_text_missing_field", "graph_cut_negative"):
+            case = _CASES[case_id]
+            response = client.request(case.method, case.path, json=case.json)
+            assert response.status_code == 422
+            assert set(response.json()["detail"][0]) <= properties
+    assert {"input", "ctx"} <= properties
+    assert set(schema["required"]) == {"loc", "msg", "type"}
+
+
+def test_default_cors_vary(monkeypatch):
+    monkeypatch.delenv("TREE_SITTER_CHUNKER_API_CORS_ORIGINS", raising=False)
+    app = runpy.run_path(server.__file__)["app"]
+    case = _CASES["cors_preflight_untrusted"]
+    with TestClient(app) as client:
+        health = client.get("/health")
+        preflight = client.request(case.method, case.path, headers=case.headers)
+    assert health.status_code == 200
+    assert "vary" not in health.headers
+    assert preflight.status_code == case.status
+    assert preflight.headers["vary"] == "Origin"
