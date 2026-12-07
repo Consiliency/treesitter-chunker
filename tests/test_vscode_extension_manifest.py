@@ -8,9 +8,10 @@ advisory of its own. These checks read ``package.json`` and
 ``package-lock.json`` offline, with the standard library only:
 
 * every resolved ``serialize-javascript``, ``minimatch`` and ``glob``, at any
-  nesting depth, is outside the public advisory ranges named below. A package
-  that is absent passes: a future test harness may bring one back at a fixed
-  version;
+  nesting depth and including one installed under an npm alias (identified by
+  the lock record's ``name``), is outside the public advisory ranges named
+  below. A package that is absent passes: a future test harness may bring one
+  back at a fixed version;
 * the lock's root record declares the same dependencies as the manifest, so
   neither file can change without the other.
 
@@ -72,6 +73,11 @@ MINIMATCH_RANGES: tuple[AdvisoryRange, ...] = (
 GLOB_RANGES: tuple[AdvisoryRange, ...] = (
     ("GHSA-c6wh-w8c3-cv3g", None, _final(14, 0, 6)),
 )
+_RANGES = {
+    "serialize-javascript": SERIALIZE_JAVASCRIPT_RANGES,
+    "minimatch": MINIMATCH_RANGES,
+    "glob": GLOB_RANGES,
+}
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -107,10 +113,12 @@ def _parse(version: str) -> Version:
     return (major, minor, patch, _PRERELEASE if match.group(4) else _FINAL)
 
 
-def _is_package(lock_path: str, name: str) -> bool:
-    """Whether a lock path ends in the complete ``node_modules/<name>``."""
+def _path_tail(lock_path: str) -> str | None:
+    """The ``<tail>`` of a path ending in a complete ``node_modules/<tail>``."""
     head, separator, tail = lock_path.rpartition("node_modules/")
-    return bool(separator) and tail == name and (not head or head.endswith("/"))
+    if separator and tail and (not head or head.endswith("/")):
+        return tail
+    return None
 
 
 def _offenders(
@@ -118,12 +126,33 @@ def _offenders(
     name: str,
     ranges: tuple[AdvisoryRange, ...],
 ) -> list[str]:
-    """Every resolved ``name`` inside an advisory range, as ``path version (advisory)``."""
+    """Every resolved ``name`` inside an advisory range, as ``path version (advisory)``.
+
+    A record is ``name`` when its ``name`` field says so (npm writes the field
+    for an alias such as ``foo@npm:glob@8.1.0``) or, without that field, when
+    its path ends in ``node_modules/<name>``. A link, an invalid ``name`` and
+    a ``name`` record with no version are reported too, by path.
+    """
     found = []
     for lock_path, record in packages.items():
-        if not _is_package(lock_path, name):
+        if not lock_path:
             continue
-        version = record["version"]
+        if record.get("link"):
+            found.append(f"{lock_path} is a link (link: true); links are not followed")
+            continue
+        tail = _path_tail(lock_path)
+        if tail is None:
+            continue
+        identity = record.get("name", tail)
+        if not isinstance(identity, str) or not identity:
+            found.append(f"{lock_path} has an invalid name")
+            continue
+        if identity != name:
+            continue
+        version = record.get("version")
+        if not isinstance(version, str):
+            found.append(f"{lock_path} has no version")
+            continue
         parsed = _parse(version)
         matched = [
             advisory
@@ -141,6 +170,74 @@ def _synthetic(*entries: tuple[str, str]) -> dict[str, Any]:
         {lock_path: {"version": version, "dev": True} for lock_path, version in entries}
     )
     return packages
+
+
+def _assert_record_cases(name: str, vulnerable: str, patched: str) -> None:
+    """Check alias, link and malformed records; True means reported.
+
+    npm writes ``foo@npm:<name>@<version>`` as a record at ``node_modules/foo``
+    with a ``name`` field, and a ``file:`` folder as a ``link: true`` record
+    with no version plus a target record keyed by the folder path.
+    """
+    named = f"node_modules/{name}"
+    deep = "node_modules/a/node_modules/b/node_modules/foo"
+    locks: dict[str, tuple[dict[str, Any], bool]] = {
+        "alias, vulnerable": (
+            {"node_modules/foo": {"name": name, "version": vulnerable}},
+            True,
+        ),
+        "alias, patched": (
+            {"node_modules/foo": {"name": name, "version": patched}},
+            False,
+        ),
+        "scoped alias, vulnerable": (
+            {"node_modules/@x/foo": {"name": name, "version": vulnerable}},
+            True,
+        ),
+        "alias at depth three, vulnerable": (
+            {deep: {"name": name, "version": vulnerable}},
+            True,
+        ),
+        "alias at depth three, patched": (
+            {deep: {"name": name, "version": patched}},
+            False,
+        ),
+        "reverse alias": (
+            {named: {"name": f"not-{name}", "version": vulnerable}},
+            False,
+        ),
+        "name is a number": ({named: {"name": 5, "version": patched}}, True),
+        "name is empty": ({named: {"name": "", "version": patched}}, True),
+        "link to a patched target": (
+            {
+                named: {"resolved": f"vendor/{name}", "link": True},
+                f"vendor/{name}": {"version": patched},
+            },
+            True,
+        ),
+        "renamed link to a vulnerable target": (
+            {
+                "node_modules/foo": {"resolved": "vendor/other", "link": True},
+                "vendor/other": {"name": name, "version": vulnerable},
+            },
+            True,
+        ),
+        "link, target missing": (
+            {named: {"resolved": f"vendor/{name}", "link": True}},
+            True,
+        ),
+        "no version": ({named: {"dev": True}}, True),
+        "alias with no version": ({"node_modules/foo": {"name": name}}, True),
+        "version is a number": ({named: {"version": 8}}, True),
+        "another package with no version": ({"node_modules/foo": {}}, False),
+    }
+    root = {"": {"name": "example", "version": "1.0.0"}}
+    ranges = _RANGES[name]
+    for label, (records, reported) in locks.items():
+        found = _offenders({**root, **records}, name, ranges)
+        assert bool(found) == reported, f"{name}, {label}: {found}"
+        # Each report names the offending record's own lock path.
+        assert all(entry.startswith(next(iter(records))) for entry in found), found
 
 
 def _verdicts(
@@ -173,6 +270,7 @@ def test_extension_serialize_javascript_meets_the_advisory_floor() -> None:
         (f"not_node_modules/{name}", "6.0.2"): False,
     }
     assert _verdicts(name, SERIALIZE_JAVASCRIPT_RANGES, cases) == cases
+    _assert_record_cases(name, "6.0.2", "7.1.4")
 
     offenders = _offenders(
         _lock_packages(_load(LOCK)), name, SERIALIZE_JAVASCRIPT_RANGES
@@ -205,6 +303,7 @@ def test_extension_minimatch_stays_out_of_the_advisory_range() -> None:
         (f"node_modules/@types/{name}", "10.2.6"): False,
     }
     assert _verdicts(name, MINIMATCH_RANGES, cases) == cases
+    _assert_record_cases(name, "10.2.6", "11.0.8")
     # 11.0.1 is outside the first range and still inside the second.
     assert _offenders(_synthetic((nested, "11.0.1")), name, MINIMATCH_RANGES) == [
         f"{nested} 11.0.1 (GHSA-c859-jr93-m5j4)"
@@ -236,11 +335,19 @@ def test_extension_glob_stays_out_of_the_advisory_range() -> None:
         (f"node_modules/{name}-parent", "5.1.2"): False,
     }
     assert _verdicts(name, GLOB_RANGES, cases) == cases
+    _assert_record_cases(name, "8.1.0", "14.0.6")
+    assert _offenders(
+        _synthetic(("node_modules/glob", "8.1.0"))
+        | {"node_modules/foo": {"resolved": "vendor/other", "link": True}},
+        name,
+        GLOB_RANGES,
+    ) == [
+        "node_modules/foo is a link (link: true); links are not followed",
+        "node_modules/glob 8.1.0 (GHSA-c6wh-w8c3-cv3g)",
+    ]
 
     offenders = _offenders(_lock_packages(_load(LOCK)), name, GLOB_RANGES)
-    assert (
-        not offenders
-    ), f"{name} at or below 14.0.5 in the extension lock: {offenders}"
+    assert not offenders, f"{name} below 14.0.6 in the extension lock: {offenders}"
 
 
 def test_extension_lock_matches_manifest() -> None:
