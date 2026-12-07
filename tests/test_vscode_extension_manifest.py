@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import re
+from os.path import normpath
 from pathlib import Path
 from typing import Any
 
@@ -114,19 +115,27 @@ def _parse(version: str) -> Version:
 
 
 def _path_tail(lock_path: str) -> str | None:
-    """The package name a path ends in, or None.
+    """Return the installed name from a package-path suffix, or ``None``.
 
-    The path must end in a complete ``node_modules/<pkg>`` or
-    ``node_modules/@scope/<pkg>``.
+    Match ``node_modules/pkg`` or ``node_modules/@scope/pkg`` by whole
+    components. A bare scope has no package name.
     """
-    head, separator, tail = lock_path.rpartition("node_modules/")
-    if not separator or (head and not head.endswith("/")):
-        return None
-    parts = tail.split("/")
-    if len(parts) == 1 and parts[0] and not parts[0].startswith("@"):
-        return tail
-    if len(parts) == 2 and len(parts[0]) > 1 and parts[0].startswith("@") and parts[1]:
-        return tail
+    parts = lock_path.split("/")
+    if (
+        len(parts) >= 2
+        and parts[-2] == "node_modules"
+        and parts[-1]
+        and not parts[-1].startswith("@")
+    ):
+        return parts[-1]
+    if (
+        len(parts) >= 3
+        and parts[-3] == "node_modules"
+        and len(parts[-2]) > 1
+        and parts[-2].startswith("@")
+        and parts[-1]
+    ):
+        return f"{parts[-2]}/{parts[-1]}"
     return None
 
 
@@ -135,18 +144,25 @@ def _offenders(
     name: str,
     ranges: tuple[AdvisoryRange, ...],
 ) -> list[str]:
-    """Every resolved ``name`` inside an advisory range, as ``path version (advisory)``.
+    """List link, identity, version and advisory reports for ``name``.
 
-    The root record is skipped. Any other record with a truthy ``link`` is
-    reported by path. Of the rest, a record is skipped unless its path ends in
-    a complete ``node_modules/`` followed by a package name (``<pkg>`` or
-    ``@scope/<pkg>``). Such a record is ``name`` when its ``name`` field says
-    so (npm writes the field for an alias such as ``foo@npm:glob@8.1.0``) or,
-    without that field, when that package name is ``name``. It is reported by
-    path if it has a ``name`` field that is not a non-empty string, or if it is
-    ``name`` and its version is missing, not a string or not parsable.
+    Skip the root and report every other link by path. At a package path,
+    use the record's ``name`` or, if absent, the installed name. At other
+    paths, skip live link targets. Check an extraneous record, a bundled
+    record or a directory with a descendant record using ``name`` or, if
+    absent, the folder name qualified by its immediate parent if that parent
+    starts with ``@``.
+    Report an invalid name or a target with a missing, non-string or
+    unparsable version.
     """
     found = []
+    folders = {path: Path(normpath(LOCK.parent / path)) for path in packages}
+    ancestors = {ancestor for folder in folders.values() for ancestor in folder.parents}
+    link_targets = {
+        record["resolved"]
+        for path, record in packages.items()
+        if path and record.get("link") and isinstance(record.get("resolved"), str)
+    }
     for lock_path, record in packages.items():
         if not lock_path:
             continue
@@ -155,7 +171,18 @@ def _offenders(
             continue
         tail = _path_tail(lock_path)
         if tail is None:
-            continue
+            folder = folders[lock_path]
+            if lock_path in link_targets or not (
+                record.get("extraneous")
+                or record.get("inBundle")
+                or folder in ancestors
+            ):
+                continue
+            tail = (
+                f"{folder.parent.name}/{folder.name}"
+                if folder.parent.name.startswith("@")
+                else folder.name
+            )
         identity = record.get("name", tail)
         if not isinstance(identity, str) or not identity:
             found.append(f"{lock_path} has an invalid name")
@@ -273,6 +300,88 @@ def _assert_record_cases(name: str, vulnerable: str, patched: str) -> None:
         "named folder inside a scoped package": (
             {"node_modules/@x/y/z": {"name": name, "version": vulnerable}},
             False,
+        ),
+        "alias under a scope ending in node_modules": (
+            {
+                "node_modules/@sample-node_modules/sj": {
+                    "name": name,
+                    "version": vulnerable,
+                }
+            },
+            True,
+        ),
+        "patched alias under a scope ending in node_modules": (
+            {
+                "node_modules/@sample-node_modules/sj": {
+                    "name": name,
+                    "version": patched,
+                }
+            },
+            False,
+        ),
+        "nested under a scope ending in node_modules": (
+            {
+                f"node_modules/@sample-node_modules/pkg/node_modules/{name}": {
+                    "version": vulnerable
+                }
+            },
+            True,
+        ),
+        "alias at a scoped package named node_modules": (
+            {"node_modules/@x/node_modules": {"name": name, "version": vulnerable}},
+            True,
+        ),
+        "nested install under a workspace folder": (
+            {f"packages/a/node_modules/{name}": {"version": vulnerable}},
+            True,
+        ),
+        "extraneous alias in a former link target": (
+            {
+                "vendor/node_modules/a/lib/config": {
+                    "name": name,
+                    "version": vulnerable,
+                    "extraneous": True,
+                }
+            },
+            True,
+        ),
+        "patched extraneous alias in a former link target": (
+            {
+                "vendor/node_modules/a/lib/config": {
+                    "name": name,
+                    "version": patched,
+                    "extraneous": True,
+                }
+            },
+            False,
+        ),
+        "extraneous target named by its folder": (
+            {
+                f"vendor/node_modules/a/lib/{name}": {
+                    "version": vulnerable,
+                    "extraneous": True,
+                }
+            },
+            True,
+        ),
+        "extraneous scoped namesake": (
+            {
+                f"vendor/node_modules/a/@x/{name}": {
+                    "version": vulnerable,
+                    "extraneous": True,
+                }
+            },
+            False,
+        ),
+        "bundled package in an empty scope": (
+            {
+                "node_modules/parent/node_modules/@/sj": {
+                    "name": name,
+                    "version": vulnerable,
+                    "inBundle": True,
+                }
+            },
+            True,
         ),
     }
     root = {"": {"name": "example", "version": "1.0.0"}}
@@ -410,6 +519,17 @@ def test_extension_glob_stays_out_of_the_advisory_range() -> None:
     ) == [
         f"{nested} 8.1.0 (GHSA-c6wh-w8c3-cv3g)",
         "node_modules/glob has an unparsable version 'latest'",
+    ]
+
+    records = {
+        "node_modules/inner": {"link": True, "resolved": "vendor/p/inner"},
+        "vendor/p": {"name": "glob", "version": "8.1.0"},
+        "vendor/p/inner": {"name": "glob", "version": "8.1.0"},
+        "vendor/p/inner/node_modules/child": {"version": "1.0.0"},
+    }
+    assert _offenders(_synthetic() | records, name, GLOB_RANGES) == [
+        "node_modules/inner is a link (link: true); links are not followed",
+        "vendor/p 8.1.0 (GHSA-c6wh-w8c3-cv3g)",
     ]
 
     offenders = _offenders(_lock_packages(_load(LOCK)), name, GLOB_RANGES)
