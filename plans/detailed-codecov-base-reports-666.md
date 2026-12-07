@@ -215,3 +215,141 @@ fi
 - **Alternative A — tokenless uploads.** [owner] If accepting unauthenticated reports is preferable, sign in to Codecov and set *Settings → Global Upload Token → token authentication for public repositories* to *Not required*. Omit `with.token` and its assertion, retain XML-only selection and verify delivery. This stores no GitHub credential and allows anyone to submit coverage for the organization's public repositories, including this one.
 - **Alternative B — OIDC.** [owner] If short-lived identity is required, commission a separate plan for `use_oidc: true`. It needs `id-token: write`. The permissions test for `platform` requires `contents: read` alone, `WRITE_GRANTS` excludes Codecov, and `test_oidc_publishing_runs_only_behind_an_environment` restricts job environment, actions and run steps. Isolate upload in an environment-protected job with an artifact handoff and explicit permissions-policy changes. This avoids a stored upload credential.
 - **Alternative C — retire external reporting.** [owner] If choosing CI-only measurement, authorize removal of the upload and published badge (`README.md:6`), revise the badge claim (`README.md:133–136`), and document in `CONTRIBUTING.md` that coverage is measured locally in CI. This alternative also owns `README.md`. It closes treesitter-chunker#666 on the documented contract and gives up hosted PR comparisons.
+
+## Amendment, 2026-12-06
+
+The text above is kept as reviewed at `6d169ec5`. This section records what changed on main afterwards and replaces the parts named below. Where the two differ, this section governs.
+
+### What changed on main since `6d169ec5`
+
+- **The upload is no longer the last step of the `platform` job.** treesitter-chunker#825 (`46238bd9`) added `Record nightly tools` and `Upload nightly tool evidence` after `Upload coverage`. `Record nightly tools` runs `scripts/ci_nightly_inputs.py linux`, which hashes the `codecov` binary that the upload step downloads, so it cannot move before the upload. Both steps run on Linux only when the event is `schedule`.
+- **A `with.token` would reach those steps.** With `with.token` set, the pinned action writes `CC_TOKEN` to `$GITHUB_ENV`, which every later step of the job inherits. [Pinned action steps](https://github.com/codecov/codecov-action/blob/fb8b3582c8e4def4969c97caa2f19720cb33a72f/action.yml#L247-L270)
+- **Owner decision D-666 was revised on 2026-12-06 to Alternative A, tokenless uploads.** The default (a repository token) was chosen first that day and a `CODECOV_TOKEN` secret was stored. After the review findings below, the owner chose Alternative A and the secret was deleted. The decision is recorded on treesitter-chunker#666.
+- **PR-head uploads are accepted without a token; main snapshots are not yet observed.** Read on 2026-12-06 from the Linux `platform` job logs:
+
+| Event, UTC | Result | Evidence |
+| --- | --- | --- |
+| Dec 4 03:44 scheduled, `3d66d91c` | HTTP 400, `Token required - not valid tokenless upload` | [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47258817037/job/144792933766) |
+| Dec 5 03:45 scheduled, `cfb5677c` | Same rejection | [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47472831425/job/145525346734) |
+| Dec 6 03:40 scheduled, `cfb5677c` | Same rejection | [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47602962997/job/145935252123) |
+| Dec 6 06:05 PR CI, `cfb5677c → 345ebedc` | Same rejection | [treesitter-chunker#827](https://github.com/Consiliency/treesitter-chunker/pull/827) · [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47614336088/job/145970978598) |
+| Dec 6 18:34 PR CI, `9420a3a9 → d80c109c` | `Upload queued for processing complete`, `status_code=200` | [treesitter-chunker#829](https://github.com/Consiliency/treesitter-chunker/pull/829) · [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47684248583/job/146192161698) |
+| Dec 6 18:35 PR CI, `9420a3a9 → b4180bc8` | Accepted | [treesitter-chunker#830](https://github.com/Consiliency/treesitter-chunker/pull/830) · [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47684431688/job/146192722853) |
+| Dec 6 18:40 PR CI, `9420a3a9 → d134e1ee` | Accepted | [treesitter-chunker#834](https://github.com/Consiliency/treesitter-chunker/pull/834) · [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47684882086/job/146194115691) |
+| Dec 6 19:20 PR CI, `9420a3a9 → 400dc012` | Accepted | [treesitter-chunker#836](https://github.com/Consiliency/treesitter-chunker/pull/836) · [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47688341562/job/146204971391) |
+| Dec 6 19:27 PR CI, `9420a3a9 → cf9a3866` | Accepted | [treesitter-chunker#839](https://github.com/Consiliency/treesitter-chunker/pull/839) · [Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47689357797/job/146208257520) |
+
+  Every one of these uploads still reported `Found 2 coverage files to report`. Codecov commented on each PR whose upload it accepted and posted a `codecov/patch` check run on the PR head. The comments carry patch coverage only. No scheduled or manual main run has uploaded since the app was installed, so an accepted main snapshot is still unobserved. The GitHub half of the read-only reproduction returned the same values as above on 2026-12-06. The four `api.codecov.io` requests were not repeated that day.
+
+### Why D-666 moved to Alternative A
+
+Two token-based designs were implemented in treesitter-chunker#843 and withdrawn in review. That PR is closed and superseded.
+
+- **Scrub design (head `b1fecee7`).** It passed `with.token` and added a step that wrote empty values for the exported names to `$GITHUB_ENV`. Each step has its own command file, which the runner removes only when the job completes, so the token stayed readable by later steps. With `fail_ci_if_error: false` an uploader that failed its integrity check still received the token.
+- **Step-environment design (head `533c5fef`).** It passed the token in the step's own `env` through the wrapper's `CC_TOKEN_VAR` indirection, so nothing reached `$GITHUB_ENV`. Review then found three things:
+  - **The CLI's telemetry carried the token.** The wrapper puts the token on the CLI's command line as `-t <token>`. Codecov CLI v11.3.2 (`codecov/codecov-cli` at `2f512128`) calls `sentry_sdk.init` with `enable_tracing=True` ([`opentelemetry.py:39-53`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/opentelemetry.py#L39-L53)). Its lock file pins `sentry-sdk` 2.20.0, whose default `ArgvIntegration` copies `sys.argv` into each event it sends ([`argv.py:22-29`](https://github.com/getsentry/sentry-python/blob/2.20.0/sentry_sdk/integrations/argv.py#L22-L29)). The token was therefore treated as exposed in both runs of that PR.
+  - **A helper process could outlive the step.** `gpg --import` inside the action can start a `gpg-agent` that inherits the step environment.
+  - **"The upload can never fail CI" had two exceptions.** If GitHub cannot fetch the action, job set-up fails before `continue-on-error` applies. A stalled transfer had no deadline.
+
+With no Codecov credential in the workflow, the first two findings have nothing to expose. The third is handled by a step timeout and by stating the two remaining exceptions.
+
+### Tokenless design
+
+Only the `Upload coverage` step changes:
+
+```yaml
+- name: Upload coverage
+  if: runner.os == 'Linux'
+  continue-on-error: true
+  timeout-minutes: 5
+  uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f
+  with:
+    files: ./coverage.xml
+    disable_search: true
+    disable_telem: true
+    fail_ci_if_error: true
+    verbose: false
+```
+
+- **No Codecov credential.** The Codecov CLI receives no Codecov credential and requests no OIDC token. The action's inner `actions/github-script` step still receives the job's default `GITHUB_TOKEN` (read-only here: `contents: read`) and the Actions runtime token that every JavaScript action gets; the uploader step receives neither. The zero-`secrets` scan shows that the workflow file references no repository secret; it does not show a credential-free workflow. The step has no `token` input and no `env`, and the repository has no `CODECOV_TOKEN` secret.
+- **Verbose off.** With `verbose: true`, as on main, the CLI logs the whole Codecov response at debug level ([`upload_sender.py:125-128`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/services/upload/upload_sender.py#L125-L128)). That response includes `raw_upload_location`, a short-lived signed storage URL that authorises a write to the upload object, and job logs are public. With `verbose: false` the wrapper still prints the integrity result, the token length and the command line with `--disable-telem`, and the CLI still reports the file count and the transfer outcome at info level.
+- **Telemetry off.** The input becomes `CC_DISABLE_TELEM` ([`action.yml:324`](https://github.com/codecov/codecov-action/blob/fb8b3582c8e4def4969c97caa2f19720cb33a72f/action.yml#L324)), which the wrapper turns into `--disable-telem` ([`codecov.sh:162`](https://github.com/codecov/codecov-action/blob/fb8b3582c8e4def4969c97caa2f19720cb33a72f/dist/codecov.sh#L162)). The CLI stores the flag ([`main.py:73`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/main.py#L73)) and `init_telem` returns before `sentry_sdk.init` ([`opentelemetry.py:39-41`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/opentelemetry.py#L39-L41)).
+- **A verified uploader or none.** With `fail_ci_if_error: true` the wrapper exits when the signature or checksum check of the downloaded CLI fails ([`codecov.sh:131-138`](https://github.com/codecov/codecov-action/blob/fb8b3582c8e4def4969c97caa2f19720cb33a72f/dist/codecov.sh#L131-L138)).
+- **The step cannot fail the job, with two exceptions.** If GitHub cannot fetch the pinned action at all, job set-up fails, as for every pinned action in the job. And the five-minute step limit holds only while the job has time left: if the `platform` job's own timeout expires during the upload, the runner cancels the job instead of failing and continuing the step, and `CI gate` fails. Otherwise `continue-on-error: true` turns a failed step into a continued one. A step that exceeds `timeout-minutes` is recorded as failed, not cancelled ([`StepsRunner.cs:322-329`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/StepsRunner.cs#L322-L329)), and continue-on-error is applied after that ([`StepsRunner.cs:353`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/StepsRunner.cs#L353), [`ExecutionContext.cs:1422-1446`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ExecutionContext.cs#L1422-L1446)). The inner steps of a composite action receive the remaining time ([`ExecutionContext.cs:500`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ExecutionContext.cs#L500)).
+- **Five minutes.** The upload step took 2 to 3 seconds in each of nine Linux jobs sampled between 2026-12-01 and 2026-12-06. Five minutes leaves room for the wrapper's download retries and is far below the job's smallest bound of 45 minutes.
+- **No ordering constraint.** The two nightly steps after the upload are unchanged, and `scripts/ci_nightly_inputs.py` still finds the downloaded `codecov` binary.
+
+**Limits.**
+
+- Anyone can submit coverage for the organization's public repositories. The published numbers are informational.
+- Acceptance of a tokenless upload from `main` depends on the organization's Codecov setting that makes token authentication not required for public repositories. The owner is changing it. Main snapshots stay unverified until a scheduled or manual main run shows an accepted upload.
+- The action downloads the `latest` CLI binary. The telemetry path was read at v11.3.2 and can change in a later release without a change here.
+- If the storage upload still fails after the CLI's retries, the CLI raises `Request failed after too many retries. URL: …` with the signed storage URL ([`upload_sender.py:134`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/services/upload/upload_sender.py#L134) passes it positionally; [`request.py:82`](https://github.com/codecov/codecov-cli/blob/v11.3.2/codecov_cli/helpers/request.py#L82) prints it). That URL may still be valid when printed. We do not scrub it.
+- The wrapper downloads and runs the CLI in the shared job workspace. A file left there that still passes verification could run after a failed download.
+- A scheduled run whose upload step reaches its five-minute limit before the CLI download begins leaves no `codecov` file, so `Record nightly tools` prints that the full job cannot supply reuse evidence and emits no marker. If the limit is reached partway through the download, the partial file stays under that name, because the wrapper downloads straight into it ([`codecov.sh:104`](https://github.com/codecov/codecov-action/blob/fb8b3582c8e4def4969c97caa2f19720cb33a72f/dist/codecov.sh#L104)). The recorder hashes those bytes as `codecov_sha256` and can still emit a marker, but a later tick accepts the Linux marker only if it equals the one built from the checksum published at `https://cli.codecov.io/api/linux/latest`, which the digest of a partial file does not match. In both cases the run cannot supply nightly-reuse evidence, and neither case fails the job. A download that completed leaves the whole file, whether or not it passed verification, and its marker can match only if its digest equals that published checksum.
+- The step timeout needed one exception to an existing rule. `assert_topology` keeps main's loop: a step may set `timeout-minutes` only in a job whose own timeout is an integer literal, and the step bound must not exceed it. One guard skips a step only when all of these hold: the job key is `platform`; the step's `name` is `Upload coverage`; its `uses` is `codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f`; and its `timeout-minutes` is the integer 5. Exactly one step must match. The test also asserts the complete `platform` timeout expression, `${{ needs.changes.outputs.full == 'true' && 120 || matrix.pr-timeout }}`.
+
+### Revised `tests/test_ci_scope_policy.py` contract
+
+`test_codecov_upload_is_tokenless_bounded_and_never_gates_ci` replaces the token test and requires all of the following.
+
+- No `pull_request_target` trigger.
+- No occurrence of `secrets` in the raw workflow, matched without regard to case, and none of `CODECOV_TOKEN`, `CODECOV_UPLOAD_TOKEN`, `CC_TOKEN` or `CC_TOKEN_VAR`.
+- Exactly one `codecov/codecov-action` use in the workflow, and it is in `jobs.platform.steps`.
+- That step has exactly the keys `name`, `if`, `continue-on-error`, `timeout-minutes`, `uses` and `with`, so no `env`. Each equals the literal above, compared by type as well as value: the name, the Linux condition, `continue-on-error: true`, `timeout-minutes: 5`, the exact action SHA, and `with` equal to exactly `files`, `disable_search`, `disable_telem`, `fail_ci_if_error` and `verbose` with the values shown.
+
+### Revised mutation list
+
+Each is applied alone to the candidate workflow. The rows up to the Windows row must fail the new Codecov test. The rows after it must fail `test_topology_and_mutations`.
+
+| Mutation | Expected rejection |
+| --- | --- |
+| Add `with.token` | A Codecov token input. |
+| Add a step `env` holding a secret | A credential in the step environment. |
+| Add `secrets.` elsewhere; separately as `SECRETS.` | Any secret in the workflow. |
+| Set `disable_telem: false`; separately remove it | Telemetry on. |
+| Set `fail_ci_if_error: false` | An unverified uploader runs. |
+| Remove `continue-on-error` | Upload failure fails the job. |
+| Change `timeout-minutes`; separately remove it | An unbounded or different bound. |
+| Add `skip_validation: true`; separately `binary:`, `use_pypi: true`, `version:` | Integrity check bypassed or a different uploader. |
+| Add `url:` | Upload sent elsewhere. |
+| Set `use_oidc: true` | OIDC path. |
+| Change the action SHA; separately reference the action by tag | Unreviewed action. |
+| Add a second upload step | More than one upload. |
+| Set `verbose: true` | Signed storage URL printed at debug level. |
+| Rename the step | The documented step name. |
+| Remove `disable_search` | Automatic report discovery. |
+| Add a `pull_request_target` trigger | Privileged PR trigger. |
+| Change the path to `./missing.xml`; separately switch the upload to Windows | Wrong report path or producer. |
+| Put `timeout-minutes: 46` on the first `platform` step; separately `timeout-minutes: 1` on the first `test` step | A step bound in a job without a literal bound. |
+| Put `timeout-minutes: 1` on the `platform` checkout step | A step bound in a job without a literal bound. |
+| Change the `platform` job timeout to end `&& 120 \|\| 1` | The exact job timeout expression. |
+| Keep the name `Upload coverage` and change its `uses` to `codecov/codecov-action@v5` | The exception needs the pinned `uses`. Also fails the new Codecov test. |
+| Move the upload step, timeout 5, into the `test` job | The exception applies in `platform` only. Also fails the new Codecov test. |
+| Add a second copy of the upload step to `platform` | Exactly one step may match. Also fails the new Codecov test. |
+| Restore a `push` trigger under Phase C; separately remove `platform` from `ci-gate.needs` | Existing `test_topology_and_mutations`. |
+
+### Revised acceptance wording
+
+- The second criterion's last sentence becomes: the workflow diff changes only the `Upload coverage` step, to the shape above, and adds the comment above it.
+- The third criterion keeps its required terms. The paragraph names `CODECOV_TOKEN` only to say that no such secret exists. It keeps the dated 2026-12-01 rejection as history and adds the dated observations of 2026-12-04 to 2026-12-06. It states that uploads are tokenless and what that means for trust. It treats publication of main snapshots as unverified until a scheduled or manual main run shows an accepted upload. It reports the current comment and `codecov/patch` check as observed and promises neither.
+- Files owned for this lane become: `.github/workflows/ci.yml`, `tests/test_ci_scope_policy.py`, `CONTRIBUTING.md`, this plan and `specs/phase-plans-v5.md`.
+- Step 1 of "Dependencies & order" becomes: add `test_codecov_upload_is_tokenless_bounded_and_never_gates_ci` first and confirm it fails on main's workflow; then change the step.
+- Step 2 changes: the owner's step is the organization setting for tokenless uploads, not a repository secret.
+- Step 3 becomes: [executive] After merge, verify this PR's same-repository upload; after the owner applies the organization setting, confirm an accepted upload from a scheduled or manual main run.
+- The executive also checks that the first scheduled run after merge still records `codecov_sha256`. Only scheduled runs execute `Record nightly tools`, so a manual run cannot show it.
+- Step 4 and the fourth criterion stay with the executive.
+- The lead sentence of "Local regression" in "Verification" ("The new test requires both upload inputs and checks their scope without a credential") is replaced by the revised test contract above.
+- The suite command in "Verification" names the removed token test. The revised command is:
+
+```yaml
+automation:
+  suite_command: >-
+    .venv/bin/python -m pytest -q -p no:cacheprovider
+    tests/test_ci_scope_policy.py::test_codecov_upload_is_tokenless_bounded_and_never_gates_ci
+    tests/test_ci_scope_policy.py::test_topology_and_mutations &&
+    .venv/bin/python -m pytest -q -p no:cacheprovider
+    tests/test_workflow_permissions_policy.py::test_ci_read_permissions_and_nightly_issue_isolation
+```
+
+- Hosted evidence from the implementation PR's Linux `platform` job: `CLI integrity verified`; `Token length: 0` or no such line; the command line showing `--disable-telem`; one coverage file; `Upload queued for processing complete` with no `Upload queued for processing failed:` line after it; the step's outcome `success`; and no signed storage URL in the step's log (`raw_upload_location`, `X-Goog-Signature`, `X-Amz-Signature`, `Signature=`). With verbose off, `status_code=200` no longer appears.

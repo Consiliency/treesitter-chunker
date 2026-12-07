@@ -310,6 +310,67 @@ pending revisions while an active deploy finishes. A targeted three-OS cache
 warmer and nightly maintain language-pack caches; eviction and a cold new key
 can still require working upstream downloads.
 
+**Coverage reporting** (Consiliency/treesitter-chunker#666): on Linux,
+platform-core measures its selected tests against `chunker` and writes
+`coverage.xml`. The Linux `platform` job uploads that file to Codecov as its
+only coverage report. The upload also carries commit and CI metadata and the
+list of tracked file names. The report covers the platform-core selection, not the full suite. On a PR the
+job measures GitHub's synthetic merge checkout (the PR head merged into the
+target tip), and the uploader attributes that report to the PR head SHA.
+
+Uploads are tokenless: the workflow holds no Codecov credential, and the
+repository has no `CODECOV_TOKEN` secret. Anyone can submit coverage for the
+organization's public repositories, so treat the published numbers as
+informational. The uploader's telemetry is disabled. An uploader that fails
+its signature or checksum check stops without uploading. A failed, rejected or
+timed-out upload marks only that step; the job continues and `CI gate` is
+unaffected. Two exceptions remain. If GitHub cannot fetch the pinned action at
+all, job set-up fails, as for every pinned action in the job. And the
+five-minute step limit holds only while the job has time left: if the
+`platform` job's own timeout expires during the upload, the runner cancels the
+job instead of failing and continuing the step, and `CI gate` fails. `CI gate`
+remains the sole required check.
+
+What has been observed: on 2026-12-01 every sampled upload was rejected with
+`Token required - not valid tokenless upload` while the upload step reported
+success ([treesitter-chunker#813](https://github.com/Consiliency/treesitter-chunker/pull/813) ·
+[Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/46561827976/job/142351216942)).
+The scheduled uploads of 2026-12-04, 2026-12-05 and 2026-12-06 were rejected
+the same way
+([Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47602962997/job/145935252123)).
+On 2026-12-06, after the Codecov app was installed for this repository,
+tokenless PR-head uploads were accepted
+([Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47684882086/job/146194115691)).
+Codecov currently comments and posts a `codecov/patch` check on PRs whose
+upload is processed; neither is required and neither affects merge. Also on
+2026-12-06, a token-based upload was tried in treesitter-chunker#843 and
+withdrawn after review found that the uploader's telemetry carried the token.
+
+Whether Codecov accepts a tokenless upload from `main` depends on the
+organization's Codecov setting that makes token authentication not required
+for public repositories. The owner is changing that setting. Publication of
+main snapshots stays unverified until a scheduled or manual main run shows an
+accepted upload.
+
+When to expect data: a PR that runs the platform job attempts one upload for
+its head; a prose-only PR skips that job and uploads nothing. A scheduled run
+that executes the suite, or a manual dispatch on main, can publish a main
+snapshot; a scheduled tick that reuses an earlier full run uploads nothing.
+A merge that lands between two snapshots can lack a measured base. When
+Codecov reports a substitute base, the comparison is approximate. When nothing
+shows which base was used, the delta is unavailable. Name the base whenever
+you quote a delta whose base differs from the Git merge base or is not
+disclosed. A missing result carries no numerical value and does not block
+merge.
+
+To check a comparison: open the `Upload coverage` step of the Linux platform
+job and read its `Upload queued for processing` line; look up the PR head SHA
+and the Git merge base in Codecov; then open the PR comparison and check the
+SHAs it displays against those two. Codecov's
+[comparison rules](https://docs.codecov.com/docs/comparing-commits) say when it
+substitutes a base. Do not expect every nightly to publish, every PR to get a
+comment, or a delta to be exact.
+
 A failed nightly opens or updates a
 `ci-nightly-failure` issue, but it cannot report a run that never started (for
 example after a workflow edit GitHub rejects). GitHub also disables scheduled
