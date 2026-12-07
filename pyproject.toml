@@ -154,6 +154,7 @@ markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
     "integration: marks tests as integration tests",
     "benchmark: marks tests as benchmark tests",
+    "pack: exercises the real language-pack provider or needs a grammar or binary from its bundle on a checkout without compiled grammars",
 ]
 
 [tool.coverage.run]
