@@ -5,8 +5,11 @@ from __future__ import annotations
 import ast
 import copy
 import importlib.util
+import json
+import os
 import py_compile
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -368,6 +371,112 @@ def test_non_default_base_diff_joins_the_union(tmp_path, monkeypatch):
         },
     }
     assert changes.detect("pull_request", event)["code"] == "true"
+
+
+@pytest.fixture
+def pr_event():
+    return {
+        "repository": {"default_branch": "main"},
+        "pull_request": {
+            "base": {
+                "sha": "a" * 40,
+                "ref": "main",
+                "repo": {"full_name": "org/base"},
+            },
+            "head": {"sha": "b" * 40, "repo": {"full_name": "fork/head"}},
+        },
+    }
+
+
+def test_deleted_head_fork_fails_changes_without_outputs(tmp_path, pr_event):
+    pr_event["pull_request"]["head"]["repo"] = None
+    event_path = tmp_path / "event.json"
+    event_path.write_bytes(json.dumps(pr_event).encode("utf-8"))
+    output_path = tmp_path / "output"
+    summary_path = tmp_path / "summary"
+    output_seed = b"seeded-output=1\n"
+    summary_seed = b"seeded summary\n"
+    output_path.write_bytes(output_seed)
+    summary_path.write_bytes(summary_seed)
+
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/ci_changes.py")],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_EVENT_PATH": str(event_path),
+            "GITHUB_OUTPUT": str(output_path),
+            "GITHUB_STEP_SUMMARY": str(summary_path),
+            "GIT_ALLOW_PROTOCOL": "",
+            "PYTHON_COLORS": "0",
+        },
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="backslashreplace",
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert output_path.read_bytes() == output_seed
+    assert summary_path.read_bytes() == summary_seed
+    assert result.stderr.splitlines()[-1] == (
+        "ValueError: The PR head repository no longer exists. "
+        "Open a new PR from a live branch."
+    )
+
+
+def _drop_head_repo(head):
+    del head["repo"]
+
+
+def _empty_head_repo(head):
+    head["repo"] = {}
+
+
+def _bad_head_repo_name(head):
+    head["repo"] = {"full_name": "bad name"}
+
+
+@pytest.mark.parametrize(
+    ("mutate", "error", "args"),
+    [
+        (_drop_head_repo, KeyError, ("repo",)),
+        (_empty_head_repo, KeyError, ("full_name",)),
+        (_bad_head_repo_name, ValueError, ("invalid repository",)),
+    ],
+)
+def test_malformed_pr_repository_is_not_a_deleted_fork(
+    monkeypatch, pr_event, mutate, error, args
+):
+    mutate(pr_event["pull_request"]["head"])
+    monkeypatch.setattr(changes, "fetch_object", lambda _url, _sha: None)
+    with pytest.raises(error) as caught:
+        changes.detect("pull_request", pr_event)
+    assert type(caught.value) is error
+    assert caught.value.args == args
+
+
+def test_live_pr_fetches_head_sha_from_fork(monkeypatch, pr_event):
+    class HeadFetchStopError(Exception):
+        pass
+
+    calls = []
+
+    def fetch_object(url, sha):
+        calls.append((url, sha))
+        if len(calls) == 2:
+            raise HeadFetchStopError
+
+    monkeypatch.setattr(changes, "fetch_object", fetch_object)
+    with pytest.raises(HeadFetchStopError):
+        changes.pr_changes(pr_event)
+    assert calls == [
+        ("https://github.com/org/base.git", "a" * 40),
+        ("https://github.com/fork/head.git", "b" * 40),
+    ]
 
 
 @pytest.mark.parametrize(
