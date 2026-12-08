@@ -7,6 +7,7 @@ import pytest
 from packaging.version import Version
 
 ADVISORY_FLOORS: dict[str, tuple[str, str]] = {
+    "pyarrow": ("23.0.1", "GHSA-rgxp-2hwp-jwgg"),
     "starlette": (
         "1.3.1",
         "GHSA-7f5h-v6xp-fcq8, GHSA-86qp-5c8j-p5mr, GHSA-wqp7-x3pw-xc5r, "
