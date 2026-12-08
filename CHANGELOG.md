@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The locked API server stack moves to FastAPI 0.133.0 and Starlette 1.3.1,
+  which clears six Starlette advisories. A trailing-slash redirect falls back
+  to the ASGI server address when the host is rejected. `/openapi.json` now
+  lists the `input` and `ctx` fields that validation errors already returned.
+  Applies to source-checkout deployments run with `uv run --locked`.
+
 ### Fixed
 
 - Python `structural` and `imports` call resolution withholds lexical proofs

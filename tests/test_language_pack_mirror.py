@@ -512,7 +512,9 @@ def test_verified_cache_hit_and_invalid_cache_make_no_source_requests(
     assert ledger == [("mirror", "/parsers.json"), ("mirror", archive_path(NATIVE))]
 
 
-def test_blocked_manifest_adapter_is_reaped_on_deadline(sites, cache, capsys):
+def test_blocked_manifest_adapter_is_reaped_on_deadline(
+    sites, cache, capsys, monkeypatch
+):
     mirror, upstream, _ = sites
     # A 5s deadline passed on Linux but expired before the request on macOS.
     # Under Linux platform-core coverage, mirror attempts took 1.15–1.22s and
@@ -528,6 +530,18 @@ def test_blocked_manifest_adapter_is_reaped_on_deadline(sites, cache, capsys):
         return b""
 
     mirror.assets["/parsers.json"] = stall
+    # "deadline exceeded" is also printed for a relayed socket timeout, so record
+    # the budget each verifier call was given and the exception type it raised.
+    verifier, outcomes = api.prewarm, []
+
+    def observe_verifier(*, deadline=300):  # same signature as chunker.prewarm.prewarm
+        try:
+            return verifier(deadline=deadline)
+        except BaseException as exc:
+            outcomes.append((deadline, type(exc)))
+            raise
+
+    monkeypatch.setattr(api, "prewarm", observe_verifier)
     before = caller_environment()
     original = {p.pid for p in multiprocessing.active_children()}
     with ThreadPoolExecutor(max_workers=1) as executor:
@@ -544,6 +558,12 @@ def test_blocked_manifest_adapter_is_reaped_on_deadline(sites, cache, capsys):
                 future.result(timeout=deadline + cleanup_grace - time.monotonic()) == 1
             )
             assert time.monotonic() >= deadline
+            # Exactly one verifier call raised. It was given no more than the CLI
+            # budget, and the exception leaving it was TimeoutError, not the
+            # RuntimeError it raises when the adapter relays a failure.
+            ((budget, raised),) = outcomes
+            assert 0 < budget <= attempt_seconds
+            assert raised is TimeoutError
             assert "deadline exceeded" in capsys.readouterr().err
             assert not helper.is_running()
             assert caller_environment() == before
