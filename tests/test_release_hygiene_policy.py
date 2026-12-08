@@ -631,12 +631,12 @@ _TEXT_FIX = (
     "only on the requires-python floor (treesitter-chunker#599). "
     "'names a Python command before a qualifying setup-python step': move the "
     "step after an actions/setup-python step of the same job that has no if:, "
-    "no continue-on-error: true and no update-environment: false, or add such "
-    "a step first. "
+    "continue-on-error absent or a literal false and with.update-environment "
+    "absent or a literal true, or add such a step before it. "
     "'must be block-style mappings': write the workflow root and jobs: as "
     "block mappings, one job key per line. "
     "'runs uv without': set UV_PYTHON in the env of the workflow, the job or "
-    "that step, or add setup-python to the job. "
+    "that step, or add setup-python to the job before that step. "
     "'runs a container image': remove the container: or services: key. "
     "Text selectors ('--python', '-p', 'python3.N', 'Python3NN path', "
     "'python@N', 'pypy@/graalpy@', 'py launcher', 'uv python pin|install|find', "
@@ -772,6 +772,15 @@ _PYTHON_COMMAND = re.compile(
 )
 
 
+def _default_shell(scope: dict, inherited: str) -> str:
+    """`defaults.run.shell` of a workflow or job mapping, else ``inherited``.
+    A computed (non-mapping) `defaults` or `defaults.run`, such as a job's
+    `run: ${{ matrix.defaults }}`, names no shell, so the outer scope applies."""
+    defaults = scope.get("defaults")
+    run = defaults.get("run") if isinstance(defaults, dict) else None
+    return run.get("shell", inherited) if isinstance(run, dict) else inherited
+
+
 def _python_step_problems(workflow: str, text: str) -> list[str]:
     """Report a run step that names a Python command before qualifying setup.
 
@@ -786,12 +795,10 @@ def _python_step_problems(workflow: str, text: str) -> list[str]:
     which interpreter a command resolves to, a command reached through a
     variable or another program, an action's own steps, or a reusable workflow."""
     doc = yaml.safe_load(text) or {}
-    workflow_shell = (doc.get("defaults") or {}).get("run", {}).get("shell", "")
+    workflow_shell = _default_shell(doc, "")
     problems = []
     for name, job in (doc.get("jobs") or {}).items():
-        job_shell = (
-            (job.get("defaults") or {}).get("run", {}).get("shell", workflow_shell)
-        )
+        job_shell = _default_shell(job, workflow_shell)
         for number, step in enumerate(job.get("steps") or [], 1):
             if (
                 str(step.get("uses", "")).startswith("actions/setup-python@")
@@ -1971,6 +1978,53 @@ def test_order_rule_honors_shell_overrides(scope):
             "    - shell: bash\n      run: echo ok\n", defaults=python_default
         )
     assert _text_offenders({"policy.yml": text}) == []
+
+
+_ORDER = (
+    "policy.yml: [test] step {} names a Python command before a qualifying "
+    "setup-python step"
+)
+PARSED_CHECK_FINDINGS = {
+    # A computed job `defaults.run` names no shell the scan can read, so the
+    # workflow default applies (both say python here).
+    "computed-job-defaults": (
+        _one_job_workflow(
+            "    - run: echo ok\n",
+            defaults="defaults:\n  run:\n    shell: python\n",
+            keys="    strategy:\n      matrix:\n        defaults: [{shell: python}]\n"
+            "    defaults:\n      run: ${{ matrix.defaults }}\n",
+        ),
+        [_ORDER.format(1)],
+    ),
+    # Every offending step of a job is reported, not only the first.
+    "every-step": (
+        _one_job_workflow("    - run: python -V\n    - run: pip -V\n"),
+        [_ORDER.format(1), _ORDER.format(2)],
+    ),
+    # A present key is reported whatever its value.
+    "empty-services": (
+        _one_job_workflow("    - run: echo hi\n", keys="    services: {}\n"),
+        [
+            "policy.yml: [test] services: runs a container image, whose "
+            "interpreter this scan cannot see"
+        ],
+    ),
+    # A flow-style jobs: mapping is reported even with a single job.
+    "one-flow-job": (
+        "name: policy\non: push\n"
+        "jobs: {test: {runs-on: ubuntu-latest, steps: [{run: echo hi}]}}\n",
+        [
+            "policy.yml: the workflow root and jobs: must be block-style "
+            "mappings, one job key per line"
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(PARSED_CHECK_FINDINGS))
+def test_parsed_checks_report_exact_findings(case):
+    text, expected = PARSED_CHECK_FINDINGS[case]
+    assert _text_offenders({"policy.yml": text}) == expected
 
 
 def test_text_scan_allows_anything_only_in_named_below_floor_jobs():
