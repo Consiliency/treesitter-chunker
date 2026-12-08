@@ -1,6 +1,7 @@
 """Release hygiene policy checks for warnings and tracked skip markers."""
 
 import re
+import shlex
 import subprocess
 import sys
 import tomllib
@@ -589,13 +590,20 @@ _TEXT_RULES = (
     ("Python3NN path", re.compile(r"[Pp]ython3\d\d\b")),
     ("python@N", re.compile(r"(?<!setup-)python@\d")),
     ("pypy@/graalpy@", re.compile(r"(?:pypy|graalpy)@\d")),
-    ("py -3.N", re.compile(r"\bpy(?:\.exe)?[ \t]+-(?:V:)?\d")),
+    ("py launcher", re.compile(r"(?i)(?<![\w.-])py(?:\.exe(?![\w.-])|[ \t]+\S)")),
     ("uv python pin|install|find", re.compile(r"\bpython[ \t]+(?:pin|install|find)\b")),
-    ("PYENV_VERSION", re.compile(r"PYENV_VERSION")),
+    ("pyenv", re.compile(r"(?i)pyenv")),
     ("UV_PYTHON", re.compile(r"(?i)uv_python")),
     ("python-version", re.compile(r"(?<![.\w-])python-version")),
-    # Writes to the .python-version pin: redirects (including echo/printf >),
-    # tee/tee -a, cp/mv/install/ln onto it, sed -i, dd of=.
+    ("python= spec", re.compile(r"(?i)(?<![\w.-])python[ \t]*[=<>~!]=?[ \t]*\d")),
+    ("tox/nox", re.compile(r"(?i)\b(?:tox|nox)")),
+    ("docker/podman", re.compile(r"(?i)\b(?:docker|podman)\b")),
+)
+# Writes to the .python-version pin in YAML text outside a step's `run` value
+# (other keys, comments, text outside jobs): redirects (including echo/printf >),
+# tee/tee -a, cp/mv/install/ln onto it, sed -i, dd of=. A `run` value is decoded
+# and checked by _pin_lines instead.
+_PHYSICAL_PIN_RULES = (
     ("write .python-version", re.compile(r">\s*\S*\.python-version")),
     ("write .python-version", re.compile(r"\btee\b[^|;&]*\.python-version")),
     (
@@ -655,8 +663,15 @@ def _short_p_excluded(text: str, match: re.Match) -> bool:
 
 
 def _scan_text(text: str) -> list[str]:
+    # The launcher is also matched with only the quotes removed, so a Windows
+    # path keeps its separators (C:\Tools\PY.EXE).
+    quoteless = text.replace("'", "").replace('"', "")
     text = _normalize(text)
-    hits = [name for name, pattern in _TEXT_RULES if pattern.search(text)]
+    hits = [
+        name
+        for name, pattern in _TEXT_RULES
+        if pattern.search(text) or (name == "py launcher" and pattern.search(quoteless))
+    ]
     hits += [
         "-p" for match in _SHORT_P.finditer(text) if not _short_p_excluded(text, match)
     ]
@@ -734,6 +749,181 @@ def _uv_interpreter_problems(workflow: str, text: str) -> list[str]:
     return problems
 
 
+# Shell tokens of a decoded `run` value, matched at the cursor. An operator is a
+# different token from a quoted or escaped word that decodes to the same text.
+_SHELL_TOKEN = re.compile(
+    r"""(?P<space>[ \t]+)|(?P<comment>\#[^\n]*)"""
+    r"""|(?P<redir>[0-9]*(?:>>|>&|<&|>|<))"""
+    r"""|(?P<op>&&|\|\||[();|&\n])"""
+    r"""|(?P<word>(?:[^ \t\n'"\\();|&<>]|\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*")+)"""
+)
+_SHELL_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_PIN_FILE_COMMANDS = frozenset({"tee", "cp", "mv", "install", "ln"})
+_SED_PLAIN_FLAGS = "nErsuzb"
+_PIN_WRITE = "write .python-version"
+
+
+def _is_pin(word: str) -> bool:
+    """The final slash-delimited component is exactly ``.python-version``."""
+    return word.rsplit("/", 1)[-1] == ".python-version"
+
+
+def _sed_pin_lines(args: list[tuple[str, int]]) -> list[int]:
+    """Lines of pin file operands of an in-place sed. Recognizes -i[SUFFIX]
+    (also after no-argument flags, as in -Ei), --in-place[=SUFFIX], and the
+    script options -e/-f/--expression/--file with attached or separate values.
+    Without a script option the first positional is the script, not a file."""
+    in_place = explicit_script = False
+    positionals: list[tuple[str, int]] = []
+    words = iter(args)
+    for word, line in words:
+        if word == "--":
+            positionals.extend(words)
+        elif word.startswith("--"):
+            name, has_value, _value = word[2:].partition("=")
+            if name == "in-place":
+                in_place = True
+            elif name in ("expression", "file"):
+                explicit_script = True
+                if not has_value:
+                    next(words, None)
+        elif word.startswith("-") and len(word) > 1:
+            for end, flag in enumerate(word[1:], start=2):
+                if flag == "i":
+                    in_place = True
+                    break
+                if flag in "ef":
+                    explicit_script = True
+                    if end == len(word):
+                        next(words, None)
+                    break
+                if flag not in _SED_PLAIN_FLAGS:
+                    break
+        else:
+            positionals.append((word, line))
+    files = positionals if explicit_script else positionals[1:]
+    return [line for word, line in files if in_place and _is_pin(word)]
+
+
+def _command_pin_lines(argv: list[tuple[str, int]]) -> list[int]:
+    """Lines where one simple command names the pin: tee/cp/mv/install/ln with
+    it as a separate argument (source or destination), dd of=, in-place sed."""
+    if not argv:
+        return []
+    command, args = argv[0][0], argv[1:]
+    if command in _PIN_FILE_COMMANDS:
+        return [line for word, line in args if _is_pin(word)]
+    if command == "dd":
+        return [
+            line
+            for word, line in args
+            if word.startswith("of=") and _is_pin(word.removeprefix("of="))
+        ]
+    if command == "sed":
+        return _sed_pin_lines(args)
+    return []
+
+
+def _pin_lines(script: str) -> list[int]:
+    """0-based decoded lines of ``script`` that write the .python-version pin.
+
+    Covers `>`/`>>` redirection targets and the commands of _command_pin_lines,
+    spelled as bare command names in simple commands, pipelines (including a
+    leading `!`), lists and parenthesized groups. Nothing is evaluated. Not
+    covered: eval, nested shell strings, heredoc bodies, line continuations,
+    wrappers such as sudo or env, a command given by path, a command after
+    `then`, `do`, `else` or `{` on the same line, `>|` and `>&FILE`, non-POSIX
+    syntax such as `$'...'`, and a path built by a variable, a glob or a
+    command substitution. The scan stops at the first unterminated quote or
+    trailing backslash."""
+    found: list[int] = []
+    argv: list[tuple[str, int]] = []
+    redirect: bool | None = None  # pending target; True when it is written
+    line = position = 0
+    while position < len(script):
+        token = _SHELL_TOKEN.match(script, position)
+        if token is None:
+            break
+        raw = token.group()
+        if token.lastgroup == "word":
+            lexer = shlex.shlex(raw, posix=True)
+            lexer.whitespace = ""
+            lexer.whitespace_split = True
+            lexer.commenters = ""
+            (word,) = lexer
+            if redirect is not None:
+                if redirect and _is_pin(word):
+                    found.append(line)
+                redirect = None
+            elif argv or not (_SHELL_ASSIGNMENT.match(raw) or raw == "!"):
+                argv.append((word, line))
+        elif token.lastgroup == "redir":
+            redirect = raw.lstrip("0123456789") in (">", ">>")
+        elif token.lastgroup == "op":
+            found += _command_pin_lines(argv)
+            argv, redirect = [], None
+        line += raw.count("\n")
+        position = token.end()
+    return found + _command_pin_lines(argv)
+
+
+def _mapping_values(node: yaml.Node | None, key: str) -> list[yaml.Node]:
+    """Every value stored under ``key`` in a mapping node, duplicates included."""
+    if not isinstance(node, yaml.MappingNode):
+        return []
+    return [
+        value
+        for name, value in node.value
+        if isinstance(name, yaml.ScalarNode) and name.value == key
+    ]
+
+
+def _run_parts(
+    root: yaml.Node | None, lines: list[str]
+) -> tuple[list[tuple[str, yaml.ScalarNode]], dict[int, list[tuple[int, int]]]]:
+    """Every scalar at jobs -> job -> steps (a sequence) -> step -> run, in block
+    or flow mappings, as (job, node), and the source columns those scalars
+    occupy: 0-based line -> half-open column intervals. For `|` and `>` the
+    interval starts on the line after the header, so a header comment stays
+    outside it. A `run` reached any other way (for example through a `<<`
+    merge key) is not returned and stays in the physical text scan."""
+    parts: list[tuple[str, yaml.ScalarNode]] = []
+    masked: dict[int, list[tuple[int, int]]] = {}
+    for jobs in _mapping_values(root, "jobs"):
+        if not isinstance(jobs, yaml.MappingNode):
+            continue
+        for job_key, job in jobs.value:
+            for steps in _mapping_values(job, "steps"):
+                if not isinstance(steps, yaml.SequenceNode):
+                    continue
+                for step in steps.value:
+                    for run in _mapping_values(step, "run"):
+                        if not isinstance(run, yaml.ScalarNode):
+                            continue
+                        parts.append((job_key.value, run))
+                        start, end = run.start_mark, run.end_mark
+                        first = start.line + (1 if run.style in ("|", ">") else 0)
+                        for index in range(first, min(end.line, len(lines) - 1) + 1):
+                            left = start.column if index == start.line else 0
+                            right = (
+                                end.column if index == end.line else len(lines[index])
+                            )
+                            if right > left:
+                                masked.setdefault(index, []).append((left, right))
+    return parts, masked
+
+
+def _unmasked(line: str, start: int, intervals: list[tuple[int, int]]) -> list[str]:
+    """The pieces of ``line[start:]`` outside every interval, never joined."""
+    pieces = []
+    for left, right in sorted(intervals):
+        if left > start:
+            pieces.append(line[start:left])
+        start = max(start, right)
+    pieces.append(line[start:])
+    return [piece for piece in pieces if piece.strip()]
+
+
 def _yaml_anchor_lines(text: str) -> list[int]:
     """1-based lines of YAML anchors or aliases (rejected in workflows)."""
     return sorted(
@@ -751,7 +941,7 @@ def _text_offenders(texts: dict[str, str] | None = None) -> list[str]:
     for workflow, text in (texts if texts is not None else _workflow_texts()).items():
         lines = text.splitlines()
         try:
-            yaml.compose(text)
+            root = yaml.compose(text)
         except yaml.YAMLError as error:
             offenders.append(f"{workflow}: unparseable workflow YAML: {error}")
             continue
@@ -776,13 +966,44 @@ def _text_offenders(texts: dict[str, str] | None = None) -> list[str]:
                 owner[index] = job
                 if (workflow, job, None) in BELOW_FLOOR_ALLOWED:
                     exempt[index] = True
+        # Labels per (source line, job), each distinct label once, so a hit
+        # found in both the decoded run text and the physical text reports once.
+        labels: dict[tuple[int, str | None], list[str]] = {}
+
+        def add(index: int, job: str | None, hits: list[str]) -> None:
+            found = labels.setdefault((index, job), [])
+            found += [hit for hit in dict.fromkeys(hits) if hit not in found]
+
+        # Decoded scan: each step's `run` value is read once, as the shell gets
+        # it. A literal (`|`) line maps to its own source line; every other
+        # style is attributed to the line where the scalar starts.
+        parts, masked = _run_parts(root, lines)
+        for job, node in parts:
+            if (workflow, job, None) in BELOW_FLOOR_ALLOWED:
+                continue
+            first = node.start_mark.line
+
+            def source(decoded: int, first=first, literal=node.style == "|") -> int:
+                return min(first + 1 + decoded, len(lines) - 1) if literal else first
+
+            for decoded, line in enumerate(node.value.split("\n")):
+                add(source(decoded), job, _scan_text(line))
+            for decoded in _pin_lines(node.value):
+                add(source(decoded), job, [_PIN_WRITE])
+        # Physical scan: every other character of the file. The source spelling
+        # of a `run` value is not scanned again, and text on either side of one
+        # is scanned as separate pieces.
         for index, line in enumerate(lines):
             if exempt[index]:
                 continue
             job = owner[index]
-            rest, hits = line, []
+            intervals = masked.get(index, [])
+            start, hits = 0, []
             canonical = _CANONICAL_SETTING.match(line)
-            if canonical:
+            if canonical and not any(
+                left < canonical.end() and line[left:right].strip()
+                for left, right in intervals
+            ):
                 accepted = True
                 if "matrix.python-version" in canonical.group("value"):
                     pairs = _literal_matrix_versions(parsed_jobs.get(job) or {})
@@ -792,12 +1013,24 @@ def _text_offenders(texts: dict[str, str] | None = None) -> list[str]:
                     if not accepted:
                         hits.append("computed or non-3.14 matrix python-version")
                 if accepted:
-                    rest = line[canonical.end() :]
-            hits += _scan_text(rest)
-            offenders += [
-                f"{workflow}:{index + 1} [{job or '<workflow>'}] {hit}: {line.strip()}"
-                for hit in hits
-            ]
+                    start = canonical.end()
+            for piece in _unmasked(line, start, intervals):
+                hits += _scan_text(piece)
+                plain = _normalize(piece)
+                hits += [
+                    name
+                    for name, pattern in _PHYSICAL_PIN_RULES
+                    if pattern.search(plain)
+                ]
+            add(index, job, hits)
+        offenders += [
+            f"{workflow}:{index + 1} [{job or '<workflow>'}] {hit}: "
+            f"{lines[index].strip()}"
+            for (index, job), hits in sorted(
+                labels.items(), key=lambda item: item[0][0]
+            )
+            for hit in hits
+        ]
     return offenders
 
 
@@ -834,6 +1067,20 @@ _CI_PYTEST = '          if [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$GITHUB_E
 
 def _insert_ci(inserted: str):
     return ("ci.yml", _CI_PYTEST, inserted + _CI_PYTEST)
+
+
+def _insert_ci_line(line: str):
+    return _insert_ci("          " + line + "\n")
+
+
+def _docs_job(name: str, body: str):
+    """A new first job in docs.yml; its first step is on line 20."""
+    return (
+        "docs.yml",
+        "jobs:\n",
+        f"jobs:\n  {name}:\n    runs-on: ubuntu-latest\n    permissions:\n"
+        f"      contents: read\n    steps:\n{body}",
+    )
 
 
 TEXT_MUTATIONS = {
@@ -938,13 +1185,15 @@ TEXT_MUTATIONS = {
         "    - name: Install dependencies\n",
         None,  # appended job, see _apply
     ),
+    # The `run: |` line makes the anchor select the four-space step of the
+    # `platform` job, not the six-space step of the same name in `test`.
     "M502-text-family-scope": (
         "ci.yml",
-        "    - name: Install dependencies\n",
+        "    - name: Install dependencies\n      run: |\n",
         "    - name: floor everywhere\n"
         "      run: uv run --python 3.12 python scripts/run_platform_core.py"
         " --platform ${{ matrix.platform-family }}\n"
-        "    - name: Install dependencies\n",
+        "    - name: Install dependencies\n      run: |\n",
     ),
     "M502-text-macos-floor": (
         "ci.yml",
@@ -1079,6 +1328,60 @@ TEXT_MUTATIONS = {
     "M502-text-sed-python-version": _insert_ci(
         "          sed -i s/3.14/3.12/ .python-version\n"
     ),
+    # treesitter-chunker#610: pin writes read from the decoded run text
+    "M502-text-sed-E-python-version": _insert_ci_line(
+        "sed -Ei 's|3.14|3.12|' .python-version"
+    ),
+    "M502-text-sed-in-place-python-version": _insert_ci_line(
+        "sed --in-place 's|3.14|3.12|' .python-version"
+    ),
+    "M502-text-sed-backup-python-version": _insert_ci_line(
+        "sed --in-place=.bak 's|3.14|3.12|' .python-version"
+    ),
+    "M502-text-grouped-pin-redirect": _insert_ci_line("(echo 3.12 > .python-version)"),
+    "M502-text-grouped-pin-copy": _insert_ci_line("(cp version .python-version)"),
+    "M502-text-flow-step-redirect": _docs_job(
+        "flow-pin", '    - {run: "echo 3.12 > .python-version"}\n'
+    ),
+    "M502-text-sed-script-before-in-place": _insert_ci_line(
+        "sed -e 's|3.14|3.12|' --in-place .python-version"
+    ),
+    "M502-text-sed-fd-before-flag": _insert_ci_line(
+        "sed 2>/dev/null -i 's|3.14|3.12|' .python-version"
+    ),
+    "M502-text-yaml-double-quoted-sed": _docs_job(
+        "quoted-pin",
+        '    - run: "sed -e \\"s|3.14|3.12|\\" --in-place .python-version"\n',
+    ),
+    "M502-text-ln-python-version": _insert_ci_line("ln -sf pin .python-version"),
+    "M502-text-dd-python-version": _insert_ci_line("dd if=pin of=.python-version"),
+    "M502-text-mv-python-version-away": _insert_ci_line("mv .python-version pin.bak"),
+    "M502-text-cp-python-version-source": _insert_ci_line("cp .python-version backup"),
+    # treesitter-chunker#610: environment, launcher and container selectors
+    "M502-text-conda-python": _insert_ci_line("conda create -n floor python=3.12"),
+    "M502-text-conda-python-spaced": _insert_ci_line('conda install "python >= 3.12"'),
+    "M502-text-micromamba-create-args": (
+        "ci.yml",
+        "        create-args: >-\n",
+        "        create-args: >-\n          python>=3.12\n",
+    ),
+    "M502-text-tox-env": _insert_ci_line("tox -e py312"),
+    "M502-text-toxenv": _insert_ci_line("TOXENV=py312 make test"),
+    "M502-text-nox-session": _insert_ci_line("nox -s tests-3.12"),
+    "M502-text-pyenv-local": _insert_ci_line("pyenv local 3.12"),
+    "M502-text-pyenv-global": _insert_ci_line("pyenv global 3.12"),
+    "M502-text-pyenv-shell": _insert_ci_line("pyenv shell 3.12"),
+    "M502-text-py-bare": _insert_ci_line("py -m pytest"),
+    "M502-text-py-exe-bare": _insert_ci_line("py.exe -m pytest"),
+    "M502-text-py-script": _insert_ci_line("py scripts/run_full_suite.py"),
+    "M502-text-py-exe-windows": _insert_ci_line("C:\\Tools\\PY.EXE -V"),
+    "M502-text-docker-run": _insert_ci_line("docker run python:3.12-slim python -V"),
+    "M502-text-podman-run": _insert_ci_line(
+        "podman run ghcr.io/example/ci:1 pytest -q"
+    ),
+    "M502-text-docker-uses": _docs_job(
+        "image-step", "    - uses: docker://ghcr.io/example/ci:1\n"
+    ),
 }
 
 
@@ -1164,13 +1467,30 @@ def test_yaml_workflow_extension_is_scanned(tmp_path, monkeypatch):
     assert ("extra.yaml", "extra", None) in _below_floor_uses()
 
 
-# Text that must not be reported: the three named -p exclusions.
+# Text that must not be reported: the named -p exclusions, and commands that
+# resemble a selector or a pin write without being one.
 TEXT_NON_SELECTORS = {
     "pytest-p-no": "          uv run --locked pytest -p no:cacheprovider -q\n",
     "mkdir-p": "          mkdir -p dist/wheelhouse\n",
     "tar-cpf": "          tar -cpf out.tar dist\n",
     "cache-key": "          echo ${{ runner.os }}-py${{ matrix.python-version }}-x\n",
     "setup-python-at": "          echo actions/setup-python@3f1e\n",
+    "script-option": "          uv run --locked python scripts/ci_gate.py --strict\n",
+    "mypy-option": "          uv run --locked mypy --version\n",
+    "pip-spec": "          python -m pip install 'tree-sitter>=0.26,<0.27'\n",
+    "python-variable": '          python="$(command -v python)"\n',
+    "read-python-version": "          cat .python-version\n",
+    "sed-other-file": "          sed -i s/a/b/ notes.txt\n",
+    "sed-read": "          sed -n '1p' .python-version\n",
+    "install-longer": "          install -m 644 new .python-versioned\n",
+    "mypy-exe": "          mypy.exe --version\n",
+    "ipython-package": "          python -m pip install ipython==9.0.0\n",
+    "opencv-python-package": (
+        "          python -m pip install opencv-python==4.11.0.86\n"
+    ),
+    "sed-read-quoted-flag": "          sed -n '/ -i /p' .python-version\n",
+    "quoted-paren-basename": "          echo 3.12 > '.python-version)backup'\n",
+    "escaped-paren-basename": "          cp version .python-version\\)backup\n",
 }
 
 
@@ -1190,6 +1510,136 @@ def test_named_exclusions_do_not_hide_a_second_p():
         _CI_PYTEST, "          mkdir -p d && uv run -p 3.12 -V\n" + _CI_PYTEST, 1
     )
     assert _text_offenders(texts)
+
+
+# The diagnostic each mutation must produce: a hand-written substring of one
+# offender, so a mutation cannot pass on an unrelated hit.
+TEXT_MUTATION_CHECK = {
+    "M502-text-pyenv-version": "] pyenv:",
+    "M502-text-py-launcher": "] py launcher:",
+    "M502-text-family-scope": "[platform] --python:",
+    "M502-text-uv-job-without-interpreter": "[lint] step 2 runs uv without",
+    "M502-text-uv-step-without-interpreter": "[audit-probe] step 3 runs uv without",
+    "M502-text-sed-E-python-version": "] write .python-version:",
+    "M502-text-sed-in-place-python-version": "] write .python-version:",
+    "M502-text-sed-backup-python-version": "] write .python-version:",
+    "M502-text-grouped-pin-redirect": "] write .python-version:",
+    "M502-text-grouped-pin-copy": "] write .python-version:",
+    "M502-text-flow-step-redirect": "docs.yml:20 [flow-pin] write .python-version:",
+    "M502-text-sed-script-before-in-place": "] write .python-version:",
+    "M502-text-sed-fd-before-flag": "] write .python-version:",
+    "M502-text-yaml-double-quoted-sed": (
+        "docs.yml:20 [quoted-pin] write .python-version:"
+    ),
+    "M502-text-ln-python-version": "] write .python-version:",
+    "M502-text-dd-python-version": "] write .python-version:",
+    "M502-text-mv-python-version-away": "] write .python-version:",
+    "M502-text-cp-python-version-source": "] write .python-version:",
+    "M502-text-conda-python": "] python= spec:",
+    "M502-text-conda-python-spaced": "] python= spec:",
+    "M502-text-micromamba-create-args": "[platform] python= spec:",
+    "M502-text-tox-env": "] tox/nox:",
+    "M502-text-toxenv": "] tox/nox:",
+    "M502-text-nox-session": "] tox/nox:",
+    "M502-text-pyenv-local": "] pyenv:",
+    "M502-text-pyenv-global": "] pyenv:",
+    "M502-text-pyenv-shell": "] pyenv:",
+    "M502-text-py-bare": "] py launcher:",
+    "M502-text-py-exe-bare": "] py launcher:",
+    "M502-text-py-script": "] py launcher:",
+    "M502-text-py-exe-windows": "] py launcher:",
+    "M502-text-docker-run": "] docker/podman:",
+    "M502-text-podman-run": "] docker/podman:",
+    "M502-text-docker-uses": "] docker/podman:",
+}
+
+
+@pytest.mark.parametrize("mutation", sorted(TEXT_MUTATION_CHECK))
+def test_text_mutation_is_rejected_by_its_own_check(mutation):
+    texts = _workflow_texts()
+    _apply(mutation, texts)
+    offenders = _text_offenders(texts)
+    assert any(TEXT_MUTATION_CHECK[mutation] in o for o in offenders), offenders
+
+
+# Step source lines for a one-job workflow, and the 1-based lines that must be
+# reported as a pin write. The step starts on line 7.
+RUN_PIN_SOURCE_LINES = {
+    "literal-assignment-direct-sed": (
+        ["- run: LC_ALL=C sed -i 's|3.14|3.12|' .python-version"],
+        [7],
+    ),
+    "yaml-escaped-carriage-return": (
+        [r'- run: "echo 3.12 > .python-version\rbackup"'],
+        [],
+    ),
+    "same-line-yaml-comment": (
+        ['- {run: "cp version .python-version"} # cp version .python-version'],
+        [7],
+    ),
+    "single-quoted-read": (["- run: 'sed -n ''/ -i /p'' .python-version'"], []),
+    "literal-body-line": (
+        ["- run: |-", "    echo ok", "    cp version .python-version"],
+        [9],
+    ),
+    "folded-write": (["- run: >-", "    cp version", "    .python-version"], [7]),
+    "multiline-plain": (["- run: cp version", "    .python-version"], [7]),
+    "quoted-op-word": (["- run: echo '>' .python-version"], []),
+    "escaped-op-word": (["- run: echo \\> .python-version"], []),
+    "command-boundaries": (
+        ["- run: echo x && (cp version .python-version); echo ok"],
+        [7],
+    ),
+    "argument-boundary": (["- run: cp input output ; echo .python-version"], []),
+    "fd-target-is-not-arg": (["- run: cp version output 0<.python-version"], []),
+    "sed-redirection-target": (["- run: sed 2>'-i' -n '1p' .python-version"], []),
+    "sed-script-is-not-file": (["- run: sed -i -e .python-version notes.txt"], []),
+    "sed-positional-script": (["- run: sed -i .python-version notes.txt"], []),
+    "sed-after-double-dash": (["- run: sed -n -e '1p' -- '-i' .python-version"], []),
+    "flow-once": (['- {run: "(cp version .python-version)"}'], [7]),
+    "flow-sibling-comment": (['- {run: "echo ok"} # cp version .python-version'], [7]),
+    "literal-header-comment": (
+        ["- run: | # cp version .python-version", "    echo ok"],
+        [7],
+    ),
+    "exempt-wheel": (['- {run: "echo x > .python-version"}'], []),
+    "negated-pipeline": (["- run: '! cp version .python-version | cat'"], [7]),
+    "comment-apostrophe": (
+        ["- run: |", "    echo ok # it's fine", "    cp version .python-version"],
+        [9],
+    ),
+    "quoted-newline-line": (
+        ["- run: |", '    echo "a', '    b"', "    cp version .python-version"],
+        [10],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(RUN_PIN_SOURCE_LINES))
+def test_run_pin_source_lines(case):
+    """The whole offender list of a one-job workflow, in order: one pin-write
+    label per expected source line and nothing else. The `exempt-wheel` case
+    is the BAML `wheel` job, which is exempt as a whole job."""
+    steps, expected = RUN_PIN_SOURCE_LINES[case]
+    workflow, job = (
+        ("baml-grammar-wheels.yml", "wheel")
+        if case == "exempt-wheel"
+        else ("policy.yml", "test")
+    )
+    source_lines = [
+        "name: policy",
+        "on: push",
+        "jobs:",
+        f"  {job}:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        *("      " + line for line in steps),
+    ]
+    text = "\n".join(source_lines) + "\n"
+    assert _text_offenders({workflow: text}) == [
+        f"{workflow}:{n} [{job}] write .python-version: {source_lines[n - 1].strip()}"
+        for n in expected
+    ]
 
 
 def test_text_scan_allows_anything_only_in_named_below_floor_jobs():
