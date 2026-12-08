@@ -626,18 +626,36 @@ _UV_COMMAND = re.compile(
     r"(^|[\s;&|(])uvx?\s+(run|sync|pip|export|build|tool|venv|lock)\b"
 )
 _TEXT_FIX = (
-    "Each line above mentions switching the Python version outside the BAML "
-    "companion jobs. To fix it, either (a) reword the text (comments and echo "
-    "output count; quotes and backslashes are ignored when matching) so it no "
-    "longer names "
-    "--python, a -p option, UV_PYTHON, PYENV_VERSION, python3.N, python@N, "
-    "pypy@/graalpy@, Python3NN, py -3.N, uv python pin|install|find, a "
-    ".python-version write or a non-3.14 python-version, and give every uv step "
-    "UV_PYTHON in its workflow, job or step env (or its job setup-python), or (b) "
-    "if the job deliberately checks a separate distribution on its own lower "
-    "minimum, add (workflow, job, None) to BELOW_FLOOR_ALLOWED in "
-    "tests/test_release_hygiene_policy.py with a reason. Main-package jobs run "
-    "only on the requires-python floor (treesitter-chunker#599)."
+    "Each line above is a finding of the workflow interpreter scan. The quoted "
+    "words below appear in the findings they explain. Main-package jobs run "
+    "only on the requires-python floor (treesitter-chunker#599). "
+    "'names a Python command before a qualifying setup-python step': move the "
+    "step after an actions/setup-python step of the same job that has no if:, "
+    "no continue-on-error: true and no update-environment: false, or add such "
+    "a step first. "
+    "'must be block-style mappings': write the workflow root and jobs: as "
+    "block mappings, one job key per line. "
+    "'runs uv without': set UV_PYTHON in the env of the workflow, the job or "
+    "that step, or add setup-python to the job. "
+    "'runs a container image': remove the container: or services: key. "
+    "Text selectors ('--python', '-p', 'python3.N', 'Python3NN path', "
+    "'python@N', 'pypy@/graalpy@', 'py launcher', 'uv python pin|install|find', "
+    "'pyenv', 'UV_PYTHON', 'python-version', 'python= spec', 'tox/nox', "
+    "'docker/podman'): remove or reword the spelling. Comments and echo output "
+    "count, and quotes and backslashes are ignored when matching. A "
+    "python-version or UV_PYTHON setting must be a literal 3.14. "
+    "'computed or non-3.14 matrix python-version': use a literal matrix whose "
+    "python-version values are all 3.14. "
+    "'write .python-version': remove the operation that names the pin (a "
+    "redirect, tee, cp, mv, install, ln, dd of= or an in-place sed). "
+    "'YAML anchor/alias': write the repeated content out. "
+    "'unparseable workflow YAML' and 'job names from the text': repair the "
+    "YAML so that every job key parses and starts its own line. "
+    "Only a job that deliberately checks a separate distribution on its own "
+    "lower minimum may be exempt: add (workflow, job, None) to "
+    "BELOW_FLOOR_ALLOWED in tests/test_release_hygiene_policy.py with a "
+    "reason. That exemption covers the text selectors, pin writes, container "
+    "keys and interpreter values of that job, not the other checks."
 )
 
 
@@ -747,6 +765,90 @@ def _uv_interpreter_problems(workflow: str, text: str) -> list[str]:
                     "back to the .python-version pin"
                 )
     return problems
+
+
+_PYTHON_COMMAND = re.compile(
+    r"(?<![\w.-])(?:python3?|pip3?|pipx|pytest)(?:\.exe)?(?![\w.-])", re.I
+)
+
+
+def _python_step_problems(workflow: str, text: str) -> list[str]:
+    """Report a run step that names a Python command before qualifying setup.
+
+    A step counts when `python`, `python3`, `pip`, `pip3`, `pipx` or `pytest`
+    (any case, with or without `.exe`) appears as a whole word in its run text
+    or in its effective shell (step `shell:`, else job, else workflow
+    `defaults.run.shell`), read both as written and with quotes and backslashes
+    removed. The scan of a job stops at the first actions/setup-python step
+    that has no `if`, `continue-on-error` absent or false and
+    `with.update-environment` absent or true (booleans or their string
+    spellings). This checks the order of steps as written. It does not check
+    which interpreter a command resolves to, a command reached through a
+    variable or another program, an action's own steps, or a reusable workflow."""
+    doc = yaml.safe_load(text) or {}
+    workflow_shell = (doc.get("defaults") or {}).get("run", {}).get("shell", "")
+    problems = []
+    for name, job in (doc.get("jobs") or {}).items():
+        job_shell = (
+            (job.get("defaults") or {}).get("run", {}).get("shell", workflow_shell)
+        )
+        for number, step in enumerate(job.get("steps") or [], 1):
+            if (
+                str(step.get("uses", "")).startswith("actions/setup-python@")
+                and "if" not in step
+                and str(step.get("continue-on-error", False)).lower() == "false"
+                and str(
+                    (step.get("with") or {}).get("update-environment", True)
+                ).lower()
+                == "true"
+            ):
+                break
+            if "run" not in step:
+                continue
+            parts = (str(step["run"]), str(step.get("shell", job_shell)))
+            if any(
+                _PYTHON_COMMAND.search(s)
+                for part in parts
+                for s in (part, _normalize(part))
+            ):
+                problems.append(
+                    f"{workflow}: [{name}] step {number} names a Python command "
+                    "before a qualifying setup-python step"
+                )
+    return problems
+
+
+def _container_problems(workflow: str, text: str) -> list[str]:
+    """Report a job-level `container:` or `services:` key, whatever the image,
+    outside the whole-job BELOW_FLOOR_ALLOWED entries."""
+    doc = yaml.safe_load(text) or {}
+    problems = []
+    for name, job in (doc.get("jobs") or {}).items():
+        if (workflow, name, None) in BELOW_FLOOR_ALLOWED:
+            continue
+        for key in ("container", "services"):
+            if key in job:
+                problems.append(
+                    f"{workflow}: [{name}] {key}: runs a container image, whose "
+                    "interpreter this scan cannot see"
+                )
+    return problems
+
+
+def _flow_style_problems(workflow: str, text: str) -> list[str]:
+    """Report a workflow whose root mapping or `jobs:` mapping is flow style
+    (`{...}`), where several job keys can share a line and line attribution to
+    jobs no longer holds. Deeper flow mappings are not reported."""
+    root = yaml.compose(text)
+    if not isinstance(root, yaml.MappingNode):
+        return []
+    nodes = [root, *_mapping_values(root, "jobs")]
+    if any(isinstance(node, yaml.MappingNode) and node.flow_style for node in nodes):
+        return [
+            f"{workflow}: the workflow root and jobs: must be block-style "
+            "mappings, one job key per line"
+        ]
+    return []
 
 
 # Shell tokens of a decoded `run` value, matched at the cursor. An operator is a
@@ -959,6 +1061,9 @@ def _text_offenders(texts: dict[str, str] | None = None) -> list[str]:
                 f"the parsed jobs {sorted(parsed_jobs)}"
             )
         offenders += _uv_interpreter_problems(workflow, text)
+        offenders += _python_step_problems(workflow, text)
+        offenders += _container_problems(workflow, text)
+        offenders += _flow_style_problems(workflow, text)
         owner: list[str | None] = [None] * len(lines)
         exempt = [False] * len(lines)
         for job, (start, end) in spans.items():
@@ -1073,14 +1178,46 @@ def _insert_ci_line(line: str):
     return _insert_ci("          " + line + "\n")
 
 
-def _docs_job(name: str, body: str):
-    """A new first job in docs.yml; its first step is on line 20."""
+def _docs_job(name: str, body: str, runner: str = "ubuntu-latest", keys: str = ""):
+    """A new first job in docs.yml. Without extra job ``keys`` its first step
+    is on line 20."""
     return (
         "docs.yml",
         "jobs:\n",
-        f"jobs:\n  {name}:\n    runs-on: ubuntu-latest\n    permissions:\n"
-        f"      contents: read\n    steps:\n{body}",
+        f"jobs:\n  {name}:\n    runs-on: {runner}\n    permissions:\n"
+        f"      contents: read\n{keys}    steps:\n{body}",
     )
+
+
+_SETUP = "    - uses: actions/setup-python@v5\n"
+_SETUP_WITH = "      with:\n        python-version: '3.14'\n"
+_PYTHON_SHELL = "    defaults:\n      run:\n        shell: python\n"
+# Three jobs on shared lines: `NOTE: python3.12` belongs to `other` but sits on
+# the line of the exempt `source` key.
+_FLOW_JOBS = """name: flow
+on: push
+jobs: {other: {runs-on: ubuntu-latest, steps: [{run: echo hi}],
+  env: {NOTE: python3.12}}, source: {runs-on: ubuntu-latest, steps: [{run: echo hi}]},
+  wheel: {runs-on: ubuntu-latest, steps: [{run: echo hi}]}}
+"""
+_BLOCK_JOBS = """name: flow
+on: push
+jobs:
+  other:
+    runs-on: ubuntu-latest
+    env:
+      NOTE: python3.12
+    steps:
+    - run: echo hi
+  source:
+    runs-on: ubuntu-latest
+    steps:
+    - run: echo hi
+  wheel:
+    runs-on: ubuntu-latest
+    steps:
+    - run: echo hi
+"""
 
 
 TEXT_MUTATIONS = {
@@ -1382,6 +1519,82 @@ TEXT_MUTATIONS = {
     "M502-text-docker-uses": _docs_job(
         "image-step", "    - uses: docker://ghcr.io/example/ci:1\n"
     ),
+    # treesitter-chunker#610: a Python command before qualifying setup-python
+    "M502-text-python-without-setup": _docs_job(
+        "system-python", "    - run: python -m pytest -q\n"
+    ),
+    "M502-text-python-before-setup": _docs_job(
+        "early-python", "    - run: pip --version\n" + _SETUP + _SETUP_WITH
+    ),
+    "M502-text-shell-python": _docs_job(
+        "shell-python", "    - shell: python\n      run: print(1)\n"
+    ),
+    "M502-text-default-shell-python": _docs_job(
+        "default-shell", "    - run: print(1)\n", keys=_PYTHON_SHELL
+    ),
+    "M502-text-workflow-default-shell-python": (
+        "docs.yml",
+        "jobs:\n",
+        "defaults:\n  run:\n    shell: python\n"
+        + _docs_job("workflow-shell", "    - run: print(1)\n")[2],
+    ),
+    "M502-text-python3-after-checkout": _docs_job(
+        "system-python3",
+        "    - uses: actions/checkout@v4\n    - run: python3 -m unittest\n",
+    ),
+    "M502-text-pytest-without-setup": _docs_job(
+        "system-pytest", "    - run: pytest -q\n"
+    ),
+    "M502-text-pipx-without-setup": _docs_job(
+        "system-pipx", "    - run: pipx run build\n"
+    ),
+    "M502-text-pip3-without-setup": _docs_job(
+        "system-pip3", "    - run: pip3 install build\n"
+    ),
+    "M502-text-conditional-setup": _docs_job(
+        "conditional-setup",
+        _SETUP + "      if: ${{ false }}\n" + _SETUP_WITH + "    - run: python -V\n",
+    ),
+    "M502-text-continued-setup": _docs_job(
+        "continued-setup",
+        _SETUP
+        + "      continue-on-error: true\n"
+        + _SETUP_WITH
+        + "    - run: python -V\n",
+    ),
+    "M502-text-no-path-setup": _docs_job(
+        "no-path-setup",
+        _SETUP
+        + _SETUP_WITH
+        + "        update-environment: false\n    - run: python -V\n",
+    ),
+    "M502-text-windows-python": _docs_job(
+        "windows-python",
+        "    - run: C:\\Tools\\PYTHON.EXE -V\n",
+        runner="windows-latest",
+    ),
+    "M502-text-windows-pip": _docs_job(
+        "windows-pip", "    - run: PIP.EXE --version\n", runner="windows-latest"
+    ),
+    "M502-text-split-python-command": _docs_job(
+        "split-python-command", "    - run: py'th'on -V\n"
+    ),
+    # treesitter-chunker#610: container keys and flow-style jobs
+    "M502-text-container-key": _docs_job(
+        "boxed",
+        "    - run: echo hi\n",
+        keys="    container: ghcr.io/example/ci:1\n",
+    ),
+    "M502-text-services-key": _docs_job(
+        "sidecar",
+        "    - run: echo hi\n",
+        keys="    services:\n      worker:\n        image: python:3.12\n",
+    ),
+    "M502-text-flow-jobs": (
+        "baml-grammar-wheels.yml",
+        "jobs:\n",
+        None,  # the whole workflow becomes _FLOW_JOBS, see _apply
+    ),
 }
 
 
@@ -1394,6 +1607,8 @@ def _apply(mutation: str, texts: dict[str, str]) -> str:
             '\n\n  "full-on-floor":\n    runs-on: windows-latest\n    steps:\n'
             "    - run: uv run --python 3.12 python scripts/run_full_suite.py\n"
         )
+    elif mutation == "M502-text-flow-jobs":
+        texts[workflow] = _FLOW_JOBS
     elif mutation == "M502-text-flow-include":
         start = text.index("        include:\n")
         end = text.index("\n\n", start)
@@ -1551,6 +1766,26 @@ TEXT_MUTATION_CHECK = {
     "M502-text-docker-run": "] docker/podman:",
     "M502-text-podman-run": "] docker/podman:",
     "M502-text-docker-uses": "] docker/podman:",
+    "M502-text-python-without-setup": "docs.yml: [system-python] step 1 names",
+    "M502-text-python-before-setup": "docs.yml: [early-python] step 1 names",
+    "M502-text-shell-python": "docs.yml: [shell-python] step 1 names",
+    "M502-text-default-shell-python": "docs.yml: [default-shell] step 1 names",
+    "M502-text-workflow-default-shell-python": (
+        "docs.yml: [workflow-shell] step 1 names"
+    ),
+    "M502-text-python3-after-checkout": "docs.yml: [system-python3] step 2 names",
+    "M502-text-pytest-without-setup": "docs.yml: [system-pytest] step 1 names",
+    "M502-text-pipx-without-setup": "docs.yml: [system-pipx] step 1 names",
+    "M502-text-pip3-without-setup": "docs.yml: [system-pip3] step 1 names",
+    "M502-text-conditional-setup": "docs.yml: [conditional-setup] step 2 names",
+    "M502-text-continued-setup": "docs.yml: [continued-setup] step 2 names",
+    "M502-text-no-path-setup": "docs.yml: [no-path-setup] step 2 names",
+    "M502-text-windows-python": "docs.yml: [windows-python] step 1 names",
+    "M502-text-windows-pip": "docs.yml: [windows-pip] step 1 names",
+    "M502-text-split-python-command": ("docs.yml: [split-python-command] step 1 names"),
+    "M502-text-container-key": "docs.yml: [boxed] container:",
+    "M502-text-services-key": "docs.yml: [sidecar] services:",
+    "M502-text-flow-jobs": "baml-grammar-wheels.yml: the workflow root and jobs:",
 }
 
 
@@ -1640,6 +1875,102 @@ def test_run_pin_source_lines(case):
         f"{workflow}:{n} [{job}] write .python-version: {source_lines[n - 1].strip()}"
         for n in expected
     ]
+
+
+_FLOW_DIAGNOSTIC = (
+    "baml-grammar-wheels.yml: the workflow root and jobs: must be block-style "
+    "mappings, one job key per line"
+)
+
+
+def test_flow_style_jobs_fail_closed():
+    """Flow-style jobs are reported as such: there `NOTE: python3.12` shares a
+    line with the exempt `source` key and the text scan does not report it. The
+    same workflow in block style reports that line in its own job."""
+    assert _FLOW_DIAGNOSTIC in _text_offenders({"baml-grammar-wheels.yml": _FLOW_JOBS})
+    assert yaml.safe_load(_FLOW_JOBS) == yaml.safe_load(_BLOCK_JOBS)
+    assert _text_offenders({"baml-grammar-wheels.yml": _BLOCK_JOBS}) == [
+        "baml-grammar-wheels.yml:7 [other] python3.N: NOTE: python3.12"
+    ]
+
+
+def test_container_key_is_allowed_in_baml_companion_jobs():
+    texts = _workflow_texts()
+    text = texts["baml-grammar-wheels.yml"]
+    assert text.count("  wheel:\n") == 1
+    texts["baml-grammar-wheels.yml"] = text.replace(
+        "  wheel:\n", "  wheel:\n    container: ghcr.io/example/ci:1\n"
+    )
+    assert _text_offenders(texts) == []
+
+
+def test_order_rule_ignores_longer_words():
+    """Words that only contain a command name are not commands: a job with no
+    setup-python step may run this."""
+    texts = _workflow_texts()
+    workflow, anchor, new = _docs_job(
+        "words", "    - run: echo pipeline pip-audit pytest-cov mypython .python\n"
+    )
+    assert anchor in texts[workflow]
+    texts[workflow] = texts[workflow].replace(anchor, new, 1)
+    assert _text_offenders(texts) == []
+
+
+def _one_job_workflow(steps: str, defaults: str = "", keys: str = "") -> str:
+    return (
+        f"name: policy\non: push\n{defaults}jobs:\n  test:\n"
+        f"    runs-on: ubuntu-latest\n{keys}    steps:\n{steps}"
+    )
+
+
+SETUP_PYTHON_QUALIFIES = {
+    "default": _SETUP + _SETUP_WITH,
+    "booleans": (
+        _SETUP
+        + "      continue-on-error: false\n"
+        + _SETUP_WITH
+        + "        update-environment: true\n"
+    ),
+    "strings": (
+        _SETUP
+        + "      continue-on-error: 'false'\n"
+        + _SETUP_WITH
+        + "        update-environment: 'true'\n"
+    ),
+    "later": (
+        "    - uses: actions/setup-python@v4\n      if: ${{ false }}\n"
+        + _SETUP_WITH
+        + _SETUP
+        + _SETUP_WITH
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(SETUP_PYTHON_QUALIFIES))
+def test_setup_python_step_qualifies(case):
+    """An unconditional setup-python step, with both flags absent or spelled
+    as booleans or strings, allows a later `python`. A conditional setup step
+    before it does not change that."""
+    text = _one_job_workflow(SETUP_PYTHON_QUALIFIES[case] + "    - run: python -V\n")
+    assert _text_offenders({"policy.yml": text}) == []
+
+
+@pytest.mark.parametrize("scope", ["job", "step"])
+def test_order_rule_honors_shell_overrides(scope):
+    """With workflow `defaults.run.shell: python`, a job default or a step
+    `shell: bash` is the effective shell of `run: echo ok`."""
+    python_default = "defaults:\n  run:\n    shell: python\n"
+    if scope == "job":
+        text = _one_job_workflow(
+            "    - run: echo ok\n",
+            defaults=python_default,
+            keys="    defaults:\n      run:\n        shell: bash\n",
+        )
+    else:
+        text = _one_job_workflow(
+            "    - shell: bash\n      run: echo ok\n", defaults=python_default
+        )
+    assert _text_offenders({"policy.yml": text}) == []
 
 
 def test_text_scan_allows_anything_only_in_named_below_floor_jobs():
