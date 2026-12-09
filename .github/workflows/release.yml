@@ -101,6 +101,12 @@ jobs:
       with:
         fetch-depth: 0
 
+    # Run the version and PyPI checks with the job's Python (treesitter-chunker#610).
+    - name: Set up Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with:
+        python-version: '3.14'
+
     - name: Determine version
       id: version
       env:
@@ -162,11 +168,6 @@ jobs:
         if version in data.get("releases", {}):
             raise SystemExit(f"Version {version} already exists on PyPI")
         PY
-
-    - name: Set up Python
-      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
-      with:
-        python-version: '3.14'
 
     - name: Install build dependencies
       run: |
