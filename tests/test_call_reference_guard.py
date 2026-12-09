@@ -206,7 +206,7 @@ class CallReferenceGuard(unittest.TestCase):
             calls(new)[0], "client /* audit */ .messages.create", path.read_bytes()
         )
 
-    def test_c_and_cpp_pointer_members_keep_simple_resolution(self):
+    def test_c_and_cpp_pointer_members_keep_raw_reference(self):
         cases = (
             (
                 "c",
@@ -238,25 +238,14 @@ class CallReferenceGuard(unittest.TestCase):
                     self.assertEqual(len(indirect), 1)
                     self.assertEqual(simple[0]["resolution"], "resolved")
                     row = indirect[0]
-                    self.assertEqual(row["resolution"], "resolved")
-                    self.assertEqual(row["to"], simple[0]["to"])
+                    self.assert_unresolved_raw(row, pointer, source)
                     self.assertEqual(row["from"], simple[0]["from"])
-                    self.assertEqual(
-                        graph["symbol_lookup"][row["to"]]["name"], "helper"
-                    )
-                    start = source.index(pointer.encode("utf-8"))
-                    self.assertEqual(row["callee_byte_start"], start)
-                    self.assertEqual(row["callee_byte_end"], start + len(pointer))
-                    self.assertEqual(row["line"], source[:start].count(b"\n") + 1)
-                    self.assertEqual(
-                        source[start : start + len(pointer)].decode(), pointer
-                    )
                     unresolved = calls(graph, commented)
                     self.assertEqual(len(unresolved), 1)
                     self.assert_unresolved_raw(unresolved[0], commented, source)
                 self.assertEqual(path.read_bytes(), source)
 
-    def test_scope_and_multiline_simple_chains_keep_resolution(self):
+    def test_unproved_scope_and_multiline_chains_keep_raw_reference(self):
         for language, extension, reference, text in (
             (
                 "cpp",
@@ -280,16 +269,7 @@ class CallReferenceGuard(unittest.TestCase):
                     )
                     rows = calls(graph, reference)
                     self.assertEqual(len(rows), 1)
-                    row = rows[0]
-                    if language == "javascript":
-                        self.assert_unresolved_raw(row, reference, source)
-                        continue
-                    self.assertEqual(row["resolution"], "resolved")
-                    self.assertEqual(graph["symbol_lookup"][row["to"]]["name"], "audit")
-                    start = source.index(reference.encode("utf-8"))
-                    self.assertEqual(row["callee_byte_start"], start)
-                    self.assertEqual(row["callee_byte_end"], start + len(reference))
-                    self.assertEqual(row["line"], source[:start].count(b"\n") + 1)
+                    self.assert_unresolved_raw(rows[0], reference, source)
 
     def test_utf8_repeated_sites_preserve_independent_spans_and_owner(self):
         reference = "client /* café audit ☕ */ .messages.create"
