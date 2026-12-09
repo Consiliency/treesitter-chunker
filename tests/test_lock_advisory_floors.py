@@ -10,7 +10,8 @@ ADVISORY_FLOORS: dict[str, tuple[str, str]] = {
     "filelock": (
         "4.3.0",
         "GHSA-69hj-f68j-2879, GHSA-8mx5-7m5m-r77g, GHSA-386w-3w6q-9c53, "
-        "GHSA-22wc-j8c9-7gxg (one of 26 published 2026-12-04, fixed in 4.3.0)",
+        "GHSA-22wc-j8c9-7gxg (one of 26 matching 3.20.3, published 2026-12-04, "
+        "fixed in 4.3.0)",
     ),
     "pyarrow": ("23.0.1", "GHSA-rgxp-2hwp-jwgg"),
     "starlette": (
