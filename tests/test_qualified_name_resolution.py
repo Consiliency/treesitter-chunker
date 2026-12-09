@@ -121,6 +121,11 @@ def test_lexical_module_class_and_unproved_receivers(tmp_path, mode):
     [
         "class Other:\n    def change(self, g): type(self).f = g\n",
         "class Other:\n    @classmethod\n    def change(cls, g): cls.f = g\n",
+        "def change(p, n, g): setattr(p, n, g)\n",
+        "def change(p, n): delattr(p, n)\n",
+        "def change(p, n, g): p.__setattr__(n, g)\n",
+        "def change(p, n): object.__delattr__(p, n)\n",
+        "def change(p, n, g):\n    write = setattr\n    write(p, n, g)\n",
         "from models import C as Alias\ndef change(): del Alias.f\n",
         "from models import C as Alias\ndef change(): unknown(Alias)\n",
     ],
@@ -153,6 +158,25 @@ def test_cached_class_proof_rechecks_other_files(tmp_path, writer):
         == extract_boundary_ir(root, force_rebuild=True, **opts)
         == fresh
     )
+
+
+def test_private_method_uses_its_runtime_attribute_name(tmp_path):
+    write(
+        tmp_path,
+        {
+            "models.py": "class C:\n    def __secret(self): pass\n",
+            "use.py": (
+                "from models import C\n"
+                "def use(): return C.__secret(), C._C__secret()\n"
+                "class Other:\n    def use(self): return C.__secret()\n"
+            ),
+        },
+    )
+    graph = extract_symbol_graph(tmp_path)
+    assert [r["candidates"] for r in rows(graph, "calls", "C.__secret")] == [[], []]
+    (resolved,) = rows(graph, "calls", "C._C__secret")
+    (target,) = resolved["candidates"]
+    assert graph["symbol_lookup"][target]["qualified_name"] == "C.__secret"
 
 
 def test_dependency_positions_and_mixed_reads(tmp_path):

@@ -19,6 +19,9 @@ Python also recognizes a direct method of a preceding local, module-level or
 imported class. This requires a unique class binding, implicit bases, a simple
 class body and a direct plain method or unshadowed builtin class/static method.
 Rebinding, escape and possible writes to the member withhold the proof.
+A computed name passed to an attribute writer can affect any method. Private
+methods can resolve by their explicit runtime spelling, such as `C._C__f`.
+Qualified private names that require mangling at the use site are unresolved.
 `self.f()`, `cls.f()`, inferred instances and inherited methods can lose
 plausible targets. In languages without a qualifier resolver, including Go,
 Rust, Java and C#, emitted dotted names retain their existing name heuristic.

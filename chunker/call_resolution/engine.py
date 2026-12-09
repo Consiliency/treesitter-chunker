@@ -573,7 +573,7 @@ def _class_member(
     _, start, end = decls[0]
     method = target.classes.get(f"{start}:{end}", {}).get(name)
     run = context.py_modules
-    if not method or name in context.attribute_writes or run is None:
+    if not method or run is None or context.attribute_writes.intersection(("*", name)):
         return []
     cls_ids = target.declarations.get(tuple(decls[0]), ())
     if len(cls_ids) != 1:

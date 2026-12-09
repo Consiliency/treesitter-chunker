@@ -1393,6 +1393,7 @@ class _Analysis:
         self.star = False
         # Names written as an attribute or constant key of any receiver.
         self.attribute_writes: set[str] = set()
+        self.unknown_attribute_write = False
         # Tier 2 (plan 9.4, PR 6): the attribute nodes written as targets
         # (``svc.t = f``, ``del svc.t``), and the scope the last lookup
         # decided in (a group of imports there narrows in ``imports`` mode).
@@ -4160,6 +4161,7 @@ class _Analysis:
             return
         if spellings & _WRITER_NAMES:
             self.dynamic = True
+            self.unknown_attribute_write = True
         operator = (spellings & _OPERATOR_WRITERS) if is_attribute else set()
         if operator or (not is_attribute and spellings & operator_names):
             self.operator_escape = True
@@ -4182,6 +4184,7 @@ class _Analysis:
                 )
                 if inner is None or inner.type not in ("tuple", "list"):
                     self.dynamic = True
+                    self.unknown_attribute_write = True
                     return
                 flat.extend(
                     _unwrap(c, skip_comments=True)
@@ -4191,6 +4194,7 @@ class _Analysis:
                 continue
             if argument.type == "dictionary_splat":
                 self.dynamic = True
+                self.unknown_attribute_write = True
                 return
             flat.append(argument)
         if name in ("setattr", "delattr"):
@@ -4201,6 +4205,7 @@ class _Analysis:
             index = 1 if len(flat) >= 2 else 0
         if len(flat) <= index or _constant_string(flat[index], self.source) is None:
             self.dynamic = True
+            self.unknown_attribute_write = True
 
     # -- unittest.mock (#695 fold 19, W-3) ----------------------------------
 
@@ -5881,6 +5886,7 @@ def _class_methods(analysis: _Analysis, cls: Any) -> dict[str, list[Any]]:
     ):
         return {}
     methods = {}
+    class_name = _text(cls.child_by_field_name("name"), analysis.source).lstrip("_")
     body = cls.child_by_field_name("body")
     for child in body.named_children:
         if child.type in ("pass_statement", "comment"):
@@ -5916,6 +5922,8 @@ def _class_methods(analysis: _Analysis, cls: Any) -> dict[str, list[Any]]:
         ):
             return {}
         name = _text(child.child_by_field_name("name"), analysis.source)
+        if class_name and _mangle_eligible(name):
+            name = f"_{class_name}{name}"
         if name in methods:
             return {}
         methods[name] = [child.type, child.start_byte, child.end_byte]
@@ -6018,6 +6026,10 @@ def analyze(
         if chain is not None:
             scope = analysis.decided
             name = _text(head, source)
+            # A private spelling inside a class may denote a different runtime
+            # attribute. Only join the source chain when its spelling is literal.
+            if any(_mangled_names(node, part, source) for part in (name, *chain)):
+                continue
             options = scope.bindings.get(name, ()) if scope is not None else ()
             if outcome.get("outcome") == "local":
                 declarations = outcome["proof"]
@@ -6049,6 +6061,8 @@ def analyze(
     from .occurrences import _python_store
 
     writes = set(analysis.attribute_writes)
+    if analysis.unknown_attribute_write:
+        writes.add("*")
     for ident in analysis.identifier_nodes:
         parent = ident.parent
         if (
