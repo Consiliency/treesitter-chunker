@@ -174,12 +174,10 @@
    "call_site_id": "call:59d5834275131d9d81d8e529f88a19ba2b95809b",
    "callee_byte_end": 223,
    "callee_byte_start": 210,
-   "candidates": [
-    "ab531746a5283e46f3888f4ec7890e506015a202"
-   ],
+   "candidates": [],
    "file": "k.rs",
    "from": "dc6af57dbe61747a1e4a87c4c07a248f324c63b8",
-   "is_internal": true,
+   "is_internal": false,
    "line": 15,
    "location": {
     "byte_end": 225,
@@ -192,9 +190,9 @@
     "source": "syntax"
    },
    "reference": "super::only_b",
-   "resolution": "resolved",
+   "resolution": "unresolved",
    "resolution_mode": "strict",
-   "to": "ab531746a5283e46f3888f4ec7890e506015a202",
+   "to": "super::only_b",
    "type": "calls"
   }
  ],

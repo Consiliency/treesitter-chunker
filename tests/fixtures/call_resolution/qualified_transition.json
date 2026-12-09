@@ -307,6 +307,20 @@
    "evidence": "member reads: C().c"
   }
  ],
+ "rt-rust/default": [
+  {
+   "owner": "dc6af57dbe61747a1e4a87c4c07a248f324c63b8",
+   "language": "rust",
+   "type": "calls",
+   "reference": "super::only_b",
+   "site": "call:59d5834275131d9d81d8e529f88a19ba2b95809b",
+   "before": [
+    "ab531746a5283e46f3888f4ec7890e506015a202"
+   ],
+   "after": [],
+   "evidence": "k.rs:15 calls super::only_b from inner.m; the parent-module qualifier has no Rust resolver"
+  }
+ ],
  "rt-tsclass/default": [
   {
    "owner": "5d46d146af38cd8d3ee9b5fdcfa82556b9dd9be9",
