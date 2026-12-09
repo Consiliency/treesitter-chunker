@@ -177,7 +177,7 @@ with an exact source reference, byte/line location and stable `call_site_id`;
 their top-level `file` matches `metadata.file`. Repeated and self-resolved calls
 therefore remain visible and may increase derived counts and clustering weights.
 Python and JS/TS member references require a proven receiver in the default graph.
-Import statements remain visible as unresolved observations. In other languages, dotted chains keep
+Import statements remain visible as unresolved observations. In other languages, chains joined by `.`, `::` or `->` keep
 their literal spelling as unresolved targets. Bare-name matches can still point
 to an unrelated symbol. Re-extract stored graphs and recompute derived counts
 and parity digests. Boundary cache version 4 uses the `boundary:v4:` key

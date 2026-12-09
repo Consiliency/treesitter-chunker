@@ -351,24 +351,83 @@ def test_member_dependency_is_analyzed_at_its_own_span(tmp_path):
     assert all(not r["candidates"] for r in rows(g, "dependencies", "absent"))
 
 
-def test_go_dotted_policy(tmp_path):
-    write(
-        tmp_path,
-        {
-            "x.go": "package x\nfunc One(){}\nfunc Many(){}\nfunc Use(){ pkg.One(); pkg.Many(); One() }\n",
-            "y.go": "package x\nfunc Many(){}\n",
-        },
-    )
-    graph = extract_symbol_graph(tmp_path, "go")
-    ir = extract_boundary_ir(tmp_path, "go")
-    for name in ("pkg.One", "pkg.Many"):
+@pytest.mark.parametrize("mode", ["name", "structural", "imports"])
+@pytest.mark.parametrize("resolution", ["strict", "permissive"])
+@pytest.mark.parametrize(
+    ("language", "files", "qualified", "bare"),
+    [
+        (
+            "go",
+            {
+                "x.go": "package x\nfunc One(){}\nfunc Many(){}\nfunc Use(){ pkg.One(); pkg.Many(); One() }\n",
+                "y.go": "package x\nfunc Many(){}\n",
+            },
+            ("pkg.One", "pkg.Many"),
+            "One",
+        ),
+        (
+            "rust",
+            {
+                "x.rs": "fn one() {}\nfn many() {}\nfn run() { a::b::one(); crate::a::many(); a::b.one(); one(); }\n",
+                "y.rs": "fn many() {}\n",
+            },
+            ("a::b::one", "crate::a::many", "a::b.one"),
+            "one",
+        ),
+        (
+            "cpp",
+            {
+                "x.cpp": "void f() {}\nvoid g() {}\nvoid run(P* p) { ns::g(); p->f(); f(); }\n"
+            },
+            ("ns::g", "p->f"),
+            "f",
+        ),
+    ],
+)
+def test_calls_without_qualifier_resolver(
+    tmp_path, mode, resolution, language, files, qualified, bare
+):
+    write(tmp_path, files)
+    opts = {"call_resolution": mode, "resolution_mode": resolution, "fail_fast": True}
+    graph = extract_symbol_graph(tmp_path, language, **opts)
+    ir = extract_boundary_ir(tmp_path, language, **opts)
+    for name in qualified:
         (row,) = rows(graph, "calls", name)
         (edge,) = [e for e in ir["edges"] if e["id"] == row["call_site_id"]]
         assert row["resolution"] == edge["resolution"] == "unresolved"
         assert row["candidates"] == edge["candidates"] == []
         assert row["to"] == edge["target"] == edge["reference"] == name
         assert row["is_internal"] is edge["metadata"]["is_internal"] is False
-    assert rows(graph, "calls", "One")[0]["resolution"] == "resolved"
+    assert rows(graph, "calls", bare)[0]["resolution"] == "resolved"
+
+
+def test_complex_qualified_dependency_without_resolver(tmp_path, monkeypatch):
+    from chunker.metadata.languages.go import GoMetadataExtractor
+
+    write(tmp_path, {"x.go": "package x\nfunc One(){}\nfunc Use(){ One() }\n"})
+    references = {"pkg.One()", "x.y[0].One", "pkg::One()", "p->One()"}
+    monkeypatch.setattr(
+        GoMetadataExtractor,
+        "extract_dependencies",
+        lambda self, node, source: references | {"One"},
+    )
+    graph = extract_symbol_graph(tmp_path, "go", fail_fast=True)
+    ir = extract_boundary_ir(tmp_path, "go", fail_fast=True)
+    for reference in references:
+        (row,) = [
+            r
+            for r in rows(graph, "dependencies", reference)
+            if graph["symbol_lookup"][r["from"]]["name"] == "Use"
+        ]
+        (edge,) = [
+            e
+            for e in ir["edges"]
+            if e["source"] == row["from"] and e["reference"] == reference
+        ]
+        assert row["to"] == edge["target"] == reference
+        assert row["candidates"] == edge["candidates"] == []
+        assert row["resolution"] == edge["resolution"] == "unresolved"
+    assert rows(graph, "dependencies", "One")[0]["resolution"] == "resolved"
 
 
 @pytest.mark.parametrize(

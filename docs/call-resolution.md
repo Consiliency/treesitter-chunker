@@ -24,9 +24,9 @@ methods can resolve by their explicit runtime spelling, such as `C._C__f`.
 Qualified private names that require mangling at the use site are unresolved.
 `self.f()`, `cls.f()`, inferred instances and inherited methods can lose
 plausible targets. In languages without a qualifier resolver, including Go,
-Rust, Java and C#, a dotted member chain keeps its original spelling and
-has no candidates. Its resolution is `unresolved`. Chains using only `::` or
-`->` separators retain their existing lookup.
+Rust and C++, a call or dependency qualified with `.`, `::` or `->` keeps
+its original spelling, has no candidates and is `unresolved`. This also
+applies to mixed chains such as `a::b.one`.
 
 After `import asyncio`, `asyncio.wait_for()` cannot select a project's
 unrelated `wait_for`. Import statements themselves are unresolved observations
@@ -65,7 +65,7 @@ Ordinary imports follow the Tier 2 rules below.
 
 | Mode | What it does |
 | --- | --- |
-| `name` (default) | Requires proof for dotted members and retains heuristic bare-name lookup. Explicitly choosing `name` produces the same output as omitting the option. |
+| `name` (default) | Requires proof for qualified members and retains heuristic bare-name lookup. Explicitly choosing `name` produces the same output as omitting the option. |
 | `structural` (experimental, Tier 1) | Uses scope to narrow ambiguous calls to bare names. For Python, a call can resolve to a single unconditional, undecorated `def` or `class` that the caller's scope selects. For JavaScript, TypeScript and TSX, a lexical declaration can prove the target. At the top level of a script, other files in the run must also be clear of possible declarations of the same global. |
 | `imports` (experimental, Tier 2) | Also follows supported import bindings, for bare calls, including relative ES imports in JS/TS and `from m import f` in Python. The import must identify one file in the run and lead to one proven definition. |
 

@@ -120,7 +120,7 @@ def boundary(
         "--call-resolution",
         help=(
             "Experimental call modes. All modes require receiver evidence for Python "
-            "and JS/TS members. Other languages report dotted chains as unresolved. "
+            "and JS/TS members. Other languages report ., :: and -> chains as unresolved. "
             "Import statements are unresolved observations. "
             "'name' uses heuristic bare names. 'structural' adds lexical proofs "
             "and 'imports' follows supported import bindings for bare calls. "

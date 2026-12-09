@@ -1102,8 +1102,8 @@ def extract_boundary_ir(
 ) -> dict[str, Any]:
     """Extract Boundary IR for a source file or repository.
 
-    In every mode dotted member references require receiver evidence.
-    Languages without a qualifier resolver emit the original dotted reference.
+    In every mode, qualified references require receiver evidence.
+    Languages without a resolver keep the raw reference for ., :: and -> chains.
     Import statements are unresolved observations in every language. Bare-name
     matching is heuristic. The experimental structural and imports modes add
     lexical and import proofs for bare calls. See docs/call-resolution.md.

@@ -351,11 +351,8 @@ _SIMPLE_REFERENCE = re.compile(
 )
 
 
-def _is_dotted_member_chain(reference: str) -> bool:
-    """Pure scope (::) and pointer (->) chains keep their existing lookup."""
-    return (
-        "." in reference and _SIMPLE_REFERENCE.fullmatch(reference.strip()) is not None
-    )
+def _has_qualifier(reference: str) -> bool:
+    return "." in reference or "::" in reference or "->" in reference
 
 
 def _resolve_call_reference_candidates(
@@ -366,12 +363,11 @@ def _resolve_call_reference_candidates(
     """Do not infer a callee from tokens inside arbitrary source expressions.
 
     Call references are verbatim source slices, unlike normalized import names.
-    Only simple identifier/member-chain syntax uses the existing permissive
-    resolver. Comments, computed members and other complex expressions remain
-    unresolved raw observations; their incidental identifiers are not callees.
-    This is a conservative syntax guard, not scope-aware name resolution.
+    Only a bare identifier may use the name index here. Qualified calls
+    need a language-specific proof, and complex expressions keep their raw
+    spelling even when one of their tokens names a declaration.
     """
-    if not _SIMPLE_REFERENCE.fullmatch(reference.strip()):
+    if not _SIMPLE_REFERENCE.fullmatch(reference.strip()) or _has_qualifier(reference):
         return []
     return _resolve_reference_candidates(reference, by_qualified, by_name)
 
@@ -916,7 +912,7 @@ def assemble_symbol_graph(
         if call_resolution_engine.language_family(language) not in ("js", "python"):
             return (
                 []
-                if _is_dotted_member_chain(reference)
+                if _has_qualifier(reference)
                 else _resolve_reference_candidates(reference, by_qualified, by_name)
             )
         found = set()
@@ -1018,8 +1014,6 @@ def assemble_symbol_graph(
                 if file
                 else []
             )
-        elif _is_dotted_member_chain(reference):
-            candidates = []
         else:
             candidates = _resolve_call_reference_candidates(
                 reference, by_qualified, by_name
@@ -1094,8 +1088,8 @@ def extract_symbol_graph(
 ) -> dict[str, Any]:
     """Extract a language-agnostic symbol graph from chunk metadata.
 
-    In every mode dotted member references require receiver evidence.
-    Languages without a qualifier resolver emit the original dotted reference.
+    In every mode, qualified references require receiver evidence.
+    Languages without a resolver keep the raw reference for ., :: and -> chains.
     Import statements are unresolved observations in every language. Bare-name
     matching is heuristic. The experimental structural and imports modes add
     lexical and import proofs for bare calls. See docs/call-resolution.md.
