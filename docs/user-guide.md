@@ -177,8 +177,8 @@ with an exact source reference, byte/line location and stable `call_site_id`;
 their top-level `file` matches `metadata.file`. Repeated and self-resolved calls
 therefore remain visible and may increase derived counts and clustering weights.
 Python and JS/TS member references require a proven receiver in the default graph.
-Import statements remain visible as unresolved observations. Other languages
-retain their existing dotted-name behavior. Bare-name matches can still point
+Import statements remain visible as unresolved observations. In other languages, dotted chains keep
+their literal spelling as unresolved targets. Bare-name matches can still point
 to an unrelated symbol. Re-extract stored graphs and recompute derived counts
 and parity digests. Boundary cache version 4 uses the `boundary:v4:` key
 namespace and rebuilds older records on the first run. See the [Boundary IR specification](interface-boundary-spec.md)

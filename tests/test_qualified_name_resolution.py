@@ -351,7 +351,7 @@ def test_member_dependency_is_analyzed_at_its_own_span(tmp_path):
     assert all(not r["candidates"] for r in rows(g, "dependencies", "absent"))
 
 
-def test_go_dotted_policy(tmp_path, monkeypatch):
+def test_go_dotted_policy(tmp_path):
     write(
         tmp_path,
         {
@@ -360,20 +360,15 @@ def test_go_dotted_policy(tmp_path, monkeypatch):
         },
     )
     graph = extract_symbol_graph(tmp_path, "go")
-    assert rows(graph, "calls", "pkg.One")[0]["resolution"] == "resolved"
-    assert rows(graph, "calls", "pkg.Many")[0]["resolution"] == "ambiguous"
-
-    monkeypatch.setattr("chunker.symbol_graph._KEEP_UNPROVED_DOTTED", False)
-    withheld = extract_symbol_graph(tmp_path, "go")
+    ir = extract_boundary_ir(tmp_path, "go")
     for name in ("pkg.One", "pkg.Many"):
-        (edge,) = rows(withheld, "calls", name)
-        assert edge["resolution"] == "unresolved"
-        assert edge["candidates"] == []
-        assert edge["to"] == name
-        assert edge["is_internal"] is False
-        assert edge["call_site_id"] == rows(graph, "calls", name)[0]["call_site_id"]
-    assert rows(withheld, "calls", "One") == rows(graph, "calls", "One")
-    assert rows(withheld, "calls", "One")[0]["resolution"] == "resolved"
+        (row,) = rows(graph, "calls", name)
+        (edge,) = [e for e in ir["edges"] if e["id"] == row["call_site_id"]]
+        assert row["resolution"] == edge["resolution"] == "unresolved"
+        assert row["candidates"] == edge["candidates"] == []
+        assert row["to"] == edge["target"] == edge["reference"] == name
+        assert row["is_internal"] is edge["metadata"]["is_internal"] is False
+    assert rows(graph, "calls", "One")[0]["resolution"] == "resolved"
 
 
 @pytest.mark.parametrize(

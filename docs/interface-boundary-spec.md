@@ -206,7 +206,9 @@ Python module chains and direct class methods, and relative ES namespace
 members, can select their declaration even when another file defines the same
 name. The owner's other read occurrences may independently supply a dependency.
 An import statement always has empty candidates and its literal reference as
-target. Other languages retain the existing simple-chain heuristic. The call
+target. A dotted chain in a language without a qualifier resolver has empty candidates
+and its original reference as its unresolved target. Pure `::` and `->` chains
+keep the existing simple-chain lookup. The call
 syntax guard preserves unsupported or complex expressions as raw unresolved
 sites. Site IDs and byte anchors identify the same observations across modes.
 

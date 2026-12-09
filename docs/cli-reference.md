@@ -112,7 +112,7 @@ bypasses cache reads and refreshes records for the current snapshot.
 
 `--call-resolution` is experimental (treesitter-chunker#682). See
 [Call resolution](call-resolution.md) for the modes, test scoping and known
-limits. The default `name` mode requires receiver evidence for Python and JS/TS members. Bare names retain heuristic lookup. Import-statement edges carry the raw statement as an unresolved target in every mode.
+limits. The default `name` mode requires receiver evidence for dotted members. Languages without a qualifier resolver report these references as unresolved. Bare names retain heuristic lookup. Import-statement edges carry the raw statement as an unresolved target in every mode.
 `structural` narrows `ambiguous`
 call edges whose callee is a bare identifier in a Python, JavaScript, TypeScript
 or TSX file. For JavaScript, TypeScript and TSX callers it resolves an edge

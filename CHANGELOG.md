@@ -21,8 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   evidence in default symbol graphs and Boundary IR (treesitter-chunker#879).
   Guarded module members and direct Python class methods can resolve. Implicit
   `self` and `cls` calls can lose plausible targets. Import statements in all
-  languages are unresolved observations. Other languages retain their dotted-name
-  heuristic. Cache v4 rebuilds older records. Re-extract stored graphs and
+  languages are unresolved observations. Dotted chains in languages without a qualifier
+  resolver keep their raw reference and become unresolved. Cache v4 rebuilds older records. Re-extract stored graphs and
   refresh parity digests, module pairs and clustering weights. Compare calls
   by site ID. A changed non-call endpoint can change its edge ID.
 

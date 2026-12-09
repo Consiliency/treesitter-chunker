@@ -346,18 +346,15 @@ def _resolution_status(candidates: list[str]) -> ResolutionStatus:
     return "unresolved"
 
 
-# Pending the owner's language policy. Applies only to complete dotted spellings.
-_KEEP_UNPROVED_DOTTED = True
 _SIMPLE_REFERENCE = re.compile(
     r"[A-Za-z_][A-Za-z0-9_]*(?:\s*(?:\?\.|\.|::|->)\s*[A-Za-z_][A-Za-z0-9_]*)*"
 )
 
 
-def _without_receiver_resolver(reference: str) -> bool:
+def _is_dotted_member_chain(reference: str) -> bool:
+    """Pure scope (::) and pointer (->) chains keep their existing lookup."""
     return (
-        _KEEP_UNPROVED_DOTTED
-        or "." not in reference
-        or not _SIMPLE_REFERENCE.fullmatch(reference.strip())
+        "." in reference and _SIMPLE_REFERENCE.fullmatch(reference.strip()) is not None
     )
 
 
@@ -918,9 +915,9 @@ def assemble_symbol_graph(
         language = symbol_lookup.get(owner, {}).get("language")
         if call_resolution_engine.language_family(language) not in ("js", "python"):
             return (
-                _resolve_reference_candidates(reference, by_qualified, by_name)
-                if _without_receiver_resolver(reference)
-                else []
+                []
+                if _is_dotted_member_chain(reference)
+                else _resolve_reference_candidates(reference, by_qualified, by_name)
             )
         found = set()
         if file:
@@ -1021,12 +1018,12 @@ def assemble_symbol_graph(
                 if file
                 else []
             )
-        elif _without_receiver_resolver(reference):
+        elif _is_dotted_member_chain(reference):
+            candidates = []
+        else:
             candidates = _resolve_call_reference_candidates(
                 reference, by_qualified, by_name
             )
-        else:
-            candidates = []
         resolution = _resolution_status(candidates)
         to_id = candidates[0] if resolution == "resolved" else reference
         relationships.append(
@@ -1097,7 +1094,8 @@ def extract_symbol_graph(
 ) -> dict[str, Any]:
     """Extract a language-agnostic symbol graph from chunk metadata.
 
-    In every mode Python and JS/TS member references require receiver evidence.
+    In every mode dotted member references require receiver evidence.
+    Languages without a qualifier resolver emit the original dotted reference.
     Import statements are unresolved observations in every language. Bare-name
     matching is heuristic. The experimental structural and imports modes add
     lexical and import proofs for bare calls. See docs/call-resolution.md.
