@@ -46,6 +46,7 @@ def replay(graph, ir, changes, mode):
     for change in changes:
         owner, kind, ref = (change[key] for key in ("owner", "type", "reference"))
         symbol = graph["symbol_lookup"][owner]
+        assert change["language"] == symbol["language"]
         path, line = symbol["file"], symbol["line"]
         key = change["site"] or (owner, kind, ref, path, line)
         assert (rows[key]["candidates"] if key in rows else None) == change["before"]
