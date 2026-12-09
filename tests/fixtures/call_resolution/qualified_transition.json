@@ -2,6 +2,7 @@
  "js-implicit-global/default": [
   {
    "owner": "6fbc91cba77cf077ff89a4e19f7dd1adb424dca9",
+   "language": "javascript",
    "type": "dependencies",
    "reference": "d",
    "site": "",
@@ -16,6 +17,7 @@
  "js-require/default": [
   {
    "owner": "11c7229ed29a5934718e054c43110cc40365887a",
+   "language": "javascript",
    "type": "calls",
    "reference": "m.t",
    "site": "call:f6dab232d376e997e64ab502a7d8460eb71b48f4",
@@ -30,6 +32,7 @@
  "probe-r9/default": [
   {
    "owner": "7d1a9a3f20551c6ee83f3ceaafeae6e92dc7a655",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "f",
    "site": "",
@@ -43,6 +46,7 @@
   },
   {
    "owner": "3781c6a05965860ce40b1db576aba9b2815a4d87",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "f",
    "site": "",
@@ -56,6 +60,7 @@
   },
   {
    "owner": "6da196e7e36d1706b08189602c995c3de1ca01f9",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "Box",
    "site": "",
@@ -68,6 +73,7 @@
   },
   {
    "owner": "5171768923b38fee5fd7c6f03db8f1abba4cea68",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "Box",
    "site": "",
@@ -82,6 +88,7 @@
  "py-dynamic-dispatch/default": [
   {
    "owner": "fed2d9b7249ee2e1814d342367336649f2478aa1",
+   "language": "python",
    "type": "calls",
    "reference": "self.run",
    "site": "call:340d1f36d2afdeb71795e9e67450d57cfcaeab41",
@@ -94,6 +101,7 @@
   },
   {
    "owner": "3bb7f92b1300ec82e392271be22eefc0eb0147ed",
+   "language": "python",
    "type": "calls",
    "reference": "x.run",
    "site": "call:1a09e502da03a045852ef7c2f2a047eee77dacc5",
@@ -106,6 +114,7 @@
   },
   {
    "owner": "fed2d9b7249ee2e1814d342367336649f2478aa1",
+   "language": "python",
    "type": "dependencies",
    "reference": "run",
    "site": "",
@@ -118,6 +127,7 @@
   },
   {
    "owner": "3bb7f92b1300ec82e392271be22eefc0eb0147ed",
+   "language": "python",
    "type": "dependencies",
    "reference": "run",
    "site": "",
@@ -132,6 +142,7 @@
  "py-dynamic-import/default": [
   {
    "owner": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "language": "python",
    "type": "calls",
    "reference": "m.helper",
    "site": "call:594e0d9d48d3b74175b5946acac25b68a6af55bb",
@@ -144,6 +155,7 @@
   },
   {
    "owner": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "language": "python",
    "type": "dependencies",
    "reference": "helper",
    "site": "",
@@ -158,6 +170,7 @@
  "py-import-as/default": [
   {
    "owner": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "language": "python",
    "type": "calls",
    "reference": "u.helper",
    "site": "call:574c2a1869f0b60a21990d56710040d0cc8db08d",
@@ -172,6 +185,7 @@
   },
   {
    "owner": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "language": "python",
    "type": "calls",
    "reference": "pkg.util.helper",
    "site": "call:7465bd6906a1aa9c4b8327fd17bd774e27c8dd77",
@@ -186,6 +200,7 @@
   },
   {
    "owner": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "language": "python",
    "type": "dependencies",
    "reference": "helper",
    "site": "",
@@ -202,6 +217,7 @@
  "py-local-cond-import/default": [
   {
    "owner": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "language": "python",
    "type": "imports",
    "reference": "from a import helper",
    "site": "",
@@ -216,6 +232,7 @@
  "py-local-import/default": [
   {
    "owner": "df65c1b8d58d16d9e573667d38d8b7a769360bcc",
+   "language": "python",
    "type": "imports",
    "reference": "from a import helper",
    "site": "",
@@ -230,6 +247,7 @@
  "r9-ts/default": [
   {
    "owner": "756d54bbd6c24ce9d8b71ad308c01d93418b4013",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "A",
    "site": "",
@@ -239,6 +257,7 @@
   },
   {
    "owner": "e7638304889e916fac8b421b2f875bae0f18f24c",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "d",
    "site": "",
@@ -253,6 +272,7 @@
  "rt-pyrec/default": [
   {
    "owner": "e0fe8a0139fba5c8ccc71e40a685170f38e0512e",
+   "language": "python",
    "type": "calls",
    "reference": "self.c",
    "site": "call:daaad6eb52b7f3495c40776de336c789c3e8e1f7",
@@ -264,6 +284,7 @@
   },
   {
    "owner": "e0fe8a0139fba5c8ccc71e40a685170f38e0512e",
+   "language": "python",
    "type": "dependencies",
    "reference": "c",
    "site": "",
@@ -275,6 +296,7 @@
   },
   {
    "owner": "edd2a0677cb1754459ceacf3262f7813e71a806e",
+   "language": "python",
    "type": "dependencies",
    "reference": "c",
    "site": "",
@@ -288,6 +310,7 @@
  "rt-tsclass/default": [
   {
    "owner": "5d46d146af38cd8d3ee9b5fdcfa82556b9dd9be9",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "K",
    "site": "",
@@ -299,6 +322,7 @@
  "ts-class-body/default": [
   {
    "owner": "ab8aa79f983c91de8fc201a94b5850af4bd14ddc",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "A",
    "site": "",
@@ -310,6 +334,7 @@
  "ts-declare-ambient/default": [
   {
    "owner": "ff915f9cfdda338cc67e6feaeba0e7d911d1ceeb",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "amb",
    "site": "",
@@ -324,6 +349,7 @@
  "ts-declare-namespace/default": [
   {
    "owner": "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "N",
    "site": "",
@@ -336,6 +362,7 @@
   },
   {
    "owner": "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "f",
    "site": "",
@@ -348,6 +375,7 @@
   },
   {
    "owner": "379d252839003a933223ffe721283efa5435df18",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "f",
    "site": "",
@@ -360,6 +388,7 @@
   },
   {
    "owner": "37c8e7e9918bf8d15db225b3f919d89d6832fb84#1",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "N",
    "site": "",
@@ -374,6 +403,7 @@
  "ts-dts-only/default": [
   {
    "owner": "00dfe7e23c7fc5cae1619d2d8558a59801f31253",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "t",
    "site": "",
@@ -388,6 +418,7 @@
  "ts-dts/default": [
   {
    "owner": "00dfe7e23c7fc5cae1619d2d8558a59801f31253",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "t",
    "site": "",
@@ -403,6 +434,7 @@
  "ts-dup-method/default": [
   {
    "owner": "579a5040dfb08d270845feee1d07d813278d983c",
+   "language": "typescript",
    "type": "calls",
    "reference": "this.m",
    "site": "call:3faa97a8a5e3e060e816c832f0966ec1217aa38a",
@@ -415,6 +447,7 @@
   },
   {
    "owner": "5d46d146af38cd8d3ee9b5fdcfa82556b9dd9be9",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "K",
    "site": "",
@@ -426,6 +459,7 @@
  "ts-dynamic-import/default": [
   {
    "owner": "6c58b21a68b277dcf378b1785d40b57c87797592",
+   "language": "typescript",
    "type": "calls",
    "reference": "m.t",
    "site": "call:a61dbf5250a3558f3c4ccf6b132b8bfb7a34b48b",
@@ -440,6 +474,7 @@
  "ts-enum-shadow/default": [
   {
    "owner": "952cb2f5cafab092ffa18875e0aabc2e3bd0cbe0",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "E",
    "site": "",
@@ -454,6 +489,7 @@
  "ts-external-import-kind/default": [
   {
    "owner": "1720f154eff4e9809745839fba0bb72d5faa2e1b",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "t",
    "site": "",
@@ -468,6 +504,7 @@
  "ts-globalThis/default": [
   {
    "owner": "38926e05b5a5ec7cc30d8f6bf68ae890854f7a2b",
+   "language": "typescript",
    "type": "calls",
    "reference": "globalThis.t",
    "site": "call:2846b011fb80b72e0241eb2188f494ebda2c190e",
@@ -480,6 +517,7 @@
   },
   {
    "owner": "38926e05b5a5ec7cc30d8f6bf68ae890854f7a2b",
+   "language": "typescript",
    "type": "calls",
    "reference": "window.t",
    "site": "call:f18d1689e42dc8407f6f7a5e904ca27cb312f6d0",
@@ -494,6 +532,7 @@
  "ts-kind-filter/default": [
   {
    "owner": "a3c8ac9c4d065791f555a15d370313e86709a2eb",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "t",
    "site": "",
@@ -508,6 +547,7 @@
   },
   {
    "owner": "9e780e12fa0f53f09993891a736afdcb0fa352dd",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "t",
    "site": "",
@@ -524,6 +564,7 @@
  "ts-namespace-global/default": [
   {
    "owner": "a1a4ecba5cf3878a0186a5b5accb219e61b9a4e9",
+   "language": "typescript",
    "type": "calls",
    "reference": "N.f",
    "site": "call:40253c4f5b2622fc69b72dcae17e3805798560cf",
@@ -536,6 +577,7 @@
   },
   {
    "owner": "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "N",
    "site": "",
@@ -549,6 +591,7 @@
   },
   {
    "owner": "6855b602ce8c1237ffa7f739385f752d74064baf",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "N",
    "site": "",
@@ -562,6 +605,7 @@
   },
   {
    "owner": "74313a1db8c9d84ebd34d5e12ab1bfb00935f143",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "N",
    "site": "",
@@ -577,6 +621,7 @@
  "ts-namespace-import/default": [
   {
    "owner": "ad017b314fd2936de0c1040d1fbd62ecf83c332d",
+   "language": "typescript",
    "type": "calls",
    "reference": "svc.t",
    "site": "call:630a9b03f23a4c7ae39aef566bc283280642c871",
@@ -593,6 +638,7 @@
  "ts-namespace-merge/default": [
   {
    "owner": "f0f79b99848ae0142b1eced506be0f026570a71d",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "NS",
    "site": "",
@@ -608,6 +654,7 @@
  "ts-param-kind/default": [
   {
    "owner": "1720f154eff4e9809745839fba0bb72d5faa2e1b",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "t",
    "site": "",
@@ -622,6 +669,7 @@
  "ts-signature-only/default": [
   {
    "owner": "b2465dd164a1e840b230fdde2bb1108893910c3a",
+   "language": "typescript",
    "type": "dependencies",
    "reference": "s",
    "site": "",
