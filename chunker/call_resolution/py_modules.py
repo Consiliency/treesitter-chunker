@@ -2516,7 +2516,13 @@ class PyModuleRun:
     def resolve_binding(
         self, file: str, binding: Mapping[str, Any]
     ) -> _Module | _Local | str:
-        """Resolve the value bound in file before selecting any terminal member."""
+        """Resolve the imported value before selecting a terminal member.
+
+        A local declaration comes from an export read in _attribute, which
+        checks name and whole-module taints for the original caller. A module
+        can be returned directly by resolve_module, so check its whole-module
+        taint here. Later member reads perform their own named checks.
+        """
         local_name = (
             binding.get("local_name")
             or binding.get("name")

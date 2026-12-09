@@ -351,17 +351,29 @@ def test_member_dependency_is_analyzed_at_its_own_span(tmp_path):
     assert all(not r["candidates"] for r in rows(g, "dependencies", "absent"))
 
 
-def test_go_dotted_policy(tmp_path):
+def test_go_dotted_policy(tmp_path, monkeypatch):
     write(
         tmp_path,
         {
-            "x.go": "package x\nfunc One(){}\nfunc Many(){}\nfunc Use(){ pkg.One(); pkg.Many() }\n",
+            "x.go": "package x\nfunc One(){}\nfunc Many(){}\nfunc Use(){ pkg.One(); pkg.Many(); One() }\n",
             "y.go": "package x\nfunc Many(){}\n",
         },
     )
     graph = extract_symbol_graph(tmp_path, "go")
     assert rows(graph, "calls", "pkg.One")[0]["resolution"] == "resolved"
     assert rows(graph, "calls", "pkg.Many")[0]["resolution"] == "ambiguous"
+
+    monkeypatch.setattr("chunker.symbol_graph._KEEP_UNPROVED_DOTTED", False)
+    withheld = extract_symbol_graph(tmp_path, "go")
+    for name in ("pkg.One", "pkg.Many"):
+        (edge,) = rows(withheld, "calls", name)
+        assert edge["resolution"] == "unresolved"
+        assert edge["candidates"] == []
+        assert edge["to"] == name
+        assert edge["is_internal"] is False
+        assert edge["call_site_id"] == rows(graph, "calls", name)[0]["call_site_id"]
+    assert rows(withheld, "calls", "One") == rows(graph, "calls", "One")
+    assert rows(withheld, "calls", "One")[0]["resolution"] == "resolved"
 
 
 @pytest.mark.parametrize(
