@@ -209,3 +209,28 @@ Named mutations. Apply each alone, confirm the failure, then revert:
 ## Owner decisions
 
 None for this part. Whether to raise the published floor to `filelock>=4.2.1` is decision 1 in part a; the default there leaves it alone. Under that default a wheel can retain filelock 3.20.3. CI also stops testing packaging 25.0, the published floor of a base dependency, when the development tool moves the lock to 26.3. Report any observed permissions regression with the account, umask, ACL and filesystem conditions on treesitter-chunker#570.
+
+## Amendment 2026-12-09 (re-scan before implementation)
+
+The implementer re-scanned on 2026-12-09 (about 06:29 UTC) before editing: every PyPI release of the six packages from the locked version up was queried against the OSV API, and the pins were audited with `pip-audit --aliases on` and a fresh cache.
+
+**What the re-scan found.**
+
+- `filelock` 4.2.1 matched 30 advisory records. All 30 were published on 2026-12-04, after this plan's 2026-12-01 scan. Their CVE aliases lie between CVE-2026-144333 and CVE-2026-144405. 29 of them give 4.3.0 as the fixed version; GHSA-386w-3w6q-9c53 gives 4.2.12.
+- 4.2.1 did not match GHSA-69hj-f68j-2879 or GHSA-8mx5-7m5m-r77g, the two advisories this plan set out to clear.
+- The locked `filelock` 3.20.3 matched 29 records: those two, plus 27 of the 30 above (26 fixed in 4.3.0, and GHSA-386w-3w6q-9c53).
+- Releases 4.2.2 to 4.2.12 matched 30 records each. 4.3.0 (uploaded 2026-11-22) was the first release with no match. 4.3.1, 4.3.2, 4.3.3, 4.4.0 and 4.4.1 also had none; the last two were uploaded on 2026-12-09.
+- `virtualenv` 21.14.13 was still the first release with no match, and its metadata admits `filelock<5,>=3.24.2`. `packaging` 26.3, `distlib` 0.4.3, `platformdirs` 4.4.0 and `python-discovery` 1.6.1 had no match.
+
+**Decision (executive, 2026-12-09).** Lock `filelock` 4.3.0, the smallest release with no match. `virtualenv` stays at 21.14.13.
+
+**Plan items that read differently as a result.**
+
+- Title and Task: `filelock` 3.20.3 → 4.3.0, not 4.2.1.
+- Research summary: "both fixed in 4.2.1" still holds for the two advisories named there, but 4.2.1 is no longer a release without a match.
+- The lock command takes `--upgrade-package filelock==4.3.0`. The other five `--upgrade-package` arguments are unchanged. Measured output on uv 0.13.9: `Resolved 135 packages`, `Updated filelock v3.20.3 -> v4.3.0`, and the other five lines as in the trial above. The starting lock has 134 package records and the result has 135.
+- `uv.lock` change list: `filelock` → 4.3.0.
+- Floor row: `"filelock": ("4.3.0", ...)`. Its advisory text names GHSA-69hj-f68j-2879, GHSA-8mx5-7m5m-r77g, GHSA-386w-3w6q-9c53 and GHSA-22wc-j8c9-7gxg as one of the 26 records fixed in 4.3.0. The re-scan data shows 3.20.3 matching each of the four and 4.3.0 matching none.
+- Verification: `check_row candidate filelock 4.3.0 clean`.
+- The behaviour probe was run again on 4.3.0, on Linux, with umasks 002, 022 and 077. In each case a second lock object and a second same-user process both got `Timeout` while the lock was held, the lock file existed while held and after release, and a second process acquired after release. The lock-file modes were 0664, 0644 and 0600. The planner's prototype runs and trial-lock runs on 4.2.1 are replaced by the implementation runs on 4.3.0 recorded in the pull request.
+- Files owned: the four files named in Task, plus this plan file for this amendment.
