@@ -568,29 +568,30 @@ def test_only_the_baml_companion_runs_below_the_floor():
 
 
 # Workflow interpreter scan (maintainer decision, 2026-11-01; extended by
-# treesitter-chunker#610): flag broadly, exempt narrowly. Every workflow file
-# (.yml and .yaml) is checked from two input sources, and findings are
-# attributed to jobs from the parsed YAML.
+# treesitter-chunker#610): flag broadly, exempt narrowly. In .yml and .yaml
+# workflows, _text_offenders reports anchor and alias lines before scanning
+# decoded run text and physical lines, skipping that file if it finds any.
 #
-# 1. Decoded run text. Each step's `run` scalar (plain, literal, folded or
-#    quoted, in a block or flow mapping) is decoded once. Its lines are matched
-#    against the selectors in _TEXT_RULES and the `-p` rule, comments, echo
+# 1. Decoded run text. _run_parts selects scalar `run` values on direct
+#    entries in a job's `steps` sequence, in block or flow mappings. Outside
+#    exempt jobs, the scan matches their decoded lines against _TEXT_RULES
+#    and the `-p` rule, comments, echo
 #    output and heredoc bodies included. For matching, quotes and backslashes
 #    are removed, so `-"p"`, `--pyth''on`, `"UV_PY""THON"` and `\-p` are seen as
 #    their plain spellings. Writes to the .python-version pin are found on
 #    shell words by _pin_lines, whose docstring states what it covers and what
 #    it does not. Nothing is evaluated.
-# 2. Physical text. Every other character of the file (other keys, YAML
-#    comments, flow siblings of a run value, text outside jobs) is matched
-#    line by line against the same selectors and _PHYSICAL_PIN_RULES. The
-#    source spelling of a run value is not scanned a second time.
+# 2. Physical text. Outside exempt job spans and accepted setting prefixes,
+#    the physical scan checks unmasked text against the same selectors and
+#    _PHYSICAL_PIN_RULES. A trailing comment can fall in the last exempt
+#    job's span. The source spelling of a decoded run value is skipped.
 #
 # Selector names, as they appear in findings: `--python`, `-p`, `python3.N`,
 # `Python3NN path`, `python@N`, `pypy@/graalpy@`, `py launcher`,
 # `uv python pin|install|find`, `pyenv`, `UV_PYTHON`, `python-version`,
 # `python= spec`, `tox/nox`, `docker/podman` and `write .python-version`.
 #
-# Parsed checks, reported per job or per workflow rather than per line:
+# Workflow structure and job checks:
 # - order rule (_python_step_problems): a run step that names python, python3,
 #   pip, pip3, pipx or pytest in its run text or effective shell must follow a
 #   qualifying setup-python step of its job;
@@ -605,10 +606,10 @@ def test_only_the_baml_companion_runs_below_the_floor():
 # Exempt: only the whole BELOW_FLOOR_ALLOWED jobs (the BAML companion), for the
 # selectors, pin writes and container keys; the order, uv and flow checks apply
 # to every job. Since treesitter-chunker#599 no main-package matrix entry is
-# exempt. Accepted without a hit: a canonical 3.14 setting at the start of a line
-# (`python-version:`/`UV_PYTHON:` set to 3.14, a literal list of only 3.14, or
-# `${{ matrix.python-version }}` over a literal matrix of only 3.14); the rest of
-# that line is still scanned. Named exclusions: `pytest -p no:`, `mkdir -p`,
+# exempt. Canonical python-version: and UV_PYTHON: prefixes include literal
+# 3.14 and an inline singleton. The scan checks ${{ matrix.python-version }}
+# against parsed versions and also checks the text of the matrix declaration.
+# Named exclusions: `pytest -p no:`, `mkdir -p`,
 # `tar -cpf`, the cache key shape `}}-py${{ matrix.python-version }}`, and
 # `setup-python@`.
 _TEXT_RULES = (

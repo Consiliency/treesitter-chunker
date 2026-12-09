@@ -114,6 +114,12 @@ different step does not count. A job whose setup-python version is not the
 floor must also set `UV_PYTHON` for its uv steps. Without these, uv would fall
 back to the `.python-version` pin.
 
+The interpreter checks and fixtures are in `tests/test_release_hygiene_policy.py`.
+The follow-up issues are listed in
+[treesitter-chunker#866](https://github.com/Consiliency/treesitter-chunker/pull/866).
+The workflow text scan reports YAML anchors and aliases by line and skips its
+remaining checks on that file when it finds one.
+
 Every run step that names a Python command in its run text or effective shell
 must follow a qualifying setup-python step in that job. Check `shell:` first,
 then job and workflow `defaults.run.shell`. Command words are `python`,
@@ -128,32 +134,32 @@ must be block-style mappings so each job key starts its own line.
 The order check does not evaluate expressions in shell settings. GitHub allows
 contexts in a shell only in a job's `defaults.run`. A whole `defaults.run`
 given as an expression names no shell, so the workflow's `defaults.run.shell`
-applies. A `shell:` value given as an expression is matched as written text: it
-counts as Python only when a command word appears in the expression text as a
-whole word, by the same rule as run text. For example,
+applies. The order check matches command words in shell expressions both as
+written and with quotes and backslashes removed. For example,
 `${{ matrix['python'] }}` counts even if it resolves to `bash`, and
-`${{ matrix.python }}` does not. So a Python shell chosen through a matrix
-value, variable, input or job output is not reported (treesitter-chunker#863).
+`${{ matrix.python }}` does not. The scan can miss a shell selected by an expression
+(treesitter-chunker#863).
 A step or workflow `shell:` written as a lone literal expression, such as
 `${{ 'python' }}`, is read by its literal text.
 
 A `continue-on-error` or `update-environment` given as an expression
-disqualifies the setup step, so later Python steps are reported. Values are
-read as YAML 1.1: a bare `yes` or `on` for `update-environment` counts as true,
-and GitHub passes that string to setup-python, which fails the step and so the
-job. Job IDs that load as non-strings (`yes`, `on`, `true`, `null`) fail the
-workflow: the scan gives the job-name mismatch finding or, next to a job ID of
-another type such as `build`, raises instead of reporting
+disqualifies that setup step. The order check looks up `update-environment` by
+its lowercase name and treats bare `yes` and `on` as true. Job IDs that load
+as non-strings (`yes`, `on`, `true`, `null`) can produce a job-name mismatch
+or, next to an ID of another type such as `build`, a scan exception
 (treesitter-chunker#865). Other findings in such a workflow may be missing or
 labelled with the loaded value, such as `[True]`, instead of the ID as written.
-`container:` and `services:` are reported whenever the key is present, whatever
-its value. The order check reads steps as written; it does not follow composite
+Outside the exempt BAML jobs, the container check tests for the presence of
+`container:` and `services:` regardless of their values.
+The order check reads steps as written; it does not follow composite
 actions or reusable workflows, or check which interpreter a command resolves
 to. A setup step whose `with:` is itself an expression makes the scan raise
 instead of reporting (treesitter-chunker#862).
 
-The scan of `.yml` and `.yaml` workflows decodes every step's `run` scalar,
-including plain, literal, folded, single-quoted and double-quoted values in block or flow mappings.
+The scan of `.yml` and `.yaml` workflows decodes `run` scalars on direct entries
+in a job's `steps` list, including plain, literal, folded,
+single-quoted and double-quoted values in block or flow mappings.
+The order check and scalar decoding both skip steps nested in `parallel:`.
 Ordinary selectors use quote and backslash normalization, including mentions
 in comments and `echo` output. For example, `-"p"`, `--pyth''on` and `\-p`
 count as their plain spellings. Shell pin checks use complete words in direct
@@ -171,15 +177,15 @@ treesitter-chunker#857.
 Outside the BAML companion jobs, these fail:
 
 - `--python`
-- a `-p` option (a single `-` not preceded by a letter, digit or `-`, then
-  letters including `p`, as in `-p`, `-qp` and `${X}-p`)
-- `python3.N`, `Python3NN` paths, and `python@N` or `pypy@`/`graalpy@`
-  (`setup-python@` is excluded)
+- a `-p` option (a single `-` not preceded by an ASCII letter, an ASCII digit
+  or `-`, then ASCII letters including `p`, as in `-p`, `-qp` and `${X}-p`)
+- `python3.N`, paths such as `C:/Python312/python.exe`, and versioned names
+  such as `python@3`, `pypy@3` or `graalpy@3` (`setup-python@` is excluded)
 - `uv python pin|install|find`
 - `UV_PYTHON` and `pyenv` in any case, including `PYENV_VERSION`
-- a version spec on the package name `python`, including `python=3.N`,
-  `python==3.N` and `python>=3.N`, with or without spaces
-- the `py` launcher followed by an argument, or the executable name `py.exe`,
+- package specs of the forms `python=3.N`, `python==3.N` and `python>=3.N`,
+  with or without spaces around the operator
+- launcher spellings such as `py script.py`, `py -m pytest` or `py.exe`,
   in any case
 - words starting with `tox` or `nox`, and the words `docker` and `podman`, in any case
 - in decoded `run` text, `>`/`>>` redirects to the pin, `tee` (including `-a`),
@@ -188,17 +194,21 @@ Outside the BAML companion jobs, these fail:
   `--in-place[=SUFFIX]` and a pin file operand. The final slash-delimited
   component must equal `.python-version`. A source-only `cp` counts.
   A quoted sed script is one word. Redirections consume their targets before
-  option scanning resumes. Read-only sed and longer filenames are allowed.
+  option scanning resumes. For example, `sed -n '1p' .python-version` passes
+  the pin check.
 - `python-version` unless preceded by `.`, `-` or a word character.
   The parsed matrix checks cover `matrix.python-version` values.
 
-A canonical 3.14 setting at the start of a line is allowed: `python-version:`
-or `UV_PYTHON:` set to 3.14, a literal list of only 3.14, or
-`${{ matrix.python-version }}` over a literal matrix whose values are all 3.14.
-The rest of that line is still scanned. The named exclusions each cover only
-their own token:
-`pytest -p no:`, `mkdir -p`, `tar -cpf`, the platform cache key
-`}}-py${{ matrix.python-version }}`, and `setup-python@`.
+At the start of a line, the scan accepts `python-version:` or `UV_PYTHON:`
+followed by the literal `3.14` or an inline singleton such as `["3.14"]`.
+A `${{ matrix.python-version }}` reference there requires a literal matrix with
+one or more Python versions that are all 3.14. A block list or repeated inline
+value can still trigger a finding on the matrix declaration. The rest of a
+canonical setting line is still scanned.
+
+Named exclusions include `pytest -p no:`, `mkdir -p`, `tar -cpf`, the platform
+cache key `}}-py${{ matrix.python-version }}`, and `setup-python@`. An earlier
+`pytest` on the same line can also exempt a later command's `-p no:…`.
 
 YAML anchors and aliases are not allowed in workflows.
 `tests/test_release_hygiene_policy.py` checks this layout
