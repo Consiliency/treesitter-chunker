@@ -142,15 +142,15 @@ disqualifies the setup step, so later Python steps are reported. Values are
 read as YAML 1.1: a bare `yes` or `on` for `update-environment` counts as true,
 and GitHub passes that string to setup-python, which fails the step and so the
 job. Job IDs that load as non-strings (`yes`, `on`, `true`, `null`) fail the
-workflow. On their own they give the job-name mismatch finding, and per-job
-findings may be missing or labelled with the loaded value, such as `[True]` or
-`[None]`. Next to a job ID of another type, for example `yes` next to `build`,
-the scan raises instead of reporting (treesitter-chunker#865). `container:` and
-`services:` are reported whenever the key is present, whatever its value. The
-order check reads steps as written; it does not follow composite actions or
-reusable workflows, or check which interpreter a command resolves to. A setup
-step whose `with:` is itself an expression makes the scan raise instead of
-reporting (treesitter-chunker#862).
+workflow: the scan gives the job-name mismatch finding or, next to a job ID of
+another type such as `build`, raises instead of reporting
+(treesitter-chunker#865). Other findings in such a workflow may be missing or
+labelled with the loaded value, such as `[True]`, instead of the ID as written.
+`container:` and `services:` are reported whenever the key is present, whatever
+its value. The order check reads steps as written; it does not follow composite
+actions or reusable workflows, or check which interpreter a command resolves
+to. A setup step whose `with:` is itself an expression makes the scan raise
+instead of reporting (treesitter-chunker#862).
 
 The scan of `.yml` and `.yaml` workflows decodes every step's `run` scalar,
 including plain, literal, folded, single-quoted and double-quoted values in block or flow mappings.
