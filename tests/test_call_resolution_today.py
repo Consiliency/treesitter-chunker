@@ -82,7 +82,7 @@ BASELINE_MANIFEST = "tests/fixtures/call_resolution/off_mode_baseline/MANIFEST.s
 
 
 ARCHIVE_MANIFEST = BASELINE_MANIFEST.replace("baseline/", "baseline_v3/")
-CANDIDATE_SHA256 = "99232ce27aaf893d2167d195d963c01d00fd13f6e4a9d69c2a5e507ccf92260c"
+CANDIDATE_SHA256 = "0e97a9bebf20a93687534f5b1478c03522295a37c36bc8c1cb8fabab2bccae31"
 
 
 @pytest.mark.parametrize(

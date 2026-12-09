@@ -320,8 +320,8 @@
   "strict": "008fdbf9651e7685c7c04d250fcfb4e0de64fc2a78fd27c5da55182b14c4fe71"
  },
  "rt-rust/default": {
-  "permissive": "4243c4119333689b9a14ba862bb3259bc10f9e57fe87848717e7124d7b9522ae",
-  "strict": "8c71ff7d16c5abf669f9ad15888019e012c5b6aff30421e37da246544e750404"
+  "permissive": "4c30a05988b5fb56bdd90398d94980d4fe528238b8391a80650025d797d34739",
+  "strict": "34efcb17f2b5593a5b9fcd9aa8dbbbca697a6662cc81e17ca9114b816017dd79"
  },
  "rt-tsclass/default": {
   "permissive": "e12c9c3b1187898f7e675590c36d8bbd2b653fc652edeab57861252fdd7d92cb",
