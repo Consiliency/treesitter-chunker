@@ -150,8 +150,11 @@ class CallReferenceGuard(unittest.TestCase):
                 [row["reference"] for row in calls(new)], ["audit"] + references
             )
             for row in calls(new):
-                self.assertEqual(row["resolution"], "resolved")
-                self.assertEqual(row["to"], calls(new)[0]["to"])
+                if row["reference"] == "audit":
+                    self.assertEqual(row["to"], calls(new)[0]["to"])
+                    self.assertEqual(row["resolution"], "resolved")
+                else:
+                    self.assert_unresolved_raw(row, row["reference"], path.read_bytes())
 
     def test_ambiguous_and_missing_simple_calls_keep_existing_results(self):
         (self.root / "alpha.py").write_text(
@@ -175,7 +178,7 @@ class CallReferenceGuard(unittest.TestCase):
             )
             self.assertEqual(calls(new, "missing")[0]["resolution"], "unresolved")
 
-    def test_call_guard_does_not_change_import_dependency_resolver(self):
+    def test_import_and_unlocated_dependency_keep_literal_endpoints(self):
         path = self.file(
             "export function audit() { return 1; }\n"
             "export function caller() { client /* audit */ .messages.create(); }\n"
@@ -191,18 +194,14 @@ class CallReferenceGuard(unittest.TestCase):
         caller = next(
             row for row in facts["chunk_records"] if row["context"]["id"] == caller_id
         )
-        target = next(
-            key for key, row in facts["symbol_lookup"].items() if row["name"] == "audit"
-        )
-        # Assembly-only fixture: retains the pre-existing shared import behavior.
         for kind in ("imports", "dependencies"):
             caller[kind] = ["client /* audit */ .messages.create"]
         new = candidate.assemble_symbol_graph(copy.deepcopy([facts]))
         for kind in ("imports", "dependencies"):
             after = [r for r in new["relationships"] if r["type"] == kind]
             self.assertEqual(len(after), 1)
-            self.assertEqual(after[0]["to"], target)
-            self.assertEqual(after[0]["resolution"], "resolved")
+            self.assertEqual(after[0]["to"], "client /* audit */ .messages.create")
+            self.assertEqual(after[0]["resolution"], "unresolved")
         self.assert_unresolved_raw(
             calls(new)[0], "client /* audit */ .messages.create", path.read_bytes()
         )
@@ -282,6 +281,9 @@ class CallReferenceGuard(unittest.TestCase):
                     rows = calls(graph, reference)
                     self.assertEqual(len(rows), 1)
                     row = rows[0]
+                    if language == "javascript":
+                        self.assert_unresolved_raw(row, reference, source)
+                        continue
                     self.assertEqual(row["resolution"], "resolved")
                     self.assertEqual(graph["symbol_lookup"][row["to"]]["name"], "audit")
                     start = source.index(reference.encode("utf-8"))

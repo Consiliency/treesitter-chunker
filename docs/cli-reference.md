@@ -112,7 +112,7 @@ bypasses cache reads and refreshes records for the current snapshot.
 
 `--call-resolution` is experimental (treesitter-chunker#682). See
 [Call resolution](call-resolution.md) for the modes, test scoping and known
-limits. `name`, the default, is the usual name-only resolution.
+limits. The default `name` mode requires receiver evidence for Python and JS/TS members. Bare names retain heuristic lookup. Import-statement edges carry the raw statement as an unresolved target in every mode.
 `structural` narrows `ambiguous`
 call edges whose callee is a bare identifier in a Python, JavaScript, TypeScript
 or TSX file. For JavaScript, TypeScript and TSX callers it resolves an edge
@@ -126,7 +126,7 @@ undecorated definition (`t1.lexical`); redefinitions narrow to their group
 and never resolve. Elsewhere only the symbol-kind and language-family filters
 narrow. `imports` adds Tier 2: JavaScript, TypeScript and TSX calls bound by a
 relative ES import resolve when the specifier names exactly one file of the run
-and its exports lead to one proven definition (`t2.import`, `t2.namespace`);
+and its exports lead to one proven definition (`t2.import` for bare imports, syntax provenance for namespace members);
 more than one file variant leaves the edge unchanged. Python calls bound by an
 import (`from m import t`, `m.t()`) resolve when the module name resolves from
 the extraction root to exactly one file and leads to one proven definition;

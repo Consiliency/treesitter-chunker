@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python and JS/TS dotted calls and member dependencies now require receiver
+  evidence in default symbol graphs and Boundary IR (treesitter-chunker#879).
+  Guarded module members and direct Python class methods can resolve. Implicit
+  `self` and `cls` calls can lose plausible targets. Import statements in all
+  languages are unresolved observations. Other languages retain their dotted-name
+  heuristic. Cache v4 rebuilds older records. Re-extract stored graphs and
+  refresh parity digests, module pairs and clustering weights. Compare calls
+  by site ID. A changed non-call endpoint can change its edge ID.
+
 - Python `structural` and `imports` call resolution withholds lexical proofs
   from callers with uncertain parsing, including function-local lookups
   (treesitter-chunker#812). Refresh stored Python scoped graphs and Boundary

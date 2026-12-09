@@ -86,8 +86,6 @@ _ANALYZED_LANGUAGES = _JS_FAMILY_LANGUAGES | {"python"}
 _BARE_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # ``ns.f``: a namespace-import member call (Tier 2, section 9.1).
 _NAMESPACE_MEMBER = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)")
-# ``m.f``, ``a.b.f``: a Python module member chain (Tier 2, section 9.4).
-_MEMBER_CHAIN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
 MODE_IMPORTS = "imports"
 
 Declaration = tuple[str, int, int]
@@ -124,6 +122,8 @@ class FileContext:
     supported: bool
     bindings: Mapping[str, Any]
     declarations: Mapping[Declaration, tuple[str, ...]]
+    reads: Mapping[str, Any] = field(default_factory=dict)
+    classes: Mapping[str, Any] = field(default_factory=dict)
     path: str = ""
     script_globals: frozenset[str] = frozenset()
 
@@ -148,6 +148,7 @@ class RunContext:
     # Tier 2 Python (9.4-9.6, PR 6), in ``imports`` mode only.
     py_modules: py_modules.PyModuleRun | None = None
     alias_modules: ModuleRun | None = None
+    attribute_writes: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -198,6 +199,8 @@ def build_run_context(
             path=path,
             language=scope_facts.get("language"),
             supported=bool(scope_facts.get("supported")),
+            reads=scope_facts.get("reads", {}),
+            classes=scope_facts.get("classes", {}),
             bindings=scope_facts.get("bindings") or {},
             declarations={key: tuple(ids) for key, ids in declarations.items()},
             script_globals=frozenset(
@@ -224,17 +227,20 @@ def build_run_context(
             variant_paths,
             extensionless_paths,
         )
-        if mode == MODE_IMPORTS
+        if any(language_family(f.language) == "js" for f in files.values())
         else None
     )
     return RunContext(
         mode=mode,
+        attribute_writes=frozenset(
+            name for f in facts for name in f["scope_facts"].get("attribute_writes", ())
+        ),
         files=files,
         symbol_lookup=symbol_lookup,
         language_filter=language_filter,
         alias_modules=(
             alias_module_run(modules, variant_paths)
-            if modules and variant_paths is not None
+            if mode == MODE_IMPORTS and modules and variant_paths is not None
             else None
         ),
         global_declarers={name: frozenset(paths) for name, paths in declarers.items()},
@@ -242,7 +248,7 @@ def build_run_context(
         modules=modules,
         py_modules=(
             py_modules.build_py_module_run(facts, directory_symlinks)
-            if mode == MODE_IMPORTS
+            if any(f.language == "python" for f in files.values())
             else None
         ),
     )
@@ -453,7 +459,9 @@ def _python_proof(
     rule = RULE_NAMESPACE if chain else RULE_IMPORT
     proven: set[str] = set()
     for binding in bindings:
-        resolved = py_modules.resolve_import(run, file_context.path, binding, chain)
+        resolved = py_modules.resolve_import(
+            run, file_context.path, {**binding, "local_name": head}, chain
+        )
         if resolved.get("outcome") != "local":
             return frozenset(), resolved, ()
         target = context.files.get(str(resolved.get("path")))
@@ -467,6 +475,124 @@ def _python_proof(
         proven |= found
     shown = outcome if outcome.get("outcome") == "import" else {"outcome": "import"}
     return frozenset(proven), shown, (rule,)
+
+
+def qualified_proof(
+    context: RunContext, file: FileContext, reference: str, start: int, end: int
+) -> tuple[list[str], Mapping[str, Any] | None]:
+    """Receiver proof and private diagnostic for an exact member occurrence."""
+    key = f"{start}:{end}"
+    raw = file.bindings.get(key)
+    if not file.supported or raw is None:
+        return [], None
+    if language_family(file.language) == "js":
+        member = namespace_member(reference)
+        if (
+            not member
+            or raw.get("outcome") != "import"
+            or raw["binding"].get("form") != "namespace"
+        ):
+            return [], None
+        ids, outcome, _ = proof(
+            raw,
+            MODE_IMPORTS,
+            file,
+            context.symbol_lookup,
+            context=context,
+            member=member,
+            head=reference.partition(".")[0],
+            span_key=key,
+        )
+        return sorted(ids), outcome
+    parts = re.split(r"\s*\.\s*", reference)
+    run = context.py_modules
+    if (
+        run is None
+        or len(parts) < 2
+        or any(not is_bare_identifier(part) for part in parts)
+    ):
+        return [], None
+    py_file = run.files.get(file.path)
+    if not py_file or parts[1:] != list(py_file.chains.get(key, ())):
+        return [], None
+    head = parts[0]
+    reason = py_modules.own_binding_reason(run, file.path, head) or run.caller_shutoff(
+        file.path
+    )
+    if reason:
+        return [], _none(reason)
+    if not py_file.supported:
+        return [], None
+    if raw.get("outcome") == "local":
+        ids_local = _class_member(context, file.path, file, raw, parts[1:])
+        return ids_local, raw if ids_local else _none("unmapped")
+    bindings = (
+        [raw["binding"]]
+        if raw.get("outcome") == "import"
+        else py_file.groups.get(key, ())
+    )
+    if not bindings:
+        return [], None
+    results = set()
+    for binding in bindings:
+        value = run.resolve_binding(file.path, {**binding, "local_name": head})
+        if isinstance(value, str):
+            return [], _none(value)
+        if isinstance(value, py_modules._Local):
+            target_ids = _class_member(
+                context, file.path, context.files[value.path], value.local, parts[1:]
+            )
+        else:
+            result = py_modules.resolve_members(run, file.path, value, parts[1:])
+            if result["outcome"] != "local":
+                return [], result
+            target = context.files[str(result["path"])]
+            proven, outcome, _ = _checked_proof(
+                result["local"], target, "python", context.symbol_lookup, RULE_NAMESPACE
+            )
+            if not proven:
+                return [], outcome
+            target_ids = sorted(proven)
+        if len(target_ids) != 1:
+            return [], _none("unmapped")
+        results.update(target_ids)
+    return sorted(results), {"outcome": "import"}
+
+
+def _class_member(
+    context: RunContext,
+    caller: str,
+    target: FileContext,
+    local: Mapping[str, Any],
+    chain: Sequence[str],
+) -> list[str]:
+    decls: Sequence[Sequence[Any]] = local.get("proof") or ()
+    if len(decls) != 1 or decls[0][0] != "class_definition" or len(chain) != 1:
+        return []
+    name = chain[0]
+    _, start, end = decls[0]
+    method = target.classes.get(f"{start}:{end}", {}).get(name)
+    run = context.py_modules
+    if not method or name in context.attribute_writes or run is None:
+        return []
+    cls_ids = target.declarations.get(tuple(decls[0]), ())
+    if len(cls_ids) != 1:
+        return []
+    cls = context.symbol_lookup.get(cls_ids[0], {})
+    if (target.path, str(cls.get("name"))) in run.class_escapes:
+        return []
+    if run.taint_reason(caller, target.path, str(cls.get("name"))) or run.taint_reason(
+        caller, target.path, None
+    ):
+        return []
+    found, _, _ = _checked_proof(
+        {"outcome": "local", "proof": [method], "rules": []},
+        target,
+        "python",
+        context.symbol_lookup,
+        RULE_NAMESPACE,
+    )
+    return sorted(found)
 
 
 def _span_key(file_context: FileContext, outcome: Mapping[str, Any]) -> str | None:
@@ -594,35 +720,8 @@ def decide(context: RunContext, relationship: Mapping[str, Any]) -> Decision:
     )
     if not ambiguous and not alias and not nested:
         return not_eligible
-    if family == "python" and not is_bare_identifier(reference):
-        # Tier 2 Python: a member chain whose head the lookup binds to an
-        # import (or a group of imports), with the chain read from the tree
-        # matching the reference exactly (9.4). Every other member call is
-        # untouched.
-        run = context.py_modules
-        py_file = run.files.get(file_context.path) if run is not None else None
-        chain = py_file.chains.get(key) if py_file is not None else None
-        if (
-            context.mode != MODE_IMPORTS
-            or py_file is None
-            or not chain
-            or _MEMBER_CHAIN.fullmatch(reference) is None
-            or reference.split(".")[1:] != list(chain)
-            or ((raw or {}).get("outcome") != "import" and key not in py_file.groups)
-        ):
-            return not_eligible
-    elif not is_bare_identifier(reference):
-        # Tier 2: a two-segment member call whose head the lookup binds to a
-        # namespace import (9.1). Every other member call is untouched.
-        member = namespace_member(reference)
-        if (
-            context.mode != MODE_IMPORTS
-            or member is None
-            or language_family(file_context.language) != "js"
-            or (raw or {}).get("outcome") != "import"
-            or binding.get("form") != "namespace"
-        ):
-            return not_eligible
+    if not is_bare_identifier(reference):
+        return not_eligible
     raw = script_global_outcome(context, file_context, raw)
     if alias:
         proven, outcome, binding_rules = proof(

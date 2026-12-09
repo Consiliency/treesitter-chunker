@@ -176,8 +176,12 @@ resolvers select `"3.1"`. Syntax call edges preserve every recognized call site
 with an exact source reference, byte/line location and stable `call_site_id`;
 their top-level `file` matches `metadata.file`. Repeated and self-resolved calls
 therefore remain visible and may increase derived counts and clustering weights.
-Boundary cache records use cache version 3 and the `boundary:v3:` key namespace;
-older records must be rebuilt. See the [Boundary IR specification](interface-boundary-spec.md)
+Python and JS/TS member references require a proven receiver in the default graph.
+Import statements remain visible as unresolved observations. Other languages
+retain their existing dotted-name behavior. Bare-name matches can still point
+to an unrelated symbol. Re-extract stored graphs and recompute derived counts
+and parity digests. Boundary cache version 4 uses the `boundary:v4:` key
+namespace and rebuilds older records on the first run. See the [Boundary IR specification](interface-boundary-spec.md)
 for schema and package identity migration requirements. The top-level `chunker.extract_boundary_ir`
 export matches `chunker.boundary.extract_boundary_ir`, and
 `treesitter-chunker boundary <path> --lang <language>` writes canonical JSON to

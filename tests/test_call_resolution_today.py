@@ -154,8 +154,8 @@ def _pr0_projection(call: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_manifest_sha256_is_pinned() -> None:
-    assert capture.MANIFEST.relative_to(ROOT).as_posix() == ARCHIVE_MANIFEST
-    assert hashlib.sha256(capture.MANIFEST.read_bytes()).hexdigest() == MANIFEST_SHA256
+    assert capture.MANIFEST.relative_to(ROOT).as_posix() == BASELINE_MANIFEST
+    assert hashlib.sha256(capture.MANIFEST.read_bytes()).hexdigest() == CANDIDATE_SHA256
 
 
 def test_committed_documents_match_the_manifest() -> None:
@@ -287,7 +287,8 @@ def test_cache_key_comparison_tolerates_only_version_fields() -> None:
     added = json.loads(json.dumps(recorded))
     added["files"][first]["key_payload"]["call_resolution"] = "name"
     assert capture.compare_cache_keys(recorded, rekeyed(added)) == [
-        f"{first}: payload fields differ (added ['call_resolution'], removed [])"
+        f"{first}: payload fields differ (added ['call_resolution'], removed [])",
+        f"{first}: cache key differs at unchanged versions",
     ]
 
     underived = json.loads(json.dumps(recorded))

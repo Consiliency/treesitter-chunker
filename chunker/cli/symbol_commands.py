@@ -60,16 +60,10 @@ def setup_symbol_parser(subparsers: argparse._SubParsersAction) -> None:
         choices=list(CALL_RESOLUTION_MODES),
         default="name",
         help=(
-            "Experimental: call-edge resolution (default: name). 'structural' "
-            "narrows ambiguous calls to bare names in Python, JavaScript, "
-            "TypeScript and TSX files; it currently resolves JS/TS calls whose "
-            "target a lexical binding proves (a script top level only when no "
-            "other file in the run may declare the name as a global), and "
-            "Python calls through the LEGB scope chain (never a redefinition). "
-            "'imports' also resolves JS/TS calls through relative import "
-            "bindings, and Python calls through import bindings and module "
-            "member chains, to the one definition they prove. Python keeps "
-            "eligible same-file proofs across external writes. "
+            "Experimental call modes. All modes require receiver evidence for Python "
+            "and JS/TS members. Import statements are unresolved observations. "
+            "'name' uses heuristic bare names. 'structural' adds lexical proofs "
+            "and 'imports' follows supported import bindings for bare calls. "
             "See docs/call-resolution.md for details."
         ),
     )

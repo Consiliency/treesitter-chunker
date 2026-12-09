@@ -7,10 +7,36 @@ collects under the selected root and filters.
 
 ## What a resolved call means
 
-A `resolved` call edge names the declaration that the call's name statically
-refers to under the language's binding and module-resolution rules. This is
-what existing edges have always represented in every mode. The default
-`name` mode uses a heuristic to identify that declaration.
+In every mode, Python and JS/TS dotted calls and member-derived dependencies
+need evidence for the receiver at the source occurrence. Python follows a
+visible in-run module binding through supported package members and re-exports.
+For example, `from pkg import app as a` can resolve `a.serve()` to
+`pkg/app.py::serve`. A guarded relative ES namespace import can prove `ns.f`
+in JavaScript, JSX, TypeScript and TSX. Unknown variants, external imports,
+computed members and unsupported chains yield empty candidates.
+
+Python also recognizes a direct method of a preceding local, module-level or
+imported class. This requires a unique class binding, implicit bases, a simple
+class body and a direct plain method or unshadowed builtin class/static method.
+Rebinding, escape and possible writes to the member withhold the proof.
+`self.f()`, `cls.f()`, inferred instances and inherited methods can lose
+plausible targets. In languages without a qualifier resolver, including Go,
+Rust, Java and C#, emitted dotted names retain their existing name heuristic.
+
+After `import asyncio`, `asyncio.wait_for()` cannot select a project's
+unrelated `wait_for`. Import statements themselves are unresolved observations
+in every language. The endpoint of `from pkg import app` is the literal
+statement. A dependency combines its eligible reads in that chunk. If a
+function contains both `env.get()` and a bare `get()`, the latter can still
+supply its dependency on `get`. A chain head is also a bare read. Bare names
+remain heuristic, including `wait_for()` after `from asyncio import wait_for`.
+
+Common baseline decisions carry syntax provenance. That field alone cannot
+distinguish a receiver proof from a bare-name match. `is_internal` is true
+exactly when the row resolves. False covers external and unknown receivers.
+Compare calls by site ID across extracts. A changed non-call target changes
+its edge ID. Recompute derived module pairs, clustering weights and digests
+when upgrading a stored graph.
 
 For JS/TS, the target is the implementation file and export that standard
 Node/TypeScript module resolution selects from the source tree. Ambient or
@@ -34,9 +60,9 @@ Ordinary imports follow the Tier 2 rules below.
 
 | Mode | What it does |
 | --- | --- |
-| `name` (default) | Uses the existing name-based heuristic. Explicitly choosing `name` produces the same output as omitting the option. |
+| `name` (default) | Requires receiver evidence in Python and JS/TS and retains heuristic bare-name lookup. Explicitly choosing `name` produces the same output as omitting the option. |
 | `structural` (experimental, Tier 1) | Uses scope to narrow ambiguous calls to bare names. For Python, a call can resolve to a single unconditional, undecorated `def` or `class` that the caller's scope selects. For JavaScript, TypeScript and TSX, a lexical declaration can prove the target. At the top level of a script, other files in the run must also be clear of possible declarations of the same global. |
-| `imports` (experimental, Tier 2) | Also follows supported import bindings, such as a relative ES import in JS/TS or `from m import f` and `m.f()` in Python. The import must identify one file in the run and lead to one proven definition. |
+| `imports` (experimental, Tier 2) | Also follows supported import bindings, for bare calls, including relative ES imports in JS/TS and `from m import f` in Python. The import must identify one file in the run and lead to one proven definition. |
 
 A binding must prove a target before these modes can resolve an ambiguous
 edge. Family and kind filters can also remove candidates while leaving the
