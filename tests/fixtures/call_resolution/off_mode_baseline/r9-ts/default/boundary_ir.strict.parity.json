@@ -449,6 +449,31 @@
    "type": "dependencies"
   },
   {
+   "candidates": [],
+   "id": "edge:c7c489f4bf8dda10",
+   "location": {
+    "byte_end": null,
+    "byte_start": null,
+    "end_line": 3,
+    "start_line": 3
+   },
+   "metadata": {
+    "file": "web/svc.ts",
+    "is_internal": false
+   },
+   "provenance": {
+    "enforcement_grade": "strict",
+    "resolution_mode": "strict",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "A",
+   "resolution": "unresolved",
+   "source": "756d54bbd6c24ce9d8b71ad308c01d93418b4013",
+   "target": "A",
+   "type": "dependencies"
+  },
+  {
    "candidates": [
     "24ab644144b8abb52389efc2487b1ab5dde4f811",
     "44dbd9950abd55dbc08bd0d20d2a2dd87110dfb4"
@@ -643,10 +668,7 @@
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "6293f3f3d8657d9ba61cbcfc9de4a490bd2633c1",
-    "e7638304889e916fac8b421b2f875bae0f18f24c"
-   ],
+   "candidates": [],
    "id": "edge:a5b285f0aac2a991",
    "location": {
     "byte_end": null,
@@ -665,7 +687,7 @@
     "source": "syntax"
    },
    "reference": "d",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "e7638304889e916fac8b421b2f875bae0f18f24c",
    "target": "d",
    "type": "dependencies"
@@ -717,9 +739,9 @@
   }
  ],
  "metrics": {
-  "ambiguous_edges": 17,
+  "ambiguous_edges": 16,
   "diagnostics_total": 0,
-  "edges_total": 25,
+  "edges_total": 26,
   "failure_buckets": {},
   "files_failed": 0,
   "files_parsed": 2,
@@ -732,7 +754,7 @@
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
-  "unresolved_edges": 8
+  "unresolved_edges": 10
  },
  "nodes": [
   {
@@ -1201,6 +1223,7 @@
    "qualified_name": "A",
    "relationships": [
     "edge:a8043f3caaca0409",
+    "edge:c7c489f4bf8dda10",
     "edge:d72270abaa44a9b9"
    ],
    "semantic_path": "web/svc.ts::A",

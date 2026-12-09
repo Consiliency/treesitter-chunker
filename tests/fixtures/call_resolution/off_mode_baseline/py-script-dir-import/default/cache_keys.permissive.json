@@ -1,8 +1,9 @@
 {
  "files": {
   "tools/run.py": {
-   "cache_key": "boundary:v3:4ab45f739ca729862269c594fd1d6565570c19f41a6168c49048e72922159fe9",
+   "cache_key": "boundary:v4:7cd67394ba4824bb1c0ba7baf10c8aedac960ed2c8f7bfe5b46905219917fd4a",
    "key_payload": {
+    "call_resolution_version": "48",
     "content_hash": "sha1:94e49c8dd9db9fd18371a7e86660767f5d1da30a",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -15,12 +16,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "tools/util.py": {
-   "cache_key": "boundary:v3:c8b6c55ced0937ecec458a473b588d83794e76d3a8e236378f08ab38ac749a1e",
+   "cache_key": "boundary:v4:dccbbb48fff1ce6a2b5d5d2061ac5e50b41bb4622b31a2d6f7917ae89adc9280",
    "key_payload": {
+    "call_resolution_version": "48",
     "content_hash": "sha1:3c78b1ad29239996a6615d2171455f49e57f6c42",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -33,12 +35,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "util.py": {
-   "cache_key": "boundary:v3:47bdb3a16b70c147d790c9d43a9a95da6608387115c3846232ea62beb11400bf",
+   "cache_key": "boundary:v4:448d273b4c0dd9384bfd35335b93d1cb22c10de3f843ab13debd4b9eb1d09efc",
    "key_payload": {
+    "call_resolution_version": "48",
     "content_hash": "sha1:d6681868b74db5405c622ffab8246d63c9c62cb1",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -51,7 +54,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

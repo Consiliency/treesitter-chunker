@@ -32,10 +32,7 @@
    "call_site_id": "call:a61dbf5250a3558f3c4ccf6b132b8bfb7a34b48b",
    "callee_byte_end": 71,
    "callee_byte_start": 68,
-   "candidates": [
-    "8e8ae04d155120e4ce7dc9383990e5f6921af32a",
-    "fbdf891b11906e5bbf43b9232b427edc1375cf5a"
-   ],
+   "candidates": [],
    "file": "use.ts",
    "from": "6c58b21a68b277dcf378b1785d40b57c87797592",
    "is_internal": false,
@@ -51,7 +48,7 @@
     "source": "syntax"
    },
    "reference": "m.t",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "m.t",
    "type": "calls"

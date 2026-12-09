@@ -45,21 +45,20 @@
  "relationships": [
   {
    "candidates": [
-    "0bc3516dcc453f9e9039142b671e4bc146670255",
-    "969c7a10d07776913d7042e8fa406ee60039df24"
+    "0bc3516dcc453f9e9039142b671e4bc146670255"
    ],
    "file": "app.py",
    "from": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
-   "is_internal": false,
+   "is_internal": true,
    "line": 5,
    "provenance": {
     "resolver": "extract_symbol_graph",
     "source": "syntax"
    },
    "reference": "helper",
-   "resolution": "ambiguous",
+   "resolution": "resolved",
    "resolution_mode": "permissive",
-   "to": "helper",
+   "to": "0bc3516dcc453f9e9039142b671e4bc146670255",
    "type": "dependencies"
   },
   {
@@ -116,12 +115,11 @@
    "callee_byte_end": 68,
    "callee_byte_start": 60,
    "candidates": [
-    "0bc3516dcc453f9e9039142b671e4bc146670255",
-    "969c7a10d07776913d7042e8fa406ee60039df24"
+    "0bc3516dcc453f9e9039142b671e4bc146670255"
    ],
    "file": "app.py",
    "from": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
-   "is_internal": false,
+   "is_internal": true,
    "line": 6,
    "location": {
     "byte_end": 70,
@@ -134,9 +132,9 @@
     "source": "syntax"
    },
    "reference": "u.helper",
-   "resolution": "ambiguous",
+   "resolution": "resolved",
    "resolution_mode": "permissive",
-   "to": "u.helper",
+   "to": "0bc3516dcc453f9e9039142b671e4bc146670255",
    "type": "calls"
   },
   {
@@ -145,12 +143,11 @@
    "callee_byte_end": 88,
    "callee_byte_start": 73,
    "candidates": [
-    "0bc3516dcc453f9e9039142b671e4bc146670255",
-    "969c7a10d07776913d7042e8fa406ee60039df24"
+    "0bc3516dcc453f9e9039142b671e4bc146670255"
    ],
    "file": "app.py",
    "from": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
-   "is_internal": false,
+   "is_internal": true,
    "line": 6,
    "location": {
     "byte_end": 90,
@@ -163,9 +160,9 @@
     "source": "syntax"
    },
    "reference": "pkg.util.helper",
-   "resolution": "ambiguous",
+   "resolution": "resolved",
    "resolution_mode": "permissive",
-   "to": "pkg.util.helper",
+   "to": "0bc3516dcc453f9e9039142b671e4bc146670255",
    "type": "calls"
   }
  ],

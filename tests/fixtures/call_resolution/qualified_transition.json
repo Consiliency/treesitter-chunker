@@ -1,0 +1,636 @@
+{
+ "js-implicit-global/default": [
+  {
+   "owner": "6fbc91cba77cf077ff89a4e19f7dd1adb424dca9",
+   "type": "dependencies",
+   "reference": "d",
+   "site": "",
+   "before": [
+    "223a62803fb6d8df31be6e655db7ca5c9343c679",
+    "cd79f8d960be58c49f9666e61b64dd44d9d25015"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "js-require/default": [
+  {
+   "owner": "11c7229ed29a5934718e054c43110cc40365887a",
+   "type": "calls",
+   "reference": "m.t",
+   "site": "call:f6dab232d376e997e64ab502a7d8460eb71b48f4",
+   "before": [
+    "e6cb587af6c5ea2919398f1e126531dd8d9b327a",
+    "e6ffcca218f13c5ca117ae59dde66e0a99e73047"
+   ],
+   "after": [],
+   "evidence": "unproved receiver"
+  }
+ ],
+ "probe-r9/default": [
+  {
+   "owner": "7d1a9a3f20551c6ee83f3ceaafeae6e92dc7a655",
+   "type": "dependencies",
+   "reference": "f",
+   "site": "",
+   "before": [
+    "3781c6a05965860ce40b1db576aba9b2815a4d87",
+    "7d1a9a3f20551c6ee83f3ceaafeae6e92dc7a655",
+    "ba8d5a3a8a6788603cc174d700a392e2de48d22e"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  },
+  {
+   "owner": "3781c6a05965860ce40b1db576aba9b2815a4d87",
+   "type": "dependencies",
+   "reference": "f",
+   "site": "",
+   "before": [
+    "3781c6a05965860ce40b1db576aba9b2815a4d87",
+    "7d1a9a3f20551c6ee83f3ceaafeae6e92dc7a655",
+    "ba8d5a3a8a6788603cc174d700a392e2de48d22e"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  },
+  {
+   "owner": "6da196e7e36d1706b08189602c995c3de1ca01f9",
+   "type": "dependencies",
+   "reference": "Box",
+   "site": "",
+   "before": [
+    "5171768923b38fee5fd7c6f03db8f1abba4cea68",
+    "6da196e7e36d1706b08189602c995c3de1ca01f9"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  },
+  {
+   "owner": "5171768923b38fee5fd7c6f03db8f1abba4cea68",
+   "type": "dependencies",
+   "reference": "Box",
+   "site": "",
+   "before": [
+    "5171768923b38fee5fd7c6f03db8f1abba4cea68",
+    "6da196e7e36d1706b08189602c995c3de1ca01f9"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "py-dynamic-dispatch/default": [
+  {
+   "owner": "fed2d9b7249ee2e1814d342367336649f2478aa1",
+   "type": "calls",
+   "reference": "self.run",
+   "site": "call:340d1f36d2afdeb71795e9e67450d57cfcaeab41",
+   "before": [
+    "38e669aee00ce6300093172569c358b9b07b3169",
+    "b8726884c02786dffcb3f8d81656a3155e589df0"
+   ],
+   "after": [],
+   "evidence": "unproved receiver"
+  },
+  {
+   "owner": "3bb7f92b1300ec82e392271be22eefc0eb0147ed",
+   "type": "calls",
+   "reference": "x.run",
+   "site": "call:1a09e502da03a045852ef7c2f2a047eee77dacc5",
+   "before": [
+    "38e669aee00ce6300093172569c358b9b07b3169",
+    "b8726884c02786dffcb3f8d81656a3155e589df0"
+   ],
+   "after": [],
+   "evidence": "unproved receiver"
+  },
+  {
+   "owner": "fed2d9b7249ee2e1814d342367336649f2478aa1",
+   "type": "dependencies",
+   "reference": "run",
+   "site": "",
+   "before": [
+    "38e669aee00ce6300093172569c358b9b07b3169",
+    "b8726884c02786dffcb3f8d81656a3155e589df0"
+   ],
+   "after": [],
+   "evidence": "member reads: self.run"
+  },
+  {
+   "owner": "3bb7f92b1300ec82e392271be22eefc0eb0147ed",
+   "type": "dependencies",
+   "reference": "run",
+   "site": "",
+   "before": [
+    "38e669aee00ce6300093172569c358b9b07b3169",
+    "b8726884c02786dffcb3f8d81656a3155e589df0"
+   ],
+   "after": [],
+   "evidence": "member reads: x.run"
+  }
+ ],
+ "py-dynamic-import/default": [
+  {
+   "owner": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "type": "calls",
+   "reference": "m.helper",
+   "site": "call:594e0d9d48d3b74175b5946acac25b68a6af55bb",
+   "before": [
+    "5d97167e581b853d48d3108e0a7c011a58a605d8",
+    "6aaa93ccf7af52ba054b2c63e2223607d6449855"
+   ],
+   "after": [],
+   "evidence": "unproved receiver"
+  },
+  {
+   "owner": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "type": "dependencies",
+   "reference": "helper",
+   "site": "",
+   "before": [
+    "5d97167e581b853d48d3108e0a7c011a58a605d8",
+    "6aaa93ccf7af52ba054b2c63e2223607d6449855"
+   ],
+   "after": [],
+   "evidence": "member reads: m.helper"
+  }
+ ],
+ "py-import-as/default": [
+  {
+   "owner": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "type": "calls",
+   "reference": "u.helper",
+   "site": "call:574c2a1869f0b60a21990d56710040d0cc8db08d",
+   "before": [
+    "0bc3516dcc453f9e9039142b671e4bc146670255",
+    "969c7a10d07776913d7042e8fa406ee60039df24"
+   ],
+   "after": [
+    "0bc3516dcc453f9e9039142b671e4bc146670255"
+   ],
+   "evidence": "imported module member"
+  },
+  {
+   "owner": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "type": "calls",
+   "reference": "pkg.util.helper",
+   "site": "call:7465bd6906a1aa9c4b8327fd17bd774e27c8dd77",
+   "before": [
+    "0bc3516dcc453f9e9039142b671e4bc146670255",
+    "969c7a10d07776913d7042e8fa406ee60039df24"
+   ],
+   "after": [
+    "0bc3516dcc453f9e9039142b671e4bc146670255"
+   ],
+   "evidence": "imported module member"
+  },
+  {
+   "owner": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "type": "dependencies",
+   "reference": "helper",
+   "site": "",
+   "before": [
+    "0bc3516dcc453f9e9039142b671e4bc146670255",
+    "969c7a10d07776913d7042e8fa406ee60039df24"
+   ],
+   "after": [
+    "0bc3516dcc453f9e9039142b671e4bc146670255"
+   ],
+   "evidence": "member reads: pkg.util.helper, u.helper"
+  }
+ ],
+ "py-local-cond-import/default": [
+  {
+   "owner": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "type": "imports",
+   "reference": "from a import helper",
+   "site": "",
+   "before": [
+    "5d97167e581b853d48d3108e0a7c011a58a605d8",
+    "6aaa93ccf7af52ba054b2c63e2223607d6449855"
+   ],
+   "after": [],
+   "evidence": "statement observation"
+  }
+ ],
+ "py-local-import/default": [
+  {
+   "owner": "df65c1b8d58d16d9e573667d38d8b7a769360bcc",
+   "type": "imports",
+   "reference": "from a import helper",
+   "site": "",
+   "before": [
+    "5d97167e581b853d48d3108e0a7c011a58a605d8",
+    "6aaa93ccf7af52ba054b2c63e2223607d6449855"
+   ],
+   "after": [],
+   "evidence": "statement observation"
+  }
+ ],
+ "r9-ts/default": [
+  {
+   "owner": "756d54bbd6c24ce9d8b71ad308c01d93418b4013",
+   "type": "dependencies",
+   "reference": "A",
+   "site": "",
+   "before": null,
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  },
+  {
+   "owner": "e7638304889e916fac8b421b2f875bae0f18f24c",
+   "type": "dependencies",
+   "reference": "d",
+   "site": "",
+   "before": [
+    "6293f3f3d8657d9ba61cbcfc9de4a490bd2633c1",
+    "e7638304889e916fac8b421b2f875bae0f18f24c"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "rt-pyrec/default": [
+  {
+   "owner": "e0fe8a0139fba5c8ccc71e40a685170f38e0512e",
+   "type": "calls",
+   "reference": "self.c",
+   "site": "call:daaad6eb52b7f3495c40776de336c789c3e8e1f7",
+   "before": [
+    "e166968e86022d3720ff9a96fb5bef95958ef980"
+   ],
+   "after": [],
+   "evidence": "unproved receiver"
+  },
+  {
+   "owner": "e0fe8a0139fba5c8ccc71e40a685170f38e0512e",
+   "type": "dependencies",
+   "reference": "c",
+   "site": "",
+   "before": [
+    "e166968e86022d3720ff9a96fb5bef95958ef980"
+   ],
+   "after": [],
+   "evidence": "member reads: self.c"
+  },
+  {
+   "owner": "edd2a0677cb1754459ceacf3262f7813e71a806e",
+   "type": "dependencies",
+   "reference": "c",
+   "site": "",
+   "before": [
+    "e166968e86022d3720ff9a96fb5bef95958ef980"
+   ],
+   "after": [],
+   "evidence": "member reads: C().c"
+  }
+ ],
+ "rt-tsclass/default": [
+  {
+   "owner": "5d46d146af38cd8d3ee9b5fdcfa82556b9dd9be9",
+   "type": "dependencies",
+   "reference": "K",
+   "site": "",
+   "before": null,
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "ts-class-body/default": [
+  {
+   "owner": "ab8aa79f983c91de8fc201a94b5850af4bd14ddc",
+   "type": "dependencies",
+   "reference": "A",
+   "site": "",
+   "before": null,
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "ts-declare-ambient/default": [
+  {
+   "owner": "ff915f9cfdda338cc67e6feaeba0e7d911d1ceeb",
+   "type": "dependencies",
+   "reference": "amb",
+   "site": "",
+   "before": [
+    "563d294cd0052277f67391ae4df73c2963e7f0a3",
+    "ff915f9cfdda338cc67e6feaeba0e7d911d1ceeb"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "ts-declare-namespace/default": [
+  {
+   "owner": "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
+   "type": "dependencies",
+   "reference": "N",
+   "site": "",
+   "before": [
+    "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
+    "37c8e7e9918bf8d15db225b3f919d89d6832fb84#1"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  },
+  {
+   "owner": "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
+   "type": "dependencies",
+   "reference": "f",
+   "site": "",
+   "before": [
+    "3382d71f3e5263d8852c22d548d3542177ab2b08",
+    "c7934827febeb3bba3f4f41af68ff63d571ad081"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  },
+  {
+   "owner": "379d252839003a933223ffe721283efa5435df18",
+   "type": "dependencies",
+   "reference": "f",
+   "site": "",
+   "before": [
+    "3382d71f3e5263d8852c22d548d3542177ab2b08",
+    "c7934827febeb3bba3f4f41af68ff63d571ad081"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  },
+  {
+   "owner": "37c8e7e9918bf8d15db225b3f919d89d6832fb84#1",
+   "type": "dependencies",
+   "reference": "N",
+   "site": "",
+   "before": [
+    "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
+    "37c8e7e9918bf8d15db225b3f919d89d6832fb84#1"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "ts-dts-only/default": [
+  {
+   "owner": "00dfe7e23c7fc5cae1619d2d8558a59801f31253",
+   "type": "dependencies",
+   "reference": "t",
+   "site": "",
+   "before": [
+    "00dfe7e23c7fc5cae1619d2d8558a59801f31253",
+    "8e8ae04d155120e4ce7dc9383990e5f6921af32a"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "ts-dts/default": [
+  {
+   "owner": "00dfe7e23c7fc5cae1619d2d8558a59801f31253",
+   "type": "dependencies",
+   "reference": "t",
+   "site": "",
+   "before": [
+    "00dfe7e23c7fc5cae1619d2d8558a59801f31253",
+    "8e8ae04d155120e4ce7dc9383990e5f6921af32a",
+    "b1fa9b87f976cff95cac63983c8b9c152e9503e2"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "ts-dup-method/default": [
+  {
+   "owner": "579a5040dfb08d270845feee1d07d813278d983c",
+   "type": "calls",
+   "reference": "this.m",
+   "site": "call:3faa97a8a5e3e060e816c832f0966ec1217aa38a",
+   "before": [
+    "815dc5bc1455bdd0dea2e8be2b867041c292f204",
+    "815dc5bc1455bdd0dea2e8be2b867041c292f204#1"
+   ],
+   "after": [],
+   "evidence": "unproved receiver"
+  },
+  {
+   "owner": "5d46d146af38cd8d3ee9b5fdcfa82556b9dd9be9",
+   "type": "dependencies",
+   "reference": "K",
+   "site": "",
+   "before": null,
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "ts-dynamic-import/default": [
+  {
+   "owner": "6c58b21a68b277dcf378b1785d40b57c87797592",
+   "type": "calls",
+   "reference": "m.t",
+   "site": "call:a61dbf5250a3558f3c4ccf6b132b8bfb7a34b48b",
+   "before": [
+    "8e8ae04d155120e4ce7dc9383990e5f6921af32a",
+    "fbdf891b11906e5bbf43b9232b427edc1375cf5a"
+   ],
+   "after": [],
+   "evidence": "unproved receiver"
+  }
+ ],
+ "ts-enum-shadow/default": [
+  {
+   "owner": "952cb2f5cafab092ffa18875e0aabc2e3bd0cbe0",
+   "type": "dependencies",
+   "reference": "E",
+   "site": "",
+   "before": [
+    "952cb2f5cafab092ffa18875e0aabc2e3bd0cbe0",
+    "cd88abe853c27a8be4cdef340d9c1fb19fdb4192"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "ts-external-import-kind/default": [
+  {
+   "owner": "1720f154eff4e9809745839fba0bb72d5faa2e1b",
+   "type": "dependencies",
+   "reference": "t",
+   "site": "",
+   "before": [
+    "1720f154eff4e9809745839fba0bb72d5faa2e1b",
+    "70af991e3df55db40037ba57dcd344d87414bf33"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "ts-globalThis/default": [
+  {
+   "owner": "38926e05b5a5ec7cc30d8f6bf68ae890854f7a2b",
+   "type": "calls",
+   "reference": "globalThis.t",
+   "site": "call:2846b011fb80b72e0241eb2188f494ebda2c190e",
+   "before": [
+    "a6ec565ebf998845ef692f97091959a974bbe63b",
+    "aeff2fb2308e710c2fea292ea24530413d05a84d"
+   ],
+   "after": [],
+   "evidence": "unproved receiver"
+  },
+  {
+   "owner": "38926e05b5a5ec7cc30d8f6bf68ae890854f7a2b",
+   "type": "calls",
+   "reference": "window.t",
+   "site": "call:f18d1689e42dc8407f6f7a5e904ca27cb312f6d0",
+   "before": [
+    "a6ec565ebf998845ef692f97091959a974bbe63b",
+    "aeff2fb2308e710c2fea292ea24530413d05a84d"
+   ],
+   "after": [],
+   "evidence": "unproved receiver"
+  }
+ ],
+ "ts-kind-filter/default": [
+  {
+   "owner": "a3c8ac9c4d065791f555a15d370313e86709a2eb",
+   "type": "dependencies",
+   "reference": "t",
+   "site": "",
+   "before": [
+    "9aac27b61348e281e0ca9a48e6ce5ed7163db9c0",
+    "9e780e12fa0f53f09993891a736afdcb0fa352dd",
+    "a3c8ac9c4d065791f555a15d370313e86709a2eb",
+    "aeff2fb2308e710c2fea292ea24530413d05a84d"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  },
+  {
+   "owner": "9e780e12fa0f53f09993891a736afdcb0fa352dd",
+   "type": "dependencies",
+   "reference": "t",
+   "site": "",
+   "before": [
+    "9aac27b61348e281e0ca9a48e6ce5ed7163db9c0",
+    "9e780e12fa0f53f09993891a736afdcb0fa352dd",
+    "a3c8ac9c4d065791f555a15d370313e86709a2eb",
+    "aeff2fb2308e710c2fea292ea24530413d05a84d"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "ts-namespace-global/default": [
+  {
+   "owner": "a1a4ecba5cf3878a0186a5b5accb219e61b9a4e9",
+   "type": "calls",
+   "reference": "N.f",
+   "site": "call:40253c4f5b2622fc69b72dcae17e3805798560cf",
+   "before": [
+    "58017555b176ee877afad02b47ba5fe940bcea7c",
+    "b6973615c0c920e92f6124dca2b85b7b62159b3a"
+   ],
+   "after": [],
+   "evidence": "unproved receiver"
+  },
+  {
+   "owner": "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
+   "type": "dependencies",
+   "reference": "N",
+   "site": "",
+   "before": [
+    "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
+    "6855b602ce8c1237ffa7f739385f752d74064baf",
+    "74313a1db8c9d84ebd34d5e12ab1bfb00935f143"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  },
+  {
+   "owner": "6855b602ce8c1237ffa7f739385f752d74064baf",
+   "type": "dependencies",
+   "reference": "N",
+   "site": "",
+   "before": [
+    "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
+    "6855b602ce8c1237ffa7f739385f752d74064baf",
+    "74313a1db8c9d84ebd34d5e12ab1bfb00935f143"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  },
+  {
+   "owner": "74313a1db8c9d84ebd34d5e12ab1bfb00935f143",
+   "type": "dependencies",
+   "reference": "N",
+   "site": "",
+   "before": [
+    "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
+    "6855b602ce8c1237ffa7f739385f752d74064baf",
+    "74313a1db8c9d84ebd34d5e12ab1bfb00935f143"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "ts-namespace-import/default": [
+  {
+   "owner": "ad017b314fd2936de0c1040d1fbd62ecf83c332d",
+   "type": "calls",
+   "reference": "svc.t",
+   "site": "call:630a9b03f23a4c7ae39aef566bc283280642c871",
+   "before": [
+    "8e8ae04d155120e4ce7dc9383990e5f6921af32a",
+    "fbdf891b11906e5bbf43b9232b427edc1375cf5a"
+   ],
+   "after": [
+    "fbdf891b11906e5bbf43b9232b427edc1375cf5a"
+   ],
+   "evidence": "imported module member"
+  }
+ ],
+ "ts-namespace-merge/default": [
+  {
+   "owner": "f0f79b99848ae0142b1eced506be0f026570a71d",
+   "type": "dependencies",
+   "reference": "NS",
+   "site": "",
+   "before": [
+    "5ab041e3519584e4bf92c2a061717349834776e7",
+    "84192dca1da3bb8e989536626d8a870b8be5a66b",
+    "f0f79b99848ae0142b1eced506be0f026570a71d"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "ts-param-kind/default": [
+  {
+   "owner": "1720f154eff4e9809745839fba0bb72d5faa2e1b",
+   "type": "dependencies",
+   "reference": "t",
+   "site": "",
+   "before": [
+    "1720f154eff4e9809745839fba0bb72d5faa2e1b",
+    "70af991e3df55db40037ba57dcd344d87414bf33"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ],
+ "ts-signature-only/default": [
+  {
+   "owner": "b2465dd164a1e840b230fdde2bb1108893910c3a",
+   "type": "dependencies",
+   "reference": "s",
+   "site": "",
+   "before": [
+    "b2465dd164a1e840b230fdde2bb1108893910c3a",
+    "dc771297e8f22500db52f82ff5eebf68ca77f0d6"
+   ],
+   "after": [],
+   "evidence": "name appears only in a binding, store, import, or label"
+  }
+ ]
+}

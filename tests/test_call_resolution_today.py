@@ -81,6 +81,31 @@ PRODUCT_PREFIXES = ("chunker/", "cli/")
 BASELINE_MANIFEST = "tests/fixtures/call_resolution/off_mode_baseline/MANIFEST.sha256"
 
 
+ARCHIVE_MANIFEST = BASELINE_MANIFEST.replace("baseline/", "baseline_v3/")
+CANDIDATE_SHA256 = "99232ce27aaf893d2167d195d963c01d00fd13f6e4a9d69c2a5e507ccf92260c"
+
+
+@pytest.mark.parametrize(
+    ("manifest", "expected"),
+    [(BASELINE_MANIFEST, CANDIDATE_SHA256), (ARCHIVE_MANIFEST, MANIFEST_SHA256)],
+)
+def test_reviewed_snapshots_are_intact(manifest: str, expected: str) -> None:
+    path = ROOT / manifest
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == expected
+    listed = {}
+    for line in path.read_text().splitlines():
+        digest, name = line.split("  ", 1)
+        listed[name] = digest
+    actual = {
+        entry.relative_to(path.parent)
+        .as_posix(): hashlib.sha256(entry.read_bytes())
+        .hexdigest()
+        for entry in path.parent.rglob("*")
+        if entry.is_file() and entry != path
+    }
+    assert actual == listed
+
+
 def _today_calls(graph: dict[str, Any]) -> list[dict[str, Any]]:
     """Every call edge, in emitted order, in the expected-table shape."""
     symbols = graph["symbol_lookup"]
@@ -129,7 +154,7 @@ def _pr0_projection(call: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_manifest_sha256_is_pinned() -> None:
-    assert capture.MANIFEST.relative_to(ROOT).as_posix() == BASELINE_MANIFEST
+    assert capture.MANIFEST.relative_to(ROOT).as_posix() == ARCHIVE_MANIFEST
     assert hashlib.sha256(capture.MANIFEST.read_bytes()).hexdigest() == MANIFEST_SHA256
 
 
@@ -319,7 +344,7 @@ def test_baseline_manifest_never_changes_with_product_code() -> None:
 
 
 def _product_paths_changed_with_baseline(changed: set[str]) -> list[str]:
-    if BASELINE_MANIFEST not in changed:
+    if changed.isdisjoint({BASELINE_MANIFEST, ARCHIVE_MANIFEST}):
         return []
     return sorted(path for path in changed if path.startswith(PRODUCT_PREFIXES))
 

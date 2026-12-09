@@ -59,10 +59,33 @@
    "type": "dependencies"
   },
   {
+   "candidates": [],
+   "id": "edge:6070c287dda5ec77",
+   "location": {
+    "byte_end": null,
+    "byte_start": null,
+    "end_line": 11,
+    "start_line": 11
+   },
+   "metadata": {
+    "file": "svc.py",
+    "is_internal": false
+   },
+   "provenance": {
+    "enforcement_grade": "strict",
+    "resolution_mode": "strict",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "c",
+   "resolution": "unresolved",
+   "source": "e0fe8a0139fba5c8ccc71e40a685170f38e0512e",
+   "target": "c",
+   "type": "dependencies"
+  },
+  {
    "call_site_id": "call:daaad6eb52b7f3495c40776de336c789c3e8e1f7",
-   "candidates": [
-    "e166968e86022d3720ff9a96fb5bef95958ef980"
-   ],
+   "candidates": [],
    "file": "svc.py",
    "id": "call:daaad6eb52b7f3495c40776de336c789c3e8e1f7",
    "location": {
@@ -73,7 +96,7 @@
    },
    "metadata": {
     "file": "svc.py",
-    "is_internal": true
+    "is_internal": false
    },
    "provenance": {
     "enforcement_grade": "strict",
@@ -82,37 +105,10 @@
     "source": "syntax"
    },
    "reference": "self.c",
-   "resolution": "resolved",
+   "resolution": "unresolved",
    "source": "e0fe8a0139fba5c8ccc71e40a685170f38e0512e",
-   "target": "e166968e86022d3720ff9a96fb5bef95958ef980",
+   "target": "self.c",
    "type": "calls"
-  },
-  {
-   "candidates": [
-    "e166968e86022d3720ff9a96fb5bef95958ef980"
-   ],
-   "id": "edge:8d05cdf13f62d70b",
-   "location": {
-    "byte_end": null,
-    "byte_start": null,
-    "end_line": 11,
-    "start_line": 11
-   },
-   "metadata": {
-    "file": "svc.py",
-    "is_internal": true
-   },
-   "provenance": {
-    "enforcement_grade": "strict",
-    "resolution_mode": "strict",
-    "resolver": "extract_symbol_graph",
-    "source": "syntax"
-   },
-   "reference": "c",
-   "resolution": "resolved",
-   "source": "e0fe8a0139fba5c8ccc71e40a685170f38e0512e",
-   "target": "e166968e86022d3720ff9a96fb5bef95958ef980",
-   "type": "dependencies"
   },
   {
    "call_site_id": "call:94a4d8bbfaaf45d1245c48af206c0637d364ac99",
@@ -256,10 +252,8 @@
    "type": "calls"
   },
   {
-   "candidates": [
-    "e166968e86022d3720ff9a96fb5bef95958ef980"
-   ],
-   "id": "edge:32dc3ed4ef62d203",
+   "candidates": [],
+   "id": "edge:e865fc5f934442e1",
    "location": {
     "byte_end": null,
     "byte_start": null,
@@ -268,7 +262,7 @@
    },
    "metadata": {
     "file": "svc.py",
-    "is_internal": true
+    "is_internal": false
    },
    "provenance": {
     "enforcement_grade": "strict",
@@ -277,9 +271,9 @@
     "source": "syntax"
    },
    "reference": "c",
-   "resolution": "resolved",
+   "resolution": "unresolved",
    "source": "edd2a0677cb1754459ceacf3262f7813e71a806e",
-   "target": "e166968e86022d3720ff9a96fb5bef95958ef980",
+   "target": "c",
    "type": "dependencies"
   }
  ],
@@ -308,9 +302,9 @@
   "metadata_failures": 0,
   "nodes_total": 9,
   "parse_failures": 0,
-  "resolved_edges": 6,
+  "resolved_edges": 3,
   "serialization_failures": 0,
-  "unresolved_edges": 1
+  "unresolved_edges": 4
  },
  "nodes": [
   {
@@ -556,7 +550,7 @@
    "qualified_name": "C.b",
    "relationships": [
     "call:daaad6eb52b7f3495c40776de336c789c3e8e1f7",
-    "edge:8d05cdf13f62d70b"
+    "edge:6070c287dda5ec77"
    ],
    "semantic_path": "svc.py::C.b",
    "signature": "b(self)",
@@ -687,8 +681,8 @@
    "relationships": [
     "call:3ecea44b016fe52648d182acb89b0e82e3d12f7a",
     "call:cbcf4d03fe6c7961d2414c877ecff5933568a6d0",
-    "edge:32dc3ed4ef62d203",
-    "edge:6a51ccf5e3c53220"
+    "edge:6a51ccf5e3c53220",
+    "edge:e865fc5f934442e1"
    ],
    "semantic_path": "svc.py::uses_c2",
    "signature": "uses_c2()",

@@ -2,11 +2,66 @@
  "diagnostics": [],
  "edges": [
   {
+   "call_site_id": "call:574c2a1869f0b60a21990d56710040d0cc8db08d",
    "candidates": [
-    "0bc3516dcc453f9e9039142b671e4bc146670255",
-    "969c7a10d07776913d7042e8fa406ee60039df24"
+    "0bc3516dcc453f9e9039142b671e4bc146670255"
    ],
-   "id": "edge:b43801aeef66fd75",
+   "file": "app.py",
+   "id": "call:574c2a1869f0b60a21990d56710040d0cc8db08d",
+   "location": {
+    "byte_end": 70,
+    "byte_start": 60,
+    "end_line": 6,
+    "start_line": 6
+   },
+   "metadata": {
+    "file": "app.py",
+    "is_internal": true
+   },
+   "provenance": {
+    "resolution_mode": "permissive",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "u.helper",
+   "resolution": "resolved",
+   "source": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "target": "0bc3516dcc453f9e9039142b671e4bc146670255",
+   "type": "calls"
+  },
+  {
+   "call_site_id": "call:7465bd6906a1aa9c4b8327fd17bd774e27c8dd77",
+   "candidates": [
+    "0bc3516dcc453f9e9039142b671e4bc146670255"
+   ],
+   "file": "app.py",
+   "id": "call:7465bd6906a1aa9c4b8327fd17bd774e27c8dd77",
+   "location": {
+    "byte_end": 90,
+    "byte_start": 73,
+    "end_line": 6,
+    "start_line": 6
+   },
+   "metadata": {
+    "file": "app.py",
+    "is_internal": true
+   },
+   "provenance": {
+    "resolution_mode": "permissive",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "pkg.util.helper",
+   "resolution": "resolved",
+   "source": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
+   "target": "0bc3516dcc453f9e9039142b671e4bc146670255",
+   "type": "calls"
+  },
+  {
+   "candidates": [
+    "0bc3516dcc453f9e9039142b671e4bc146670255"
+   ],
+   "id": "edge:dfe5967940526903",
    "location": {
     "byte_end": null,
     "byte_start": null,
@@ -15,7 +70,7 @@
    },
    "metadata": {
     "file": "app.py",
-    "is_internal": false
+    "is_internal": true
    },
    "provenance": {
     "resolution_mode": "permissive",
@@ -23,9 +78,9 @@
     "source": "syntax"
    },
    "reference": "helper",
-   "resolution": "ambiguous",
+   "resolution": "resolved",
    "source": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
-   "target": "helper",
+   "target": "0bc3516dcc453f9e9039142b671e4bc146670255",
    "type": "dependencies"
   },
   {
@@ -53,35 +108,6 @@
    "type": "dependencies"
   },
   {
-   "call_site_id": "call:7465bd6906a1aa9c4b8327fd17bd774e27c8dd77",
-   "candidates": [
-    "0bc3516dcc453f9e9039142b671e4bc146670255",
-    "969c7a10d07776913d7042e8fa406ee60039df24"
-   ],
-   "file": "app.py",
-   "id": "call:7465bd6906a1aa9c4b8327fd17bd774e27c8dd77",
-   "location": {
-    "byte_end": 90,
-    "byte_start": 73,
-    "end_line": 6,
-    "start_line": 6
-   },
-   "metadata": {
-    "file": "app.py",
-    "is_internal": false
-   },
-   "provenance": {
-    "resolution_mode": "permissive",
-    "resolver": "extract_symbol_graph",
-    "source": "syntax"
-   },
-   "reference": "pkg.util.helper",
-   "resolution": "ambiguous",
-   "source": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
-   "target": "pkg.util.helper",
-   "type": "calls"
-  },
-  {
    "candidates": [],
    "id": "edge:c213111e34b5568d",
    "location": {
@@ -104,35 +130,6 @@
    "source": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
    "target": "u",
    "type": "dependencies"
-  },
-  {
-   "call_site_id": "call:574c2a1869f0b60a21990d56710040d0cc8db08d",
-   "candidates": [
-    "0bc3516dcc453f9e9039142b671e4bc146670255",
-    "969c7a10d07776913d7042e8fa406ee60039df24"
-   ],
-   "file": "app.py",
-   "id": "call:574c2a1869f0b60a21990d56710040d0cc8db08d",
-   "location": {
-    "byte_end": 70,
-    "byte_start": 60,
-    "end_line": 6,
-    "start_line": 6
-   },
-   "metadata": {
-    "file": "app.py",
-    "is_internal": false
-   },
-   "provenance": {
-    "resolution_mode": "permissive",
-    "resolver": "extract_symbol_graph",
-    "source": "syntax"
-   },
-   "reference": "u.helper",
-   "resolution": "ambiguous",
-   "source": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
-   "target": "u.helper",
-   "type": "calls"
   },
   {
    "candidates": [],
@@ -198,7 +195,7 @@
   }
  ],
  "metrics": {
-  "ambiguous_edges": 3,
+  "ambiguous_edges": 0,
   "diagnostics_total": 0,
   "edges_total": 6,
   "failure_buckets": {},
@@ -211,7 +208,7 @@
   "metadata_failures": 0,
   "nodes_total": 3,
   "parse_failures": 0,
-  "resolved_edges": 0,
+  "resolved_edges": 3,
   "serialization_failures": 0,
   "unresolved_edges": 3
  },
@@ -331,8 +328,8 @@
     "call:7465bd6906a1aa9c4b8327fd17bd774e27c8dd77",
     "edge:2048799ebec23b6f",
     "edge:705dd5d16e36f20f",
-    "edge:b43801aeef66fd75",
-    "edge:c213111e34b5568d"
+    "edge:c213111e34b5568d",
+    "edge:dfe5967940526903"
    ],
    "semantic_path": "app.py::go",
    "signature": "go()",

@@ -3,10 +3,7 @@
  "edges": [
   {
    "call_site_id": "call:a61dbf5250a3558f3c4ccf6b132b8bfb7a34b48b",
-   "candidates": [
-    "8e8ae04d155120e4ce7dc9383990e5f6921af32a",
-    "fbdf891b11906e5bbf43b9232b427edc1375cf5a"
-   ],
+   "candidates": [],
    "file": "use.ts",
    "id": "call:a61dbf5250a3558f3c4ccf6b132b8bfb7a34b48b",
    "location": {
@@ -25,7 +22,7 @@
     "source": "syntax"
    },
    "reference": "m.t",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "6c58b21a68b277dcf378b1785d40b57c87797592",
    "target": "m.t",
    "type": "calls"
@@ -61,7 +58,7 @@
   }
  ],
  "metrics": {
-  "ambiguous_edges": 1,
+  "ambiguous_edges": 0,
   "diagnostics_total": 0,
   "edges_total": 1,
   "failure_buckets": {},
@@ -76,7 +73,7 @@
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
-  "unresolved_edges": 0
+  "unresolved_edges": 1
  },
  "nodes": [
   {

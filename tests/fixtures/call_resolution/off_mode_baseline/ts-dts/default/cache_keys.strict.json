@@ -1,8 +1,9 @@
 {
  "files": {
   "lib.d.ts": {
-   "cache_key": "boundary:v3:5079b0647d33ea68f535d053694b36cf2afc8f39d0fccae55da16393022e64ef",
+   "cache_key": "boundary:v4:d3b32567045e81ee63f38bd551e2bdf2847fae07a79e10b3b36aee2b0c8e4309",
    "key_payload": {
+    "call_resolution_version": "34",
     "content_hash": "sha1:7ca367d29c26c73369fec61d89a885d0ac6ad234",
     "fail_fast": false,
     "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
@@ -15,12 +16,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "lib.js": {
-   "cache_key": "boundary:v3:a72888d3227c4240222131e91089d31520ac72a0e18151c343b8e3e60087b56b",
+   "cache_key": "boundary:v4:4ecfefb36a0e695b87b00266cde0ee8258e73d9772b9028b4f8710da438f12a2",
    "key_payload": {
+    "call_resolution_version": "34",
     "content_hash": "sha1:f1ef9f57f71f13cd1dd235eda52d75c0864961f5",
     "fail_fast": false,
     "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -33,12 +35,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "other.ts": {
-   "cache_key": "boundary:v3:ba4adff68abe0bdcb8cec61e1d8faea7a3c24203736945ed906b249db91a1814",
+   "cache_key": "boundary:v4:45ff0326d0e90317ac1d9b97c26ba2b0207a7819bf5fb08ec69011b8715018bc",
    "key_payload": {
+    "call_resolution_version": "34",
     "content_hash": "sha1:780e69b2d79bb493b37c8483ed50bdd673747db2",
     "fail_fast": false,
     "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
@@ -51,12 +54,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "use.ts": {
-   "cache_key": "boundary:v3:ee672dd6b8bbbd5026c6eb4d6d453e87bf670cebd05e874ef8829894079f51c5",
+   "cache_key": "boundary:v4:2584473dffcc1861b46e1964ed212a040a86b0e24bbc527c92fbe3ced865ca7a",
    "key_payload": {
+    "call_resolution_version": "34",
     "content_hash": "sha1:8767be122cfb15c7765b727aabcdaf1c2d2558e0",
     "fail_fast": false,
     "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
@@ -69,7 +73,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },
