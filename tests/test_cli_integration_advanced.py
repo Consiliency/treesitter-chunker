@@ -665,13 +665,6 @@ class TestErrorScenarios:
         assert any(keyword in output for keyword in error_keywords)
 
 
-def test_cli_version():
-    """Test version command."""
-    runner = CliRunner()
-    result = runner.invoke(app, ["--help"])
-    assert result.exit_code == 0
-
-
 def test_cli_help():
     """Test help command."""
     runner = CliRunner()
