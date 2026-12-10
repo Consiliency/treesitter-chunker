@@ -5,6 +5,7 @@ state persistence, partial processing, and graceful degradation.
 """
 
 import contextlib
+import errno
 import gc
 import json
 import os
@@ -15,6 +16,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import psutil
@@ -209,6 +211,79 @@ print("processed")
         assert failed_file["diagnostics"]
 
 
+def _update_shared_state(state_file, lock_file, worker_id, item):
+    """Append ``item`` to the shared state file while holding ``lock_file``.
+
+    The lock is an exclusive create of ``lock_file``, retried every 10 ms for
+    up to 10 seconds. ``FileExistsError`` means another worker holds it. On
+    Windows a ``PermissionError`` from the create is waited out the same way:
+    Windows documents that CreateFile fails with ERROR_ACCESS_DENIED on a name
+    whose file is marked for deletion but not yet gone, and ``os.open`` raises
+    that as errno EACCES with no ``winerror`` to tell it apart from a real
+    denial (treesitter-chunker#876). A real denial outlasts the deadline and
+    fails with ``TimeoutError`` chained from the last error. On every other
+    platform ``PermissionError`` propagates at once, and so does any error from
+    the ``unlink`` that releases the lock.
+    """
+    deadline = time.monotonic() + 10
+    while True:
+        busy: OSError
+        try:
+            lock_file.touch(exist_ok=False)
+            break
+        except FileExistsError as exc:
+            busy = exc
+        except PermissionError as exc:
+            if sys.platform != "win32":
+                raise
+            busy = exc
+        if time.monotonic() >= deadline:
+            raise TimeoutError(
+                f"{worker_id} could not acquire {lock_file} for {item}"
+            ) from busy
+        time.sleep(0.01)
+    try:
+        if state_file.exists():
+            state = json.loads(state_file.read_text(encoding="utf-8"))
+        else:
+            state = {"workers": {}, "items": []}
+        state["workers"].setdefault(worker_id, []).append(item)
+        state["items"].append(item)
+        temp_file = state_file.with_suffix(".tmp")
+        with temp_file.open("w", encoding="utf-8") as f:
+            json.dump(state, f)
+            f.flush()
+            os.fsync(f.fileno())
+        temp_file.replace(state_file)
+    finally:
+        lock_file.unlink()
+
+
+def _refuse_exclusive_create(monkeypatch, lock_file, refusals):
+    """Make the next ``refusals`` exclusive creates of ``lock_file`` fail.
+
+    Each refused call raises what ``os.open`` raises on Windows when CreateFile
+    is refused with ERROR_ACCESS_DENIED: ``PermissionError`` with errno EACCES
+    and no ``winerror``. ``refusals=None`` refuses every call. Returns the list
+    that records one entry per refused call.
+    """
+    real_touch = Path.touch
+    refused = []
+
+    def touch(self, mode=0o666, exist_ok=True):
+        if (
+            self == lock_file
+            and not exist_ok
+            and (refusals is None or len(refused) < refusals)
+        ):
+            refused.append(self)
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real_touch(self, mode, exist_ok)
+
+    monkeypatch.setattr(Path, "touch", touch)
+    return refused
+
+
 class TestStatePersistence:
     """Test state persistence and recovery."""
 
@@ -298,38 +373,9 @@ class TestStatePersistence:
         state_file = tmp_path / "shared_state.json"
         lock_file = tmp_path / "state.lock"
 
-        def update_state(worker_id, item):
-            """Update shared state with locking."""
-            deadline = time.monotonic() + 10
-            while True:
-                try:
-                    lock_file.touch(exist_ok=False)
-                    break
-                except FileExistsError:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError(
-                            f"{worker_id} could not acquire {lock_file} for {item}"
-                        ) from None
-                    time.sleep(0.01)
-            try:
-                if state_file.exists():
-                    state = json.loads(state_file.read_text(encoding="utf-8"))
-                else:
-                    state = {"workers": {}, "items": []}
-                state["workers"].setdefault(worker_id, []).append(item)
-                state["items"].append(item)
-                temp_file = state_file.with_suffix(".tmp")
-                with temp_file.open("w", encoding="utf-8") as f:
-                    json.dump(state, f)
-                    f.flush()
-                    os.fsync(f.fileno())
-                temp_file.replace(state_file)
-            finally:
-                lock_file.unlink()
-
         def worker(worker_id, items):
             for item in items:
-                update_state(worker_id, item)
+                _update_shared_state(state_file, lock_file, worker_id, item)
 
         expected = {
             f"worker{i}": [f"worker{i}_item{j}" for j in range(5)] for i in range(3)
@@ -347,6 +393,66 @@ class TestStatePersistence:
         assert sorted(final_state["items"]) == sorted(
             item for items in expected.values() for item in items
         )
+
+    @staticmethod
+    def test_state_lock_waits_out_refused_create_on_windows(tmp_path, monkeypatch):
+        """On win32 a refused exclusive create is retried and the update lands."""
+        state_file = tmp_path / "shared_state.json"
+        lock_file = tmp_path / "state.lock"
+        refused = _refuse_exclusive_create(monkeypatch, lock_file, refusals=1)
+        with monkeypatch.context() as platform:
+            platform.setattr(sys, "platform", "win32")
+            _update_shared_state(state_file, lock_file, "worker0", "item0")
+
+        assert refused == [lock_file]
+        assert json.loads(state_file.read_text(encoding="utf-8")) == {
+            "workers": {"worker0": ["item0"]},
+            "items": ["item0"],
+        }
+        assert sorted(tmp_path.iterdir()) == [state_file]
+
+    @staticmethod
+    def test_state_lock_refused_create_propagates_off_windows(tmp_path, monkeypatch):
+        """Off win32 the same refusal is raised at once and nothing is written."""
+        state_file = tmp_path / "shared_state.json"
+        lock_file = tmp_path / "state.lock"
+        refused = _refuse_exclusive_create(monkeypatch, lock_file, refusals=1)
+        with monkeypatch.context() as platform:
+            platform.setattr(sys, "platform", "linux")
+            with pytest.raises(PermissionError) as raised:
+                _update_shared_state(state_file, lock_file, "worker0", "item0")
+
+        assert raised.value.filename == str(lock_file)
+        assert refused == [lock_file]
+        assert list(tmp_path.iterdir()) == []
+
+    @staticmethod
+    def test_state_lock_persistent_refusal_times_out_on_windows(tmp_path, monkeypatch):
+        """On win32 a refusal that never clears fails at the 10 second deadline.
+
+        The module's ``time`` is replaced by a clock that only ``sleep``
+        advances, so the test waits no real time and pins the deadline itself.
+        """
+        state_file = tmp_path / "shared_state.json"
+        lock_file = tmp_path / "state.lock"
+        refused = _refuse_exclusive_create(monkeypatch, lock_file, refusals=None)
+        slept = []
+        clock = SimpleNamespace(
+            monotonic=lambda: 1000 + len(slept) / 100,
+            sleep=slept.append,
+        )
+        with monkeypatch.context() as simulated:
+            simulated.setattr(sys, "platform", "win32")
+            simulated.setitem(globals(), "time", clock)
+            with pytest.raises(TimeoutError) as raised:
+                _update_shared_state(state_file, lock_file, "worker0", "item0")
+
+        assert str(lock_file) in str(raised.value)
+        assert isinstance(raised.value.__cause__, PermissionError)
+        assert raised.value.__cause__.filename == str(lock_file)
+        assert slept == [0.01] * 1000
+        assert len(refused) == 1001
+        assert list(tmp_path.iterdir()) == []
 
 
 class TestPartialProcessing:
