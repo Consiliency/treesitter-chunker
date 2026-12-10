@@ -651,6 +651,29 @@ def test_496_call_site_utf8_crlf_uses_absolute_byte_and_line_oracles(tmp_path: P
     assert fact["location"]["start_line"] == fact["location"]["end_line"] == 2
 
 
+def _assert_call_site_targets(
+    graph: dict,
+    file_name: str,
+    raw_calls: list[dict],
+    expected: dict[str, tuple[str, str, list[str]]],
+) -> None:
+    calls = [
+        rel
+        for rel in graph["relationships"]
+        if rel["type"] == "calls" and rel["file"] == file_name
+    ]
+    for rel, fact in zip(calls, raw_calls, strict=True):
+        assert rel["call_site_id"] == fact["id"]
+        assert rel["from"] == fact["from"]
+        assert rel["location"] == fact["location"]
+        assert rel["reference"] == fact["reference"]
+        resolution, target, candidates = expected[fact["reference"]]
+        assert rel["resolution"] == resolution
+        assert rel["to"] == target
+        assert rel["candidates"] == candidates
+        assert rel["is_internal"] is (resolution == "resolved")
+
+
 @pytest.mark.parametrize(
     ("language", "extension"), [("javascript", "js"), ("typescript", "ts")]
 )
@@ -738,42 +761,23 @@ def test_496_call_site_js_repeated_raw_facts_ignore_unrelated_callees(
             )
             for fact in observed["call_facts"]
         ]
-    expected_ids = [fact["id"] for fact in first["call_facts"]]
-    for graph in (isolated, resolved, ambiguous, resolved_again, removed):
-        calls = [
-            rel
-            for rel in graph["relationships"]
-            if rel["type"] == "calls" and rel["file"] == source.name
-        ]
-        assert [rel["call_site_id"] for rel in calls] == expected_ids
-
-    def call_resolutions(graph):
-        return {
-            relationship["resolution"]
-            for relationship in graph["relationships"]
-            if relationship["type"] == "calls" and relationship["file"] == source.name
-        }
-
-    assert call_resolutions(isolated) == {"unresolved"}
-    assert call_resolutions(resolved) == {"resolved"}
-    assert call_resolutions(ambiguous) == {"ambiguous"}
-    assert call_resolutions(resolved_again) == {"resolved"}
-    assert call_resolutions(removed) == {"unresolved"}
-    resolved_target = next(iter(target_facts["symbol_lookup"]))
-    ambiguous_targets = {
-        resolved_target,
-        next(iter(legacy_facts["symbol_lookup"])),
-    }
-    assert all(
-        relationship["candidates"] == [resolved_target]
-        for relationship in resolved["relationships"]
-        if relationship["type"] == "calls" and relationship["file"] == source.name
-    )
-    assert all(
-        set(relationship["candidates"]) == ambiguous_targets
-        for relationship in ambiguous["relationships"]
-        if relationship["type"] == "calls" and relationship["file"] == source.name
-    )
+    (stamp_id,) = target_facts["symbol_lookup"]
+    (legacy_id,) = legacy_facts["symbol_lookup"]
+    missing_stamp = ("unresolved", "stamp", [])
+    unique_stamp = ("resolved", stamp_id, [stamp_id])
+    for graph, bare_stamp in (
+        (isolated, missing_stamp),
+        (resolved, unique_stamp),
+        (ambiguous, ("ambiguous", "stamp", sorted([stamp_id, legacy_id]))),
+        (resolved_again, unique_stamp),
+        (removed, missing_stamp),
+    ):
+        _assert_call_site_targets(
+            graph,
+            source.name,
+            first["call_facts"],
+            {"clock.stamp": ("unresolved", "clock.stamp", []), "stamp": bare_stamp},
+        )
 
 
 @pytest.mark.parametrize("mode", ["strict", "permissive"])
@@ -830,7 +834,7 @@ def test_496_call_site_typescript_nested_static_calls_keep_raw_sites(
         encoding="utf-8",
     )
     target_facts = extract_symbol_facts_for_file(target, tmp_path, "typescript")
-    resolved = assemble_symbol_graph(
+    with_targets = assemble_symbol_graph(
         [facts, target_facts], total_files=2, resolution_mode=mode
     )
     legacy = tmp_path / "legacy.ts"
@@ -840,12 +844,12 @@ def test_496_call_site_typescript_nested_static_calls_keep_raw_sites(
         encoding="utf-8",
     )
     legacy_facts = extract_symbol_facts_for_file(legacy, tmp_path, "typescript")
-    ambiguous = assemble_symbol_graph(
+    with_duplicates = assemble_symbol_graph(
         [facts, target_facts, legacy_facts], total_files=3, resolution_mode=mode
     )
     legacy.unlink()
     after_legacy = extract_symbol_facts_for_file(source, tmp_path, "typescript")
-    resolved_again = assemble_symbol_graph(
+    without_legacy = assemble_symbol_graph(
         [after_legacy, target_facts], total_files=2, resolution_mode=mode
     )
     target.unlink()
@@ -857,39 +861,16 @@ def test_496_call_site_typescript_nested_static_calls_keep_raw_sites(
     assert (
         facts["call_facts"] == after_legacy["call_facts"] == after_targets["call_facts"]
     )
-    expected_ids = [fact["id"] for fact in calls]
-    for graph in (isolated, resolved, ambiguous, resolved_again, removed):
-        graph_calls = [
-            relationship
-            for relationship in graph["relationships"]
-            if relationship["type"] == "calls" and relationship["file"] == source.name
-        ]
-        assert [
-            relationship["call_site_id"] for relationship in graph_calls
-        ] == expected_ids
-    resolved_annotations = {
-        relationship["reference"]: relationship["resolution"]
-        for relationship in resolved["relationships"]
-        if relationship["type"] == "calls" and relationship["file"] == source.name
-    }
-    assert resolved_annotations == {
-        "JSON.stringify": "resolved",
-        "Date.now": "ambiguous" if owner_kind == "function" else "resolved",
-    }
-    assert {
-        relationship["resolution"]
-        for relationship in ambiguous["relationships"]
-        if relationship["type"] == "calls" and relationship["file"] == source.name
-    } == {"ambiguous"}
-    removed_annotations = {
-        relationship["reference"]: relationship["resolution"]
-        for relationship in removed["relationships"]
-        if relationship["type"] == "calls" and relationship["file"] == source.name
-    }
-    assert removed_annotations == {
-        "JSON.stringify": "unresolved",
-        "Date.now": "resolved",
-    }
+    for graph in (isolated, with_targets, with_duplicates, without_legacy, removed):
+        _assert_call_site_targets(
+            graph,
+            source.name,
+            calls,
+            {
+                "JSON.stringify": ("unresolved", "JSON.stringify", []),
+                "Date.now": ("unresolved", "Date.now", []),
+            },
+        )
 
 
 @pytest.mark.parametrize("mode", ["strict", "permissive"])
@@ -908,7 +889,6 @@ def test_496_call_site_python_qualified_self_collisions_remain_facts(
     )
     facts = extract_symbol_facts_for_file(source, tmp_path, "python")
     graph = assemble_symbol_graph([facts], total_files=1, resolution_mode=mode)
-    calls = [rel for rel in graph["relationships"] if rel["type"] == "calls"]
 
     assert [fact["reference"] for fact in graph["call_facts"]] == [
         "str",
@@ -916,12 +896,10 @@ def test_496_call_site_python_qualified_self_collisions_remain_facts(
         "time.time",
         "recur",
     ]
-    assert len(calls) == 4
-    assert {rel["reference"] for rel in calls if rel["to"] == rel["from"]} == {
-        "datetime.now",
-        "time.time",
-        "recur",
-    }
+    assert [
+        facts["symbol_lookup"][fact["from"]]["name"] for fact in facts["call_facts"]
+    ] == ["now", "now", "time", "recur"]
+    recur_id = facts["call_facts"][-1]["from"]
 
     source_bytes = source.read_bytes()
     expected_calls = (
@@ -953,7 +931,7 @@ def test_496_call_site_python_qualified_self_collisions_remain_facts(
     )
     other_facts = extract_symbol_facts_for_file(other, tmp_path, "python")
     with_targets = extract_symbol_facts_for_file(source, tmp_path, "python")
-    ambiguous = assemble_symbol_graph(
+    with_collisions = assemble_symbol_graph(
         [with_targets, other_facts], total_files=2, resolution_mode=mode
     )
     other.unlink()
@@ -965,18 +943,18 @@ def test_496_call_site_python_qualified_self_collisions_remain_facts(
     assert (
         facts["call_facts"] == with_targets["call_facts"] == after_removal["call_facts"]
     )
-    expected_ids = [fact["id"] for fact in facts["call_facts"]]
-    for observed in (graph, ambiguous, restored):
-        assert [
-            relationship["call_site_id"]
-            for relationship in observed["relationships"]
-            if relationship["type"] == "calls" and relationship["file"] == source.name
-        ] == expected_ids
-    assert {
-        relationship["reference"]
-        for relationship in ambiguous["relationships"]
-        if relationship["type"] == "calls" and relationship["resolution"] == "ambiguous"
-    } == {"datetime.now", "time.time"}
+    for observed in (graph, with_collisions, restored):
+        _assert_call_site_targets(
+            observed,
+            source.name,
+            facts["call_facts"],
+            {
+                "str": ("unresolved", "str", []),
+                "datetime.now": ("unresolved", "datetime.now", []),
+                "time.time": ("unresolved", "time.time", []),
+                "recur": ("resolved", recur_id, [recur_id]),
+            },
+        )
 
 
 @pytest.mark.parametrize("mode", ["strict", "permissive"])
