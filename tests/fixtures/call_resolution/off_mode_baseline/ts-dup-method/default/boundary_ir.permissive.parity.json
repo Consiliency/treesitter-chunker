@@ -83,10 +83,7 @@
   },
   {
    "call_site_id": "call:3faa97a8a5e3e060e816c832f0966ec1217aa38a",
-   "candidates": [
-    "815dc5bc1455bdd0dea2e8be2b867041c292f204",
-    "815dc5bc1455bdd0dea2e8be2b867041c292f204#1"
-   ],
+   "candidates": [],
    "file": "k.ts",
    "id": "call:3faa97a8a5e3e060e816c832f0966ec1217aa38a",
    "location": {
@@ -105,7 +102,7 @@
     "source": "syntax"
    },
    "reference": "this.m",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "579a5040dfb08d270845feee1d07d813278d983c",
    "target": "this.m",
    "type": "calls"
@@ -134,6 +131,30 @@
    "resolution": "resolved",
    "source": "5d46d146af38cd8d3ee9b5fdcfa82556b9dd9be9",
    "target": "8806ae5f47e00dee3f50d6d14b0685e646fbca5a",
+   "type": "dependencies"
+  },
+  {
+   "candidates": [],
+   "id": "edge:d886e39695798533",
+   "location": {
+    "byte_end": null,
+    "byte_start": null,
+    "end_line": 3,
+    "start_line": 3
+   },
+   "metadata": {
+    "file": "k.ts",
+    "is_internal": false
+   },
+   "provenance": {
+    "resolution_mode": "permissive",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "K",
+   "resolution": "unresolved",
+   "source": "5d46d146af38cd8d3ee9b5fdcfa82556b9dd9be9",
+   "target": "K",
    "type": "dependencies"
   },
   {
@@ -355,9 +376,9 @@
   }
  ],
  "metrics": {
-  "ambiguous_edges": 1,
+  "ambiguous_edges": 0,
   "diagnostics_total": 0,
-  "edges_total": 13,
+  "edges_total": 14,
   "failure_buckets": {},
   "files_failed": 0,
   "files_parsed": 1,
@@ -370,7 +391,7 @@
   "parse_failures": 0,
   "resolved_edges": 8,
   "serialization_failures": 0,
-  "unresolved_edges": 4
+  "unresolved_edges": 6
  },
  "nodes": [
   {
@@ -575,6 +596,7 @@
    "relationships": [
     "edge:19c6117ec166d8c0",
     "edge:7f0a46620db48a7e",
+    "edge:d886e39695798533",
     "edge:f7f11623b74eec1e"
    ],
    "semantic_path": "k.ts::K",

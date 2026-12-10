@@ -112,10 +112,7 @@
    "call_site_id": "call:f6dab232d376e997e64ab502a7d8460eb71b48f4",
    "callee_byte_end": 96,
    "callee_byte_start": 93,
-   "candidates": [
-    "e6cb587af6c5ea2919398f1e126531dd8d9b327a",
-    "e6ffcca218f13c5ca117ae59dde66e0a99e73047"
-   ],
+   "candidates": [],
    "file": "use.js",
    "from": "11c7229ed29a5934718e054c43110cc40365887a",
    "is_internal": false,
@@ -131,7 +128,7 @@
     "source": "syntax"
    },
    "reference": "m.t",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "m.t",
    "type": "calls"

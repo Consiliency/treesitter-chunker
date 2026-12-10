@@ -1,7 +1,7 @@
 {
  "files": {
   "k.cpp": {
-   "cache_key": "boundary:v3:40ab683c76ea0a522b995156ffc5f8b67d72819a38260f63c6c5263c7d1477ce",
+   "cache_key": "boundary:v4:f9829628ee29c5a153dcb8190bb966f0dfe0c58910d3e60a1bcc4d0daf0989ab",
    "key_payload": {
     "content_hash": "sha1:a420cebeb9963a14cac864847f4495b4fd2c97ee",
     "fail_fast": false,
@@ -15,7 +15,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

@@ -58,6 +58,30 @@
    "type": "dependencies"
   },
   {
+   "candidates": [],
+   "id": "edge:049f22e64c8c85ac",
+   "location": {
+    "byte_end": null,
+    "byte_start": null,
+    "end_line": 2,
+    "start_line": 2
+   },
+   "metadata": {
+    "file": "svc.ts",
+    "is_internal": false
+   },
+   "provenance": {
+    "resolution_mode": "permissive",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "A",
+   "resolution": "unresolved",
+   "source": "ab8aa79f983c91de8fc201a94b5850af4bd14ddc",
+   "target": "A",
+   "type": "dependencies"
+  },
+  {
    "candidates": [
     "8e8ae04d155120e4ce7dc9383990e5f6921af32a",
     "fbdf891b11906e5bbf43b9232b427edc1375cf5a"
@@ -108,7 +132,7 @@
  "metrics": {
   "ambiguous_edges": 3,
   "diagnostics_total": 0,
-  "edges_total": 3,
+  "edges_total": 4,
   "failure_buckets": {},
   "files_failed": 0,
   "files_parsed": 2,
@@ -121,7 +145,7 @@
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
-  "unresolved_edges": 0
+  "unresolved_edges": 1
  },
  "nodes": [
   {
@@ -354,6 +378,7 @@
    },
    "qualified_name": "A",
    "relationships": [
+    "edge:049f22e64c8c85ac",
     "edge:e4d1612efcd2e33a"
    ],
    "semantic_path": "svc.ts::A",

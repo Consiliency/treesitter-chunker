@@ -1,8 +1,9 @@
 {
  "files": {
   "a.js": {
-   "cache_key": "boundary:v3:f47ce87af9b48cdf99be85c899e49a76838676cd57ddf12c888d85525ef98ac0",
+   "cache_key": "boundary:v4:e4db4b0aae8f96e7e6df0bf27c3af0febe7329b81cf768d5bf0719603bd2880b",
    "key_payload": {
+    "call_resolution_version": "34",
     "content_hash": "sha1:4e70c37493ce53301203f222f1c8cb35b71c1b19",
     "fail_fast": false,
     "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -15,12 +16,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "b.js": {
-   "cache_key": "boundary:v3:3e782c881a3a5f6748cde95e9459cbfe437d521b73e6001ba6b9c03c31c55a04",
+   "cache_key": "boundary:v4:9393caba89aad06c0738c93463538eada2cf3b5ede4f228dfaf0b2c2ec36570a",
    "key_payload": {
+    "call_resolution_version": "34",
     "content_hash": "sha1:06b9547bd4bbb1d8f0f4b3ac0be83e82b48821e6",
     "fail_fast": false,
     "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -33,7 +35,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

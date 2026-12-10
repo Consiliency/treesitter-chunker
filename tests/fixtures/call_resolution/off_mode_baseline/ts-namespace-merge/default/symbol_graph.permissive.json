@@ -28,11 +28,7 @@
  },
  "relationships": [
   {
-   "candidates": [
-    "5ab041e3519584e4bf92c2a061717349834776e7",
-    "84192dca1da3bb8e989536626d8a870b8be5a66b",
-    "f0f79b99848ae0142b1eced506be0f026570a71d"
-   ],
+   "candidates": [],
    "file": "a.ts",
    "from": "f0f79b99848ae0142b1eced506be0f026570a71d",
    "is_internal": false,
@@ -42,7 +38,7 @@
     "source": "syntax"
    },
    "reference": "NS",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "NS",
    "type": "dependencies"

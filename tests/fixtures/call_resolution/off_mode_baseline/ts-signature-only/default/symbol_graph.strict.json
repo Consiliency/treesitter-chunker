@@ -28,10 +28,7 @@
  },
  "relationships": [
   {
-   "candidates": [
-    "b2465dd164a1e840b230fdde2bb1108893910c3a",
-    "dc771297e8f22500db52f82ff5eebf68ca77f0d6"
-   ],
+   "candidates": [],
    "file": "a.ts",
    "from": "b2465dd164a1e840b230fdde2bb1108893910c3a",
    "is_internal": false,
@@ -41,7 +38,7 @@
     "source": "syntax"
    },
    "reference": "s",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "strict",
    "to": "s",
    "type": "dependencies"
