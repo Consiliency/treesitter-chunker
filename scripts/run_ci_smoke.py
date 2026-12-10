@@ -57,6 +57,7 @@ CI_SMOKE_TESTS = [
     "tests/test_native_grammar_library_contract.py",
     "tests/test_git_aware_linked_worktree.py",
     "tests/test_git_aware_contract.py",
+    "tests/test_user_grammar_checkout_lock.py",
     "tests/test_python_version_hints_contract.py",
     "tests/test_javascript_version_hints_contract.py",
     "tests/test_rust_version_hints_contract.py",
