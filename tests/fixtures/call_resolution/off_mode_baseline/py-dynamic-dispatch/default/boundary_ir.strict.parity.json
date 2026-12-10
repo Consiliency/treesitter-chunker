@@ -2,10 +2,7 @@
  "diagnostics": [],
  "edges": [
   {
-   "candidates": [
-    "38e669aee00ce6300093172569c358b9b07b3169",
-    "b8726884c02786dffcb3f8d81656a3155e589df0"
-   ],
+   "candidates": [],
    "id": "edge:7e789dceeba76b2e",
    "location": {
     "byte_end": null,
@@ -24,17 +21,14 @@
     "source": "syntax"
    },
    "reference": "run",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "3bb7f92b1300ec82e392271be22eefc0eb0147ed",
    "target": "run",
    "type": "dependencies"
   },
   {
    "call_site_id": "call:1a09e502da03a045852ef7c2f2a047eee77dacc5",
-   "candidates": [
-    "38e669aee00ce6300093172569c358b9b07b3169",
-    "b8726884c02786dffcb3f8d81656a3155e589df0"
-   ],
+   "candidates": [],
    "file": "a.py",
    "id": "call:1a09e502da03a045852ef7c2f2a047eee77dacc5",
    "location": {
@@ -54,16 +48,13 @@
     "source": "syntax"
    },
    "reference": "x.run",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "3bb7f92b1300ec82e392271be22eefc0eb0147ed",
    "target": "x.run",
    "type": "calls"
   },
   {
-   "candidates": [
-    "38e669aee00ce6300093172569c358b9b07b3169",
-    "b8726884c02786dffcb3f8d81656a3155e589df0"
-   ],
+   "candidates": [],
    "id": "edge:ed0cffcfb8442a04",
    "location": {
     "byte_end": null,
@@ -82,17 +73,14 @@
     "source": "syntax"
    },
    "reference": "run",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "fed2d9b7249ee2e1814d342367336649f2478aa1",
    "target": "run",
    "type": "dependencies"
   },
   {
    "call_site_id": "call:340d1f36d2afdeb71795e9e67450d57cfcaeab41",
-   "candidates": [
-    "38e669aee00ce6300093172569c358b9b07b3169",
-    "b8726884c02786dffcb3f8d81656a3155e589df0"
-   ],
+   "candidates": [],
    "file": "a.py",
    "id": "call:340d1f36d2afdeb71795e9e67450d57cfcaeab41",
    "location": {
@@ -112,7 +100,7 @@
     "source": "syntax"
    },
    "reference": "self.run",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "fed2d9b7249ee2e1814d342367336649f2478aa1",
    "target": "self.run",
    "type": "calls"
@@ -130,7 +118,7 @@
   }
  ],
  "metrics": {
-  "ambiguous_edges": 4,
+  "ambiguous_edges": 0,
   "diagnostics_total": 0,
   "edges_total": 4,
   "failure_buckets": {},
@@ -145,7 +133,7 @@
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
-  "unresolved_edges": 0
+  "unresolved_edges": 4
  },
  "nodes": [
   {

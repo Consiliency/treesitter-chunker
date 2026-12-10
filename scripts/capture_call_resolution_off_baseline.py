@@ -32,7 +32,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "call_resolution"
-BASELINE = FIXTURES / "off_mode_baseline"
+BASELINE = FIXTURES / "off_mode_baseline_v3"
 MANIFEST = BASELINE / "MANIFEST.sha256"
 DIGESTS = BASELINE / "parity_digests.json"
 TREE_SOURCES = ("greenfield-r1", "probe-r9", "authored")
@@ -334,6 +334,7 @@ def _select(runs: list[Run], wanted: list[str] | None) -> Iterator[Run]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    global BASELINE, DIGESTS, MANIFEST
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--write",
@@ -347,7 +348,22 @@ def main(argv: list[str] | None = None) -> int:
         help="check only this run (repeatable); not allowed with --write",
     )
     parser.add_argument("--list", action="store_true", help="list runs and exit")
+    parser.add_argument(
+        "--baseline-dir", type=Path, help="directory containing the selected snapshot"
+    )
     args = parser.parse_args(argv)
+    if args.baseline_dir:
+        BASELINE = args.baseline_dir
+        DIGESTS = BASELINE / "parity_digests.json"
+        MANIFEST = BASELINE / "MANIFEST.sha256"
+        if (
+            args.write
+            and BASELINE.exists()
+            and any(BASELINE.iterdir())
+            and (not MANIFEST.is_file() or check_manifest())
+        ):
+            parser.error("write requires an empty directory or an intact baseline")
+
     runs = discover_runs()
     if args.list:
         for run in runs:

@@ -1,8 +1,9 @@
 {
  "files": {
   "k.ts": {
-   "cache_key": "boundary:v3:69494865d8e00d49ac67546daa20f420e5b55f290c410a2bbd5d9c8ffedb6505",
+   "cache_key": "boundary:v4:25c86efd42909fea4f1e8b5c3cf1fbbd9f030c9f8dbd32bc933274b825019e6c",
    "key_payload": {
+    "call_resolution_version": "34",
     "content_hash": "sha1:7cde5531faa7c0a7b6ca3f98c746b72cd17230bb",
     "fail_fast": false,
     "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
@@ -15,7 +16,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },
