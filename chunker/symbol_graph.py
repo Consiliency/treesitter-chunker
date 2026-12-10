@@ -25,7 +25,8 @@ from .call_resolution.facts import (
     valid_scope_facts,
     valid_symbol_entry,
 )
-from .core import _line_ending_offsets, _physical_row, chunk_file
+from .call_resolution.occurrences import dependency_reads
+from .core import _MetadataSyntax, _line_ending_offsets, _physical_row, chunk_file
 from .types import (
     CALL_RESOLUTION_MODES,
     RESOLUTION_MODES,
@@ -345,6 +346,15 @@ def _resolution_status(candidates: list[str]) -> ResolutionStatus:
     return "unresolved"
 
 
+_SIMPLE_REFERENCE = re.compile(
+    r"[A-Za-z_][A-Za-z0-9_]*(?:\s*(?:\?\.|\.|::|->)\s*[A-Za-z_][A-Za-z0-9_]*)*"
+)
+
+
+def _has_qualifier(reference: str) -> bool:
+    return "." in reference or "::" in reference or "->" in reference
+
+
 def _resolve_call_reference_candidates(
     reference: str,
     by_qualified: dict[str, set[str]],
@@ -353,15 +363,11 @@ def _resolve_call_reference_candidates(
     """Do not infer a callee from tokens inside arbitrary source expressions.
 
     Call references are verbatim source slices, unlike normalized import names.
-    Only simple identifier/member-chain syntax uses the existing permissive
-    resolver. Comments, computed members and other complex expressions remain
-    unresolved raw observations; their incidental identifiers are not callees.
-    This is a conservative syntax guard, not scope-aware name resolution.
+    Only a bare identifier may use the name index here. Qualified calls
+    need a language-specific proof, and complex expressions keep their raw
+    spelling even when one of their tokens names a declaration.
     """
-    if not re.fullmatch(
-        r"[A-Za-z_][A-Za-z0-9_]*(?:\s*(?:\?\.|\.|::|->)\s*[A-Za-z_][A-Za-z0-9_]*)*",
-        reference.strip(),
-    ):
+    if not _SIMPLE_REFERENCE.fullmatch(reference.strip()) or _has_qualifier(reference):
         return []
     return _resolve_reference_candidates(reference, by_qualified, by_name)
 
@@ -637,9 +643,8 @@ def extract_symbol_facts_for_file(
 ) -> dict[str, Any]:
     """Extract deterministic per-file symbol facts used by graph assembly.
 
-    With ``call_resolution`` other than ``"name"`` (experimental), the facts
-    also carry ``scope_facts`` from a re-parse of the bytes already read.
-    They are never emitted; off-mode facts are unchanged.
+    Private scope facts retain the exact metadata nodes' read occurrences.
+    All modes collect qualifier evidence. Scoped modes also index bare callees.
     """
     validate_call_resolution(call_resolution)
     call_resolution_on = call_resolution != "name"
@@ -658,8 +663,16 @@ def extract_symbol_facts_for_file(
         "call_facts": [],
         "errors": [],
     }
-    if call_resolution_on:
-        facts["scope_facts"] = unsupported_scope_facts(detected_language)
+    facts["scope_facts"] = unsupported_scope_facts(detected_language)
+    supported_family = call_resolution_engine.language_family(detected_language) in (
+        "js",
+        "python",
+    )
+    syntax = _MetadataSyntax() if supported_family else None
+    facts["scope_facts"]["includes_bare_calls"] = call_resolution_on
+    facts["scope_facts"]["collected_through_symlink"] = (
+        supported_family or call_resolution_on
+    ) and _collected_through_symlink(file_path, root)
     if not detected_language:
         return facts
     try:
@@ -669,6 +682,7 @@ def extract_symbol_facts_for_file(
             extract_metadata=True,
             include_retrieval_metadata=True,
             identity_path=display_file,
+            **({"_syntax": syntax} if syntax is not None else {}),
         )
     except Exception as exc:  # pragma: no cover - defensive around parser failures
         if fail_fast:
@@ -676,7 +690,12 @@ def extract_symbol_facts_for_file(
         facts["errors"].append(f"Error extracting symbols from {file_path}: {exc}")
         return facts
 
-    source = file_path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")
+    source = (
+        syntax.source
+        if syntax is not None and syntax.root is not None
+        else file_path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")
+    )
+    reads: dict[str, Any] = {}
     symbol_lookup: dict[str, dict[str, Any]] = {}
     fact_import_strings: list[str] = []
     imports_output: list[dict[str, Any]] = []
@@ -717,7 +736,7 @@ def extract_symbol_facts_for_file(
         }
         symbol_lookup[symbol_id] = symbol_record
         symbol_span = [chunk.node_type, chunk.byte_start, chunk.byte_end, symbol_id]
-        if call_resolution_on and valid_symbol_entry(symbol_span):
+        if (supported_family or call_resolution_on) and valid_symbol_entry(symbol_span):
             # A malformed span (for example zero width) is left out rather
             # than failing the run; a proof that needs it fails closed as
             # ``unmapped``.
@@ -739,6 +758,13 @@ def extract_symbol_facts_for_file(
             _import_record(import_text, chunk.start_line)
             for import_text in import_strings
         )
+        if syntax is not None:
+            reads[symbol_id] = dependency_reads(
+                syntax.nodes.get(id(chunk)),
+                source,
+                detected_language,
+                metadata.get("dependencies") or (),
+            )
         chunk_records.append(
             {
                 "context": {
@@ -764,7 +790,7 @@ def extract_symbol_facts_for_file(
     facts["imports"] = imports_output
     facts["chunk_records"] = chunk_records
     facts["call_facts"] = _call_facts_for_chunks(chunks, owners, source, display_file)
-    if call_resolution_on:
+    if syntax is not None or call_resolution_on:
         facts["scope_facts"] = compute_scope_facts(
             language=detected_language,
             source=source,
@@ -772,8 +798,10 @@ def extract_symbol_facts_for_file(
             symbols=symbol_spans,
             suffix=file_path.suffix.lower(),
             path=display_file,
-            symlink=_collected_through_symlink(file_path, root),
+            symlink=facts["scope_facts"]["collected_through_symlink"],
             mode=call_resolution,
+            root=syntax.root if syntax is not None else None,
+            reads=reads,
         )
     return facts
 
@@ -792,7 +820,7 @@ def assemble_symbol_graph(
 ) -> dict[str, Any]:
     """Assemble public symbol graph output from per-file facts.
 
-    ``directory_symlinks`` (``imports`` mode) says whether a directory
+    ``directory_symlinks`` says whether a directory
     symlink lies under the run root (:func:`has_directory_symlink`); when it
     is not ``False``, Tier 2 treats every test file as production (P5-2).
 
@@ -816,16 +844,25 @@ def assemble_symbol_graph(
         msg = f"Unsupported language_filter: {filter_value!r}"
         raise ValueError(msg)
     call_resolution_on = call_resolution != "name"
-    if call_resolution_on:
-        for file_facts in facts:
-            if not valid_scope_facts(
-                file_facts.get("scope_facts"), file_facts.get("language")
-            ):
-                msg = (
-                    f"call_resolution={call_resolution!r} requires valid "
-                    f"scope_facts for {file_facts.get('path')!r}"
-                )
-                raise ValueError(msg)
+    context_facts = []
+    for file_facts in facts:
+        if valid_scope_facts(
+            file_facts.get("scope_facts"), file_facts.get("language")
+        ) and (
+            not call_resolution_on or file_facts["scope_facts"]["includes_bare_calls"]
+        ):
+            context_facts.append(file_facts)
+        elif call_resolution_on:
+            raise ValueError(
+                f"call_resolution={call_resolution!r} requires valid scope_facts for {file_facts.get('path')!r}"
+            )
+        else:
+            context_facts.append(
+                {
+                    **file_facts,
+                    "scope_facts": unsupported_scope_facts(file_facts.get("language")),
+                }
+            )
     if total_files == 0 and no_source_error:
         empty_metadata: dict[str, Any] = {
             "files_processed": 0,
@@ -859,6 +896,42 @@ def assemble_symbol_graph(
         errors.extend(str(error) for error in file_facts.get("errors", []))
 
     by_qualified, by_name = _build_resolution_indexes(symbol_lookup)
+    context = call_resolution_engine.build_run_context(
+        context_facts,
+        symbol_lookup,
+        call_resolution,
+        language_filter=language_filter,
+        directory_symlinks=directory_symlinks,
+        variant_paths=variant_paths,
+        extensionless_paths=extensionless_paths,
+    )
+
+    def dependency_candidates(file_name: str, owner: str, reference: str) -> list[str]:
+        file = context.files.get(file_name)
+        language = symbol_lookup.get(owner, {}).get("language")
+        if call_resolution_engine.language_family(language) not in ("js", "python"):
+            return (
+                []
+                if _has_qualifier(reference)
+                else _resolve_reference_candidates(reference, by_qualified, by_name)
+            )
+        found = set()
+        if file:
+            for role, start, end, expression in file.reads.get(owner, {}).get(
+                reference, ()
+            ):
+                if role == "bare":
+                    found.update(
+                        _resolve_reference_candidates(reference, by_qualified, by_name)
+                    )
+                else:
+                    found.update(
+                        call_resolution_engine.qualified_proof(
+                            context, file, expression, start, end
+                        )[0]
+                    )
+        return sorted(found)
+
     relationships: list[dict[str, Any]] = []
     seen_relationships: set[tuple[str, str, str, str]] = set()
 
@@ -875,8 +948,10 @@ def assemble_symbol_graph(
                 reference = _normalize_reference(value)
                 if not reference:
                     continue
-                candidates = _resolve_reference_candidates(
-                    reference, by_qualified, by_name
+                candidates = (
+                    []
+                    if relationship_type == "imports"
+                    else dependency_candidates(file_name, from_id, reference)
                 )
                 resolution = _resolution_status(candidates)
                 to_id = candidates[0] if resolution == "resolved" else reference
@@ -922,9 +997,27 @@ def assemble_symbol_graph(
         seen_call_sites.add(call_site_id)
         from_id = str(fact["from"])
         reference = str(fact["reference"])
-        candidates = _resolve_call_reference_candidates(
-            reference, by_qualified, by_name
-        )
+        file = context.files.get(str(fact["file"]))
+        language = symbol_lookup.get(from_id, {}).get("language")
+        if call_resolution_engine.language_family(language) in (
+            "python",
+            "js",
+        ) and not call_resolution_engine.is_bare_identifier(reference):
+            candidates = (
+                call_resolution_engine.qualified_proof(
+                    context,
+                    file,
+                    reference,
+                    fact["callee_byte_start"],
+                    fact["callee_byte_end"],
+                )[0]
+                if file
+                else []
+            )
+        else:
+            candidates = _resolve_call_reference_candidates(
+                reference, by_qualified, by_name
+            )
         resolution = _resolution_status(candidates)
         to_id = candidates[0] if resolution == "resolved" else reference
         relationships.append(
@@ -952,18 +1045,7 @@ def assemble_symbol_graph(
         )
 
     if call_resolution_on:
-        call_resolution_engine.narrow_relationships(
-            relationships,
-            call_resolution_engine.build_run_context(
-                facts,
-                symbol_lookup,
-                call_resolution,
-                language_filter=language_filter,
-                directory_symlinks=directory_symlinks,
-                variant_paths=variant_paths,
-                extensionless_paths=extensionless_paths,
-            ),
-        )
+        call_resolution_engine.narrow_relationships(relationships, context)
 
     class_symbols = [
         symbol for symbol in symbol_lookup.values() if symbol["kind"] in CLASS_KINDS
@@ -1006,29 +1088,11 @@ def extract_symbol_graph(
 ) -> dict[str, Any]:
     """Extract a language-agnostic symbol graph from chunk metadata.
 
-    ``call_resolution`` is experimental. ``"name"`` (the default) is today's
-    name-only resolution. ``"structural"`` narrows ambiguous call edges whose
-    callee is a bare identifier in a Python, JavaScript, TypeScript or TSX
-    file. At this head it resolves JavaScript, TypeScript and TSX calls whose
-    target a lexical binding proves (``t1.lexical``, ``t1.ts_overload``,
-    ``t1.js_hoist``); a script top level resolves only when no other file of
-    the run may declare the name as a global. Python calls resolve through
-    the LEGB scope chain (``t1.lexical``); Python redefinitions narrow to
-    their group and never resolve. Elsewhere only the kind and family filters
-    (``t1.kind``, ``t1.family``) narrow. ``"imports"`` adds Tier 2: a
-    JavaScript, TypeScript or TSX call bound by a relative ES import resolves
-    to the one exported definition that proves it (``t2.import``,
-    ``t2.namespace``); more than one file variant of the specifier leaves the
-    edge unchanged. A Python call bound by an import (``from m import t``,
-    ``m.t()``, ``pkg.mod.t()``) resolves when the module resolves from the
-    root to one file whose binding proves one definition; two or more imports
-    of the name narrow to their group. Cross-file writes and escapes can
-    withhold import proofs and same-file proofs in packages
-    or callers with an evaluator. Both scoped modes withhold local proofs in
-    a Python caller with a parse hazard. Imports into a flagged target also
-    yield no binding proof. Name-only singletons can survive. Clean callers
-    and evaluator-only callers can still prove local declarations. A clean
-    package can miss a write hidden in another flagged file.
+    In every mode, qualified references require receiver evidence.
+    Languages without a resolver keep the raw reference for ., :: and -> chains.
+    Import statements are unresolved observations in every language. Bare-name
+    matching is heuristic. The experimental structural and imports modes add
+    lexical and import proofs for bare calls. See docs/call-resolution.md.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"
@@ -1066,9 +1130,7 @@ def extract_symbol_graph(
         )
         for file_path in files
     ]
-    links, variants = (
-        module_layout(root) if call_resolution == "imports" else (None, ())
-    )
+    links, variants = module_layout(root)
     return assemble_symbol_graph(
         facts,
         total_files=len(files),

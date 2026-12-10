@@ -18,6 +18,19 @@ def _calls_to(result: dict, reference: str) -> list[dict]:
     ]
 
 
+def _assert_target(relationship: dict, target_id: str | None) -> None:
+    if target_id is None:
+        assert relationship["resolution"] == "unresolved"
+        assert relationship["to"] == relationship["reference"]
+        assert relationship["candidates"] == []
+        assert relationship["is_internal"] is False
+    else:
+        assert relationship["resolution"] == "resolved"
+        assert relationship["to"] == target_id
+        assert relationship["candidates"] == [target_id]
+        assert relationship["is_internal"] is True
+
+
 def test_unqualified_duplicate_call_is_ambiguous_with_sorted_candidates(
     tmp_path: Path,
 ):
@@ -94,7 +107,7 @@ def test_unique_call_remains_resolved_and_legacy_internal(tmp_path: Path):
 )
 @pytest.mark.parametrize("mode", ["strict", "permissive"])
 @pytest.mark.parametrize("reverse", [False, True])
-def test_distinct_call_references_share_target_without_collapsing(
+def test_distinct_call_references_preserve_sites_with_unproven_receivers(
     tmp_path: Path, language, extension, mode, reverse
 ):
     references = ["target", "ns.target", "other.target"]
@@ -136,6 +149,10 @@ def test_distinct_call_references_share_target_without_collapsing(
     assert [
         rel["reference"] for rel in calls
     ] == raw_calls, "distinct call sites were collapsed"
+    assert [rel["call_site_id"] for rel in calls] == [
+        fact["id"] for fact in facts["call_facts"]
+    ]
+    assert len({rel["call_site_id"] for rel in calls}) == len(raw_calls)
     assert result["errors"] == []
     assert result["metadata"]["total_functions"] == 2
     assert (
@@ -143,13 +160,10 @@ def test_distinct_call_references_share_target_without_collapsing(
     )
     for rel in calls:
         assert rel["from"] == caller_id
-        assert rel["to"] == target_id
+        _assert_target(rel, target_id if rel["reference"] == "target" else None)
         assert rel["type"] == "calls"
         assert rel["line"] == 2
         assert rel["file"] == source.name
-        assert rel["is_internal"] is True
-        assert rel["resolution"] == "resolved"
-        assert rel["candidates"] == [target_id]
         assert rel["resolution_mode"] == mode
         assert rel["provenance"] == {
             "resolver": "extract_symbol_graph",
@@ -209,4 +223,36 @@ def test_normalized_reference_duplicates_and_relationship_types(
     ] + [("calls", "target")], "distinct normalized references were collapsed"
     assert result["metadata"]["total_relationships"] == 7
     assert all(rel["from"] == caller_id for rel in result["relationships"])
-    assert all(rel["to"] == target_id for rel in result["relationships"])
+    for rel in result["relationships"]:
+        bare_read = (
+            rel["type"] in ("calls", "dependencies") and rel["reference"] == "target"
+        )
+        _assert_target(rel, target_id if bare_read else None)
+
+    aliases = tmp_path / "aliases"
+    aliases.mkdir()
+    (aliases / f"lib.{extension}").write_text(
+        "export function target() { return 1; }\n"
+        "export { target as first, target as second };\n",
+        encoding="utf-8",
+    )
+    (aliases / f"use.{extension}").write_text(
+        "import * as ns from './lib';\n"
+        "import { first, second } from './lib';\n"
+        "export function use() { return [ns.first, ns.second, first, second]; }\n",
+        encoding="utf-8",
+    )
+    proven = extract_symbol_graph(aliases, resolution_mode=mode)
+    (alias_target_id,) = (
+        symbol_id
+        for symbol_id, symbol in proven["symbol_lookup"].items()
+        if symbol["name"] == "target"
+    )
+    alias_reads = [
+        rel
+        for rel in proven["relationships"]
+        if rel["type"] == "dependencies" and rel["reference"] in ("first", "second")
+    ]
+    assert [rel["reference"] for rel in alias_reads] == ["first", "second"]
+    for rel in alias_reads:
+        _assert_target(rel, alias_target_id)

@@ -12,7 +12,7 @@ from typing import Any
 
 from chunker.auto import ZeroConfigAPI
 from chunker._internal.registry import baml_companion_available
-from chunker.call_resolution.facts import fact_version, valid_scope_facts
+from chunker.call_resolution.facts import fact_version
 from chunker.core import _LONE_CR, chunk_file
 from chunker.exceptions import ParserInitError
 from chunker.parser import get_language_info
@@ -455,7 +455,7 @@ def _cache_key_payload(
             BOUNDARY_IR_SEMANTIC_SCHEMA_VERSION if semantic_requested else None
         ),
         "semantic_resolvers": (
-            _semantic_resolver_fingerprints(semantic_resolvers)
+            list(_semantic_resolver_fingerprints(semantic_resolvers))
             if semantic_requested
             else None
         ),
@@ -463,10 +463,9 @@ def _cache_key_payload(
             semantic_min_confidence if semantic_requested else None
         ),
     }
-    # Off mode omits these fields, so off-mode payloads and keys are unchanged
-    # and still reused (treesitter-chunker#682, plan 4.4).
     if call_resolution != "name":
         payload["call_resolution"] = call_resolution
+    if fact_version(language) is not None or call_resolution != "name":
         payload["call_resolution_version"] = fact_version(language)
         if symlink:
             # The scope facts record a symlinked file (E5-5).
@@ -474,33 +473,17 @@ def _cache_key_payload(
     return payload
 
 
-# Cache-key fields for opt-in call resolution. They are present only when the
-# mode is not "name", and both key branches hash them.
-_CALL_RESOLUTION_KEY_FIELDS = (
-    "call_resolution",
-    "call_resolution_version",
-    "call_resolution_symlink",
-)
-
-
 def _build_boundary_cache_key(payload: dict[str, Any]) -> str:
-    call_resolution_fields = {
-        field: payload.get(field)
-        for field in _CALL_RESOLUTION_KEY_FIELDS
-        if field in payload
-    }
-    if payload.get("semantic_schema_version") is None and not call_resolution_fields:
+    if payload.get("semantic_schema_version") is None:
         return build_boundary_cache_key(payload)
     key_payload = _base_key_fields(payload)
-    if payload.get("semantic_schema_version") is not None:
-        key_payload.update(
-            {
-                "semantic_min_confidence": payload.get("semantic_min_confidence"),
-                "semantic_resolvers": payload.get("semantic_resolvers"),
-                "semantic_schema_version": payload.get("semantic_schema_version"),
-            }
-        )
-    key_payload.update(call_resolution_fields)
+    key_payload.update(
+        {
+            "semantic_min_confidence": payload.get("semantic_min_confidence"),
+            "semantic_resolvers": payload.get("semantic_resolvers"),
+            "semantic_schema_version": payload.get("semantic_schema_version"),
+        }
+    )
     encoded = json.dumps(
         key_payload,
         sort_keys=True,
@@ -925,9 +908,7 @@ def _assemble_boundary_ir(
     call_resolution: CallResolution = "name",
 ) -> dict[str, Any]:
     started_at = time.perf_counter()
-    links, variants = (
-        module_layout(root) if call_resolution == "imports" else (None, ())
-    )
+    links, variants = module_layout(root)
     graph = assemble_symbol_graph(
         symbol_facts,
         total_files=len(file_records),
@@ -1121,28 +1102,11 @@ def extract_boundary_ir(
 ) -> dict[str, Any]:
     """Extract Boundary IR for a source file or repository.
 
-    ``call_resolution`` is experimental (treesitter-chunker#682). ``"name"``,
-    the default, is today's name-only resolution and leaves the output
-    byte-identical. ``"structural"`` narrows ambiguous call edges whose callee
-    is a bare identifier in a Python, JavaScript, TypeScript or TSX file;
-    narrowed edges carry ``provenance.call_resolution`` and
-    ``provenance.call_rules``, and ``run.options.call_resolution`` is set. At
-    this head ``"structural"`` resolves JavaScript, TypeScript and TSX calls
-    whose target a lexical binding proves (``t1.lexical``, ``t1.ts_overload``,
-    ``t1.js_hoist``), a script top level only when no other file of the run
-    may declare the name as a global, and Python calls through the LEGB
-    scope chain (``t1.lexical``; Python redefinitions never resolve).
-    ``"imports"`` also resolves JavaScript, TypeScript and TSX calls bound by
-    a relative ES import to the one exported definition that proves them
-    (``t2.import``, ``t2.namespace``); more than one file variant of the
-    specifier leaves the edge unchanged. Python calls bound by an import or a
-    module member chain resolve to the one definition the target module
-    proves. Cross-file writes and escapes can withhold import proofs and same-file proofs in packages
-    or callers with an evaluator. Both scoped modes withhold local proofs in
-    a Python caller with a parse hazard. Imports into a flagged target also
-    yield no binding proof. Name-only singletons can survive. Clean callers
-    and evaluator-only callers can still prove local declarations. A clean
-    package can miss a write hidden in another flagged file.
+    In every mode, qualified references require receiver evidence.
+    Languages without a resolver keep the raw reference for ., :: and -> chains.
+    Import statements are unresolved observations in every language. Bare-name
+    matching is heuristic. The experimental structural and imports modes add
+    lexical and import proofs for bare calls. See docs/call-resolution.md.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"
@@ -1474,8 +1438,7 @@ def _extract_boundary_ir_incremental(
                 semantic_resolvers=semantic_resolvers,
                 semantic_min_confidence=semantic_min_confidence,
                 call_resolution=call_resolution,
-                symlink=call_resolution != "name"
-                and _collected_through_symlink(file_path, root),
+                symlink=_collected_through_symlink(file_path, root),
             )
         except ParserInitError:
             if fail_fast:
@@ -1505,13 +1468,9 @@ def _extract_boundary_ir_incremental(
             if (
                 record is None
                 or record.file_record.get("status") == "error"
-                or (
-                    call_resolution != "name"
-                    and not valid_scope_facts(
-                        record.symbol_facts.get("scope_facts"),
-                        record.symbol_facts.get("language"),
-                    )
-                )
+                or record.key_payload != payload
+                or record.path != display_path
+                or record.content_hash != content_hash
             ):
                 # A damaged on-mode record is a safe miss (#682, plan 4.4).
                 invalid_paths.add(display_path)

@@ -1,12 +1,16 @@
-"""Per-file scope facts for opt-in call resolution (plan sections 4.6 and 5).
+"""Private per-file evidence for qualified resolution and opt-in bare calls.
 
-When ``call_resolution`` is not ``"name"``, symbol-fact extraction re-parses
-each file with the bytes it already read and stores ``facts["scope_facts"]``.
-Scope facts are never emitted. They are stored only in on-mode Boundary cache
-records, whose keys carry the file family's fact version.
+All modes reuse the metadata parse tree and record scoped qualifier and
+dependency observations. Cache keys include the family version (JS 34,
+Python 48), with a separate mode input for scoped bare-call analysis.
 
-Schema (fact version ``"33"`` for the ``js`` family and ``"47"`` for
-``python``; both analyzers are real):
+``reads``
+    Dependency occurrences by owner and spelling, with role and byte span.
+``classes``, ``attribute_writes``, ``import_sites``
+    Python class/member declaration spans, written attribute names, and
+    scoped import bindings for run-wide joins.
+``includes_bare_calls``, ``collected_through_symlink``
+    File-local inputs checked during cache reuse.
 
 ``version``
     :data:`CALL_RESOLUTION_FACT_VERSIONS` for the file's language family, or
@@ -327,7 +331,7 @@ logger = logging.getLogger(__name__)
 # Python 46 records own-source __path__ mentions for package-local proofs.
 # JS 33 distinguishes undecodable static dependencies from runtime module access.
 # Python 47 omits local callee spans in files with a parse hazard.
-CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "33", "python": "47"}
+CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "34", "python": "48"}
 
 ANALYZED_LANGUAGES = frozenset({"python", "javascript", "typescript", "tsx"})
 # Extensions that make a JavaScript/TypeScript file an ES module.
@@ -396,6 +400,12 @@ KNOWN_NONE_REASONS = frozenset(
 )
 OUTCOME_KINDS = ("local", "import", "none")
 SCOPE_FACT_KEYS = (
+    "includes_bare_calls",
+    "collected_through_symlink",
+    "reads",
+    "classes",
+    "attribute_writes",
+    "import_sites",
     "bindings",
     "exports",
     "goal",
@@ -436,6 +446,12 @@ def unsupported_scope_facts(
         "version": fact_version(language),
         "language": language,
         "supported": False,
+        "includes_bare_calls": True,
+        "collected_through_symlink": False,
+        "reads": {},
+        "classes": {},
+        "attribute_writes": [],
+        "import_sites": [],
         "goal": None,
         "bindings": {},
         "script_globals": [],
@@ -455,13 +471,13 @@ def compute_scope_facts(
     path: str = "",
     symlink: bool = False,
     mode: str | None = None,
+    root: Any = None,
+    reads: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Re-parse ``source`` and return the file's scope facts.
+    """Collect file-local facts from the metadata tree, parsing only if absent.
 
-    ``mode`` is the run's ``call_resolution``. A Python file's Tier 2 module
-    facts (``exports``, ``module_bindings``) are computed only for
-    ``"imports"`` (or when no mode is given); other modes never read them
-    (#705 E6-8).
+    Module and member evidence is shared by all modes. Scoped modes also
+    collect evidence for bare callees.
 
     ``symlink`` says the file was collected through a symbolic link; Tier 2
     never resolves an import from or into such a file (E5-5). A JS/TS file
@@ -480,6 +496,8 @@ def compute_scope_facts(
     ``fail_fast`` (section 5.3).
     """
     fallback = unsupported_scope_facts(language, symbols)
+    fallback["includes_bare_calls"] = mode != "name"
+    fallback["collected_through_symlink"] = symlink
     if language not in ANALYZED_LANGUAGES:
         return fallback
     family = language_family(language)
@@ -491,11 +509,29 @@ def compute_scope_facts(
         from chunker.core import _lone_cr_parse_copy
         from chunker.parser import get_parser
 
-        parser = get_parser(language)
-        parse_copy = _lone_cr_parse_copy(source, language)
-        tree = parser.parse(source if parse_copy is None else parse_copy)
-        root = tree.root_node
-        if root.has_error:
+        if root is None:
+            parser = get_parser(language)
+            parse_copy = _lone_cr_parse_copy(source, language)
+            root = parser.parse(source if parse_copy is None else parse_copy).root_node
+        fallback["reads"] = dict(reads or {})
+        # Non-call member reads use exactly the same span lookup as callees.
+        sites = {
+            (f["callee_byte_start"], f["callee_byte_end"])
+            for f in call_facts
+            if mode != "name" or "." in f["reference"]
+        }
+        for owner in fallback["reads"].values():
+            for occurrences in owner.values():
+                sites.update(
+                    (start, end)
+                    for role, start, end, _ in occurrences
+                    if role == "member"
+                )
+        call_facts = [
+            {"callee_byte_start": start, "callee_byte_end": end}
+            for start, end in sorted(sites)
+        ]
+        if root.has_error or (family == "python" and symlink):
             logger.debug("call resolution: %s tree has errors", language)
             return fallback
         if family == "js" and _misread_line_terminators(source, root, language):
@@ -519,7 +555,7 @@ def compute_scope_facts(
                 language,
                 call_facts,
                 path=path,
-                tier2=mode in (None, "imports"),
+                tier2=True,
             )
         else:
             partial = analyzer(root, source, language, call_facts)
@@ -528,6 +564,9 @@ def compute_scope_facts(
         facts = {
             **fallback,
             "supported": True,
+            "classes": partial.get("classes", {}),
+            "attribute_writes": partial.get("attribute_writes", []),
+            "import_sites": partial.get("import_sites", []),
             "goal": partial.get("goal"),
             "bindings": dict(partial.get("bindings", {})),
             "script_globals": sorted(set(partial.get("script_globals", ()))),
@@ -882,6 +921,49 @@ def valid_symbol_entry(value: object) -> bool:
     )
 
 
+def _valid_read(row: object, spelling: str) -> bool:
+    return (
+        isinstance(row, list)
+        and len(row) == 4
+        and row[0] in ("member", "bare")
+        and type(row[1]) is int
+        and type(row[2]) is int
+        and 0 <= row[1] < row[2]
+        and isinstance(row[3], str)
+        and len(row[3].encode("utf-8")) == row[2] - row[1]
+        and (row[3] == spelling if row[0] == "bare" else row[3].endswith(spelling))
+    )
+
+
+def _valid_import_site(row: object) -> bool:
+    return (
+        isinstance(row, list)
+        and len(row) == 11
+        and isinstance(row[0], str)
+        and type(row[1]) is int
+        and type(row[2]) is int
+        and 0 <= row[1] <= row[2]
+        and (
+            row[3] is None
+            or isinstance(row[3], list)
+            and len(row[3]) == 2
+            and all(type(n) is int for n in row[3])
+            and 0 <= row[3][0] <= row[3][1]
+        )
+        and isinstance(row[4], str)
+        and type(row[5]) is int
+        and type(row[6]) is int
+        and 0 <= row[5] < row[6]
+        and isinstance(row[7], dict)
+        and all(isinstance(v, str) for v in row[7].values())
+        and row[7].get("local_name") == row[4]
+        and type(row[8]) is bool
+        and type(row[9]) is int
+        and type(row[10]) is int
+        and row[5] <= row[9] < row[10] <= row[6]
+    )
+
+
 def valid_scope_facts(value: object, language: str | None) -> bool:
     """Whether ``value`` is well-formed scope facts for a ``language`` file.
 
@@ -892,7 +974,43 @@ def valid_scope_facts(value: object, language: str | None) -> bool:
         return False
     if value["version"] != fact_version(language) or value["language"] != language:
         return False
+    if (
+        type(value["collected_through_symlink"]) is not bool
+        or type(value["includes_bare_calls"]) is not bool
+    ):
+        return False
+    if not isinstance(value["reads"], dict) or not all(
+        isinstance(owner, str)
+        and isinstance(names, dict)
+        and all(
+            isinstance(name, str)
+            and isinstance(rows, list)
+            and all(_valid_read(row, name) for row in rows)
+            for name, rows in names.items()
+        )
+        for owner, names in value["reads"].items()
+    ):
+        return False
+    if not (
+        _strings(value["attribute_writes"])
+        and isinstance(value["classes"], dict)
+        and all(
+            _is_span_key(k)
+            and isinstance(methods, dict)
+            and all(
+                isinstance(n, str) and _valid_declaration(d) for n, d in methods.items()
+            )
+            for k, methods in value["classes"].items()
+        )
+        and isinstance(value["import_sites"], list)
+        and all(_valid_import_site(row) for row in value["import_sites"])
+    ):
+        return False
     supported = value["supported"]
+    if (language != "python" or not supported) and any(
+        value[k] for k in ("import_sites", "attribute_writes", "classes")
+    ):
+        return False
     if type(supported) is not bool:
         return False
     if supported and language not in ANALYZED_LANGUAGES:
@@ -926,11 +1044,11 @@ def valid_scope_facts(value: object, language: str | None) -> bool:
         )
     ):
         return False
-    # A Python file's module facts exist only in ``imports``-mode records
-    # (#705 E6-8): both tables are empty, or both are well formed.
+    # Every supported Python file carries the shared module index inputs.
     tier2_tables = bool(value["exports"]) or bool(value["module_bindings"])
     if language_family(language) == "python" and (
-        (supported and tier2_tables and not valid_py_exports(value["exports"]))
+        (supported and not tier2_tables)
+        or (supported and tier2_tables and not valid_py_exports(value["exports"]))
         or (
             supported
             and tier2_tables
