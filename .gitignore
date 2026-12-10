@@ -104,4 +104,6 @@ logs/
 # The language-filtered baseline run lives in a `typescript/` directory. On
 # case-insensitive Git (macOS and Windows default core.ignorecase=true) the
 # "Test repositories" rule `TypeScript/` above would ignore it (treesitter-chunker#682).
+# The schema-3 baseline (`off_mode_baseline_v3`, treesitter-chunker#879) has the same layout.
 !tests/fixtures/call_resolution/off_mode_baseline/*/typescript/
+!tests/fixtures/call_resolution/off_mode_baseline_v3/*/typescript/
