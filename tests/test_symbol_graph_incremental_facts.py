@@ -657,12 +657,10 @@ def _assert_call_site_targets(
     raw_calls: list[dict],
     expected: dict[str, tuple[str, str, list[str]]],
 ) -> None:
-    calls = [
-        rel
-        for rel in graph["relationships"]
-        if rel["type"] == "calls" and rel["file"] == file_name
-    ]
+    calls = [rel for rel in graph["relationships"] if rel["type"] == "calls"]
+    assert len(calls) == len(raw_calls)
     for rel, fact in zip(calls, raw_calls, strict=True):
+        assert rel["file"] == file_name
         assert rel["call_site_id"] == fact["id"]
         assert rel["from"] == fact["from"]
         assert rel["location"] == fact["location"]
@@ -788,9 +786,9 @@ def test_496_call_site_typescript_nested_static_calls_keep_raw_sites(
     source = tmp_path / "now.ts"
     source.write_text(
         (
-            "export function now() {\n  return JSON.stringify(Date.now());\n}\n"
+            "export function now() {\n  return JSON.stringify(Date.now()) + stringify();\n}\n"
             if owner_kind == "function"
-            else "export class Clock {\n  now() {\n    return JSON.stringify(Date.now());\n  }\n}\n"
+            else "export class Clock {\n  now() {\n    return JSON.stringify(Date.now()) + stringify();\n  }\n}\n"
         ),
         encoding="utf-8",
     )
@@ -804,12 +802,18 @@ def test_496_call_site_typescript_nested_static_calls_keep_raw_sites(
     calls = facts["call_facts"]
     isolated = assemble_symbol_graph([facts], total_files=1, resolution_mode=mode)
 
-    assert [fact["reference"] for fact in calls] == ["JSON.stringify", "Date.now"]
+    assert [fact["reference"] for fact in calls] == [
+        "JSON.stringify",
+        "Date.now",
+        "stringify",
+    ]
     assert all(fact["from"] == owner for fact in calls)
     source_bytes = source.read_bytes()
     expected_line = 2 if owner_kind == "function" else 3
     for fact, expected_call in zip(
-        calls, (b"JSON.stringify(Date.now())", b"Date.now()"), strict=True
+        calls,
+        (b"JSON.stringify(Date.now())", b"Date.now()", b"stringify()"),
+        strict=True,
     ):
         start = source_bytes.index(expected_call)
         end = start + len(expected_call)
@@ -861,7 +865,30 @@ def test_496_call_site_typescript_nested_static_calls_keep_raw_sites(
     assert (
         facts["call_facts"] == after_legacy["call_facts"] == after_targets["call_facts"]
     )
-    for graph in (isolated, with_targets, with_duplicates, without_legacy, removed):
+    (stringify_id,) = (
+        symbol_id
+        for symbol_id, symbol in target_facts["symbol_lookup"].items()
+        if symbol["name"] == "stringify"
+    )
+    (legacy_stringify_id,) = (
+        symbol_id
+        for symbol_id, symbol in legacy_facts["symbol_lookup"].items()
+        if symbol["name"] == "stringify"
+    )
+    missing = ("unresolved", "stringify", [])
+    unique = ("resolved", stringify_id, [stringify_id])
+    ambiguous = (
+        "ambiguous",
+        "stringify",
+        sorted([stringify_id, legacy_stringify_id]),
+    )
+    for graph, bare_stringify in (
+        (isolated, missing),
+        (with_targets, unique),
+        (with_duplicates, ambiguous),
+        (without_legacy, unique),
+        (removed, missing),
+    ):
         _assert_call_site_targets(
             graph,
             source.name,
@@ -869,6 +896,7 @@ def test_496_call_site_typescript_nested_static_calls_keep_raw_sites(
             {
                 "JSON.stringify": ("unresolved", "JSON.stringify", []),
                 "Date.now": ("unresolved", "Date.now", []),
+                "stringify": bare_stringify,
             },
         )
 

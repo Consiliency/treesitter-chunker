@@ -228,3 +228,31 @@ def test_normalized_reference_duplicates_and_relationship_types(
             rel["type"] in ("calls", "dependencies") and rel["reference"] == "target"
         )
         _assert_target(rel, target_id if bare_read else None)
+
+    aliases = tmp_path / "aliases"
+    aliases.mkdir()
+    (aliases / f"lib.{extension}").write_text(
+        "export function target() { return 1; }\n"
+        "export { target as first, target as second };\n",
+        encoding="utf-8",
+    )
+    (aliases / f"use.{extension}").write_text(
+        "import * as ns from './lib';\n"
+        "import { first, second } from './lib';\n"
+        "export function use() { return [ns.first, ns.second, first, second]; }\n",
+        encoding="utf-8",
+    )
+    proven = extract_symbol_graph(aliases, resolution_mode=mode)
+    (alias_target_id,) = (
+        symbol_id
+        for symbol_id, symbol in proven["symbol_lookup"].items()
+        if symbol["name"] == "target"
+    )
+    alias_reads = [
+        rel
+        for rel in proven["relationships"]
+        if rel["type"] == "dependencies" and rel["reference"] in ("first", "second")
+    ]
+    assert [rel["reference"] for rel in alias_reads] == ["first", "second"]
+    for rel in alias_reads:
+        _assert_target(rel, alias_target_id)
