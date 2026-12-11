@@ -1330,6 +1330,7 @@ class _Binding:
     # binding, but never proves that a builtin's or a checked module's name
     # is the file's own: that needs a real binding in the deciding scope.
     phantom: bool = False
+    import_name_node: Any = None
 
 
 _IMPLICIT = _Binding(LOCAL)
@@ -1392,6 +1393,7 @@ class _Analysis:
         self.star = False
         # Names written as an attribute or constant key of any receiver.
         self.attribute_writes: set[str] = set()
+        self.unknown_attribute_write = False
         # Tier 2 (plan 9.4, PR 6): the attribute nodes written as targets
         # (``svc.t = f``, ``del svc.t``), and the scope the last lookup
         # decided in (a group of imports there narrows in ``imports`` mode).
@@ -1844,7 +1846,11 @@ class _Analysis:
             scope,
             name_node,
             _Binding(
-                IMPORT, conditional=self._conditional(statement, scope), info=info
+                IMPORT,
+                decl=statement,
+                conditional=self._conditional(statement, scope),
+                info=info,
+                import_name_node=name_node,
             ),
         )
 
@@ -4155,6 +4161,7 @@ class _Analysis:
             return
         if spellings & _WRITER_NAMES:
             self.dynamic = True
+            self.unknown_attribute_write = True
         operator = (spellings & _OPERATOR_WRITERS) if is_attribute else set()
         if operator or (not is_attribute and spellings & operator_names):
             self.operator_escape = True
@@ -4177,6 +4184,7 @@ class _Analysis:
                 )
                 if inner is None or inner.type not in ("tuple", "list"):
                     self.dynamic = True
+                    self.unknown_attribute_write = True
                     return
                 flat.extend(
                     _unwrap(c, skip_comments=True)
@@ -4186,6 +4194,7 @@ class _Analysis:
                 continue
             if argument.type == "dictionary_splat":
                 self.dynamic = True
+                self.unknown_attribute_write = True
                 return
             flat.append(argument)
         if name in ("setattr", "delattr"):
@@ -4196,6 +4205,7 @@ class _Analysis:
             index = 1 if len(flat) >= 2 else 0
         if len(flat) <= index or _constant_string(flat[index], self.source) is None:
             self.dynamic = True
+            self.unknown_attribute_write = True
 
     # -- unittest.mock (#695 fold 19, W-3) ----------------------------------
 
@@ -5830,6 +5840,132 @@ def _without_local_proofs(bindings: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _preceding_import(bindings: Sequence[_Binding], use: Any) -> bool:
+    """A preceding unconditional import or both arms of a straight if/else."""
+    if any(b.decl is None or b.decl.end_byte > use.start_byte for b in bindings):
+        return False
+    if any(not b.conditional and b.decl.end_byte <= use.start_byte for b in bindings):
+        return True
+    # Every path through the same if statement must bind the head before use.
+    parents = {b.decl.parent.parent for b in bindings if b.decl.parent.type == "block"}
+    for branch in parents:
+        if branch.type != "if_statement" or branch.end_byte > use.start_byte:
+            continue
+        arms = [branch.child_by_field_name("consequence")]
+        alternatives = [
+            c for c in branch.named_children if c.type in ("elif_clause", "else_clause")
+        ]
+        if not alternatives or alternatives[-1].type != "else_clause":
+            continue
+        arms.extend(
+            a.child_by_field_name("consequence") or a.child_by_field_name("body")
+            for a in alternatives
+        )
+        if any(a is None for a in arms):
+            continue
+        # An exhaustive conditional nested in a loop or another branch is still optional.
+        ancestor = branch.parent
+        while ancestor and ancestor.type not in ("module", "function_definition"):
+            if ancestor.type in _CONDITIONAL_NODES:
+                break
+            ancestor = ancestor.parent
+        if (
+            ancestor is not None
+            and ancestor.type in ("module", "function_definition")
+            and all(any(b.decl.parent == arm for b in bindings) for arm in arms)
+        ):
+            return True
+    return False
+
+
+def _class_methods(analysis: _Analysis, cls: Any) -> dict[str, list[Any]]:
+    if (
+        cls.parent.type == "decorated_definition"
+        or cls.child_by_field_name("superclasses") is not None
+        or cls.child_by_field_name("type_parameters") is not None
+    ):
+        return {}
+    methods = {}
+    class_name = _text(cls.child_by_field_name("name"), analysis.source).lstrip("_")
+    body = cls.child_by_field_name("body")
+    for child in body.named_children:
+        if child.type in ("pass_statement", "comment"):
+            continue
+        if (
+            child.type == "expression_statement"
+            and len(child.named_children) == 1
+            and child.named_children[0].type == "string"
+        ):
+            continue
+        if child.type == "decorated_definition":
+            decorators = [n for n in child.named_children if n.type == "decorator"]
+            if len(decorators) != 1 or len(decorators[0].named_children) != 1:
+                return {}
+            deco = decorators[0].named_children[0]
+            if (
+                deco.type != "identifier"
+                or _text(deco, analysis.source) not in ("classmethod", "staticmethod")
+                or analysis.lookup(deco) != _none("unbound")
+            ):
+                return {}
+            child = child.child_by_field_name("definition")
+        if (
+            child.type != "function_definition"
+            or child.child_by_field_name("return_type")
+            or child.child_by_field_name("type_parameters")
+        ):
+            return {}
+        params = child.child_by_field_name("parameters")
+        if any(
+            p.type not in ("identifier", "positional_separator", "keyword_separator")
+            for p in params.named_children
+        ):
+            return {}
+        name = _text(child.child_by_field_name("name"), analysis.source)
+        if class_name and _mangle_eligible(name):
+            name = f"_{class_name}{name}"
+        if name in methods:
+            return {}
+        methods[name] = [child.type, child.start_byte, child.end_byte]
+    return methods
+
+
+def _class_shapes(analysis: _Analysis) -> dict[str, dict[str, list[Any]]]:
+    classes = {}
+    names = set()
+    for scope, name, binding in analysis.events:
+        if (
+            binding.kind != "class"
+            or binding.conditional
+            or binding.decorated
+            or len(scope.bindings.get(name, ())) != 1
+        ):
+            continue
+        cls = binding.decl
+        methods = _class_methods(analysis, cls)
+        if methods:
+            classes[f"{cls.start_byte}:{cls.end_byte}"] = methods
+            names.add(name)
+    for ident in analysis.identifier_nodes:
+        if (
+            _text(ident, analysis.source) not in names
+            or _binding_position(ident)
+            or _name_part(ident)
+        ):
+            continue
+        if (
+            ident.parent.type == "attribute"
+            and ident == ident.parent.child_by_field_name("object")
+        ):
+            continue
+        if _callee_call(ident) is not None:
+            continue
+        for kind, start, end in analysis.lookup(ident).get("proof", ()):
+            if kind == "class_definition":
+                classes.pop(f"{start}:{end}", None)
+    return classes
+
+
 def analyze(
     root: Any,
     source: bytes,
@@ -5842,8 +5978,7 @@ def analyze(
 
     A parse hazard withholds local outcomes, including function-local proofs.
 
-    With ``tier2`` (``imports`` mode), also the Tier 2 module facts of
-    :mod:`.py_modules`; other modes never read them (#705 E6-8).
+    With ``tier2``, also collect the shared module and member evidence.
 
     ``path`` is the file's root-relative display path (:func:`module_path`).
     Without one (``None`` or ``""``) the own name is unknown, and module-scope
@@ -5887,12 +6022,32 @@ def analyze(
         if head is None or not tier2:
             continue
         group = py_modules.import_group(analysis, head, outcome)
+        chain = py_modules.member_chain(node, head, source)
+        if chain is not None:
+            scope = analysis.decided
+            name = _text(head, source)
+            # A private spelling inside a class may denote a different runtime
+            # attribute. Only join the source chain when its spelling is literal.
+            if any(_mangled_names(node, part, source) for part in (name, *chain)):
+                continue
+            options = scope.bindings.get(name, ()) if scope is not None else ()
+            if outcome.get("outcome") == "local":
+                declarations = outcome["proof"]
+                if (
+                    len(chain) != 1
+                    or len(declarations) != 1
+                    or declarations[0][0] != "class_definition"
+                    or declarations[0][2] > head.start_byte
+                    or scope is None
+                    or scope.kind != _MODULE
+                    and not analysis.nested_call(head)
+                ):
+                    continue
+            elif not options or not _preceding_import(options, head):
+                continue
+            chains[key] = chain
         if group:
             groups[key] = group
-        if group or outcome.get("outcome") == IMPORT:
-            chain = py_modules.member_chain(node, head, source)
-            if chain is not None:
-                chains[key] = chain
     if not tier2:
         if any(record["outcome"] == "local" for record in bindings.values()) and (
             py_modules.parse_hazard(source, root) is not None
@@ -5901,6 +6056,21 @@ def analyze(
         return {"goal": "module", "bindings": bindings}
     own = path or ""
     own_ref = py_modules.dotted_name(own)[0] if own.endswith(".py") else ""
+    # The scope walk can stop at a computed receiver. Direct assignment and
+    # deletion still write the final attribute, regardless of that receiver.
+    from .occurrences import _python_store
+
+    writes = set(analysis.attribute_writes)
+    if analysis.unknown_attribute_write:
+        writes.add("*")
+    for ident in analysis.identifier_nodes:
+        parent = ident.parent
+        if (
+            parent.type == "attribute"
+            and ident == parent.child_by_field_name("attribute")
+            and _python_store(parent)
+        ):
+            writes.update(_spellings(ident, source))
     exports, module_bindings = py_modules.module_facts(
         analysis, groups, chains, own_ref
     )
@@ -5913,6 +6083,29 @@ def analyze(
     return {
         "goal": "module",
         "bindings": bindings,
+        "classes": _class_shapes(analysis),
+        "attribute_writes": sorted(writes),
+        "import_sites": [
+            [
+                scope.kind,
+                scope.node.start_byte,
+                scope.node.end_byte,
+                (
+                    [scope.parent.node.start_byte, scope.parent.node.end_byte]
+                    if scope.parent
+                    else None
+                ),
+                name,
+                b.decl.start_byte,
+                b.decl.end_byte,
+                {**(b.info or {}), "local_name": name},
+                b.conditional,
+                b.import_name_node.start_byte,
+                b.import_name_node.end_byte,
+            ]
+            for scope, name, b in analysis.events
+            if b.cls == IMPORT and b.decl is not None
+        ],
         "exports": exports,
         "module_bindings": module_bindings,
     }

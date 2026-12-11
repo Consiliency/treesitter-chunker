@@ -108,35 +108,6 @@
       "type": "dependencies"
     },
     {
-      "call_site_id": "call:5cc35be6b442ec8fd9f1aca714534b38e745f041",
-      "candidates": [
-        "1940d8e41e814151475d62410e23a8d4dbd2e6f4"
-      ],
-      "file": "widget.cpp",
-      "id": "call:5cc35be6b442ec8fd9f1aca714534b38e745f041",
-      "location": {
-        "byte_end": 226,
-        "byte_start": 216,
-        "end_line": 18,
-        "start_line": 18
-      },
-      "metadata": {
-        "file": "widget.cpp",
-        "is_internal": true
-      },
-      "provenance": {
-        "enforcement_grade": "strict",
-        "resolution_mode": "strict",
-        "resolver": "extract_symbol_graph",
-        "source": "syntax"
-      },
-      "reference": "w.render",
-      "resolution": "resolved",
-      "source": "77ffc7c9aa54e26b250bccaec5b7fadb261f7443",
-      "target": "1940d8e41e814151475d62410e23a8d4dbd2e6f4",
-      "type": "calls"
-    },
-    {
       "candidates": [],
       "id": "edge:1bcd530da6dba7ca",
       "location": {
@@ -160,6 +131,33 @@
       "source": "77ffc7c9aa54e26b250bccaec5b7fadb261f7443",
       "target": "w",
       "type": "dependencies"
+    },
+    {
+      "call_site_id": "call:5cc35be6b442ec8fd9f1aca714534b38e745f041",
+      "candidates": [],
+      "file": "widget.cpp",
+      "id": "call:5cc35be6b442ec8fd9f1aca714534b38e745f041",
+      "location": {
+        "byte_end": 226,
+        "byte_start": 216,
+        "end_line": 18,
+        "start_line": 18
+      },
+      "metadata": {
+        "file": "widget.cpp",
+        "is_internal": false
+      },
+      "provenance": {
+        "enforcement_grade": "strict",
+        "resolution_mode": "strict",
+        "resolver": "extract_symbol_graph",
+        "source": "syntax"
+      },
+      "reference": "w.render",
+      "resolution": "unresolved",
+      "source": "77ffc7c9aa54e26b250bccaec5b7fadb261f7443",
+      "target": "w.render",
+      "type": "calls"
     },
     {
       "candidates": [],
@@ -262,9 +260,9 @@
     "metadata_failures": 0,
     "nodes_total": 6,
     "parse_failures": 0,
-    "resolved_edges": 3,
+    "resolved_edges": 2,
     "serialization_failures": 0,
-    "unresolved_edges": 6
+    "unresolved_edges": 7
   },
   "nodes": [
     {

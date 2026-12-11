@@ -21,24 +21,15 @@
      "pr": 1,
      "reference": "self.run",
      "structural": {
-      "candidates": [
-       "a.py:10:B.run",
-       "a.py:2:A.run"
-      ],
+      "candidates": [],
       "outcome": "none(parameter)",
-      "resolution": "ambiguous",
+      "resolution": "unresolved",
       "rules": []
      },
      "today": {
-      "candidate_ids": [
-       "38e669aee00ce6300093172569c358b9b07b3169",
-       "b8726884c02786dffcb3f8d81656a3155e589df0"
-      ],
-      "candidates": [
-       "a.py:10:B.run",
-       "a.py:2:A.run"
-      ],
-      "resolution": "ambiguous"
+      "candidate_ids": [],
+      "candidates": [],
+      "resolution": "unresolved"
      }
     },
     {
@@ -57,24 +48,15 @@
      "pr": 1,
      "reference": "x.run",
      "structural": {
-      "candidates": [
-       "a.py:10:B.run",
-       "a.py:2:A.run"
-      ],
+      "candidates": [],
       "outcome": "none(parameter)",
-      "resolution": "ambiguous",
+      "resolution": "unresolved",
       "rules": []
      },
      "today": {
-      "candidate_ids": [
-       "38e669aee00ce6300093172569c358b9b07b3169",
-       "b8726884c02786dffcb3f8d81656a3155e589df0"
-      ],
-      "candidates": [
-       "a.py:10:B.run",
-       "a.py:2:A.run"
-      ],
-      "resolution": "ambiguous"
+      "candidate_ids": [],
+      "candidates": [],
+      "resolution": "unresolved"
      }
     }
    ],

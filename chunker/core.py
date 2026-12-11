@@ -10,6 +10,7 @@ import stat
 from array import array
 from bisect import bisect_left
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -641,6 +642,15 @@ def resolve_chunk_predicates(
     return should_chunk, should_ignore
 
 
+@dataclass
+class _MetadataSyntax:
+    """Keep the source and exact metadata nodes for a single graph extraction."""
+
+    root: Node | None = None
+    source: bytes = b""
+    nodes: dict[int, Node] = field(default_factory=dict)
+
+
 def _walk(
     node: Node,
     source: bytes,
@@ -653,6 +663,7 @@ def _walk(
     parent_qualified_route: list[str] | None = None,
     depth: int = 0,
     line_offsets: Sequence[int] = (),
+    syntax: _MetadataSyntax | None = None,
 ) -> list[CodeChunk]:
     """Walk the AST and extract chunks based on language configuration."""
     if depth >= 900:
@@ -863,6 +874,8 @@ def _walk(
                     metadata["docstring"] = docstring
 
                 # Extract dependencies
+                if syntax is not None:
+                    syntax.nodes[id(current_chunk)] = node
                 dependencies = extractor.extract_dependencies(node, source)
                 metadata["dependencies"] = sorted(dependencies) if dependencies else []
                 current_chunk.dependencies = (
@@ -1053,6 +1066,7 @@ def _walk(
                 parent_qualified_route=parent_qualified_route,
                 depth=depth + 1,
                 line_offsets=line_offsets,
+                syntax=syntax,
             ),
         )
 
@@ -1206,6 +1220,8 @@ def chunk_text(
     file_path: str = "",
     extract_metadata: bool = True,
     include_retrieval_metadata: bool = False,
+    *,
+    _syntax: _MetadataSyntax | None = None,
 ) -> list[CodeChunk]:
     """Parse text and return a list of `CodeChunk`.
 
@@ -1227,6 +1243,10 @@ def chunk_text(
         parser, src if parse_copy is None else parse_copy, language
     )
 
+    if _syntax is not None:
+        _syntax.root = tree.root_node
+        _syntax.source = src
+
     config = language_config_registry.get(language)
     if config and config.strict_parse and tree.root_node.has_error:
         from .exceptions import ParsingError
@@ -1247,6 +1267,7 @@ def chunk_text(
             language,
             extractor=extractor,
             analyzer=analyzer,
+            syntax=_syntax,
         )
     except RecursionError:
         from .fallback.sliding_window_fallback import SlidingWindowFallback
@@ -1335,6 +1356,8 @@ def chunk_file(
     extract_metadata: bool = True,
     include_retrieval_metadata: bool = False,
     identity_path: str | None = None,
+    *,
+    _syntax: _MetadataSyntax | None = None,
 ) -> list[CodeChunk]:
     """Parse the file and return a list of `CodeChunk`.
 
@@ -1375,7 +1398,13 @@ def chunk_file(
             src = p.read_bytes().decode("utf-8", errors="replace")
 
     return _chunk_file_text(
-        src, p, language, identity, extract_metadata, include_retrieval_metadata
+        src,
+        p,
+        language,
+        identity,
+        extract_metadata,
+        include_retrieval_metadata,
+        _syntax,
     )
 
 
@@ -1399,6 +1428,7 @@ def _chunk_file_text(
     identity: str,
     extract_metadata: bool,
     include_retrieval_metadata: bool,
+    syntax: _MetadataSyntax | None = None,
 ) -> list[CodeChunk]:
     # Special handling for R Markdown: extract embedded R code blocks
     if language == "r" and p.suffix.lower() in {".rmd", ".rmarkdown"}:
@@ -1439,4 +1469,5 @@ def _chunk_file_text(
         identity,
         extract_metadata=extract_metadata,
         include_retrieval_metadata=include_retrieval_metadata,
+        **({"_syntax": syntax} if syntax is not None else {}),
     )

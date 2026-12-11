@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from chunker.call_resolution.facts import valid_scope_facts
+from chunker.call_resolution.facts import fact_version, valid_scope_facts
 
 from .types import (
     BOUNDARY_CACHE_KEY_FIELDS,
@@ -82,15 +82,24 @@ def _valid_symbol_facts(symbol_facts: object) -> bool:
 def _valid_call_resolution_facts(
     key_payload: object, symbol_facts: dict[str, Any]
 ) -> bool:
-    """On-mode records must carry well-formed scope facts (#682, plan 4.4).
-
-    Only on-mode payloads name ``call_resolution``; off-mode records are
-    checked exactly as before.
-    """
-    if not isinstance(key_payload, dict) or "call_resolution" not in key_payload:
-        return True
-    return valid_scope_facts(
-        symbol_facts.get("scope_facts"), symbol_facts.get("language")
+    """Check the scope version against the key's language, even in name mode."""
+    if not isinstance(key_payload, dict):
+        return False
+    language = key_payload.get("language")
+    if language is not None and not isinstance(language, str):
+        return False
+    if language != symbol_facts.get("language") or key_payload.get(
+        "path"
+    ) != symbol_facts.get("path"):
+        return False
+    scope = symbol_facts.get("scope_facts")
+    if not valid_scope_facts(scope, language) or not isinstance(scope, dict):
+        return False
+    return (
+        key_payload.get("call_resolution_version") == fact_version(language)
+        and scope["includes_bare_calls"] is ("call_resolution" in key_payload)
+        and scope["collected_through_symlink"]
+        is key_payload.get("call_resolution_symlink", False)
     )
 
 
@@ -98,6 +107,13 @@ def _base_key_fields(payload: dict[str, Any]) -> dict[str, Any]:
     fields = {field: payload.get(field) for field in BOUNDARY_CACHE_KEY_FIELDS}
     if "physical_row_version" in payload:
         fields["physical_row_version"] = payload["physical_row_version"]
+    for field_name in (
+        "call_resolution",
+        "call_resolution_version",
+        "call_resolution_symlink",
+    ):
+        if field_name in payload:
+            fields[field_name] = payload[field_name]
     return fields
 
 
@@ -178,7 +194,11 @@ class BoundaryCacheRecord:
         if not _valid_symbol_facts(data["symbol_facts"]):
             msg = "Boundary cache record has malformed call facts"
             raise ValueError(msg)
-        if not _valid_call_resolution_facts(data["key_payload"], data["symbol_facts"]):
+        if data["path"] != data["symbol_facts"].get(
+            "path"
+        ) or not _valid_call_resolution_facts(
+            data["key_payload"], data["symbol_facts"]
+        ):
             msg = "Boundary cache record has missing or malformed scope facts"
             raise ValueError(msg)
         return cls(
