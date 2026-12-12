@@ -97,11 +97,13 @@ class TreeSitterGrammarManager(GrammarManager):
         logger.info("Added grammar '%s' from %s", name, repository_url)
         return grammar
 
-    def fetch_grammar(self, name: str) -> bool:
+    def fetch_grammar(self, name: str, *, strict_pull: bool = False) -> bool:
         """Fetch grammar source from repository.
 
         Args:
             name: Language name
+            strict_pull: Fail instead of keeping the existing checkout when
+                ``git pull`` cannot update it
 
         Returns:
             True if successful
@@ -177,6 +179,10 @@ class TreeSitterGrammarManager(GrammarManager):
                     )
                     if result.returncode != 0:
                         if (grammar_path / ".git").is_dir():
+                            if strict_pull:
+                                raise GrammarManagementError(
+                                    f"Git pull failed: {result.stderr}"
+                                )
                             logger.warning(
                                 "Git pull failed for '%s': %s", name, result.stderr
                             )

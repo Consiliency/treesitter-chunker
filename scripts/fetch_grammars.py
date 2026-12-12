@@ -36,7 +36,7 @@ def fetch_grammars(
             print(f"Unknown grammar language: {language!r}", file=sys.stderr)
             continue
         manager.add_grammar(language, url)
-        if manager.fetch_grammar(language):
+        if manager.fetch_grammar(language, strict_pull=True):
             fetched.append(language)
         else:
             print(f"Failed to fetch grammar {language!r}", file=sys.stderr)
