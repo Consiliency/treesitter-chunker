@@ -1,10 +1,10 @@
 """Repository-level processing interfaces."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from chunker.types import CodeChunk
 
@@ -19,6 +19,14 @@ class FileChunkResult:
     processing_time: float = 0.0
 
 
+class RepoFileError(TypedDict):
+    """A file failure with its repository-relative path, message, and type."""
+
+    file: str
+    error: str
+    type: str
+
+
 @dataclass
 class RepoChunkResult:
     """Result of processing an entire repository."""
@@ -28,7 +36,7 @@ class RepoChunkResult:
     total_chunks: int
     total_files: int
     skipped_files: list[str]
-    errors: dict[str, Exception]
+    errors: list[RepoFileError]
     processing_time: float
     metadata: dict[str, Any]
 
@@ -43,6 +51,8 @@ class RepoProcessor(ABC):
         incremental: bool = True,
         file_pattern: str | None = None,
         exclude_patterns: list[str] | None = None,
+        *,
+        on_result: Callable[[RepoChunkResult], None] | None = None,
     ) -> RepoChunkResult:
         """
         Process all files in a repository.
@@ -52,6 +62,8 @@ class RepoProcessor(ABC):
             incremental: Only process changed files since last run
             file_pattern: Glob pattern for files to include
             exclude_patterns: List of glob patterns to exclude
+            on_result: Optional consumer for complete or partial results.
+                If it raises, the checkpoint is left in place.
 
         Returns:
             Repository processing result

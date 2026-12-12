@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `tsc repo process --output` writes valid JSON with chunk names and structured
+  file errors. A partial failure exits with status 1 after writing the results.
+  The incremental checkpoint advances only after a successful scan and any
+  requested JSON output has been written (treesitter-chunker#898).
+
 - Python and JS/TS dotted calls and member dependencies now require receiver
   evidence in default symbol graphs and Boundary IR (treesitter-chunker#879).
   Guarded module members and direct Python class methods can resolve. Implicit
