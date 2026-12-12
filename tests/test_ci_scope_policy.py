@@ -974,6 +974,19 @@ def test_scripts_compile_and_gate_env_only(tmp_path):
     assert '"auto"' not in (ROOT / "scripts/run_ci_smoke.py").read_text()
 
 
+@pytest.mark.parametrize(
+    "selector",
+    [
+        "tests/test_boundary_ir_resolution_modes.py",
+        "tests/test_symbol_graph_incremental_facts.py",
+        "tests/test_symbol_graph_resolution.py",
+        "tests/test_qualified_transition.py",
+    ],
+)
+def test_smoke_selects_resolution_regressions(selector):
+    assert load_script("run_ci_smoke").CI_SMOKE_TESTS.count(selector) == 1
+
+
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled"])
 def test_scheduled_full_gate_requires_all_lanes_after_fallback(result):
     data = needs(full="true")

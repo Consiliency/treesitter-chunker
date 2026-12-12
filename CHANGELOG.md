@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The source grammar fetch and build scripts now exit unsuccessfully for an
+  unknown language, a failed fetch or build, or a build that produces no
+  library (treesitter-chunker#896).
+
 - Python and JS/TS dotted calls and member dependencies now require receiver
   evidence in default symbol graphs and Boundary IR (treesitter-chunker#879).
   Guarded module members and direct Python class methods can resolve. Implicit

@@ -28,6 +28,7 @@ CI_SMOKE_TESTS = [
     "tests/test_cache_entry_transactions.py",
     "tests/test_installation_rollback.py",
     "tests/test_reproducible_grammar_build.py",
+    "tests/test_grammar_build_scripts.py",
     "tests/test_call_reference_guard.py",
     "tests/test_python_outer_call_sites.py",
     "tests/test_js_outer_call_sites.py",
@@ -130,6 +131,12 @@ CI_SMOKE_TESTS = [
     # Tier 2 TS/JS import resolution (treesitter-chunker#682, PR 5).
     "tests/test_call_resolution_tier2_js.py",
     "tests/test_call_resolution_tier2_py.py",
+    # Resolution families missed by the PR gate and the qualified-change ledger
+    # (treesitter-chunker#896, treesitter-chunker#886).
+    "tests/test_boundary_ir_resolution_modes.py",
+    "tests/test_symbol_graph_incremental_facts.py",
+    "tests/test_symbol_graph_resolution.py",
+    "tests/test_qualified_transition.py",
     "tests/test_language_pack_mirror.py",
 ]
 
