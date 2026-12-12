@@ -20,8 +20,9 @@ import sys
 import tempfile
 import time
 from concurrent.futures import Future, ProcessPoolExecutor
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from dataclasses import asdict, replace
+from io import BytesIO, TextIOWrapper
 from multiprocessing.util import Finalize
 from pathlib import Path
 from types import SimpleNamespace
@@ -329,6 +330,33 @@ class TestFailureHandling:
         assert results[malformed] == []
         assert any("def first()" in chunk.content for chunk in results[first])
         assert any("def last()" in chunk.content for chunk in results[last])
+
+    @staticmethod
+    def test_parsing_error_report_survives_cp1252_stdout(tmp_path, monkeypatch):
+        good = tmp_path / "good.py"
+        malformed = tmp_path / "malformed.py"
+        good.write_text("def good():\n    return 1\n", encoding="utf-8")
+        malformed.write_text("def broken(\n", encoding="utf-8")
+        monkeypatch.setattr(
+            "chunker.parallel.ProcessPoolExecutor",
+            lambda **kwargs: ProcessPoolExecutor(
+                **kwargs, initializer=_enable_strict_python_in_worker
+            ),
+        )
+        stdout = TextIOWrapper(BytesIO(), encoding="cp1252", newline="\n")
+
+        with redirect_stdout(stdout):
+            results = chunk_files_parallel(
+                [good, malformed], "python", num_workers=1, use_cache=False
+            )
+
+        stdout.flush()
+        output = stdout.buffer.getvalue().decode("cp1252")
+        assert set(results) == {good, malformed}
+        assert results[malformed] == []
+        assert any("def good()" in chunk.content for chunk in results[good])
+        assert "malformed.py: Failed to parse python code: syntax error" in output
+        assert "\\U0001f527" in output
 
     @classmethod
     def test_worker_crash_handling(cls):

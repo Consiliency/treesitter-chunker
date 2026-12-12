@@ -28,6 +28,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _report(message: str) -> None:
+    """Print a per-file diagnostic that cannot fail on a narrow stdout encoding."""
+    try:
+        print(message)
+    except UnicodeEncodeError:
+        print(message.encode("ascii", "backslashreplace").decode("ascii"))
+
+
 _AF_UNIX_PATH_MAX = 108 if sys.platform == "linux" else 104  # includes the NUL
 _SOCKET_NAME_BYTES = 18  # "/sock-" + 12 hex == "/listener-" + 8 hex
 
@@ -172,13 +180,13 @@ class ParallelChunker:
                     results[file_path] = chunks
                 except FutureTimeout:
                     future.cancel()
-                    print(f"Timeout processing {path}: exceeded {timeout_seconds}s")
+                    _report(f"Timeout processing {path}: exceeded {timeout_seconds}s")
                     results[path] = []
                 except (FileNotFoundError, IndexError, KeyError, PermissionError) as e:
-                    print(f"Error processing {path}: {e}")
+                    _report(f"Error processing {path}: {e}")
                     results[path] = []
                 except Exception as e:
-                    print(f"Unexpected error processing {path}: {e}")
+                    _report(f"Unexpected error processing {path}: {e}")
                     results[path] = []
 
             try:
@@ -208,7 +216,7 @@ class ParallelChunker:
                         continue
                     path = future_to_path[future]
                     results.setdefault(path, [])
-                    print(f"Timeout processing {path}: exceeded {timeout_seconds}s")
+                    _report(f"Timeout processing {path}: exceeded {timeout_seconds}s")
         finally:
             executor.shutdown(
                 wait=completed and timeout_seconds is None, cancel_futures=True
