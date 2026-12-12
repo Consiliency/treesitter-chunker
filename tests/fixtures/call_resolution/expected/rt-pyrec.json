@@ -21,21 +21,15 @@
      "pr": 1,
      "reference": "self.c",
      "structural": {
-      "candidates": [
-       "svc.py:14:C.c"
-      ],
+      "candidates": [],
       "outcome": "none(parameter)",
-      "resolution": "resolved",
+      "resolution": "unresolved",
       "rules": []
      },
      "today": {
-      "candidate_ids": [
-       "e166968e86022d3720ff9a96fb5bef95958ef980"
-      ],
-      "candidates": [
-       "svc.py:14:C.c"
-      ],
-      "resolution": "resolved"
+      "candidate_ids": [],
+      "candidates": [],
+      "resolution": "unresolved"
      }
     },
     {

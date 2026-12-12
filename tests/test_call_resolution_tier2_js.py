@@ -128,6 +128,17 @@ def _run(
     off_edge = pick(off)
     decision = engine.decide(context, off_edge)
     label = _label(decision.outcome) if decision.eligible else None
+    if "." in reference:
+        candidates, outcome = engine.qualified_proof(
+            context,
+            context.files[file],
+            reference,
+            off_edge["callee_byte_start"],
+            off_edge["callee_byte_end"],
+        )
+        assert off_edge["candidates"] == candidates
+        assert not decision.eligible
+        label = _label(outcome)
     return off_edge, pick(structural), pick(on), label
 
 
@@ -400,6 +411,13 @@ def test_tier2_positives_resolve_end_to_end(tmp_path: Path, case: str) -> None:
     files, (file, reference), target, group_rules = POSITIVES[case]
     root = _write(tmp_path, {**OTHERS, **files})
     off, structural, on, label = _run(root, file, reference)
+    if "." in reference:
+        assert off == structural == on
+        assert on["resolution"] == "resolved"
+        assert _resolved_file(on, root) == target
+        assert "call_rules" not in on["provenance"]
+        assert label == "import"
+        return
     assert off["resolution"] == "ambiguous", case
     # Tier 1 and Tier 2 never compete; structural mode proves no import.
     assert structural == off, case
@@ -1019,8 +1037,10 @@ def test_tier2_near_misses_keep_their_off_mode_edge(tmp_path: Path, case: str) -
     files, (file, reference), reason, language = NEAR_MISSES[case]
     root = _write(tmp_path, {**OTHERS, **files})
     off, structural, on, label = _run(root, file, reference, language)
-    assert off["resolution"] == "ambiguous", case
-    assert len(off["candidates"]) >= 2, case
+    if "." in reference:
+        assert off["resolution"] == "unresolved" and not off["candidates"]
+    else:
+        assert off["resolution"] == "ambiguous" and len(off["candidates"]) >= 2
     assert structural == off, case
     assert on == off, (case, label)
     assert label == f"none({reason})", case
@@ -2024,6 +2044,13 @@ def test_fold1_positives_resolve_end_to_end(tmp_path: Path, case: str) -> None:
     files, (file, reference), target, group_rules = FOLD1_POSITIVES[case]
     root = _write(tmp_path, {**OTHERS, **files})
     off, structural, on, label = _run(root, file, reference)
+    if "." in reference:
+        assert off == structural == on
+        assert on["resolution"] == "resolved"
+        assert _resolved_file(on, root) == target
+        assert "call_rules" not in on["provenance"]
+        assert label == "import"
+        return
     assert off["resolution"] == "ambiguous", case
     assert structural == off, case
     assert on["resolution"] == "resolved", (case, label)
@@ -2340,7 +2367,7 @@ def test_symlinked_files_change_the_on_mode_cache_key() -> None:
     off = adapter._cache_key_payload(**common, symlink=True)
     assert "call_resolution_symlink" not in plain
     assert linked["call_resolution_symlink"] is True
-    assert "call_resolution_symlink" not in off
+    assert off["call_resolution_symlink"] is True
     assert adapter._build_boundary_cache_key(plain) != (
         adapter._build_boundary_cache_key(linked)
     )

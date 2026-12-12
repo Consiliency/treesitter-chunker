@@ -26,23 +26,19 @@
       ],
       "outcome": "import",
       "resolution": "resolved",
-      "rules": [
-       "t2.namespace"
-      ]
+      "rules": []
      },
      "line": 6,
      "pr": 6,
      "reference": "u.helper",
      "today": {
       "candidate_ids": [
-       "0bc3516dcc453f9e9039142b671e4bc146670255",
-       "969c7a10d07776913d7042e8fa406ee60039df24"
+       "0bc3516dcc453f9e9039142b671e4bc146670255"
       ],
       "candidates": [
-       "pkg/util.py:1:helper",
-       "other.py:1:helper"
+       "pkg/util.py:1:helper"
       ],
-      "resolution": "ambiguous"
+      "resolution": "resolved"
      }
     },
     {
@@ -66,23 +62,19 @@
       ],
       "outcome": "import",
       "resolution": "resolved",
-      "rules": [
-       "t2.namespace"
-      ]
+      "rules": []
      },
      "line": 6,
      "pr": 6,
      "reference": "pkg.util.helper",
      "today": {
       "candidate_ids": [
-       "0bc3516dcc453f9e9039142b671e4bc146670255",
-       "969c7a10d07776913d7042e8fa406ee60039df24"
+       "0bc3516dcc453f9e9039142b671e4bc146670255"
       ],
       "candidates": [
-       "pkg/util.py:1:helper",
-       "other.py:1:helper"
+       "pkg/util.py:1:helper"
       ],
-      "resolution": "ambiguous"
+      "resolution": "resolved"
      }
     }
    ],

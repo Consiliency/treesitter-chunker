@@ -32,7 +32,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "call_resolution"
-BASELINE = FIXTURES / "off_mode_baseline_v3"
+BASELINE = FIXTURES / "off_mode_baseline"
 MANIFEST = BASELINE / "MANIFEST.sha256"
 DIGESTS = BASELINE / "parity_digests.json"
 TREE_SOURCES = ("greenfield-r1", "probe-r9", "authored")

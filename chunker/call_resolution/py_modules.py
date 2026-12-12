@@ -2501,6 +2501,7 @@ class PyModuleRun:
     test_whole_taints: frozenset[str] = frozenset()
     test_shutoff: Mapping[str, str] = field(default_factory=dict)
     test_scope: frozenset[str] = frozenset()
+    class_escapes: frozenset[tuple[str, str]] = frozenset()
 
     @property
     def file_set(self) -> frozenset[str]:
@@ -2511,6 +2512,31 @@ class PyModuleRun:
             found = frozenset(self.files)
             object.__setattr__(self, "_file_set", found)
         return found
+
+    def resolve_binding(
+        self, file: str, binding: Mapping[str, Any]
+    ) -> _Module | _Local | str:
+        """Resolve the imported value before selecting a terminal member.
+
+        A local declaration comes from an export read in _attribute, which
+        checks name and whole-module taints for the original caller. A module
+        can be returned directly by resolve_module, so check its whole-module
+        taint here. Later member reads perform their own named checks.
+        """
+        local_name = (
+            binding.get("local_name")
+            or binding.get("name")
+            or str(binding.get("bound", "")).split(".")[0]
+        )
+        reason = own_binding_reason(self, file, local_name) or self.caller_shutoff(file)
+        if reason is not None:
+            return reason
+        value = _resolve_binding(self, file, binding, file, 0, ())
+        if isinstance(value, _Module) and value.path:
+            reason = self.taint_reason(file, value.path, None)
+            if reason:
+                return reason
+        return value
 
     def caller_shutoff(self, caller: str) -> str | None:
         active = dict(self.shutoff)
@@ -2541,6 +2567,7 @@ class _Builder:
 
     def __init__(self, facts: Sequence[Mapping[str, Any]]) -> None:
         self.files: dict[str, PyFile] = {}
+        self.class_escapes: set[tuple[str, str]] = set()
         self.bindings: dict[str, Mapping[str, Any]] = {}
         self.unsupported: set[str] = set()
         directories: set[str] = {""}
@@ -2770,6 +2797,33 @@ class _Builder:
 
     # -- taints -----------------------------------------------------------
 
+    def escaped_classes(
+        self, module: str, name: str, seen: set[tuple[str, str]]
+    ) -> set[tuple[str, str]]:
+        """Classes an exported name can hold, including initializing re-exports."""
+        key = module, name
+        path = self.modules.get(module)
+        if key in seen or path is None:
+            return set()
+        seen.add(key)
+        file = self.files[path]
+        found = set()
+        if any(
+            d[0] == "class_definition"
+            for d in file.exports.get(name, {}).get("proof", ())
+        ):
+            found.add((path, name))
+        for binding in file.module_imports.get(name, ()):
+            if binding.get("form") == "from":
+                for other in self.module_values(str(binding["module"]), path):
+                    found.update(
+                        self.escaped_classes(other, str(binding["name"]), seen)
+                    )
+        for star in file.stars:
+            for other in self.targets(star, path):
+                found.update(self.escaped_classes(other, name, seen))
+        return found
+
     def walk_use(
         self,
         writer: str,
@@ -2800,6 +2854,8 @@ class _Builder:
                 return
             following: set[str] = set()
             for node in current:
+                if position == "value" and index == len(chain) - 1:
+                    self.class_escapes.update(self.escaped_classes(node, name, set()))
                 following |= self.attr_values(node, name, set())
             current = following
         if position == "value":
@@ -2970,6 +3026,7 @@ def build_py_module_run(
             )
     return PyModuleRun(
         files=builder.files,
+        class_escapes=frozenset(builder.class_escapes),
         modules=builder.modules,
         directories=builder.directories,
         nodes=builder.nodes,
@@ -3294,18 +3351,23 @@ def resolve_import(
     Returns ``{"outcome": "local", "path": <target>, "local": <the target's
     local outcome>}`` or a ``none`` outcome.
     """
-    shutoff = run.caller_shutoff(importer)
-    if shutoff is not None:
-        return _none(shutoff)
-    value = _resolve_binding(run, importer, binding, importer, 0, ())
+    value = run.resolve_binding(importer, binding)
     if isinstance(value, str):
         return _none(value)
+    return resolve_members(run, importer, value, chain)
+
+
+def resolve_members(
+    run: PyModuleRun, importer: str, value: _Module | _Local, chain: Sequence[str]
+) -> Mapping[str, Any]:
+    """Select the terminal declaration after resolving the head binding."""
     for name in chain:
         if not isinstance(value, _Module):
             return _none("export-not-found")
-        value = _attribute(run, importer, value, name, 0, ())
-        if isinstance(value, str):
-            return _none(value)
+        member = _attribute(run, importer, value, name, 0, ())
+        if isinstance(member, str):
+            return _none(member)
+        value = member
     if isinstance(value, _Module):
         return _none("non-callable")
     return {"outcome": "local", "path": value.path, "local": value.local}
