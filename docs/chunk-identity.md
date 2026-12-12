@@ -138,3 +138,34 @@ TypeScript; they do not certify
 every grammar, all metadata fields or language-specific span transformations.
 Existing cached payloads are not invalidated: keep `use_cache=False` with
 parallel helpers until treesitter-chunker#358 is resolved.
+
+## Streaming kinds for Scala, Clojure and SQL
+
+`chunk_file_streaming`, VFS streaming (including files over 10 MiB) and
+`ParallelChunker(use_streaming=True)` classify Scala, Clojure and SQL chunks as
+regular chunking does (treesitter-chunker#815). Earlier streaming output used
+the grammar's own node kinds:
+
+| Language | Source | Earlier streaming kind | Kind in both modes now |
+| --- | --- | --- | --- |
+| Scala | function inside a class, trait, object or template body | `function_definition` | `method_definition` |
+| Scala | `case class` | `class_definition` | `case_class_definition` |
+| Clojure | list led by `defn`, `defn-`, `def`, `defmacro`, `defprotocol`, `deftype`, `defrecord`, `defmulti`, `defmethod`, `defonce` or `defstruct` | `list_lit` | the leading symbol, such as `defn` |
+| SQL | `SELECT`, `INSERT`, `UPDATE` and `DELETE` | `select`, `insert`, `update`, `delete` | `select_statement`, `insert_statement`, `update_statement`, `delete_statement` |
+| SQL | `CREATE` statements | `create_table`, `create_view` and other `create_` kinds | `create_table_statement`, `create_view_statement` and so on |
+| SQL | rejected text containing `create procedure` or `create function` | `ERROR` | `create_procedure_statement`, `create_function_statement` |
+
+This change is for 9.0.0. Streaming output in 8.x keeps the earlier kinds and
+IDs. Apply the following when adopting 9.0.0.
+
+Relabelled chunks get new kinds. Their routes, definition IDs and occurrence IDs
+change, as do those of their descendants. Children of chunks whose IDs change
+get updated parent links. With retrieval metadata enabled, a changed normalized
+kind also updates `metadata["kind"]` and `metadata["semantic_text"]`. Rechunk
+affected streamed Scala, Clojure and SQL collections and refresh stored
+retrieval records. Spans, content, lines and regular output are preserved.
+
+Real-parser fixtures in `tests/test_streaming_languages.py` compare complete
+records from the three streaming entry points with regular chunking at the same
+identity path, with metadata disabled. Other language-specific differences
+remain documented in `chunker.streaming.StreamingChunker`.

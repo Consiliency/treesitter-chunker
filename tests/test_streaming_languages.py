@@ -16,13 +16,17 @@ from __future__ import annotations
 
 from contextlib import closing
 from dataclasses import asdict
+from pathlib import Path
 
 import pytest
 
 from chunker.core import chunk_file
 from chunker.exceptions import LanguageNotFoundError
+from chunker.parallel import ParallelChunker
 from chunker.parser import get_parser
 from chunker.streaming import StreamingChunker, chunk_file_streaming
+from chunker.vfs import LocalFileSystem
+from chunker.vfs_chunker import VFSChunker
 
 RUST_SOURCE = """\
 struct Point {
@@ -140,10 +144,10 @@ def test_streaming_unknown_language_raises_explicit_error(tmp_path):
         list(chunk_file_streaming(str(fpath), "not_a_real_language"))
 
 
-def _assert_declarations(path, language, source, expected):
+def _assert_declarations(path, language, source, expected, *, has_error=False):
     """Check both public APIs against literal spans, then compare complete records."""
     path.write_bytes(source)
-    assert not get_parser(language).parse(source).root_node.has_error
+    assert get_parser(language).parse(source).root_node.has_error is has_error
     regular = chunk_file(path, language, extract_metadata=False)
     streamed = list(chunk_file_streaming(path, language))
     for chunks in (regular, streamed):
@@ -320,3 +324,190 @@ def test_svelte_streaming_marker_scan_is_bounded_and_lazy(tmp_path):
     with closing(chunk_file_streaming(path, "svelte")) as stream:
         assert next(stream).content == opener.decode()
     path.unlink()  # The mmap and file handle must be released even after early close.
+
+
+def test_scala_streaming_method_and_case_class_kinds(tmp_path):
+    case = b"case class P(x: Int)"
+    method = b"def f(a: Int): Int = a"
+    trait = b"trait T { " + method + b" }"
+    top = b"def top(n: Int): Int = n"
+    source = case + b"\n" + trait + b"\n" + top + b"\n"
+    chunks = _assert_declarations(
+        tmp_path / "kinds.scala",
+        "scala",
+        source,
+        [
+            ("case_class_definition", 0, case),
+            ("trait_definition", 21, trait),
+            ("method_definition", 31, method),
+            # A top-level function keeps its kind.
+            ("function_definition", 56, top),
+        ],
+    )
+    assert chunks[2].parent_chunk_id == chunks[1].chunk_id
+    assert chunks[2].qualified_route == ["trait_definition:T", "method_definition:f"]
+
+    # The only owner of this method is a template body.
+    source = b"val o = new Runnable { def run(): Unit = () }"
+    _assert_declarations(
+        tmp_path / "anonymous.scala",
+        "scala",
+        source,
+        [
+            ("val_definition", 0, source),
+            ("method_definition", 23, b"def run(): Unit = ()"),
+        ],
+    )
+    # The only owner of this method is a class definition.
+    source = b"class C(x: Int = { def f = 1; f })"
+    _assert_declarations(
+        tmp_path / "default.scala",
+        "scala",
+        source,
+        [
+            ("class_definition", 0, source),
+            ("method_definition", 19, b"def f = 1"),
+        ],
+    )
+
+
+def test_clojure_streaming_defining_form_kinds(tmp_path):
+    namespace = b"(ns demo.core)"
+    value = b"(def answer 42)"
+    private = b"(defn- hidden [x] (inc x))"
+    source = namespace + b"\n" + value + b"\n" + private + b"\n"
+    chunks = _assert_declarations(
+        tmp_path / "core.clj",
+        "clojure",
+        source,
+        [
+            ("list_lit", 0, namespace),
+            ("def", 15, value),
+            ("defn-", 31, private),
+            ("list_lit", 49, b"(inc x)"),
+        ],
+    )
+    assert chunks[3].parent_chunk_id == chunks[2].chunk_id
+    assert chunks[3].parent_route == ["defn-", "list_lit"]
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        b"defn",
+        b"defn-",
+        b"def",
+        b"defmacro",
+        b"defprotocol",
+        b"deftype",
+        b"defrecord",
+        b"defmulti",
+        b"defmethod",
+        b"defonce",
+        b"defstruct",
+        b"defx",
+    ],
+)
+def test_clojure_streaming_each_defining_form(tmp_path, form):
+    source = b"(" + form + b" thing 1)"
+    kind = "list_lit" if form == b"defx" else form.decode()
+    _assert_declarations(tmp_path / "form.clj", "clojure", source, [(kind, 0, source)])
+
+
+def test_sql_streaming_statement_kinds(tmp_path):
+    table = b"CREATE TABLE t (a INTEGER)"
+    insert = b"INSERT INTO t (a) VALUES (1)"
+    update = b"UPDATE t SET a = 2"
+    delete = b"DELETE FROM t"
+    view = b"CREATE VIEW v AS SELECT a FROM t"
+    drop = b"DROP TABLE t"
+    source = b";\n".join([table, insert, update, delete, view, drop]) + b";\n-- note\n"
+    chunks = _assert_declarations(
+        tmp_path / "statements.sql",
+        "sql",
+        source,
+        [
+            ("statement", 0, table),
+            ("create_table_statement", 0, table),
+            ("statement", 28, insert),
+            ("insert_statement", 28, insert),
+            ("statement", 58, update),
+            ("update_statement", 58, update),
+            ("statement", 78, delete),
+            ("delete_statement", 78, b"DELETE"),
+            ("statement", 93, view),
+            ("create_view_statement", 93, view),
+            ("select_statement", 110, b"SELECT a"),
+            # These three kinds are not relabelled.
+            ("statement", 127, drop),
+            ("drop_table", 127, drop),
+            ("comment", 141, b"-- note"),
+        ],
+    )
+    assert chunks[10].parent_chunk_id == chunks[9].chunk_id
+    assert chunks[10].parent_route == [
+        "statement",
+        "create_view_statement",
+        "select_statement",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "kind"),
+    [
+        (b"CREATE PROCEDURE p AS SELECT 1 GO", "create_procedure_statement"),
+        (b"create function", "create_function_statement"),
+        (b"DELIMITER //", "ERROR"),
+    ],
+)
+def test_sql_streaming_rejected_routine_kinds(tmp_path, source, kind):
+    root = get_parser("sql").parse(source).root_node
+    assert [(c.type, c.start_byte, c.end_byte) for c in root.children] == [
+        ("ERROR", 0, len(source))
+    ]
+    _assert_declarations(
+        tmp_path / "routine.sql", "sql", source, [(kind, 0, source)], has_error=True
+    )
+
+
+@pytest.mark.parametrize(
+    ("language", "name", "kinds"),
+    [
+        (
+            "scala",
+            "sample.scala",
+            ["object_definition", "method_definition", "method_definition"],
+        ),
+        ("clojure", "sample.clj", ["defn", "list_lit", "defn", "list_lit"]),
+        (
+            "sql",
+            "sample.sql",
+            ["statement", "create_table_statement", "statement", "select_statement"],
+        ),
+    ],
+)
+def test_smoke_samples_stream_like_regular(language, name, kinds):
+    path = Path(__file__).parent / "fixtures" / "language_smoke" / "samples" / name
+    source = path.read_bytes()
+    regular = [asdict(c) for c in chunk_file(path, language, extract_metadata=False)]
+    streamed = list(chunk_file_streaming(path, language))
+    assert [c.node_type for c in streamed] == kinds
+    for chunk in streamed:
+        assert source[chunk.byte_start : chunk.byte_end] == chunk.content.encode()
+    assert [asdict(c) for c in streamed] == regular
+
+    # VFS streaming identifies chunks by the path inside the file system.
+    vfs_chunks = VFSChunker(LocalFileSystem(str(path.parent))).chunk_file(
+        path.name, language, streaming=True
+    )
+    assert [asdict(c) for c in vfs_chunks] == [
+        asdict(c)
+        for c in chunk_file(
+            path, language, extract_metadata=False, identity_path=path.name
+        )
+    ]
+
+    parallel = ParallelChunker(
+        language, num_workers=1, use_cache=False, use_streaming=True
+    )
+    assert [asdict(c) for c in parallel.chunk_files_parallel([path])[path]] == regular

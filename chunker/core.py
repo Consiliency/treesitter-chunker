@@ -513,6 +513,25 @@ _ELIXIR_DECLARATIONS = {
     b"defimpl": "implementation_definition",
     b"defstruct": "struct_definition",
 }
+_SCALA_METHOD_OWNERS = frozenset(
+    {"class_definition", "trait_definition", "object_definition", "template_body"}
+)
+_SQL_STATEMENT_KINDS = frozenset({"insert", "update", "delete", "select"})
+_CLOJURE_DEFINING_FORMS = frozenset(
+    {
+        "defn",
+        "defn-",
+        "def",
+        "defmacro",
+        "defprotocol",
+        "deftype",
+        "defrecord",
+        "defmulti",
+        "defmethod",
+        "defonce",
+        "defstruct",
+    }
+)
 
 
 def _select_declaration(
@@ -560,6 +579,44 @@ def _select_declaration(
             kind = _ELIXIR_DECLARATIONS.get(
                 source[target.start_byte : target.end_byte], kind
             )
+    elif language == "scala":
+        if kind == "class_definition":
+            # A case class starts with the `case` keyword.
+            if node.children and node.children[0].type == "case":
+                kind = "case_class_definition"
+        elif kind == "function_definition":
+            # A function inside a class, trait or object is a method.
+            parent = node.parent
+            while parent is not None:
+                if parent.type in _SCALA_METHOD_OWNERS:
+                    kind = "method_definition"
+                    break
+                parent = parent.parent
+    elif language == "sql":
+        if kind in _SQL_STATEMENT_KINDS or kind.startswith("create_"):
+            kind = f"{kind}_statement"
+        elif kind == "ERROR":
+            # The grammar rejects some CREATE PROCEDURE/FUNCTION dialects.
+            content = (
+                source[node.start_byte : node.end_byte]
+                .decode("utf-8", errors="replace")
+                .lower()
+            )
+            if "create procedure" in content:
+                kind = "create_procedure_statement"
+            elif "create function" in content:
+                kind = "create_function_statement"
+    elif language == "clojure" and kind == "list_lit":
+        # A list form led by a defining symbol takes that symbol as its kind.
+        children = node.named_children
+        if children and children[0].type == "sym_lit":
+            form_name = (
+                source[children[0].start_byte : children[0].end_byte]
+                .decode("utf-8", errors="replace")
+                .strip()
+            )
+            if form_name in _CLOJURE_DEFINING_FORMS:
+                kind = form_name
     return kind, node
 
 
@@ -706,25 +763,6 @@ def _walk(
                 adjusted_node_type = "instance_declaration"
             elif node.type == "header":
                 adjusted_node_type = "module_declaration"
-        elif language == "scala":
-            # Scala: detect case classes and adjust node type
-            if node.type == "class_definition":
-                # Check if this is a case class by examining first child
-                if node.children and node.children[0].type == "case":
-                    adjusted_node_type = "case_class_definition"
-            elif node.type == "function_definition":
-                # Check if this function is inside a class/trait/object (making it a method)
-                parent = getattr(node, "parent", None)
-                while parent:
-                    if parent.type in {
-                        "class_definition",
-                        "trait_definition",
-                        "object_definition",
-                        "template_body",
-                    }:
-                        adjusted_node_type = "method_definition"
-                        break
-                    parent = getattr(parent, "parent", None)
         elif language == "cpp":
             # C++ buries in-class methods inside `field_declaration` (a
             # function_declarator marks a method vs. a data member) and writes
@@ -758,54 +796,6 @@ def _walk(
                 adjusted_node_type = "abstract_type_definition"
             elif node.type == "primitive_definition":
                 adjusted_node_type = "primitive_type_definition"
-        elif language == "sql":
-            # Map tree-sitter SQL node types to expected test node types
-            if node.type in {
-                "insert",
-                "update",
-                "delete",
-                "select",
-            } or node.type.startswith("create_"):
-                adjusted_node_type = f"{node.type}_statement"
-            elif node.type == "ERROR":
-                # Handle ERROR nodes that might be CREATE PROCEDURE/FUNCTION
-                content = (
-                    source[node.start_byte : node.end_byte]
-                    .decode(
-                        "utf-8",
-                        errors="replace",
-                    )
-                    .lower()
-                )
-                if "create procedure" in content:
-                    adjusted_node_type = "create_procedure_statement"
-                elif "create function" in content:
-                    adjusted_node_type = "create_function_statement"
-                # else keep as ERROR (will be filtered out later)
-        # Clojure: reinterpret list forms as their defining form (defn, def, etc.)
-        if language == "clojure" and node.type == "list_lit":
-            # Use named children to skip parentheses and punctuation tokens
-            children = list(getattr(node, "named_children", []) or [])
-            if len(children) >= 1 and children[0].type == "sym_lit":
-                form_name = (
-                    source[children[0].start_byte : children[0].end_byte]
-                    .decode("utf-8", errors="replace")
-                    .strip()
-                )
-                if form_name in {
-                    "defn",
-                    "defn-",
-                    "def",
-                    "defmacro",
-                    "defprotocol",
-                    "deftype",
-                    "defrecord",
-                    "defmulti",
-                    "defmethod",
-                    "defonce",
-                    "defstruct",
-                }:
-                    adjusted_node_type = form_name
         # For R, include the name identifier for assignment-based function defs by
         # expanding the span to include the full assignment expression
         if language == "r" and node.type in {"function_definition"}:
