@@ -173,11 +173,13 @@ class RepoProcessor(RepoProcessorInterface):
                 "incremental": incremental,
             },
         )
+        # Decide before the consumer runs: it may mutate result.errors.
+        scan_succeeded = not result.errors
         if on_result is not None:
             on_result(result)
         if (
             checkpoint_commit is not None
-            and not result.errors
+            and scan_succeeded
             and hasattr(self, "save_incremental_state")
         ):
             try:

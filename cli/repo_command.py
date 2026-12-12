@@ -8,6 +8,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from chunker.core import _route_symbol_name
 from chunker.interfaces.repo import RepoChunkResult
 from chunker.repo.processor import GitAwareRepoProcessor
 from chunker.types import CodeChunk
@@ -17,14 +18,20 @@ console = Console()
 
 
 def _chunk_name(chunk: CodeChunk) -> str | None:
+    # Prefer the route, as the Semantic Lens exporter does: extractor
+    # placeholders such as JavaScript's "<anonymous>" must not shadow it.
+    if chunk.qualified_route:
+        route_name = _route_symbol_name(chunk.qualified_route[-1])
+        if route_name:
+            return route_name
     signature = chunk.metadata.get("signature")
     signature_name = signature.get("name") if isinstance(signature, dict) else None
-    name = chunk.metadata.get("symbol") or signature_name or chunk.metadata.get("name")
-    if isinstance(name, str) and name:
-        return name
-    if chunk.qualified_route:
-        name = chunk.qualified_route[-1].split(":", 1)[-1]
-        if name and not name.startswith("anon@"):
+    for name in (
+        signature_name,
+        chunk.metadata.get("symbol"),
+        chunk.metadata.get("name"),
+    ):
+        if isinstance(name, str) and name and name != "<anonymous>":
             return name
     return None
 
