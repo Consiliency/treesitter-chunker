@@ -104,5 +104,6 @@ class TestCppBoundary:
             doc = extract_boundary_ir(str(path), "cpp")
             return parity_digest(canonicalize_for_parity(doc))
 
-        assert digest(first) == digest(first)  # byte-reproducible
-        assert digest(first) == digest(second)  # absolute-path independent
+        first_digest = digest(first)
+        assert first_digest == digest(first)  # byte-reproducible
+        assert first_digest == digest(second)  # absolute-path independent

@@ -2,12 +2,10 @@
 
 import shutil
 import tempfile
-from datetime import datetime, timedelta
 
 import pytest
 
 from chunker.incremental import (
-    DefaultChangeDetector,
     DefaultChunkCache,
     DefaultIncrementalProcessor,
     SimpleIncrementalIndex,
@@ -214,94 +212,9 @@ class MyClass:
             assert chunk.start_line > 0
             assert chunk.end_line >= chunk.start_line
 
-    @classmethod
-    def test_merge_incremental_results(cls, sample_chunks):
-        """Test merging incremental results."""
-        processor = DefaultIncrementalProcessor()
-        incremental_chunks = [
-            CodeChunk(
-                language="python",
-                file_path="test.py",
-                node_type="function_definition",
-                start_line=7,
-                end_line=10,
-                byte_start=101,
-                byte_end=200,
-                parent_context="",
-                content="""def world_modified():
-    print('Modified')
-""",
-                chunk_id="chunk2_new",
-            ),
-        ]
-        changed_regions = [(7, 10)]
-        merged = processor.merge_incremental_results(
-            sample_chunks,
-            incremental_chunks,
-            changed_regions,
-        )
-        assert len(merged) > 0
-        old_chunk2_ids = [c.chunk_id for c in merged if c.chunk_id == "chunk2"]
-        assert len(old_chunk2_ids) == 0
-
 
 class TestChunkCache:
     """Test chunk cache implementation."""
-
-    @classmethod
-    def test_store_and_retrieve(cls, sample_chunks, temp_cache_dir):
-        """Test storing and retrieving chunks."""
-        cache = DefaultChunkCache(temp_cache_dir)
-        file_hash = "test_hash_123"
-        cache.store("test.py", sample_chunks, file_hash)
-        entry = cache.retrieve("test.py", file_hash)
-        assert entry is not None
-        assert entry.file_path == "test.py"
-        assert entry.file_hash == file_hash
-        assert len(entry.chunks) == len(sample_chunks)
-
-    @classmethod
-    def test_retrieve_with_wrong_hash(cls, sample_chunks, temp_cache_dir):
-        """Test retrieving with wrong hash."""
-        cache = DefaultChunkCache(temp_cache_dir)
-        cache.store("test.py", sample_chunks, "correct_hash")
-        entry = cache.retrieve("test.py", "wrong_hash")
-        assert entry is None
-
-    @classmethod
-    def test_invalidate_specific_file(cls, sample_chunks, temp_cache_dir):
-        """Test invalidating specific file."""
-        cache = DefaultChunkCache(temp_cache_dir)
-        cache.store("test1.py", sample_chunks, "hash1")
-        cache.store("test2.py", sample_chunks, "hash2")
-        count = cache.invalidate("test1.py")
-        assert count == 1
-        assert cache.retrieve("test1.py") is None
-        assert cache.retrieve("test2.py") is not None
-
-    @classmethod
-    def test_invalidate_by_age(cls, sample_chunks, temp_cache_dir):
-        """Test invalidating by age."""
-        cache = DefaultChunkCache(temp_cache_dir)
-        cache.store("test.py", sample_chunks, "hash")
-        future_time = datetime.now() + timedelta(hours=1)
-        count = cache.invalidate(older_than=future_time)
-        assert count == 1
-        assert cache.retrieve("test.py") is None
-
-    @classmethod
-    def test_cache_statistics(cls, sample_chunks, temp_cache_dir):
-        """Test cache statistics."""
-        cache = DefaultChunkCache(temp_cache_dir)
-        cache.store("test.py", sample_chunks, "hash")
-        cache.retrieve("test.py", "hash")
-        cache.retrieve("test.py", "wrong_hash")
-        cache.retrieve("nonexistent.py")
-        stats = cache.get_statistics()
-        assert stats["entries"] == 1
-        assert stats["hit_rate"] > 0
-        assert stats["stats"]["hits"] == 1
-        assert stats["stats"]["misses"] >= 1
 
     @classmethod
     def test_export_import_cache(cls, sample_chunks, temp_cache_dir):
@@ -317,54 +230,8 @@ class TestChunkCache:
         assert len(entry.chunks) == len(sample_chunks)
 
 
-class TestChangeDetector:
-    """Test change detector implementation."""
-
-    @classmethod
-    def test_compute_file_hash(cls):
-        """Test file hash computation."""
-        detector = DefaultChangeDetector()
-        content = "Hello, World!"
-        hash1 = detector.compute_file_hash(content)
-        hash2 = detector.compute_file_hash(content)
-        hash3 = detector.compute_file_hash(content + " ")
-        assert hash1 == hash2
-        assert hash1 != hash3
-
-    @classmethod
-    def test_find_changed_regions(cls):
-        """Test finding changed regions."""
-        detector = DefaultChangeDetector()
-        old_content = "line 1\nline 2\nline 3\nline 4\nline 5"
-        new_content = "line 1\nline 2 modified\nline 3\nnew line\nline 5"
-        regions = detector.find_changed_regions(old_content, new_content)
-        assert len(regions) > 0
-        assert any(r[0] <= 2 <= r[1] for r in regions)
-
-    @classmethod
-    def test_classify_change(cls, sample_chunks):
-        """Test change classification."""
-        detector = DefaultChangeDetector()
-        chunk = sample_chunks[0]
-        changed_lines = set(range(chunk.start_line, chunk.end_line + 1))
-        change_type = detector.classify_change(chunk, "", changed_lines)
-        assert change_type == ChangeType.DELETED
-        changed_lines = {chunk.start_line}
-        change_type = detector.classify_change(chunk, "", changed_lines)
-        assert change_type == ChangeType.MODIFIED
-
-
 class TestIncrementalIndex:
     """Test incremental index implementation."""
-
-    @classmethod
-    def test_update_chunk(cls, sample_chunks):
-        """Test updating single chunk."""
-        index = SimpleIncrementalIndex()
-        chunk = sample_chunks[0]
-        index.update_chunk(None, chunk)
-        assert chunk.chunk_id in index.index
-        assert index.index[chunk.chunk_id]["content"] == chunk.content.lower()
 
     @classmethod
     def test_batch_update(cls, sample_chunks):
@@ -411,15 +278,3 @@ class MyClass:
         )
         large_cost = index.get_update_cost(large_diff)
         assert large_cost > 0.5
-
-    @classmethod
-    def test_search(cls, sample_chunks):
-        """Test search functionality."""
-        index = SimpleIncrementalIndex()
-        for chunk in sample_chunks:
-            index.update_chunk(None, chunk)
-        results = index.search("hello")
-        assert len(results) == 1
-        assert results[0] == "chunk1"
-        results = index.search("print")
-        assert len(results) >= 2

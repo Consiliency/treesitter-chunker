@@ -134,12 +134,8 @@ class TestBackwardCompatibility:
     @staticmethod
     def test_old_import_still_works():
         """Test that old import pattern still works."""
-        parser = get_parser("python")
-        assert isinstance(parser, Parser)
+        from chunker.parser import get_parser
 
-    @staticmethod
-    def test_old_usage_pattern():
-        """Test old usage pattern with 'lang' parameter."""
         parser = get_parser("python")
         assert isinstance(parser, Parser)
 

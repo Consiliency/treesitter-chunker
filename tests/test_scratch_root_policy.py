@@ -56,7 +56,7 @@ SYNTHETIC_LABELS = Counter(
         (
             "spec_tests/test_codechunk_ids_backcompat.py",
             f'file_path="{SYSTEM_TMP}/x.py",',
-        ): 2,
+        ): 1,
         ("spec_tests/test_xref_graph.py", f'file_path="{SYSTEM_TMP}/x.py",'): 1,
         (
             "tests/test_boundary_ir_incremental_cache.py",
