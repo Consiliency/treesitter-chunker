@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Parallel chunking reports parser errors for the affected file and preserves
+  the rest of the batch. The timeout budget includes submission time, and
+  results that become available during timeout cleanup are collected. VFS
+  directory chunking returns materialized lists for large files and skips
+  malformed files (treesitter-chunker#897).
+
 - Python and JS/TS dotted calls and member dependencies now require receiver
   evidence in default symbol graphs and Boundary IR (treesitter-chunker#879).
   Guarded module members and direct Python class methods can resolve. Implicit

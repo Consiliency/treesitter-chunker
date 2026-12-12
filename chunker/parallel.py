@@ -21,6 +21,8 @@ from .streaming import (
 )
 
 if TYPE_CHECKING:
+    from concurrent.futures import Future
+
     from .types import CodeChunk
 
 logger = logging.getLogger(__name__)
@@ -139,7 +141,7 @@ class ParallelChunker:
         self,
         file_paths: list[Path],
     ) -> dict[Path, list[CodeChunk]]:
-        """Process multiple files in parallel."""
+        """Process files in parallel, recording failures and timeouts as empty lists."""
         results: dict[Path, list[CodeChunk]] = {}
         timeout_seconds = self.timeout_seconds
         # A None timeout means UNBOUNDED — never impose a deadline on a slow but
@@ -161,47 +163,33 @@ class ParallelChunker:
                 executor.submit(self._process_single_file, path): path
                 for path in file_paths
             }
+            unconsumed = set(future_to_path)
+
+            def collect_result(future: Future[tuple[Path, list[CodeChunk]]]) -> None:
+                path = future_to_path[future]
+                try:
+                    file_path, chunks = future.result()
+                    results[file_path] = chunks
+                except FutureTimeout:
+                    future.cancel()
+                    print(f"Timeout processing {path}: exceeded {timeout_seconds}s")
+                    results[path] = []
+                except (FileNotFoundError, IndexError, KeyError, PermissionError) as e:
+                    print(f"Error processing {path}: {e}")
+                    results[path] = []
+                except Exception as e:
+                    print(f"Unexpected error processing {path}: {e}")
+                    results[path] = []
 
             try:
-                # Bounding as_completed with a wall-clock timeout is what makes
-                # the deadline real: a hung worker never *completes*, so without
-                # this the iterator would block forever and result(timeout=...)
-                # would never even be reached. With timeout_seconds=None the
-                # iterator blocks until every worker finishes (unbounded).
-                for future in as_completed(
-                    future_to_path,
-                    timeout=timeout_seconds,
-                ):
-                    path = future_to_path[future]
-                    remaining = (
-                        deadline - time.monotonic() if deadline is not None else None
-                    )
-                    try:
-                        file_path, chunks = future.result(
-                            timeout=(
-                                max(0.0, remaining) if remaining is not None else None
-                            ),
-                        )
-                        results[file_path] = chunks
-                    except FutureTimeout:
-                        future.cancel()
-                        print(
-                            f"Timeout processing {path}: exceeded {timeout_seconds}s",
-                        )
-                        results[path] = []
-                    except (
-                        FileNotFoundError,
-                        IndexError,
-                        KeyError,
-                        PermissionError,
-                    ) as e:
-                        # Normalize known failure classes
-                        print(f"Error processing {path}: {e}")
-                        results[path] = []
-                    except Exception as e:
-                        # Handle any other worker crashes or unexpected exceptions
-                        print(f"Unexpected error processing {path}: {e}")
-                        results[path] = []
+                remaining = (
+                    max(0.0, deadline - time.monotonic())
+                    if deadline is not None
+                    else None
+                )
+                for future in as_completed(future_to_path, timeout=remaining):
+                    unconsumed.remove(future)
+                    collect_result(future)
                 completed = True
             except FutureTimeout:
                 # The wall-clock deadline elapsed while waiting on a worker that
@@ -213,14 +201,14 @@ class ParallelChunker:
                 # interpreter), not force-killed. That is the ProcessPoolExecutor
                 # limitation; the contract here is "the caller is unblocked",
                 # not "the child is terminated".
-                for outstanding, pending_path in future_to_path.items():
-                    if not outstanding.done():
-                        outstanding.cancel()
-                        results.setdefault(pending_path, [])
-                        print(
-                            f"Timeout processing {pending_path}: "
-                            f"exceeded {timeout_seconds}s",
-                        )
+                for future in unconsumed:
+                    # Completion can race with both the iterator and cancellation.
+                    if future.done() or (not future.cancel() and future.done()):
+                        collect_result(future)
+                        continue
+                    path = future_to_path[future]
+                    results.setdefault(path, [])
+                    print(f"Timeout processing {path}: exceeded {timeout_seconds}s")
         finally:
             executor.shutdown(
                 wait=completed and timeout_seconds is None, cancel_futures=True

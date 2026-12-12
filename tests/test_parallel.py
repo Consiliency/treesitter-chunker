@@ -24,17 +24,27 @@ from contextlib import closing
 from dataclasses import asdict, replace
 from multiprocessing.util import Finalize
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
 
 from chunker._internal.cache import ASTCache
 from chunker.core import chunk_file
-from chunker.parallel import ParallelChunker, chunk_directory_parallel
+from chunker.languages.python import PythonConfig
+from chunker.parallel import (
+    ParallelChunker,
+    chunk_directory_parallel,
+    chunk_files_parallel,
+)
 
 
 def _delay_worker_exit():
     Finalize(None, time.sleep, args=(0.5,), exitpriority=0)
+
+
+def _enable_strict_python_in_worker():
+    PythonConfig.strict_parse = property(lambda self: True)
 
 
 # Mark all tests in this module as integration tests
@@ -292,6 +302,33 @@ class TestFailureHandling:
         results = chunker.chunk_files_parallel([restricted_file])
         assert results[restricted_file] == []
         assert "Permission denied by worker" in capsys.readouterr().out
+
+    @staticmethod
+    def test_parsing_error_stays_local_to_file(tmp_path, monkeypatch, capsys):
+        first = tmp_path / "first.py"
+        malformed = tmp_path / "malformed.py"
+        last = tmp_path / "last.py"
+        first.write_text("def first():\n    return 1\n", encoding="utf-8")
+        malformed.write_text("def broken(\n", encoding="utf-8")
+        last.write_text("def last():\n    return 2\n", encoding="utf-8")
+        monkeypatch.setattr(
+            "chunker.parallel.ProcessPoolExecutor",
+            lambda **kwargs: ProcessPoolExecutor(
+                **kwargs, initializer=_enable_strict_python_in_worker
+            ),
+        )
+
+        results = chunk_files_parallel(
+            [first, malformed, last], "python", num_workers=1, use_cache=False
+        )
+
+        assert set(results) == {first, malformed, last}
+        assert f"processing {malformed}: Failed to parse python code: syntax error" in (
+            capsys.readouterr().out
+        )
+        assert results[malformed] == []
+        assert any("def first()" in chunk.content for chunk in results[first])
+        assert any("def last()" in chunk.content for chunk in results[last])
 
     @classmethod
     def test_worker_crash_handling(cls):
@@ -563,6 +600,70 @@ class TestCancellationAndTimeout:
         chunker = ParallelChunker("python", num_workers=1, timeout_seconds=0.01)
         results = chunker.chunk_files_parallel([completed_path, pending_path])
         assert results == {completed_path: ["completed chunk"], pending_path: []}
+        assert pending.cancelled()
+        executor.shutdown.assert_called_once_with(wait=False, cancel_futures=True)
+
+    @staticmethod
+    def test_completion_during_timeout_reconciliation(tmp_path, monkeypatch, capsys):
+        early_path = tmp_path / "early.py"
+        late_path = tmp_path / "late.py"
+        failed_path = tmp_path / "failed.py"
+        pending_path = tmp_path / "pending.py"
+        early, late, failed, pending = (Future() for _ in range(4))
+        early.set_result((early_path, ["early chunk"]))
+        submissions = iter([early, late, failed, pending])
+        now = 100.0
+        waits = []
+
+        def submit(_worker, _path):
+            nonlocal now
+            now += 1.0
+            return next(submissions)
+
+        def completed_until_deadline(_futures, *, timeout):
+            nonlocal now
+            waits.append(timeout)
+            yield early
+            now = 110.0
+            late.set_result((late_path, ["late chunk"]))
+            raise TimeoutError
+
+        def fail_during_cancellation():
+            failed.set_exception(FileNotFoundError("file went away"))
+            return False
+
+        failed.set_running_or_notify_cancel()
+        monkeypatch.setattr(failed, "cancel", fail_during_cancellation)
+        executor = Mock()
+        executor.submit.side_effect = submit
+        monkeypatch.setattr(
+            "chunker.parallel.ProcessPoolExecutor", lambda **_: executor
+        )
+        monkeypatch.setattr("chunker.parallel.as_completed", completed_until_deadline)
+        monkeypatch.setattr(
+            "chunker.parallel.time", SimpleNamespace(monotonic=lambda: now)
+        )
+        chunker = ParallelChunker(
+            "python", num_workers=1, use_cache=False, timeout_seconds=10.0
+        )
+
+        results = chunker.chunk_files_parallel(
+            [early_path, late_path, failed_path, pending_path]
+        )
+
+        assert (waits, results) == (
+            [6.0],
+            {
+                early_path: ["early chunk"],
+                late_path: ["late chunk"],
+                failed_path: [],
+                pending_path: [],
+            },
+        )
+        output = capsys.readouterr().out
+        assert f"Error processing {failed_path}: file went away" in output
+        assert f"Timeout processing {pending_path}" in output
+        assert f"Timeout processing {late_path}" not in output
         assert pending.cancelled()
         executor.shutdown.assert_called_once_with(wait=False, cancel_futures=True)
 

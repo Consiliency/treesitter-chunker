@@ -36,6 +36,12 @@ class BamlExtraRequiredError(LanguageError):
         else:
             message = f"BAML grammar companion 0.1.0 required; installed {installed_version}. Install with pip install treesitter-chunker[baml]"
         super().__init__(message)
+        self._installed_version = installed_version
+
+    def __reduce__(
+        self,
+    ) -> tuple[type[BamlExtraRequiredError], tuple[str | None], dict[str, Any]]:
+        return (type(self), (self._installed_version,), self.__dict__)
 
 
 class LanguageNotFoundError(LanguageError):
@@ -61,6 +67,13 @@ class LanguageNotFoundError(LanguageError):
         self.language = language
         self.available = available
         self.cause = cause
+
+    def __reduce__(
+        self,
+    ) -> tuple[
+        type[LanguageNotFoundError], tuple[str, list[str], str | None], dict[str, Any]
+    ]:
+        return (type(self), (self.language, self.available, self.cause), self.__dict__)
 
     def _get_user_guidance(self, language: str, available: list[str]) -> str:
         """Provide user guidance based on the error context.
@@ -155,6 +168,11 @@ class LanguageLoadError(LanguageError):
         self.language = language
         self.reason = reason
 
+    def __reduce__(
+        self,
+    ) -> tuple[type[LanguageLoadError], tuple[str, str], dict[str, Any]]:
+        return (type(self), (self.language, self.reason), self.__dict__)
+
     def _get_loading_guidance(self, language: str, reason: str) -> str:
         """Provide user guidance for language loading failures."""
         guidance_parts = []
@@ -225,6 +243,11 @@ class ParserInitError(ParserError):
         self.language = language
         self.reason = reason
 
+    def __reduce__(
+        self,
+    ) -> tuple[type[ParserInitError], tuple[str, str], dict[str, Any]]:
+        return (type(self), (self.language, self.reason), self.__dict__)
+
 
 class ParserConfigError(ParserError):
     """Raised when parser configuration is invalid."""
@@ -237,6 +260,11 @@ class ParserConfigError(ParserError):
         self.config_name = config_name
         self.value = value
         self.reason = reason
+
+    def __reduce__(
+        self,
+    ) -> tuple[type[ParserConfigError], tuple[str, Any, str], dict[str, Any]]:
+        return (type(self), (self.config_name, self.value, self.reason), self.__dict__)
 
 
 class LibraryError(ChunkerError):
@@ -262,6 +290,11 @@ class LibraryNotFoundError(LibraryError):
             },
         )
         self.path = path
+
+    def __reduce__(
+        self,
+    ) -> tuple[type[LibraryNotFoundError], tuple[Path], dict[str, Any]]:
+        return (type(self), (self.path,), self.__dict__)
 
     def _get_library_guidance(self, path: Path) -> str:
         """Provide user guidance for missing library files."""
@@ -326,6 +359,11 @@ class LibraryLoadError(LibraryError):
         self.path = path
         self.reason = reason
 
+    def __reduce__(
+        self,
+    ) -> tuple[type[LibraryLoadError], tuple[Path, str], dict[str, Any]]:
+        return (type(self), (self.path, self.reason), self.__dict__)
+
 
 class ParsingError(ChunkerError):
     """Raised when code parsing fails due to grammar compatibility issues."""
@@ -345,6 +383,15 @@ class ParsingError(ChunkerError):
         self.language = language
         self.reason = reason
         self.code_sample = code_sample
+
+    def __reduce__(
+        self,
+    ) -> tuple[type[ParsingError], tuple[str, str, str | None], dict[str, Any]]:
+        return (
+            type(self),
+            (self.language, self.reason, self.code_sample),
+            self.__dict__,
+        )
 
     def _get_parsing_guidance(
         self,
@@ -450,6 +497,11 @@ class ConfigurationError(ChunkerError):
             details["path"] = str(path)
         super().__init__(message, details)
         self.path = path
+
+    def __reduce__(
+        self,
+    ) -> tuple[type[ConfigurationError], tuple[str, str | None], dict[str, Any]]:
+        return (type(self), (self.message, self.path), self.__dict__)
 
 
 class NonRegularFileError(ChunkerError):
