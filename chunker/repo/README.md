@@ -39,15 +39,21 @@ print(f"Extracted {result.total_chunks} chunks")
 
 ### Incremental Processing
 
-Process only files that changed since last run:
+Process only files that changed since the last successful incremental run:
 
 ```python
-processor = RepoProcessorImpl()
+from chunker.repo import GitAwareProcessorImpl
+
+processor = GitAwareProcessorImpl()
 result = processor.process_repository(
     repo_path,
     incremental=True  # Only process changed files
 )
 ```
+
+When a file fails, the next incremental run retries changes from the previous
+checkpoint. With `tsc repo process --output result.json`, the checkpoint advances
+after the JSON file is written successfully.
 
 ### Memory-Efficient Processing
 
@@ -177,9 +183,12 @@ result = processor.process_repository(repo_path)
 
 # Check for errors
 if result.errors:
-    for file_path, error in result.errors.items():
-        print(f"Error in {file_path}: {error}")
+    for error in result.errors:
+        print(f"{error['file']}: {error['type']}: {error['error']}")
 ```
+
+The CLI includes these error records in the JSON `errors` array and exits with
+status 1 after writing partial results.
 
 ## Best Practices
 

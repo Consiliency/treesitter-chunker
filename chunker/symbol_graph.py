@@ -83,8 +83,15 @@ def validate_call_resolution(call_resolution: object) -> None:
         raise ValueError(msg)
 
 
-def _should_skip_path(path: Path) -> bool:
-    return any(part in SKIP_PARTS for part in path.parts)
+def _should_skip_path(relative_path: Path) -> bool:
+    return any(part in SKIP_PARTS for part in relative_path.parts)
+
+
+def _within_excluded_dir(path: Path, exclude_dir: Path | None) -> bool:
+    # Match by location: resolve the parent, never the entry's own link target.
+    if exclude_dir is None:
+        return False
+    return (path.parent.resolve() / path.name).is_relative_to(exclude_dir)
 
 
 _ALIAS_SCAN_LIMIT = 4 * 1024 * 1024
@@ -107,11 +114,13 @@ def _unsafe_alias_file(path: Path) -> bool:
     )
 
 
-def module_layout(path: str | Path) -> tuple[bool, tuple[str, ...] | None]:
+def module_layout(
+    path: str | Path, *, exclude_dir: Path | None = None
+) -> tuple[bool, tuple[str, ...] | None]:
     """Return the ordinary link flag and a fresh inventory for JS alias lookup."""
     root = Path(path)
-    linked = has_directory_symlink(root)
-    if linked or not root.is_dir():
+    linked = has_directory_symlink(root, exclude_dir=exclude_dir)
+    if linked or not root.is_dir() or _within_excluded_dir(root, exclude_dir):
         return linked, None
 
     def scan_error(error: OSError) -> None:
@@ -121,14 +130,20 @@ def module_layout(path: str | Path) -> tuple[bool, tuple[str, ...] | None]:
     try:
         for folder, directories, files in root.walk(on_error=scan_error):
             directories[:] = [
-                d for d in directories if d not in {".git", "node_modules"}
+                d
+                for d in directories
+                if d not in {".git", "node_modules"}
+                and not _within_excluded_dir(folder / d, exclude_dir)
             ]
-            if (folder / "node_modules" / "@types").is_dir():
+            types = folder / "node_modules" / "@types"
+            if types.is_dir() and not _within_excluded_dir(types, exclude_dir):
                 return linked, None
             if any((folder / name).is_junction() for name in directories):
                 return linked, None
             for name in files:
                 entry = folder / name
+                if _within_excluded_dir(entry, exclude_dir):
+                    continue
                 if _unsafe_alias_file(entry):
                     return linked, None
                 variants.append(entry.relative_to(root).as_posix())
@@ -179,12 +194,12 @@ def extensionless_siblings(
     return tuple(blocked)
 
 
-def has_directory_symlink(path: str | Path) -> bool:
+def has_directory_symlink(path: str | Path, *, exclude_dir: Path | None = None) -> bool:
     """Whether a directory symlink lies under ``path`` outside the skipped
     directories (P5-2). Collection never follows one, so Tier 2's O-2
     promotion cannot see what it reaches."""
     root = Path(path)
-    if not root.is_dir():
+    if not root.is_dir() or _within_excluded_dir(root, exclude_dir):
         return False
     try:
         for current, directories, _ in os.walk(root, followlinks=False):
@@ -193,6 +208,8 @@ def has_directory_symlink(path: str | Path) -> bool:
                 if name in SKIP_PARTS:
                     continue
                 entry = Path(current) / name
+                if _within_excluded_dir(entry, exclude_dir):
+                    continue
                 # P5-16: a Windows directory junction behaves like a link.
                 if entry.is_symlink() or entry.is_junction():
                     return True
@@ -203,10 +220,12 @@ def has_directory_symlink(path: str | Path) -> bool:
     return False
 
 
-def collect_source_files(path: str | Path, language: str | None = None) -> list[Path]:
-    """Collect source files in case-sensitive path-component order."""
+def collect_source_files(
+    path: str | Path, language: str | None = None, *, exclude_dir: Path | None = None
+) -> list[Path]:
+    """Collect files in case-sensitive component order, excluding a resolved directory."""
     root = Path(path)
-    if not root.exists():
+    if not root.exists() or _within_excluded_dir(root, exclude_dir):
         return []
 
     extensions = _candidate_extensions(language)
@@ -219,8 +238,9 @@ def collect_source_files(path: str | Path, language: str | None = None) -> list[
         file_path
         for file_path in root.rglob("*")
         if file_path.is_file()
-        and not _should_skip_path(file_path)
+        and not _should_skip_path(file_path.relative_to(root))
         and file_path.suffix.lower() in extensions
+        and not _within_excluded_dir(file_path, exclude_dir)
     ]
     return sorted(files, key=lambda p: p.parts)
 
@@ -1085,6 +1105,7 @@ def extract_symbol_graph(
     fail_fast: bool = False,
     *,
     call_resolution: CallResolution = "name",
+    exclude_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Extract a language-agnostic symbol graph from chunk metadata.
 
@@ -1099,7 +1120,7 @@ def extract_symbol_graph(
         raise ValueError(msg)
     validate_call_resolution(call_resolution)
     root = Path(path)
-    files = collect_source_files(root, language)
+    files = collect_source_files(root, language, exclude_dir=exclude_dir)
     if not files:
         no_files_metadata: dict[str, Any] = {
             "files_processed": 0,
@@ -1130,7 +1151,7 @@ def extract_symbol_graph(
         )
         for file_path in files
     ]
-    links, variants = module_layout(root)
+    links, variants = module_layout(root, exclude_dir=exclude_dir)
     return assemble_symbol_graph(
         facts,
         total_files=len(files),
