@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Parallel chunking reports parser errors for the affected file and preserves
+  the rest of the batch. The timeout budget includes submission time, and
+  results that become available during timeout cleanup are collected. VFS
+  directory chunking returns materialized lists for large files and skips
+  malformed files (treesitter-chunker#897).
+
 - Boundary IR and symbol graphs apply the fixed source exclusions below the
   selected root (treesitter-chunker#899). Incremental Boundary extraction omits
   the configured in-tree cache by path, including dot-prefixed cache
