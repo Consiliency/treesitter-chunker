@@ -58,33 +58,6 @@
       "type": "dependencies"
     },
     {
-      "candidates": [
-        "514ea25c032c544bfcb5cec28f107cd30478a06a"
-      ],
-      "id": "edge:924e099328a9558f",
-      "location": {
-        "byte_end": null,
-        "byte_start": null,
-        "end_line": 9,
-        "start_line": 9
-      },
-      "metadata": {
-        "file": "app/service.py",
-        "is_internal": true
-      },
-      "provenance": {
-        "enforcement_grade": "strict",
-        "resolution_mode": "strict",
-        "resolver": "extract_symbol_graph",
-        "source": "syntax"
-      },
-      "reference": "from app.formatting import format_name",
-      "resolution": "resolved",
-      "source": "29f1e4121b74d63ccd8defb574ec8452bf142b4b",
-      "target": "514ea25c032c544bfcb5cec28f107cd30478a06a",
-      "type": "imports"
-    },
-    {
       "candidates": [],
       "id": "edge:61ca7cdb4d803711",
       "location": {
@@ -133,6 +106,31 @@
       "source": "29f1e4121b74d63ccd8defb574ec8452bf142b4b",
       "target": "formatting",
       "type": "dependencies"
+    },
+    {
+      "candidates": [],
+      "id": "edge:6b44121df2ffd676",
+      "location": {
+        "byte_end": null,
+        "byte_start": null,
+        "end_line": 9,
+        "start_line": 9
+      },
+      "metadata": {
+        "file": "app/service.py",
+        "is_internal": false
+      },
+      "provenance": {
+        "enforcement_grade": "strict",
+        "resolution_mode": "strict",
+        "resolver": "extract_symbol_graph",
+        "source": "syntax"
+      },
+      "reference": "from app.formatting import format_name",
+      "resolution": "unresolved",
+      "source": "29f1e4121b74d63ccd8defb574ec8452bf142b4b",
+      "target": "from app.formatting import format_name",
+      "type": "imports"
     },
     {
       "call_site_id": "call:2e25c0cc96e81d179d31463d051d86ba95db2c4b",
@@ -599,9 +597,9 @@
     "metadata_failures": 0,
     "nodes_total": 6,
     "parse_failures": 0,
-    "resolved_edges": 6,
+    "resolved_edges": 5,
     "serialization_failures": 0,
-    "unresolved_edges": 12
+    "unresolved_edges": 13
   },
   "nodes": [
     {
@@ -650,8 +648,8 @@
         "call:dd0b03d54667360f280b885d909cf32492cb0f9b",
         "edge:0444f45405c91a6a",
         "edge:61ca7cdb4d803711",
+        "edge:6b44121df2ffd676",
         "edge:8f5d77d8f49d8dc9",
-        "edge:924e099328a9558f",
         "edge:be494a8a4c5a3356",
         "edge:c939173996241d72"
       ],

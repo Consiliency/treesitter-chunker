@@ -110,21 +110,19 @@
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "e166968e86022d3720ff9a96fb5bef95958ef980"
-   ],
+   "candidates": [],
    "file": "svc.py",
    "from": "e0fe8a0139fba5c8ccc71e40a685170f38e0512e",
-   "is_internal": true,
+   "is_internal": false,
    "line": 11,
    "provenance": {
     "resolver": "extract_symbol_graph",
     "source": "syntax"
    },
    "reference": "c",
-   "resolution": "resolved",
+   "resolution": "unresolved",
    "resolution_mode": "strict",
-   "to": "e166968e86022d3720ff9a96fb5bef95958ef980",
+   "to": "c",
    "type": "dependencies"
   },
   {
@@ -165,21 +163,19 @@
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "e166968e86022d3720ff9a96fb5bef95958ef980"
-   ],
+   "candidates": [],
    "file": "svc.py",
    "from": "edd2a0677cb1754459ceacf3262f7813e71a806e",
-   "is_internal": true,
+   "is_internal": false,
    "line": 26,
    "provenance": {
     "resolver": "extract_symbol_graph",
     "source": "syntax"
    },
    "reference": "c",
-   "resolution": "resolved",
+   "resolution": "unresolved",
    "resolution_mode": "strict",
-   "to": "e166968e86022d3720ff9a96fb5bef95958ef980",
+   "to": "c",
    "type": "dependencies"
   },
   {
@@ -187,12 +183,10 @@
    "call_site_id": "call:daaad6eb52b7f3495c40776de336c789c3e8e1f7",
    "callee_byte_end": 121,
    "callee_byte_start": 115,
-   "candidates": [
-    "e166968e86022d3720ff9a96fb5bef95958ef980"
-   ],
+   "candidates": [],
    "file": "svc.py",
    "from": "e0fe8a0139fba5c8ccc71e40a685170f38e0512e",
-   "is_internal": true,
+   "is_internal": false,
    "line": 12,
    "location": {
     "byte_end": 123,
@@ -205,9 +199,9 @@
     "source": "syntax"
    },
    "reference": "self.c",
-   "resolution": "resolved",
+   "resolution": "unresolved",
    "resolution_mode": "strict",
-   "to": "e166968e86022d3720ff9a96fb5bef95958ef980",
+   "to": "self.c",
    "type": "calls"
   },
   {

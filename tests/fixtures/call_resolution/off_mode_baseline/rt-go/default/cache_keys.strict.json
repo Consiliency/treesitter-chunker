@@ -1,7 +1,7 @@
 {
  "files": {
   "k.go": {
-   "cache_key": "boundary:v3:9d2aaa16c35e036a81505570efffc5c64b9dfc387b87091b77b96c187dc27967",
+   "cache_key": "boundary:v4:6638313440d410f16efb5b1dff7bcb81a42f57f5f63f7e6545e76e6ffea66b53",
    "key_payload": {
     "content_hash": "sha1:f515111055871e44fe4de6feaa64a63a704541b1",
     "fail_fast": false,
@@ -15,7 +15,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

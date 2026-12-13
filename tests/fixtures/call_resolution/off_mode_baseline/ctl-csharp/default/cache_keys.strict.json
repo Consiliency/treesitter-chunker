@@ -1,7 +1,7 @@
 {
  "files": {
   "A.cs": {
-   "cache_key": "boundary:v3:4bd1fb78f5a556b409a0618d2ee418486bc5c19c92035371e42481c99cda0391",
+   "cache_key": "boundary:v4:7e3e8a53cd6ffb5c898a188634fe0e7e30ffa653f2baaa3d8b3e49853d2ec8da",
    "key_payload": {
     "content_hash": "sha1:e678145ef53554c9047953e13c2fd25e836290ce",
     "fail_fast": false,
@@ -15,11 +15,11 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "B.cs": {
-   "cache_key": "boundary:v3:bf5b9d66ee10c38ca29dd6880fa549357ddc991fd8a47e7db0ee3e286e799495",
+   "cache_key": "boundary:v4:2d5e8996defe849188fc1958e65d5953b56a03724cf1ec67740a1ddce9232490",
    "key_payload": {
     "content_hash": "sha1:b266516ccf298a73f7587b29aa139fd9ff3e92f2",
     "fail_fast": false,
@@ -33,7 +33,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

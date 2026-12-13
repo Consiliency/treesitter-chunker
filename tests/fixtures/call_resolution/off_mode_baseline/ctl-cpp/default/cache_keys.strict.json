@@ -1,7 +1,7 @@
 {
  "files": {
   "a.cpp": {
-   "cache_key": "boundary:v3:503c842a065be692fd50069654bc88b66c0be4620c0ac8ed9b70f008e6b5d339",
+   "cache_key": "boundary:v4:1506119885bd54bb2267dc2949428b9c8274d4432389f3cd13bd45477fc921e3",
    "key_payload": {
     "content_hash": "sha1:a7f03d8fc09f69b51c9e14bfda26f71fd0d2be51",
     "fail_fast": false,
@@ -15,11 +15,11 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "b.cpp": {
-   "cache_key": "boundary:v3:ec45b1fb4d5049aa5a426f9dd5ef6cf49edf7d3d5b7b3b803d61ff8740c5cc09",
+   "cache_key": "boundary:v4:5ec1d8de4b4376e5dfbdfa019dc1c97c782024b95606f487f27df35bf5bc2fa4",
    "key_payload": {
     "content_hash": "sha1:e3f657d814e08cacce0366c4a36def2a877e1809",
     "fail_fast": false,
@@ -33,11 +33,11 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "c.cpp": {
-   "cache_key": "boundary:v3:49aeb4f7bba2a4153e63b467624684a17a92eac30d052ec6120e11dc9a9358ed",
+   "cache_key": "boundary:v4:b338b72d43e3254867a81503554ebf767f046945f1e1f2f36ad2c5378a526dd5",
    "key_payload": {
     "content_hash": "sha1:1fd7bf98dc977fb97f19f9807712a3905078f956",
     "fail_fast": false,
@@ -51,7 +51,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

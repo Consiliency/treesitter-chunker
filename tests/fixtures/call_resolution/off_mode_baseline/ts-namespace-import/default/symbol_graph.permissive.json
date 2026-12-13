@@ -49,12 +49,11 @@
    "callee_byte_end": 64,
    "callee_byte_start": 59,
    "candidates": [
-    "8e8ae04d155120e4ce7dc9383990e5f6921af32a",
     "fbdf891b11906e5bbf43b9232b427edc1375cf5a"
    ],
    "file": "use.ts",
    "from": "ad017b314fd2936de0c1040d1fbd62ecf83c332d",
-   "is_internal": false,
+   "is_internal": true,
    "line": 2,
    "location": {
     "byte_end": 66,
@@ -67,9 +66,9 @@
     "source": "syntax"
    },
    "reference": "svc.t",
-   "resolution": "ambiguous",
+   "resolution": "resolved",
    "resolution_mode": "permissive",
-   "to": "svc.t",
+   "to": "fbdf891b11906e5bbf43b9232b427edc1375cf5a",
    "type": "calls"
   }
  ],

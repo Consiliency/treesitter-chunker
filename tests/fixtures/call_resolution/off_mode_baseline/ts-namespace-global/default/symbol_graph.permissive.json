@@ -44,11 +44,7 @@
  },
  "relationships": [
   {
-   "candidates": [
-    "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
-    "6855b602ce8c1237ffa7f739385f752d74064baf",
-    "74313a1db8c9d84ebd34d5e12ab1bfb00935f143"
-   ],
+   "candidates": [],
    "file": "a.ts",
    "from": "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
    "is_internal": false,
@@ -58,17 +54,13 @@
     "source": "syntax"
    },
    "reference": "N",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "N",
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
-    "6855b602ce8c1237ffa7f739385f752d74064baf",
-    "74313a1db8c9d84ebd34d5e12ab1bfb00935f143"
-   ],
+   "candidates": [],
    "file": "b.ts",
    "from": "6855b602ce8c1237ffa7f739385f752d74064baf",
    "is_internal": false,
@@ -78,17 +70,13 @@
     "source": "syntax"
    },
    "reference": "N",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "N",
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
-    "6855b602ce8c1237ffa7f739385f752d74064baf",
-    "74313a1db8c9d84ebd34d5e12ab1bfb00935f143"
-   ],
+   "candidates": [],
    "file": "c.ts",
    "from": "74313a1db8c9d84ebd34d5e12ab1bfb00935f143",
    "is_internal": false,
@@ -98,7 +86,7 @@
     "source": "syntax"
    },
    "reference": "N",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "N",
    "type": "dependencies"
@@ -195,10 +183,7 @@
    "call_site_id": "call:40253c4f5b2622fc69b72dcae17e3805798560cf",
    "callee_byte_end": 80,
    "callee_byte_start": 77,
-   "candidates": [
-    "58017555b176ee877afad02b47ba5fe940bcea7c",
-    "b6973615c0c920e92f6124dca2b85b7b62159b3a"
-   ],
+   "candidates": [],
    "file": "c.ts",
    "from": "a1a4ecba5cf3878a0186a5b5accb219e61b9a4e9",
    "is_internal": false,
@@ -214,7 +199,7 @@
     "source": "syntax"
    },
    "reference": "N.f",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "N.f",
    "type": "calls"

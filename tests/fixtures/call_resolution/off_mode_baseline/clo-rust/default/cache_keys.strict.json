@@ -1,7 +1,7 @@
 {
  "files": {
   "src/lib.rs": {
-   "cache_key": "boundary:v3:e90b7e748ce1c420d10de3869a15e6740b72f5d5a143fbb0384b5c5106b3a0bd",
+   "cache_key": "boundary:v4:408528085ae5ef62e413c92e378126e7f3647cb6fb71195327bc5f7d9858b2c6",
    "key_payload": {
     "content_hash": "sha1:57aec2a7bc5e37fc6ba5c657bb5cca08b8357aaf",
     "fail_fast": false,
@@ -15,7 +15,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

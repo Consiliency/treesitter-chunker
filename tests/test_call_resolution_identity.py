@@ -395,8 +395,8 @@ IMPORTS_MUTATIONS = [
     ("M3", "ts-barrel/default", BIR, _bir_change_call_site_id, {6}),
     ("M7", "ts-barrel/default", SG, _sg_tier2_retarget, {3}),
     ("M7", "ts-barrel/default", BIR, _bir_tier2_retarget, {7}),
-    ("M7", "ts-namespace-import/default", SG, _sg_tier2_retarget, {3}),
-    ("M7", "ts-namespace-import/default", BIR, _bir_tier2_retarget, {7}),
+    ("M7", "ts-namespace-import/default", SG, _sg_retarget_resolved, {3}),
+    ("M7", "ts-namespace-import/default", BIR, _bir_retarget_resolved, {7}),
     ("M11", "ts-barrel/default", SG, _sg_extra_provenance_key, {2}),
     ("M11", "ts-barrel/default", BIR, _bir_extra_provenance_key, {6}),
     ("M14", "ts-barrel/default", SG, _sg_tier2_without_binding_rule, {3}),
@@ -409,7 +409,10 @@ IMPORTS_MUTATIONS = [
 @pytest.mark.parametrize("run_id", sorted({item[1] for item in IMPORTS_MUTATIONS}))
 def test_imports_mutation_bases_pass_unmutated(run_id: str) -> None:
     pair = _pair(run_id, "imports")
-    assert any(_is_tier2(edge) for edge in _calls(pair[SG][1]))
+    if run_id.startswith("ts-namespace-import/"):
+        assert _calls(pair[SG][0]) == _calls(pair[SG][1])
+    else:
+        assert any(_is_tier2(edge) for edge in _calls(pair[SG][1]))
     assert harness.symbol_graph_violations(*pair[SG], "imports") == []
     assert harness.boundary_violations(*pair[BIR], "imports") == []
 

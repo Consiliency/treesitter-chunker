@@ -88,9 +88,25 @@
   "total_classes": 1,
   "total_functions": 6,
   "total_imports": 0,
-  "total_relationships": 13
+  "total_relationships": 14
  },
  "relationships": [
+  {
+   "candidates": [],
+   "file": "k.ts",
+   "from": "5d46d146af38cd8d3ee9b5fdcfa82556b9dd9be9",
+   "is_internal": false,
+   "line": 3,
+   "provenance": {
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "K",
+   "resolution": "unresolved",
+   "resolution_mode": "permissive",
+   "to": "K",
+   "type": "dependencies"
+  },
   {
    "candidates": [],
    "file": "k.ts",
@@ -290,10 +306,7 @@
    "call_site_id": "call:3faa97a8a5e3e060e816c832f0966ec1217aa38a",
    "callee_byte_end": 228,
    "callee_byte_start": 222,
-   "candidates": [
-    "815dc5bc1455bdd0dea2e8be2b867041c292f204",
-    "815dc5bc1455bdd0dea2e8be2b867041c292f204#1"
-   ],
+   "candidates": [],
    "file": "k.ts",
    "from": "579a5040dfb08d270845feee1d07d813278d983c",
    "is_internal": false,
@@ -309,7 +322,7 @@
     "source": "syntax"
    },
    "reference": "this.m",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "this.m",
    "type": "calls"

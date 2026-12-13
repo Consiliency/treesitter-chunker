@@ -1,6 +1,8 @@
 import inspect
 from pathlib import Path
 
+import pytest
+
 from chunker.contracts.build_contract import (
     BuildSystemContract,
     PlatformSupportContract,
@@ -67,70 +69,31 @@ def verify_contract_compliance(contract_class, implementation_class):
         ), f"Return type mismatch for {method_name}: {contract_sig.return_annotation} != {impl_sig.return_annotation}"
 
 
+_CONTRACT_STUB_PAIRS = {
+    "developer_tooling": (DeveloperToolingContract, DeveloperToolingStub),
+    "cicd": (CICDPipelineContract, CICDPipelineStub),
+    "debug_visualization": (DebugVisualizationContract, DebugVisualizationStub),
+    "chunk_comparison": (ChunkComparisonContract, ChunkComparisonStub),
+    "build_system": (BuildSystemContract, BuildSystemStub),
+    "platform_support": (PlatformSupportContract, PlatformSupportStub),
+    "distribution": (DistributionContract, DistributionStub),
+    "release_management": (ReleaseManagementContract, ReleaseManagementStub),
+}
+
+
 class TestContractCompliance:
     """Test that all implementations comply with their contracts"""
 
-    @classmethod
-    def test_tooling_contract_compliance(cls):
-        """Verify DeveloperToolingStub matches contract"""
-        verify_contract_compliance(DeveloperToolingContract, DeveloperToolingStub)
-        tooling = DeveloperToolingStub()
-        assert isinstance(tooling, DeveloperToolingContract)
-
-    @classmethod
-    def test_cicd_contract_compliance(cls):
-        """Verify CICDPipelineStub matches contract"""
-        verify_contract_compliance(CICDPipelineContract, CICDPipelineStub)
-        cicd = CICDPipelineStub()
-        assert isinstance(cicd, CICDPipelineContract)
-
-    @classmethod
-    def test_debug_visualization_contract_compliance(cls):
-        """Verify DebugVisualizationStub matches contract"""
-        verify_contract_compliance(DebugVisualizationContract, DebugVisualizationStub)
-        debug = DebugVisualizationStub()
-        assert isinstance(debug, DebugVisualizationContract)
-
-    @classmethod
-    def test_chunk_comparison_contract_compliance(cls):
-        """Verify ChunkComparisonStub matches contract"""
-        verify_contract_compliance(
-            ChunkComparisonContract,
-            ChunkComparisonStub,
-        )
-        comparison = ChunkComparisonStub()
-        assert isinstance(comparison, ChunkComparisonContract)
-
-    @classmethod
-    def test_build_system_contract_compliance(cls):
-        """Verify BuildSystemStub matches contract"""
-        verify_contract_compliance(BuildSystemContract, BuildSystemStub)
-        build = BuildSystemStub()
-        assert isinstance(build, BuildSystemContract)
-
-    @classmethod
-    def test_platform_support_contract_compliance(cls):
-        """Verify PlatformSupportStub matches contract"""
-        verify_contract_compliance(
-            PlatformSupportContract,
-            PlatformSupportStub,
-        )
-        platform = PlatformSupportStub()
-        assert isinstance(platform, PlatformSupportContract)
-
-    @classmethod
-    def test_distribution_contract_compliance(cls):
-        """Verify DistributionStub matches contract"""
-        verify_contract_compliance(DistributionContract, DistributionStub)
-        dist = DistributionStub()
-        assert isinstance(dist, DistributionContract)
-
-    @classmethod
-    def test_release_management_contract_compliance(cls):
-        """Verify ReleaseManagementStub matches contract"""
-        verify_contract_compliance(ReleaseManagementContract, ReleaseManagementStub)
-        release = ReleaseManagementStub()
-        assert isinstance(release, ReleaseManagementContract)
+    @pytest.mark.parametrize(
+        ("contract_class", "stub_class"),
+        list(_CONTRACT_STUB_PAIRS.values()),
+        ids=list(_CONTRACT_STUB_PAIRS),
+    )
+    def test_stub_contract_compliance(self, contract_class, stub_class):
+        """Verify each Phase 15 stub matches its contract."""
+        verify_contract_compliance(contract_class, stub_class)
+        stub = stub_class()
+        assert isinstance(stub, contract_class)
 
     @classmethod
     def test_stub_return_types(cls):

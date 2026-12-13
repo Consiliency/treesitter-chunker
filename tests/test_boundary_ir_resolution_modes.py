@@ -159,10 +159,16 @@ def test_distinct_call_references_survive_fresh_cold_and_warm_boundary_ir(
     assert caller["relationships"] == sorted(edge["id"] for edge in warm["edges"])
     for edge in calls:
         assert edge["source"] == caller["id"]
-        assert edge["target"] == target["id"]
-        assert edge["candidates"] == [target["id"]]
-        assert edge["resolution"] == "resolved"
-        assert edge["metadata"] == {"file": source.name, "is_internal": True}
+        bare_call = edge["reference"] == "target"
+        if bare_call:
+            assert edge["target"] == target["id"]
+            assert edge["candidates"] == [target["id"]]
+            assert edge["resolution"] == "resolved"
+        else:
+            assert edge["target"] == edge["reference"]
+            assert edge["candidates"] == []
+            assert edge["resolution"] == "unresolved"
+        assert edge["metadata"] == {"file": source.name, "is_internal": bare_call}
         assert edge["id"] == edge["call_site_id"]
         assert edge["file"] == source.name
         assert edge["location"]["byte_start"] < edge["location"]["byte_end"]

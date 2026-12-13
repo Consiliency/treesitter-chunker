@@ -1413,7 +1413,7 @@ def test_member_call_on_a_local_function_is_unchanged(tmp_path: Path) -> None:
     )
     off = _calls(extract_symbol_graph(root))
     on = _calls(extract_symbol_graph(root, call_resolution=MODE))
-    assert off["a.ts:m.m"]["resolution"] == "ambiguous"
+    assert off["a.ts:m.m"]["resolution"] == "unresolved"
     assert on["a.ts:m.m"] == off["a.ts:m.m"]
 
 

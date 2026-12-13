@@ -49,7 +49,7 @@ LIVE_RULES = {"t1.kind", "t1.family", "t1.lexical", "t1.ts_overload", "t1.js_hoi
 # PR 5: Tier 2 for TS/JS, and PR 6: Tier 2 for Python, asserted in
 # ``imports`` mode.
 IMPORTS_MODE = "imports"
-LIVE_IMPORTS_RULES = {"t2.import", "t2.namespace"}
+LIVE_IMPORTS_RULES = {"t2.import"}
 LIVE_IMPORTS_REASONS = {
     "external-module",
     "module-not-found",
@@ -704,7 +704,7 @@ def test_rule_and_reason_vocabularies() -> None:
     assert not {"stub", "script-goal-deferred", "namespace-deferred"} & (
         KNOWN_NONE_REASONS
     )
-    assert CALL_RESOLUTION_FACT_VERSIONS == {"js": "33", "python": "47"}
+    assert CALL_RESOLUTION_FACT_VERSIONS == {"js": "34", "python": "48"}
     assert [engine.language_family(name) for name in ("tsx", "javascript", "go")] == [
         "js",
         "js",
@@ -735,9 +735,12 @@ def _on_mode(run: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         )
         for file_path in collect_source_files(run.path, run.language)
     ]
+    links, variants = module_layout(run.path)
     graph = assemble_symbol_graph(
         facts,
         total_files=len(facts),
+        directory_symlinks=links,
+        variant_paths=variants,
         call_resolution=MODE,
         language_filter=run.language,
     )
@@ -809,14 +812,14 @@ def _imports_mode(run: Any) -> tuple[list[dict[str, Any]], dict[str, Any], Any]:
         )
         for file_path in collect_source_files(run.path, run.language)
     ]
-    off_facts = [
-        {key: value for key, value in item.items() if key != "scope_facts"}
-        for item in facts
-    ]
-    off = assemble_symbol_graph(
-        off_facts, total_files=len(facts), language_filter=run.language
-    )
     links, variants = module_layout(run.path)
+    off = assemble_symbol_graph(
+        facts,
+        total_files=len(facts),
+        language_filter=run.language,
+        directory_symlinks=links,
+        variant_paths=variants,
+    )
     graph = assemble_symbol_graph(
         facts,
         total_files=len(facts),

@@ -74,7 +74,7 @@ def test_off_mode_payload_and_key_are_unchanged() -> None:
         named = _payload(call_resolution="name", **extra)
         assert named == omitted
         assert "call_resolution" not in named
-        assert "call_resolution_version" not in named
+        assert named["call_resolution_version"] == "34"
         assert adapter._build_boundary_cache_key(
             named
         ) == adapter._build_boundary_cache_key(omitted)
@@ -141,14 +141,14 @@ def _tree(tmp_path: Path, tree: str = "authored/mixed-family") -> Path:
     return root
 
 
-def test_off_mode_records_never_contain_scope_facts(tmp_path: Path) -> None:
+def test_off_mode_records_store_qualifier_facts(tmp_path: Path) -> None:
     root = _tree(tmp_path)
     cache_dir = tmp_path / "cache"
     extract_boundary_ir(root, incremental=True, cache_dir=cache_dir)
     records = _records(cache_dir)
     assert records
     for record in records:
-        assert "scope_facts" not in record["symbol_facts"]
+        assert record["symbol_facts"]["scope_facts"]["includes_bare_calls"] is False
         assert "call_resolution" not in record["key_payload"]
 
 
@@ -220,11 +220,8 @@ def test_malformed_on_mode_scope_facts_are_a_safe_miss(
         del record["key_payload"]["call_resolution"]
         del record["key_payload"]["call_resolution_version"]
         del record["symbol_facts"]["scope_facts"]
-    if corruption == "payload-stripped":
+    with pytest.raises(ValueError, match="scope facts"):
         BoundaryCacheRecord.from_json(record)
-    else:
-        with pytest.raises(ValueError, match="scope facts"):
-            BoundaryCacheRecord.from_json(record)
     record_path.write_text(json.dumps(record), encoding="utf-8")
     calls = _spy(monkeypatch)
     warm = extract_boundary_ir(

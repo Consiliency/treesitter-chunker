@@ -1,6 +1,10 @@
 # Boundary IR goldens hash the fixture source bytes; preserve their committed LF.
 tests/fixtures/boundary_ir/repos/** -text
 
+# Review pins the serializer fixture and legacy cache records by file SHA-256.
+tests/fixtures/boundary_ir/parity-view.golden.json -text
+tests/fixtures/boundary_cache/** -text
+
 # The type gate validates sorted signatures as exact LF-delimited bytes.
 docs/development/mypy-baseline.txt text eol=lf
 

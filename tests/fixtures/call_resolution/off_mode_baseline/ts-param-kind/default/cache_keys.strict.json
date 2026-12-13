@@ -1,8 +1,9 @@
 {
  "files": {
   "j.ts": {
-   "cache_key": "boundary:v3:67da92c889fb0763f40f83863a6038a66b9dbab93730e398369a451817b4ad09",
+   "cache_key": "boundary:v4:e71c8ab3c808328f1c4efc8cc3eb33d994a29f877c4f44b64205ddc8907c71f5",
    "key_payload": {
+    "call_resolution_version": "34",
     "content_hash": "sha1:f1ef9f57f71f13cd1dd235eda52d75c0864961f5",
     "fail_fast": false,
     "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
@@ -15,12 +16,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "k.ts": {
-   "cache_key": "boundary:v3:badedc1c8c8deb7ec06c3ed92ae124b2d334ff9ea44824b676f2fe7cab269bce",
+   "cache_key": "boundary:v4:0ccc6da7496c0b6b1da245e219180d4ba2e6e693686feef29c46c3f5d3ec2d9c",
    "key_payload": {
+    "call_resolution_version": "34",
     "content_hash": "sha1:e393d25c7ff47d681cc29834f1b0a83ac15803a5",
     "fail_fast": false,
     "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
@@ -33,12 +35,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "u.ts": {
-   "cache_key": "boundary:v3:3d83a9e3cd8d208311a1cd5b517303d2992e0c3752f32ac54f3093a5fff983e4",
+   "cache_key": "boundary:v4:9ae76aa77b943e9f837f7daa9ac8f1e5aea453240772c9915ca728969261a16b",
    "key_payload": {
+    "call_resolution_version": "34",
     "content_hash": "sha1:d7ce963f0c1639cbb8f2c5e72fab7350c5a7d306",
     "fail_fast": false,
     "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
@@ -51,7 +54,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

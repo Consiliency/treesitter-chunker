@@ -101,7 +101,7 @@ def test_on_mode_assembly_requires_scope_facts() -> None:
         extract_symbol_facts_for_file(path, KIND_FILTER)
         for path in sorted(KIND_FILTER.iterdir())
     ]
-    assert "scope_facts" not in facts[0]
+    assert facts[0]["scope_facts"]["includes_bare_calls"] is False
     with pytest.raises(ValueError, match="scope_facts"):
         assemble_symbol_graph(facts, call_resolution=MODE)
     on_facts = [
@@ -115,13 +115,13 @@ def test_on_mode_assembly_requires_scope_facts() -> None:
         assemble_symbol_graph([], language_filter=3)  # type: ignore[arg-type]
 
 
-def test_off_mode_facts_have_no_scope_facts() -> None:
+def test_off_mode_facts_include_qualifier_evidence() -> None:
     for call_resolution in (None, "name"):
         kwargs = {} if call_resolution is None else {"call_resolution": call_resolution}
         facts = extract_symbol_facts_for_file(
             KIND_FILTER / "x.ts", KIND_FILTER, **kwargs
         )
-        assert "scope_facts" not in facts
+        assert facts["scope_facts"]["version"] == "34"
 
 
 def _spy_assembly(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
@@ -335,17 +335,9 @@ def test_cli_help_states_the_current_head() -> None:
 
     for module in (symbol_commands, cli_main):
         text = " ".join(inspect.getsource(module).split())
-        assert '"Experimental: call-edge resolution' in text, module
-        assert "except at script top levels" not in text, module
-        assert "may declare the name as a global" in text, module
-        assert "does not resolve Python calls" not in text, module
-        assert "the LEGB scope chain (never a redefinition)" in text, module
-        # PR 5: 'imports' adds Tier 2 for JS/TS import bindings.
-        assert (
-            "'imports' also resolves JS/TS calls through relative import" in text
-        ), module
-        # PR 6: and Python calls through import bindings (#705 E6-8).
-        assert "and Python calls through import bindings and module" in text, module
+        assert "require receiver evidence for Python" in text
+        assert "Import statements are unresolved observations" in text
+        assert "supported import bindings for bare calls" in text
         assert "See docs/call-resolution.md for details." in text, module
 
 

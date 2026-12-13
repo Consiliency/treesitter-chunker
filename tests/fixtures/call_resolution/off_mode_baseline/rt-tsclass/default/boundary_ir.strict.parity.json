@@ -30,6 +30,31 @@
   },
   {
    "candidates": [],
+   "id": "edge:d886e39695798533",
+   "location": {
+    "byte_end": null,
+    "byte_start": null,
+    "end_line": 3,
+    "start_line": 3
+   },
+   "metadata": {
+    "file": "k.ts",
+    "is_internal": false
+   },
+   "provenance": {
+    "enforcement_grade": "strict",
+    "resolution_mode": "strict",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "K",
+   "resolution": "unresolved",
+   "source": "5d46d146af38cd8d3ee9b5fdcfa82556b9dd9be9",
+   "target": "K",
+   "type": "dependencies"
+  },
+  {
+   "candidates": [],
    "id": "edge:19c6117ec166d8c0",
    "location": {
     "byte_end": null,
@@ -257,7 +282,7 @@
  "metrics": {
   "ambiguous_edges": 0,
   "diagnostics_total": 0,
-  "edges_total": 9,
+  "edges_total": 10,
   "failure_buckets": {},
   "files_failed": 0,
   "files_parsed": 1,
@@ -270,7 +295,7 @@
   "parse_failures": 0,
   "resolved_edges": 6,
   "serialization_failures": 0,
-  "unresolved_edges": 3
+  "unresolved_edges": 4
  },
  "nodes": [
   {
@@ -348,6 +373,7 @@
    "relationships": [
     "edge:19c6117ec166d8c0",
     "edge:7f0a46620db48a7e",
+    "edge:d886e39695798533",
     "edge:f7f11623b74eec1e"
    ],
    "semantic_path": "k.ts::K",

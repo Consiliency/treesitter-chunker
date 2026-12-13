@@ -28,10 +28,7 @@
  },
  "relationships": [
   {
-   "candidates": [
-    "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
-    "37c8e7e9918bf8d15db225b3f919d89d6832fb84#1"
-   ],
+   "candidates": [],
    "file": "a.ts",
    "from": "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
    "is_internal": false,
@@ -41,16 +38,13 @@
     "source": "syntax"
    },
    "reference": "N",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "N",
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "3382d71f3e5263d8852c22d548d3542177ab2b08",
-    "c7934827febeb3bba3f4f41af68ff63d571ad081"
-   ],
+   "candidates": [],
    "file": "a.ts",
    "from": "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
    "is_internal": false,
@@ -60,7 +54,7 @@
     "source": "syntax"
    },
    "reference": "f",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "f",
    "type": "dependencies"
@@ -82,10 +76,7 @@
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "3382d71f3e5263d8852c22d548d3542177ab2b08",
-    "c7934827febeb3bba3f4f41af68ff63d571ad081"
-   ],
+   "candidates": [],
    "file": "a.ts",
    "from": "379d252839003a933223ffe721283efa5435df18",
    "is_internal": false,
@@ -95,7 +86,7 @@
     "source": "syntax"
    },
    "reference": "f",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "f",
    "type": "dependencies"
@@ -117,10 +108,7 @@
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
-    "37c8e7e9918bf8d15db225b3f919d89d6832fb84#1"
-   ],
+   "candidates": [],
    "file": "a.ts",
    "from": "37c8e7e9918bf8d15db225b3f919d89d6832fb84#1",
    "is_internal": false,
@@ -130,7 +118,7 @@
     "source": "syntax"
    },
    "reference": "N",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "N",
    "type": "dependencies"

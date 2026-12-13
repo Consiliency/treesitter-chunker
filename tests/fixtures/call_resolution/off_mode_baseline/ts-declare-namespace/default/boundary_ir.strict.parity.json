@@ -2,10 +2,7 @@
  "diagnostics": [],
  "edges": [
   {
-   "candidates": [
-    "3382d71f3e5263d8852c22d548d3542177ab2b08",
-    "c7934827febeb3bba3f4f41af68ff63d571ad081"
-   ],
+   "candidates": [],
    "id": "edge:6aa3103dbce24430",
    "location": {
     "byte_end": null,
@@ -24,7 +21,7 @@
     "source": "syntax"
    },
    "reference": "f",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "379d252839003a933223ffe721283efa5435df18",
    "target": "f",
    "type": "dependencies"
@@ -55,10 +52,7 @@
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
-    "37c8e7e9918bf8d15db225b3f919d89d6832fb84#1"
-   ],
+   "candidates": [],
    "id": "edge:c9f1d98336c5a81f",
    "location": {
     "byte_end": null,
@@ -77,16 +71,13 @@
     "source": "syntax"
    },
    "reference": "N",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
    "target": "N",
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "3382d71f3e5263d8852c22d548d3542177ab2b08",
-    "c7934827febeb3bba3f4f41af68ff63d571ad081"
-   ],
+   "candidates": [],
    "id": "edge:6e7d59d6a8c53c84",
    "location": {
     "byte_end": null,
@@ -105,7 +96,7 @@
     "source": "syntax"
    },
    "reference": "f",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
    "target": "f",
    "type": "dependencies"
@@ -136,10 +127,7 @@
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "37c8e7e9918bf8d15db225b3f919d89d6832fb84",
-    "37c8e7e9918bf8d15db225b3f919d89d6832fb84#1"
-   ],
+   "candidates": [],
    "id": "edge:6f25421f703a8da5",
    "location": {
     "byte_end": null,
@@ -158,7 +146,7 @@
     "source": "syntax"
    },
    "reference": "N",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "37c8e7e9918bf8d15db225b3f919d89d6832fb84#1",
    "target": "N",
    "type": "dependencies"
@@ -280,7 +268,7 @@
   }
  ],
  "metrics": {
-  "ambiguous_edges": 7,
+  "ambiguous_edges": 3,
   "diagnostics_total": 0,
   "edges_total": 9,
   "failure_buckets": {},
@@ -295,7 +283,7 @@
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
-  "unresolved_edges": 2
+  "unresolved_edges": 6
  },
  "nodes": [
   {

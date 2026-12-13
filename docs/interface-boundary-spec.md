@@ -200,24 +200,23 @@ Each syntax `calls` Boundary edge reuses the raw fact ID as both `id` and
 `call_site_id`, preserves the exact reference and location, and carries the
 canonical source path in both top-level `file` and `metadata.file`. These fields
 are required only for syntax call edges; non-call syntax edges and semantic call
-edges keep their existing shapes. Default resolution remains heuristic and does
-not establish language-level binding; the experimental opt-in call resolution
-below can narrow ambiguous calls and substitute a proven nested declaration or renamed JS/TS import. Parser forms that an
-extractor does not recognize are not manufactured as facts.
+edges keep their existing shapes. Default resolution uses heuristic bare-name matching. Python and
+JS/TS member calls and dependency reads require a proven receiver. Supported
+Python module chains and direct class methods, and relative ES namespace
+members, can select their declaration even when another file defines the same
+name. The owner's other read occurrences may independently supply a dependency.
+An import statement always has empty candidates and its literal reference as
+target. A call or dependency qualified with `.`, `::` or `->` in a language
+without a qualifier resolver has empty candidates and its original reference
+as its unresolved target. The call
+syntax guard preserves unsupported or complex expressions as raw unresolved
+sites. Site IDs and byte anchors identify the same observations across modes.
 
-Call-target lookup accepts only complete `[A-Za-z_][A-Za-z0-9_]*` identifier/member
-chains (including whitespace-separated `.`, `?.`, `::` and `->` members) for the existing
-simple-qualified heuristic. Comments, computed members, strings and other complex
-callee expressions remain raw, unresolved observations; incidental identifiers
-inside them do not bind local definitions. This guard does not strip or rewrite
-the reference, remove call sites, or change import/dependency resolution. The
-simple-qualified fallback still does not establish semantic language binding.
-Names outside this subset, including JavaScript `$` names, Unicode identifiers
-and parenthesized callees, stay unresolved even if the old resolver could match
-their whole spelling. This is a conservative resolution limit, not invalid syntax.
-Previously emitted graph/IR resolution annotations and derived digests can change;
-consumers must qualify the corrected source profile and recapture affected outputs
-rather than reinterpret historical captures.
+Re-extract stored documents after upgrading. A changed non-call target changes
+the edge ID and node membership. A formerly self-suppressed relationship can
+become visible. Baseline syntax provenance covers receiver proofs and bare
+guesses. The internal flag equals resolved status and cannot distinguish an
+external receiver from an unknown one.
 
 In Python and JavaScript/TypeScript, the outer call of a callable-return
 expression is its own syntax `calls` fact (treesitter-chunker#516,
@@ -248,6 +247,8 @@ reassemble resolution annotations on each run, so adding an unrelated callee
 definition can change resolution without changing call-site IDs.
 
 ### Call resolution extension (experimental)
+
+Qualified module members proved by the shared resolver carry baseline provenance. Older captures can identify the same endpoint with the opt-in `t2.namespace` rule.
 
 For a guide to the modes, test scoping and known limits, see
 [Call resolution](call-resolution.md).
@@ -299,11 +300,10 @@ prove nothing; monkeypatching from other modules is not tracked.
 
 With `"imports"`, everything `"structural"` does applies, and a JavaScript,
 TypeScript or TSX call whose callee a relative ES import binds (`import { t }`,
-a default import, or `ns.t()` on `import * as ns`) resolves when the
+or a default import) resolves when the
 specifier names exactly one file of the run, in TypeScript's candidate order,
 and that module's export table leads, within three re-export or `export *`
-hops, to one definition its own scope lookup proves (`t2.import`,
-`t2.namespace`). More than one file variant, a `.d.ts` target, a bare or
+hops, to one definition its own scope lookup proves (`t2.import`). More than one file variant, a `.d.ts` target, a bare or
 non-relative specifier, a star conflict, a cycle, a reassigned export, and
 CommonJS reach (a module whose exports object CommonJS code or another file
 of the run may write) leave the edge unchanged. Specifiers and quoted names
@@ -397,7 +397,7 @@ imported module (`m.t()`, `pkg.mod.t()`) when the module name resolves, one
 component at a time from the root (a package before a module before a
 namespace directory), to exactly one run file, and its module-scope binding
 leads within three re-export hops to one definition its own scope lookup
-proves (`t2.import`, `t2.namespace`). Two or more imports of one name narrow
+proves (`t2.import` for bare imports, baseline syntax provenance for module members). Two or more imports of one name narrow
 to their group. A sibling in the importer's own directory, a standard-library
 module name, a relative import leaving the root, a name that is also a
 submodule, a single conditional import, star imports and module
@@ -470,12 +470,10 @@ each edge. Their sum and `edges_total` stay constant. `parity_digest` changes fo
 on-mode document, because `run.options` is part of the parity view. Semantic
 resolvers run after syntax edges are built, so they see the narrowed edges.
 
-On-mode cache keys add `call_resolution` and `call_resolution_version`, the
-per-file scope-fact version of the file's language family, and on-mode records
-store the scope facts. A missing or malformed scope-fact record is a safe miss.
-`BOUNDARY_CACHE_VERSION` and `BOUNDARY_CACHE_KEY_FIELDS` are unchanged. Switching
-modes on one cache directory is a cold run in both directions and orphans the
-other mode's records, so use one cache directory per mode.
+Cache keys include Python fact version 48 or JS-family version 34, and
+the collected-through-symlink input in every mode. Scoped keys also record
+the mode. The cache stores file-local observations. Assembly reevaluates
+targets against current files, exports, layouts and writers on every run.
 
 ### Observability extension
 
@@ -487,10 +485,9 @@ on top of the Phase 0 baseline.
 
 Incremental cache keys, warm-run invalidation rules, and impacted-neighbor
 recompute behavior are downstream contracts. IR 3.x records use cache version
-`3` and the `boundary:v3:` key namespace. Cache version 1 and 2 records are
-misses, including records whose stored schema otherwise matches, because they
-cannot supply the required per-site raw call facts. Missing or malformed
-`call_facts` in a version 3 record also causes a safe miss and re-extraction.
+`4` and the `boundary:v4:` key namespace. Versions 1, 2 and 3 rebuild once.
+Missing or malformed qualifier evidence causes a cache miss. Syntax schema
+3.0 and semantic schema 3.1 keep their field meanings and ID formulas.
 
 For non-Python sources containing lone CR, the key includes a physical-row
 revision (treesitter-chunker#601). A legacy record misses once. Other files

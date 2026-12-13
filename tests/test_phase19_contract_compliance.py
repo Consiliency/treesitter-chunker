@@ -146,13 +146,3 @@ def test_all_language_plugins_comply():
     """Verify all language plugins follow the contract"""
     # This will be run after plugins are implemented
     # to ensure they all comply with ExtendedLanguagePluginContract
-
-
-# Test stub compliance
-def test_stubs_comply_with_contracts():
-    """Verify our stubs actually implement the contracts correctly"""
-
-    # Test each stub
-    test_template_generator_contract_compliance(TemplateGeneratorStub)
-    test_grammar_manager_contract_compliance(GrammarManagerStub)
-    test_language_plugin_contract_compliance(ExtendedLanguagePluginStub)

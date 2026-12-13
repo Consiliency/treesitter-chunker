@@ -40,9 +40,25 @@
   "total_classes": 1,
   "total_functions": 4,
   "total_imports": 0,
-  "total_relationships": 9
+  "total_relationships": 10
  },
  "relationships": [
+  {
+   "candidates": [],
+   "file": "k.ts",
+   "from": "5d46d146af38cd8d3ee9b5fdcfa82556b9dd9be9",
+   "is_internal": false,
+   "line": 3,
+   "provenance": {
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "K",
+   "resolution": "unresolved",
+   "resolution_mode": "strict",
+   "to": "K",
+   "type": "dependencies"
+  },
   {
    "candidates": [],
    "file": "k.ts",

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from chunker.call_resolution.facts import unsupported_scope_facts
 from chunker.boundary.cache import (
     BoundaryCacheIndex,
     BoundaryCacheRecord,
@@ -25,6 +26,7 @@ def _payload(**overrides):
         "path": "app.py",
         "content_hash": "sha1:abc",
         "language": "python",
+        "call_resolution_version": "48",
         "grammar_version": "tree-sitter-python",
         "tool_version": "1",
         "schema_version": "1.0",
@@ -45,7 +47,16 @@ def _record(cache_key: str) -> BoundaryCacheRecord:
         key_payload=_payload(schema_version=BOUNDARY_IR_SCHEMA_VERSION),
         file_record={"path": "app.py", "content_hash": "sha1:abc"},
         node_records=[{"id": "node:1"}],
-        symbol_facts={"path": "app.py", "chunk_records": [], "call_facts": []},
+        symbol_facts={
+            "path": "app.py",
+            "language": "python",
+            "scope_facts": {
+                **unsupported_scope_facts("python"),
+                "includes_bare_calls": False,
+            },
+            "chunk_records": [],
+            "call_facts": [],
+        },
         diagnostics=[],
         dependency_summary={"exports": ["build"], "references": []},
     )
@@ -56,7 +67,7 @@ def test_cache_key_is_stable_and_changes_for_included_fields():
     reordered = build_boundary_cache_key(dict(reversed(list(_payload().items()))))
 
     assert first == reordered
-    assert first.startswith("boundary:v3:")
+    assert first.startswith("boundary:v4:")
     assert first != build_boundary_cache_key(_payload(content_hash="sha1:def"))
 
 
@@ -148,12 +159,12 @@ def test_496_anchor_same_schema_v2_index_is_a_miss(tmp_path: Path):
     assert load_cache_index(tmp_path) == BoundaryCacheIndex()
 
 
-def test_496_call_site_cache_contract_uses_v3():
-    assert BOUNDARY_CACHE_VERSION == "3"
-    assert BOUNDARY_CACHE_KEY_PREFIX == "boundary:v3:"
+def test_496_call_site_cache_contract_uses_v4():
+    assert BOUNDARY_CACHE_VERSION == "4"
+    assert BOUNDARY_CACHE_KEY_PREFIX == "boundary:v4:"
 
 
-@pytest.mark.parametrize("old_version", ["1", "2"])
+@pytest.mark.parametrize("old_version", ["1", "2", "3"])
 def test_496_call_site_old_record_versions_are_cache_misses(
     tmp_path: Path, old_version: str
 ):
