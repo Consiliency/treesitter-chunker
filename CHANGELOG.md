@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory chunking returns materialized lists for large files and skips
   malformed files (treesitter-chunker#897).
 
+- Boundary IR and symbol graphs apply the fixed source exclusions below the
+  selected root (treesitter-chunker#899). Incremental Boundary extraction omits
+  the configured in-tree cache by path, including dot-prefixed cache
+  directories, and rejects a cache directory equal to the source root.
+  Incremental semantic resolvers receive files and nodes in cold extraction
+  order. Existing warm output can change if it included cache files or depended
+  on the previous incremental order.
+
 - Python and JS/TS dotted calls and member dependencies now require receiver
   evidence in default symbol graphs and Boundary IR (treesitter-chunker#879).
   Guarded module members and direct Python class methods can resolve. Implicit
