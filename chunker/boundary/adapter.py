@@ -8,7 +8,7 @@ import json
 import time
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from chunker.auto import ZeroConfigAPI
 from chunker._internal.registry import baml_companion_available
@@ -421,6 +421,34 @@ def _cache_dir_for(root: Path, cache_dir: str | Path | None) -> Path:
         return Path(cache_dir)
     digest = hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()[:16]
     return Path.home() / ".cache" / "treesitter-chunker" / "boundary" / digest
+
+
+def _incremental_cache_exclusion(
+    root: Path,
+    cache_root: Path,
+    *,
+    module_imports: Literal["full", "facts_only"] | None = None,
+) -> Path | None:
+    """Validate an in-tree cache for a marker run and return its resolved path."""
+    if not root.is_dir():
+        return None
+
+    cache_path = cache_root.resolve()
+    try:
+        relative = cache_path.relative_to(root.resolve())
+    except ValueError:
+        return None
+
+    if module_imports is not None and not any(
+        part.startswith(".") for part in relative.parts
+    ):
+        msg = (
+            f"Invalid incremental cache directory {cache_root} for "
+            f"module_imports={module_imports!r}. Choose a cache directory outside "
+            "the source root or under a dot-directory within it."
+        )
+        raise ValueError(msg)
+    return cache_path
 
 
 def _cache_key_payload(
@@ -906,9 +934,10 @@ def _assemble_boundary_ir(
     timing_spans: dict[str, float],
     total_started_at: float,
     call_resolution: CallResolution = "name",
+    exclude_dir: Path | None = None,
 ) -> dict[str, Any]:
     started_at = time.perf_counter()
-    links, variants = module_layout(root)
+    links, variants = module_layout(root, exclude_dir=exclude_dir)
     graph = assemble_symbol_graph(
         symbol_facts,
         total_files=len(file_records),
@@ -1136,8 +1165,40 @@ def extract_boundary_ir(
             total_started_at=total_started_at,
             call_resolution=call_resolution,
         )
+    return _extract_boundary_ir_cold(
+        root,
+        language,
+        canonical=canonical,
+        created_at=created_at,
+        resolution_mode=resolution_mode,
+        fail_fast=fail_fast,
+        include_timings=include_timings,
+        semantic_resolvers=semantic_resolvers,
+        semantic_min_confidence=semantic_min_confidence,
+        timing_spans=timing_spans,
+        total_started_at=total_started_at,
+        call_resolution=call_resolution,
+    )
+
+
+def _extract_boundary_ir_cold(
+    root: Path,
+    language: str | None,
+    *,
+    canonical: bool,
+    created_at: str | None,
+    resolution_mode: ResolutionMode,
+    fail_fast: bool,
+    include_timings: bool,
+    semantic_resolvers: tuple[SemanticResolver, ...] | None,
+    semantic_min_confidence: float,
+    timing_spans: dict[str, float],
+    total_started_at: float,
+    call_resolution: CallResolution,
+    exclude_dir: Path | None = None,
+) -> dict[str, Any]:
     started_at = time.perf_counter()
-    files = collect_source_files(root, language)
+    files = collect_source_files(root, language, exclude_dir=exclude_dir)
     _add_duration(timing_spans, "parse_ms", started_at)
     started_at = time.perf_counter()
     graph = extract_symbol_graph(
@@ -1146,6 +1207,7 @@ def extract_boundary_ir(
         resolution_mode=resolution_mode,
         fail_fast=fail_fast,
         call_resolution=call_resolution,
+        exclude_dir=exclude_dir,
     )
     _add_duration(timing_spans, "graph_assembly_ms", started_at)
     file_records: list[dict[str, Any]] = []
@@ -1411,10 +1473,11 @@ def _extract_boundary_ir_incremental(
     total_started_at: float,
     call_resolution: CallResolution = "name",
 ) -> dict[str, Any]:
-    started_at = time.perf_counter()
-    files = collect_source_files(root, language)
-    _add_duration(timing_spans, "parse_ms", started_at)
     cache_root = _cache_dir_for(root, cache_dir)
+    exclude_dir = _incremental_cache_exclusion(root, cache_root)
+    started_at = time.perf_counter()
+    files = collect_source_files(root, language, exclude_dir=exclude_dir)
+    _add_duration(timing_spans, "parse_ms", started_at)
     index = load_cache_index(cache_root)
     current_payloads: dict[str, dict[str, Any]] = {}
     current_keys: dict[str, str] = {}
@@ -1443,7 +1506,7 @@ def _extract_boundary_ir_incremental(
         except ParserInitError:
             if fail_fast:
                 raise
-            return extract_boundary_ir(
+            return _extract_boundary_ir_cold(
                 root,
                 language,
                 canonical=canonical,
@@ -1451,10 +1514,12 @@ def _extract_boundary_ir_incremental(
                 resolution_mode=resolution_mode,
                 fail_fast=False,
                 include_timings=include_timings,
-                incremental=False,
                 semantic_resolvers=semantic_resolvers,
                 semantic_min_confidence=semantic_min_confidence,
+                timing_spans={},
+                total_started_at=time.perf_counter(),
                 call_resolution=call_resolution,
+                exclude_dir=exclude_dir,
             )
         if physical_rows:
             payload["physical_row_version"] = 1
@@ -1548,10 +1613,10 @@ def _extract_boundary_ir_incremental(
         metadata_failures += metadata_count
 
     records: list[BoundaryCacheRecord] = []
-    for display_path in sorted(path_by_display):
+    # The dict retains collection's native path-component order for assembly.
+    for display_path, file_path in path_by_display.items():
         record = recomputed.get(display_path) or cached_records.get(display_path)
         if record is None:
-            file_path = path_by_display[display_path]
             record, parse_count, metadata_count = _extract_file_cache_record(
                 file_path,
                 root,
@@ -1596,4 +1661,5 @@ def _extract_boundary_ir_incremental(
         timing_spans=timing_spans,
         total_started_at=total_started_at,
         call_resolution=call_resolution,
+        exclude_dir=exclude_dir,
     )

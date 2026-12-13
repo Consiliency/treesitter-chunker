@@ -107,8 +107,14 @@ unless `--quiet` is set. Without `--output`, JSON is written to stdout; `--summa
 uses stderr so stdout remains parseable JSON.
 
 `--incremental` keeps stdout JSON canonical and does not print cache stats.
-`--cache-dir` selects the persistent Boundary IR cache directory. `--force-rebuild`
+`--cache-dir` selects the persistent Boundary IR cache directory. If the cache
+is inside the source root, extraction omits that directory by resolved path,
+including a dot-prefixed cache such as `.boundary-cache`. `--force-rebuild`
 bypasses cache reads and refreshes records for the current snapshot.
+
+Source exclusions such as `build/`, `dist/` and `archive/` apply below the
+selected source root. You can select a directory with one of those names or a
+project inside it.
 
 `--call-resolution` is experimental (treesitter-chunker#682). See
 [Call resolution](call-resolution.md) for the modes, test scoping and known
