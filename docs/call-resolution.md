@@ -19,6 +19,9 @@ Python also recognizes a direct method of a preceding local, module-level or
 imported class. This requires a unique class binding, implicit bases, a simple
 class body and a direct plain method or unshadowed builtin class/static method.
 Rebinding, escape and possible writes to the member withhold the proof.
+The local class escape check includes reflective access such as
+`C.__mro__`, `type(instance)` for instances traced to the class, and handoffs
+through a classmethod receiver, `__class__` or zero-argument `super()`.
 A computed name passed to an attribute writer can affect any method. Private
 methods can resolve by their explicit runtime spelling, such as `C._C__f`.
 Qualified private names that require mangling at the use site are unresolved.

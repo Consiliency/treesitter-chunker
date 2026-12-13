@@ -5878,7 +5878,7 @@ def _preceding_import(bindings: Sequence[_Binding], use: Any) -> bool:
     return False
 
 
-def _class_methods(analysis: _Analysis, cls: Any) -> dict[str, list[Any]]:
+def _class_methods(analysis: _Analysis, cls: Any) -> dict[str, tuple[Any, bool]]:
     if (
         cls.parent.type == "decorated_definition"
         or cls.child_by_field_name("superclasses") is not None
@@ -5897,14 +5897,16 @@ def _class_methods(analysis: _Analysis, cls: Any) -> dict[str, list[Any]]:
             and child.named_children[0].type == "string"
         ):
             continue
+        decorator = ""
         if child.type == "decorated_definition":
             decorators = [n for n in child.named_children if n.type == "decorator"]
             if len(decorators) != 1 or len(decorators[0].named_children) != 1:
                 return {}
             deco = decorators[0].named_children[0]
+            decorator = _text(deco, analysis.source)
             if (
                 deco.type != "identifier"
-                or _text(deco, analysis.source) not in ("classmethod", "staticmethod")
+                or decorator not in ("classmethod", "staticmethod")
                 or analysis.lookup(deco) != _none("unbound")
             ):
                 return {}
@@ -5926,13 +5928,172 @@ def _class_methods(analysis: _Analysis, cls: Any) -> dict[str, list[Any]]:
             name = f"_{class_name}{name}"
         if name in methods:
             return {}
-        methods[name] = [child.type, child.start_byte, child.end_byte]
+        classmethod = decorator == "classmethod" or (
+            not decorator and name in ("__init_subclass__", "__class_getitem__")
+        )
+        methods[name] = (child, classmethod)
     return methods
+
+
+_CLASS_METADATA = frozenset({"__name__", "__qualname__", "__module__", "__doc__"})
+_CLASS_REFLECTION = frozenset(
+    {
+        "mro",
+        "__mro__",
+        "__bases__",
+        "__base__",
+        "__class__",
+        "__dict__",
+        "__getattribute__",
+        "__getattr__",
+        "__getstate__",
+        "__reduce__",
+        "__reduce_ex__",
+        "__self__",
+        "__self_class__",
+        "__subclasses__",
+        "__thisclass__",
+    }
+)
+
+
+def _safe_class_use(
+    node: Any, source: bytes, methods: Mapping[str, tuple[Any, bool]]
+) -> bool:
+    if _callee_call(node) is not None:
+        return True  # Constructing an instance does not hand out the class value.
+    chain, nodes, _ = py_modules._walk(node, source)
+    if not chain or chain[0] in _CLASS_REFLECTION:
+        return False
+    method = methods.get(chain[0])
+    if len(chain) != 1:
+        return len(chain) == 2 and method is not None and chain[1] in _CLASS_METADATA
+    # A bound classmethod retains the class in __self__. Its immediate call
+    # is safe here; the method body is independently checked for escapes.
+    if method is not None:
+        return not method[1] or _callee_call(nodes[1]) is not None
+    return not _dunder(chain[0]) or chain[0] in _CLASS_METADATA
+
+
+def _first_positional_parameter(method: Any, source: bytes) -> str | None:
+    params = method.child_by_field_name("parameters").named_children
+    return (
+        _text(params[0], source) if params and params[0].type == "identifier" else None
+    )
+
+
+def _implicit_class_use_escapes(
+    analysis: _Analysis, cls: Any, methods: Mapping[str, tuple[Any, bool]]
+) -> bool:
+    for method, classmethod in methods.values():
+        scope = analysis.scopes.get((method.id, "scope"))
+        receiver = (
+            _first_positional_parameter(method, analysis.source)
+            if classmethod
+            else None
+        )
+        for ident in _identifiers(method.child_by_field_name("body")):
+            name = _text(ident, analysis.source)
+            if (
+                name not in (receiver, "__class__", "super")
+                or _binding_position(ident)
+                or _name_part(ident)
+            ):
+                continue
+            outcome = analysis.lookup(ident)
+            if name == receiver and analysis.decided is scope and scope is not None:
+                if not _safe_class_use(ident, analysis.source, methods):
+                    return True
+            if name not in ("__class__", "super"):
+                continue
+            owner = next((s for s in analysis._chain(ident) if s.kind == _CLASS), None)
+            if owner is None or not _same(owner.node, cls):
+                continue
+            if (
+                name == "__class__"
+                and outcome == _none(LOCAL)
+                and analysis.decided is None
+            ):
+                if not _safe_class_use(ident, analysis.source, methods):
+                    return True
+            if name == "super" and outcome == _none("unbound"):
+                call = _callee_call(ident)
+                if (
+                    call is not None
+                    and not _call_arguments(call)
+                    and _super_escapes(call, analysis.source)
+                ):
+                    return True
+    return False
+
+
+def _super_escapes(call: Any, source: bytes) -> bool:
+    if _statement_call(call):
+        return False
+    chain, nodes, _ = py_modules._walk(call, source)
+    return not (
+        len(chain) == 1
+        and chain[0] not in _CLASS_REFLECTION
+        and _callee_call(nodes[1]) is not None
+    )
+
+
+def _instance_reflection(analysis: _Analysis, ident: Any, name: str) -> tuple[Any, Any]:
+    """The instance operand and the class value recovered by a reflective read."""
+    if name == "__class__" and ident.parent.type == "attribute" and _name_part(ident):
+        return ident.parent.child_by_field_name("object"), ident.parent
+    if name == "type":
+        call = _callee_call(ident)
+        if call is not None and analysis.lookup(ident) == _none("unbound"):
+            args = _call_arguments(call)
+            if len(args) == 1:
+                return args[0], call
+    return None, None
+
+
+def _class_declarations(analysis: _Analysis, ident: Any) -> Iterator[str]:
+    for kind, start, end in analysis.lookup(ident).get("proof", ()):
+        if kind == "class_definition":
+            yield f"{start}:{end}"
+
+
+def _instance_classes(
+    analysis: _Analysis, instance: Any, receivers: Mapping[tuple[_Scope, str], str]
+) -> Iterator[str]:
+    """Trace direct constructor calls and simple assignment aliases back to a class."""
+    pending = [instance]
+    seen = set()
+    while pending:
+        node = _unwrap(pending.pop(), skip_comments=True)
+        if node.type == "call":
+            callee = _unwrap(node.child_by_field_name("function"), skip_comments=True)
+            if callee.type == "identifier":
+                yield from _class_declarations(analysis, callee)
+        elif node.type == "identifier":
+            name = _text(node, analysis.source)
+            analysis.lookup(node)
+            scope = analysis.decided
+            if scope is None or (scope, name) in seen:
+                continue
+            seen.add((scope, name))
+            if (scope, name) in receivers:
+                yield receivers[scope, name]
+            for target in analysis._binding_sites_of(name):
+                _, _, outer = py_modules._walk(target, analysis.source)
+                assignment = outer.parent
+                if assignment.type == "assignment" and _same(
+                    outer, assignment.child_by_field_name("left")
+                ):
+                    value = assignment.child_by_field_name("right")
+                    analysis.lookup(target)
+                    if value is not None and analysis.decided is scope:
+                        pending.append(value)
 
 
 def _class_shapes(analysis: _Analysis) -> dict[str, dict[str, list[Any]]]:
     classes = {}
     names = set()
+    receivers: dict[tuple[_Scope, str], str] = {}
     for scope, name, binding in analysis.events:
         if (
             binding.kind != "class"
@@ -5943,27 +6104,47 @@ def _class_shapes(analysis: _Analysis) -> dict[str, dict[str, list[Any]]]:
             continue
         cls = binding.decl
         methods = _class_methods(analysis, cls)
-        if methods:
-            classes[f"{cls.start_byte}:{cls.end_byte}"] = methods
-            names.add(name)
+        if not methods or _implicit_class_use_escapes(analysis, cls, methods):
+            continue
+        key = f"{cls.start_byte}:{cls.end_byte}"
+        classes[key] = methods
+        names.add(name)
+        for member, (method, classmethod) in methods.items():
+            if (
+                classmethod
+                or member == "__new__"
+                or method.parent.type == "decorated_definition"
+            ):
+                continue
+            method_scope = analysis.scopes.get((method.id, "scope"))
+            parameter = _first_positional_parameter(method, analysis.source)
+            if method_scope is not None and parameter is not None:
+                receivers[method_scope, parameter] = key
     for ident in analysis.identifier_nodes:
-        if (
-            _text(ident, analysis.source) not in names
-            or _binding_position(ident)
-            or _name_part(ident)
-        ):
+        if not classes:
+            break
+        name = _text(ident, analysis.source)
+        instance, reflected = _instance_reflection(analysis, ident, name)
+        if instance is not None:
+            for key in _instance_classes(analysis, instance, receivers):
+                if key in classes and not _safe_class_use(
+                    reflected, analysis.source, classes[key]
+                ):
+                    del classes[key]
+        if name not in names or _binding_position(ident) or _name_part(ident):
             continue
-        if (
-            ident.parent.type == "attribute"
-            and ident == ident.parent.child_by_field_name("object")
-        ):
-            continue
-        if _callee_call(ident) is not None:
-            continue
-        for kind, start, end in analysis.lookup(ident).get("proof", ()):
-            if kind == "class_definition":
-                classes.pop(f"{start}:{end}", None)
-    return classes
+        for key in _class_declarations(analysis, ident):
+            if key in classes and not _safe_class_use(
+                ident, analysis.source, classes[key]
+            ):
+                del classes[key]
+    return {
+        key: {
+            name: [node.type, node.start_byte, node.end_byte]
+            for name, (node, _) in methods.items()
+        }
+        for key, methods in classes.items()
+    }
 
 
 def analyze(

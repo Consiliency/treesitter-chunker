@@ -494,6 +494,164 @@ def test_unproved_class_suite_or_identity(tmp_path, declaration):
     assert edge["candidates"] == [] and edge["to"] == "C.f"
 
 
+@pytest.mark.parametrize("resolution", ["strict", "permissive"])
+@pytest.mark.parametrize(
+    ("methods", "setup", "expected"),
+    [
+        pytest.param("", "", "resolved", id="no-escape"),
+        pytest.param("", "external.configure(C)\n", "unresolved", id="direct"),
+        pytest.param("", "external.configure(C.__mro__[0])\n", "unresolved", id="mro"),
+        pytest.param("", "external.configure(C.__bases__)\n", "unresolved", id="bases"),
+        pytest.param("", "external.configure(C.__class__)\n", "unresolved", id="class"),
+        pytest.param(
+            "",
+            "external.configure((C).__class__)\n",
+            "unresolved",
+            id="parenthesized-class",
+        ),
+        pytest.param("", "external.configure(C.__dict__)\n", "unresolved", id="dict"),
+        pytest.param(
+            "", "external.configure(C.mro()[0])\n", "unresolved", id="mro-method"
+        ),
+        pytest.param("", "external.configure(vars(C))\n", "unresolved", id="vars"),
+        pytest.param(
+            "", "obj = C()\nexternal.configure(type(obj))\n", "unresolved", id="type"
+        ),
+        pytest.param(
+            "",
+            "obj = C()\nalias = obj\nexternal.configure(type(alias))\n",
+            "unresolved",
+            id="type-of-alias",
+        ),
+        pytest.param(
+            "", "external.configure(C().__class__)\n", "unresolved", id="instance-class"
+        ),
+        pytest.param(
+            "    def expose(self): external(type(self))\n",
+            "C().expose()\n",
+            "unresolved",
+            id="instance-receiver-type",
+        ),
+        pytest.param(
+            "    @classmethod\n    def expose(cls): pass\n",
+            "external.configure(C.expose.__self__)\n",
+            "unresolved",
+            id="bound-method-self",
+        ),
+        pytest.param(
+            "    @classmethod\n    def expose(cls): pass\n",
+            "external.configure(C.expose)\n",
+            "unresolved",
+            id="bound-classmethod-escape",
+        ),
+        pytest.param(
+            "    @classmethod\n    def expose(cls): external(cls)\n",
+            "C.expose()\n",
+            "unresolved",
+            id="classmethod-escape",
+        ),
+        pytest.param(
+            "    @classmethod\n    def expose(owner, /): external(owner)\n",
+            "C.expose()\n",
+            "unresolved",
+            id="renamed-classmethod-receiver",
+        ),
+        pytest.param(
+            "    def expose(self): external(__class__)\n",
+            "C.expose(None)\n",
+            "unresolved",
+            id="class-cell",
+        ),
+        pytest.param(
+            "    def expose(self): external(super())\n",
+            "C().expose()\n",
+            "unresolved",
+            id="implicit-super",
+        ),
+        pytest.param(
+            "    @classmethod\n    def build(cls):\n        cls.g()\n        return cls()\n"
+            "    @staticmethod\n    def g(): pass\n",
+            "C.build()\n",
+            "resolved",
+            id="ordinary-classmethod",
+        ),
+        pytest.param(
+            "    def attr(self): pass\n",
+            "value = C.attr\nname = C.attr.__name__\n",
+            "resolved",
+            id="plain-read",
+        ),
+        pytest.param(
+            "    @classmethod\n    def build(cls):\n"
+            "        def inner(cls, __class__): external(cls, __class__)\n"
+            "        inner(None, None)\n",
+            "C.build()\n",
+            "resolved",
+            id="shadowed-implicit-receivers",
+        ),
+        pytest.param(
+            "    def inspect(self): return __class__.__name__, super().__repr__()\n",
+            "C().inspect()\n",
+            "resolved",
+            id="ordinary-class-cell-and-super",
+        ),
+    ],
+)
+def test_local_class_receiver_escape(tmp_path, resolution, methods, setup, expected):
+    write(
+        tmp_path,
+        {
+            "use.py": "class C:\n    def f(self): pass\n"
+            + methods
+            + setup
+            + "def use(): return C.f(None)\n"
+        },
+    )
+    graph = extract_symbol_graph(tmp_path, resolution_mode=resolution, fail_fast=True)
+    (call,) = rows(graph, "calls", "C.f")
+    assert call["resolution"] == expected
+    if expected == "resolved":
+        (target,) = call["candidates"]
+        assert graph["symbol_lookup"][target]["qualified_name"] == "C.f"
+    else:
+        assert call["candidates"] == [] and call["to"] == "C.f"
+
+
+@pytest.mark.parametrize("resolution", ["strict", "permissive"])
+def test_cached_local_class_proof_rechecks_escape_edit(
+    tmp_path, monkeypatch, resolution
+):
+    from unittest.mock import Mock
+
+    from chunker.boundary import adapter
+
+    root, cache = tmp_path / "src", tmp_path / "cache"
+    cls = "class C:\n    def f(self): pass\n"
+    use = "def use(): return C.f(None)\n"
+    write(root, {"use.py": cls + use, "other.py": "def unrelated(): pass\n"})
+    opts = {"incremental": True, "cache_dir": cache, "resolution_mode": resolution}
+
+    def call(ir):
+        (edge,) = [
+            e for e in ir["edges"] if e["type"] == "calls" and e["reference"] == "C.f"
+        ]
+        return edge
+
+    assert call(extract_boundary_ir(root, **opts))["resolution"] == "resolved"
+    write(root, {"use.py": cls + "external.configure(C.__mro__[0])\n" + use})
+    reparse = Mock(wraps=adapter._extract_file_cache_record)
+    monkeypatch.setattr(adapter, "_extract_file_cache_record", reparse)
+    edited = extract_boundary_ir(root, **opts)
+    reparse.assert_called_once()
+    assert reparse.call_args.args[0] == root / "use.py"
+    reparse.reset_mock()
+    assert extract_boundary_ir(root, **opts) == edited
+    reparse.assert_not_called()
+    assert extract_boundary_ir(root, resolution_mode=resolution) == edited
+    assert call(edited)["resolution"] == "unresolved"
+    assert call(edited)["candidates"] == []
+
+
 def test_dependency_read_through_intermediate_store_receiver(tmp_path):
     write(
         tmp_path,

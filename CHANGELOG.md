@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python call resolution withholds method targets when reflective access, a
+  classmethod receiver, or an implicit class cell can expose a local class
+  (treesitter-chunker#890). Rebuild existing incremental Boundary IR caches
+  to refresh facts for unchanged Python files.
 - Python and JS/TS dotted calls and member dependencies now require receiver
   evidence in default symbol graphs and Boundary IR (treesitter-chunker#879).
   Guarded module members and direct Python class methods can resolve. Implicit
