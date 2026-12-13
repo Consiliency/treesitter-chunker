@@ -108,8 +108,9 @@ uses stderr so stdout remains parseable JSON.
 
 `--incremental` keeps stdout JSON canonical and does not print cache stats.
 `--cache-dir` selects the persistent Boundary IR cache directory. If the cache
-is inside the source root, extraction omits that directory by resolved path,
-including a dot-prefixed cache such as `.boundary-cache`. `--force-rebuild`
+is inside the source root, extraction omits that directory by path, including
+a dot-prefixed cache such as `.boundary-cache`, and never follows links out of
+it. A cache directory equal to the source root is rejected. `--force-rebuild`
 bypasses cache reads and refreshes records for the current snapshot.
 
 Source exclusions such as `build/`, `dist/` and `archive/` apply below the

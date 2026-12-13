@@ -88,7 +88,10 @@ def _should_skip_path(relative_path: Path) -> bool:
 
 
 def _within_excluded_dir(path: Path, exclude_dir: Path | None) -> bool:
-    return exclude_dir is not None and path.resolve().is_relative_to(exclude_dir)
+    # Match by location: resolve the parent, never the entry's own link target.
+    if exclude_dir is None:
+        return False
+    return (path.parent.resolve() / path.name).is_relative_to(exclude_dir)
 
 
 _ALIAS_SCAN_LIMIT = 4 * 1024 * 1024

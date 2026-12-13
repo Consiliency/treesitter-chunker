@@ -439,6 +439,12 @@ def _incremental_cache_exclusion(
     except ValueError:
         return None
 
+    if not relative.parts:
+        msg = (
+            f"Invalid incremental cache directory {cache_root}: it must differ "
+            "from the source root."
+        )
+        raise ValueError(msg)
     if module_imports is not None and not any(
         part.startswith(".") for part in relative.parts
     ):
