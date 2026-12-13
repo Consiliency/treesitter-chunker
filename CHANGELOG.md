@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `tsc repo process --output` writes valid JSON with chunk names and structured
+  file errors. A partial failure exits with status 1 after writing the results.
+  The incremental checkpoint advances only after a successful scan and any
+  requested JSON output has been written (treesitter-chunker#898).
+
 - Parallel chunking reports parser errors for the affected file and preserves
   the rest of the batch. The timeout budget includes submission time, and
   results that become available during timeout cleanup are collected. VFS
