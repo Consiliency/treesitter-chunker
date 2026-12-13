@@ -1,0 +1,85 @@
+{
+ "files": {
+  "lib.d.ts": {
+   "cache_key": "boundary:v4:d3b32567045e81ee63f38bd551e2bdf2847fae07a79e10b3b36aee2b0c8e4309",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:7ca367d29c26c73369fec61d89a885d0ac6ad234",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "typescript",
+    "path": "lib.d.ts",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "lib.js": {
+   "cache_key": "boundary:v4:4ecfefb36a0e695b87b00266cde0ee8258e73d9772b9028b4f8710da438f12a2",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:f1ef9f57f71f13cd1dd235eda52d75c0864961f5",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "javascript",
+    "path": "lib.js",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "other.ts": {
+   "cache_key": "boundary:v4:45ff0326d0e90317ac1d9b97c26ba2b0207a7819bf5fb08ec69011b8715018bc",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:780e69b2d79bb493b37c8483ed50bdd673747db2",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "typescript",
+    "path": "other.ts",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "use.ts": {
+   "cache_key": "boundary:v4:2584473dffcc1861b46e1964ed212a040a86b0e24bbc527c92fbe3ced865ca7a",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:8767be122cfb15c7765b727aabcdaf1c2d2558e0",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "typescript",
+    "path": "use.ts",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  }
+ },
+ "volatile_fields": [
+  "grammar_version",
+  "runtime_version",
+  "tool_version"
+ ]
+}

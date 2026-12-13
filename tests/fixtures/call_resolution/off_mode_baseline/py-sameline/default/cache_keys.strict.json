@@ -1,9 +1,9 @@
 {
  "files": {
   "svc.py": {
-   "cache_key": "boundary:v4:6a4f49c58e43cb8f7cd74f79c13004da7c1c6bc8c800857de69eb5d6144ff6fe",
+   "cache_key": "boundary:v4:58bb14d791522c9ecbad6de0fa6f69c67cbf7338b6c7fa91a6e5c24ae2b0dd82",
    "key_payload": {
-    "call_resolution_version": "48",
+    "call_resolution_version": "49",
     "content_hash": "sha1:f687245921b8b780dad3ccc801c07db618b18fb3",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",

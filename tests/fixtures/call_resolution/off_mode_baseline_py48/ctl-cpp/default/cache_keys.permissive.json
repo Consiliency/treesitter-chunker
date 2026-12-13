@@ -1,0 +1,63 @@
+{
+ "files": {
+  "a.cpp": {
+   "cache_key": "boundary:v4:333f7cd415ca6d58ea6f70a211088358535bb0719f8ce840565340bf87c1e9a0",
+   "key_payload": {
+    "content_hash": "sha1:a7f03d8fc09f69b51c9e14bfda26f71fd0d2be51",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-cpp:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "cpp",
+    "path": "a.cpp",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "b.cpp": {
+   "cache_key": "boundary:v4:da96a45ed7b4a2cc6e85154f1768ba852eae342d55872b1c39303cb673aa79a1",
+   "key_payload": {
+    "content_hash": "sha1:e3f657d814e08cacce0366c4a36def2a877e1809",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-cpp:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "cpp",
+    "path": "b.cpp",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "c.cpp": {
+   "cache_key": "boundary:v4:cf33c02a4573bf00df7303409375d6e8a2f794e42e7667e5e0d207f11d40997a",
+   "key_payload": {
+    "content_hash": "sha1:1fd7bf98dc977fb97f19f9807712a3905078f956",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-cpp:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "cpp",
+    "path": "c.cpp",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  }
+ },
+ "volatile_fields": [
+  "grammar_version",
+  "runtime_version",
+  "tool_version"
+ ]
+}
