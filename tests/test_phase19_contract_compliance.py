@@ -1,7 +1,10 @@
 import inspect
+from importlib import import_module
+from pkgutil import walk_packages
 
 import pytest
 
+from chunker import languages
 from chunker.contracts.grammar_manager_contract import GrammarManagerContract
 from chunker.contracts.grammar_manager_stub import GrammarManagerStub
 from chunker.contracts.language_plugin_contract import ExtendedLanguagePluginContract
@@ -11,6 +14,28 @@ from chunker.contracts.template_generator_stub import TemplateGeneratorStub
 from chunker.grammar_manager import GrammarManager
 from chunker.languages.haskell import HaskellPlugin
 from chunker.template_generator import TemplateGenerator
+
+EXPECTED_PLUGINS = (
+    "clojure.ClojurePlugin",
+    "dart.DartPlugin",
+    "dockerfile.DockerfilePlugin",
+    "elixir.ElixirPlugin",
+    "haskell.HaskellPlugin",
+    "julia.JuliaPlugin",
+    "kotlin.KotlinPlugin",
+    "matlab.MATLABPlugin",
+    "nasm.NASMPlugin",
+    "ocaml.OCamlPlugin",
+    "php.PHPPlugin",
+    "r.RPlugin",
+    "scala.ScalaPlugin",
+    "sql.SQLPlugin",
+    "svelte.SveltePlugin",
+    "swift.SwiftPlugin",
+    "vue.VuePlugin",
+    "wasm.WASMPlugin",
+    "zig.ZigPlugin",
+)
 
 
 @pytest.mark.parametrize(
@@ -92,8 +117,10 @@ def test_grammar_manager_contract_compliance(implementation_class):
 )
 def test_language_plugin_contract_compliance(implementation_class):
     """Verify language plugin implementation matches contract"""
-    contract = ExtendedLanguagePluginContract
+    _assert_complies(implementation_class, ExtendedLanguagePluginContract)
 
+
+def _assert_complies(implementation_class, contract):
     abstract_methods = [
         name
         for name, method in inspect.getmembers(contract)
@@ -108,6 +135,8 @@ def test_language_plugin_contract_compliance(implementation_class):
 
         contract_method = getattr(contract, method_name)
         impl_method = getattr(implementation_class, method_name)
+        is_abstract = getattr(impl_method, "__isabstractmethod__", False)
+        assert not is_abstract, f"Missing implementation for {method_name}"
 
         contract_sig = inspect.signature(contract_method)
         impl_sig = inspect.signature(impl_method)
@@ -142,7 +171,42 @@ def test_language_plugin_contract_compliance(implementation_class):
             ), f"Return type mismatch for {method_name}: {contract_return} != {impl_return}"
 
 
-def test_all_language_plugins_comply():
-    """Verify all language plugins follow the contract"""
-    # This will be run after plugins are implemented
-    # to ensure they all comply with ExtendedLanguagePluginContract
+def test_extended_language_plugin_set():
+    """Keep the compliance cases in sync with all extended language plugins."""
+    prefix = f"{languages.__name__}."
+    discovered = set()
+    for info in walk_packages(languages.__path__, prefix):
+        module = import_module(info.name)
+        for _, cls in inspect.getmembers(module, inspect.isclass):
+            if cls.__module__ == info.name and issubclass(
+                cls, ExtendedLanguagePluginContract
+            ):
+                discovered.add(f"{info.name.removeprefix(prefix)}.{cls.__name__}")
+
+    assert discovered, "No extended language plugins found"
+    expected = set(EXPECTED_PLUGINS)
+    assert discovered == expected, (
+        f"Missing plugins: {sorted(expected - discovered)}, "
+        f"unexpected plugins: {sorted(discovered - expected)}"
+    )
+
+
+@pytest.mark.parametrize("plugin", EXPECTED_PLUGINS)
+def test_all_language_plugins_comply(plugin):
+    """Check each extended plugin's method signatures without loading a grammar."""
+    module_name, class_name = plugin.rsplit(".", 1)
+    module = import_module(f"chunker.languages.{module_name}")
+    _assert_complies(getattr(module, class_name), ExtendedLanguagePluginContract)
+
+
+def test_language_plugin_rejects_wrong_parameter_count():
+    class IncompatiblePlugin(ExtendedLanguagePluginStub):
+        @staticmethod
+        def get_chunk_node_types(node_type: str) -> set[str]:
+            return {node_type}
+
+    with pytest.raises(
+        AssertionError,
+        match="Parameter count mismatch for get_chunk_node_types",
+    ):
+        _assert_complies(IncompatiblePlugin, ExtendedLanguagePluginContract)

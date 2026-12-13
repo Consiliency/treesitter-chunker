@@ -53,7 +53,8 @@ class VFSChunker:
         Args:
             path: Path to file in the VFS
             language: Programming language (auto-detected if not specified)
-            streaming: Whether to use streaming for large files
+            streaming: Force streaming for every file. Files over 10 MiB
+                use streaming automatically.
 
         Returns:
             List of chunks or iterator if streaming
@@ -149,7 +150,8 @@ class VFSChunker:
             directory: Directory path in VFS
             recursive: Whether to process subdirectories
             file_patterns: File patterns to include (e.g., ['*.py', '*.js'])
-            streaming: Whether to use streaming for large files
+            streaming: Force streaming for every file. Files over 10 MiB
+                use streaming automatically.
 
         Yields:
             Tuples of (file_path, chunks)
@@ -173,13 +175,15 @@ class VFSChunker:
                 if result is not None:
                     yield file_path, result
 
-    def _process_file_safe(self, file_path: str, streaming: bool) -> list | None:
+    def _process_file_safe(
+        self, file_path: str, streaming: bool
+    ) -> list[CodeChunk] | None:
         """Process a file safely, returning None on error."""
         try:
             chunks = self.chunk_file(file_path, streaming=streaming)
-            if streaming:
-                chunks = list(chunks)
-            return chunks
+            if isinstance(chunks, list):
+                return chunks
+            return list(chunks)
         except (FileNotFoundError, OSError, ParsingError, UnicodeDecodeError) as e:
             logger.error("Error processing %s: %s", file_path, e)
             return None

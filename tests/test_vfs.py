@@ -3,6 +3,7 @@
 import zipfile
 from unittest.mock import Mock, patch
 
+from chunker.languages.python import PythonConfig
 from chunker.vfs import (
     CompositeFileSystem,
     HTTPFileSystem,
@@ -255,6 +256,28 @@ def helper():
             assert file_path.endswith(".py")
             assert len(chunks) == 1
             assert chunks[0].node_type == "function_definition"
+
+    @staticmethod
+    def test_directory_materializes_large_files_and_skips_parse_errors(
+        monkeypatch, caplog
+    ):
+        vfs = InMemoryFileSystem()
+        vfs.add_file("/01-large.py", "def large():\n    return 1\n")
+        vfs.add_file("/02-malformed.py", "def broken(\n")
+        vfs.add_file("/03-valid.py", "def valid():\n    return 2\n")
+        for path in ("/01-large.py", "/02-malformed.py"):
+            vfs.metadata[path].size = 10 * 1024 * 1024 + 1
+        monkeypatch.setattr(PythonConfig, "strict_parse", True)
+
+        results = list(VFSChunker(vfs).chunk_directory("/"))
+
+        assert [path for path, _ in results] == ["/01-large.py", "/03-valid.py"]
+        for (_, chunks), name in zip(results, ("large", "valid"), strict=True):
+            assert isinstance(chunks, list)
+            assert any(f"def {name}()" in chunk.content for chunk in chunks)
+        assert (
+            "Error processing /02-malformed.py: Failed to parse python" in caplog.text
+        )
 
     @classmethod
     def test_auto_language_detection(cls):
