@@ -1,0 +1,66 @@
+{
+ "files": {
+  "other.js": {
+   "cache_key": "boundary:v4:ef365779895daa9c5317424faea265d48bdf869f8150400185397e0fa95192ea",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:dc5052f3c618cbba94b76a956841464a12290a4d",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "javascript",
+    "path": "other.js",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "svc.js": {
+   "cache_key": "boundary:v4:0a40f17fc98f5be38749af7d367ae9bfe839ad31e1f14ff811953158a22cc8a8",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:4e66f0f4fb43d9c2c34cc01d78cfb32cec191ef3",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "javascript",
+    "path": "svc.js",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "use.js": {
+   "cache_key": "boundary:v4:3b1632917e358dba2ba7cc07b69bd8f93440f212616a6b25bf57a4db757aef79",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:95e8b797b97ef041502fcb1275a92d2208626f48",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "javascript",
+    "path": "use.js",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  }
+ },
+ "volatile_fields": [
+  "grammar_version",
+  "runtime_version",
+  "tool_version"
+ ]
+}

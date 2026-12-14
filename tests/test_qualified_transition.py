@@ -144,7 +144,7 @@ def test_reviewed_transition(mode):
             files += 1
             old_payload, payload = entry["key_payload"], dict(new[name]["key_payload"])
             family_version = {
-                "python": "48",
+                "python": "49",
                 "javascript": "34",
                 "typescript": "34",
                 "tsx": "34",

@@ -494,8 +494,11 @@ call `chunk_file_streaming(Path(...))`. There is no `process_stream()` method.
 Import from `chunker.parallel`. Construct with `language`, `num_workers`,
 `use_cache`, `use_streaming` and optional `timeout_seconds`. Methods are
 `chunk_files_parallel(list[Path])` and
-`chunk_directory_parallel(Path, extensions=None)`. A timeout bounds result
-collection; it does not guarantee termination of an already running worker.
+`chunk_directory_parallel(Path, extensions=None)`. Time spent submitting
+files counts against the timeout. When the budget expires, the caller collects
+available results and stops waiting for outstanding work. An already running
+worker can continue after the call returns. Failed and timed-out files are
+reported individually with empty chunk lists.
 
 ## Export Formats
 

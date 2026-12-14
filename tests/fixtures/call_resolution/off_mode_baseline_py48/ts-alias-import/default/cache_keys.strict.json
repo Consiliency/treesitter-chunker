@@ -1,0 +1,85 @@
+{
+ "files": {
+  "h1.ts": {
+   "cache_key": "boundary:v4:e6ae1c866487105187aeeeda587fa8f4b4456f5b254de0f57fb439e4a68e2066",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:3e836fec4b278ffe5c2a2ae9016af92a2dd2f348",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "typescript",
+    "path": "h1.ts",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "h2.ts": {
+   "cache_key": "boundary:v4:a991d7af6a78858583f63cd16b793ce56d20bf5578d36cab3b5c76bc57737d77",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:eb4d52d049d4f1823226d818f336bfd0542af69d",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "typescript",
+    "path": "h2.ts",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "svc.ts": {
+   "cache_key": "boundary:v4:2b7f3775d624b114de3bc8d458344678715766d803202bd154d2fb089e286b51",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:f1ef9f57f71f13cd1dd235eda52d75c0864961f5",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "typescript",
+    "path": "svc.ts",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "use.ts": {
+   "cache_key": "boundary:v4:2e4b0dd7b0cc0ac67910011a9168d44d1df7a38208d0565fc565bb74d85d7e8c",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:e445cb64187f3d53e29b79cd52063e06f5a15967",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "typescript",
+    "path": "use.ts",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  }
+ },
+ "volatile_fields": [
+  "grammar_version",
+  "runtime_version",
+  "tool_version"
+ ]
+}
