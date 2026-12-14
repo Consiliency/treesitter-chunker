@@ -82,12 +82,20 @@ BASELINE_MANIFEST = "tests/fixtures/call_resolution/off_mode_baseline/MANIFEST.s
 
 
 ARCHIVE_MANIFEST = BASELINE_MANIFEST.replace("baseline/", "baseline_v3/")
-CANDIDATE_SHA256 = "0e97a9bebf20a93687534f5b1478c03522295a37c36bc8c1cb8fabab2bccae31"
+# The Python fact version 48 snapshot, kept byte for byte when the canonical
+# snapshot moved to version 49 (treesitter-chunker#890).
+PY48_MANIFEST = BASELINE_MANIFEST.replace("baseline/", "baseline_py48/")
+PY48_SHA256 = "0e97a9bebf20a93687534f5b1478c03522295a37c36bc8c1cb8fabab2bccae31"
+CANDIDATE_SHA256 = "14e2f556a7a01613f4c3f04ff321c3992b519c2ff9d86076037c4cadfdb882f3"
 
 
 @pytest.mark.parametrize(
     ("manifest", "expected"),
-    [(BASELINE_MANIFEST, CANDIDATE_SHA256), (ARCHIVE_MANIFEST, MANIFEST_SHA256)],
+    [
+        (BASELINE_MANIFEST, CANDIDATE_SHA256),
+        (ARCHIVE_MANIFEST, MANIFEST_SHA256),
+        (PY48_MANIFEST, PY48_SHA256),
+    ],
 )
 def test_reviewed_snapshots_are_intact(manifest: str, expected: str) -> None:
     path = ROOT / manifest
@@ -154,8 +162,10 @@ def _pr0_projection(call: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_manifest_sha256_is_pinned() -> None:
-    assert capture.MANIFEST.relative_to(ROOT).as_posix() == BASELINE_MANIFEST
-    assert hashlib.sha256(capture.MANIFEST.read_bytes()).hexdigest() == CANDIDATE_SHA256
+    # Live checks read the Python 48 snapshot until the version 49 analyzer
+    # lands (treesitter-chunker#890); that change selects the canonical one.
+    assert capture.MANIFEST.relative_to(ROOT).as_posix() == PY48_MANIFEST
+    assert hashlib.sha256(capture.MANIFEST.read_bytes()).hexdigest() == PY48_SHA256
 
 
 def test_committed_documents_match_the_manifest() -> None:
@@ -345,7 +355,7 @@ def test_baseline_manifest_never_changes_with_product_code() -> None:
 
 
 def _product_paths_changed_with_baseline(changed: set[str]) -> list[str]:
-    if changed.isdisjoint({BASELINE_MANIFEST, ARCHIVE_MANIFEST}):
+    if changed.isdisjoint({BASELINE_MANIFEST, ARCHIVE_MANIFEST, PY48_MANIFEST}):
         return []
     return sorted(path for path in changed if path.startswith(PRODUCT_PREFIXES))
 
@@ -388,3 +398,6 @@ def test_baseline_policy_flags_only_mixed_diffs() -> None:
     assert _product_paths_changed_with_baseline(
         {BASELINE_MANIFEST, "chunker/symbol_graph.py", "cli/main.py", "tests/x.py"}
     ) == ["chunker/symbol_graph.py", "cli/main.py"]
+    assert _product_paths_changed_with_baseline(
+        {PY48_MANIFEST, "chunker/call_resolution/facts.py"}
+    ) == ["chunker/call_resolution/facts.py"]

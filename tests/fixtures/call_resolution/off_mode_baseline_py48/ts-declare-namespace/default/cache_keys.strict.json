@@ -1,0 +1,66 @@
+{
+ "files": {
+  "a.ts": {
+   "cache_key": "boundary:v4:996236e45a871747dfa525d1052694d80773b4e0b60604dfe628230cbd1ae927",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:d85553e6e01c66d12ee3ca38d0e9a7d17ff0546e",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "typescript",
+    "path": "a.ts",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "b.ts": {
+   "cache_key": "boundary:v4:ca8f4abd1e5f2470f0dc53ca5512454d8360c9ac7096ceb98abca3771daef542",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:366d020cbf7ca6dcf67174207f2737a2937cc490",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "typescript",
+    "path": "b.ts",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "c.ts": {
+   "cache_key": "boundary:v4:a88f0c8a9dd3c4b5efb4f4ab91936450bacf00ed89f904c509da2d08d1112dbd",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:c5577d43e9ec97f0df9cb7a39e98171bef930008",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "typescript",
+    "path": "c.ts",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  }
+ },
+ "volatile_fields": [
+  "grammar_version",
+  "runtime_version",
+  "tool_version"
+ ]
+}

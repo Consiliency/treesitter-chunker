@@ -1,9 +1,9 @@
 {
  "files": {
   "a.py": {
-   "cache_key": "boundary:v4:6558597f9ef9077a73a8f0d3076614ab9fc4764ffad44ef75f29b09d2b30158b",
+   "cache_key": "boundary:v4:7bc04bdb93163cbc2cd4f3094e56b997ef8da6a9c9b233ca0c3f0091288d1fc7",
    "key_payload": {
-    "call_resolution_version": "48",
+    "call_resolution_version": "49",
     "content_hash": "sha1:d6681868b74db5405c622ffab8246d63c9c62cb1",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -20,9 +20,9 @@
    }
   },
   "b.py": {
-   "cache_key": "boundary:v4:62c04f89593ba127cea5cb874fbff7b29678273b5591316efb21dd7e74315ca6",
+   "cache_key": "boundary:v4:a7b1ede675ad62eda98f12b255cf0b523b78bf9f44643ae46c4130483fdfa127",
    "key_payload": {
-    "call_resolution_version": "48",
+    "call_resolution_version": "49",
     "content_hash": "sha1:3c78b1ad29239996a6615d2171455f49e57f6c42",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -39,9 +39,9 @@
    }
   },
   "c.py": {
-   "cache_key": "boundary:v4:a6a66f7b450a8d8317e5d2b15d50d48c9e49a05afa08ee9eac02ba17e79ce489",
+   "cache_key": "boundary:v4:35348f12c5848d039b9bc8e78c1f4e652e2f0f1b0c742e9d04a985a0f9512aab",
    "key_payload": {
-    "call_resolution_version": "48",
+    "call_resolution_version": "49",
     "content_hash": "sha1:adf29b8de316ec19585ad612c435a227174d9314",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -58,9 +58,9 @@
    }
   },
   "pkg.py": {
-   "cache_key": "boundary:v4:70c93e52f9ff59551472fd5d60a041854043a231638e4838521e3b783f7fcf21",
+   "cache_key": "boundary:v4:70c8cfda3c173802eee4787b0a0893b85925eb73810499fb961f8aec277aec5e",
    "key_payload": {
-    "call_resolution_version": "48",
+    "call_resolution_version": "49",
     "content_hash": "sha1:b394cacc2499cacc7dae29efbe2a272e7bd3115d",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -77,9 +77,9 @@
    }
   },
   "pkg/__init__.py": {
-   "cache_key": "boundary:v4:000b774a0a3b9ce822934eb2ab54e36dcf2b751b1966174fdefef38f77e46530",
+   "cache_key": "boundary:v4:d94bf2cb96946f383f489c006a8132c643a461b09688808690259e7fa6e595db",
    "key_payload": {
-    "call_resolution_version": "48",
+    "call_resolution_version": "49",
     "content_hash": "sha1:648bf919af94d0747b7b4b84462560cd76e64a70",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -96,9 +96,9 @@
    }
   },
   "redef.py": {
-   "cache_key": "boundary:v4:03a73fa81b68416926a2acb7ae62e4e92f6b27f8540a5e6bc6ab475e44de1b6e",
+   "cache_key": "boundary:v4:427990c0c9a695375252abdc68a5f7c545ab825c1a6828b50082eb06ed6c3d38",
    "key_payload": {
-    "call_resolution_version": "48",
+    "call_resolution_version": "49",
     "content_hash": "sha1:4e3c8d8cd5789634cf4e21e6e382405d81193a6d",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
