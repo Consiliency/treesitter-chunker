@@ -18,9 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Python call resolution withholds method targets when reflective access, a
-  classmethod receiver, or an implicit class cell can expose a local class
-  (treesitter-chunker#890). Rebuild existing incremental Boundary IR caches
-  to refresh facts for unchanged Python files.
+  classmethod or `__new__` receiver, a bound classmethod, or an implicit class
+  cell can expose a local class (treesitter-chunker#890). Python scoped caches
+  refill once at fact version 49.
 
 - `tsc repo process --output` writes valid JSON with chunk names and structured
   file errors. A partial failure exits with status 1 after writing the results.

@@ -2,7 +2,7 @@
 
 All modes reuse the metadata parse tree and record scoped qualifier and
 dependency observations. Cache keys include the family version (JS 34,
-Python 48), with a separate mode input for scoped bare-call analysis.
+Python 49), with a separate mode input for scoped bare-call analysis.
 
 ``reads``
     Dependency occurrences by owner and spelling, with role and byte span.
@@ -331,7 +331,9 @@ logger = logging.getLogger(__name__)
 # Python 46 records own-source __path__ mentions for package-local proofs.
 # JS 33 distinguishes undecodable static dependencies from runtime module access.
 # Python 47 omits local callee spans in files with a parse hazard.
-CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "34", "python": "48"}
+# Python 49 withholds local class shapes after reflective, implicit-receiver,
+# class-cell, bound-classmethod and zero-argument super() escapes (#890).
+CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "34", "python": "49"}
 
 ANALYZED_LANGUAGES = frozenset({"python", "javascript", "typescript", "tsx"})
 # Extensions that make a JavaScript/TypeScript file an ES module.

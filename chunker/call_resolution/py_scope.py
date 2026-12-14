@@ -5928,8 +5928,10 @@ def _class_methods(analysis: _Analysis, cls: Any) -> dict[str, tuple[Any, bool]]
             name = f"_{class_name}{name}"
         if name in methods:
             return {}
+        # The first parameter of these receives the class itself.
         classmethod = decorator == "classmethod" or (
-            not decorator and name in ("__init_subclass__", "__class_getitem__")
+            not decorator
+            and name in ("__new__", "__init_subclass__", "__class_getitem__")
         )
         methods[name] = (child, classmethod)
     return methods
@@ -5955,6 +5957,16 @@ _CLASS_REFLECTION = frozenset(
         "__thisclass__",
     }
 )
+# Data descriptors of ``type``: a class attribute of the same name never hides
+# them. The other reflective names find a declared method first.
+_TYPE_DATA_DESCRIPTORS = frozenset(
+    {"__mro__", "__bases__", "__base__", "__class__", "__dict__"}
+)
+
+
+def _runtime_member(node: Any, name: str, source: bytes) -> str:
+    """The attribute name as CPython looks it up: mangled inside a class."""
+    return next(iter(_mangled_names(node, name, source)), name)
 
 
 def _safe_class_use(
@@ -5963,9 +5975,13 @@ def _safe_class_use(
     if _callee_call(node) is not None:
         return True  # Constructing an instance does not hand out the class value.
     chain, nodes, _ = py_modules._walk(node, source)
-    if not chain or chain[0] in _CLASS_REFLECTION:
+    if not chain:
         return False
-    method = methods.get(chain[0])
+    method = methods.get(_runtime_member(nodes[1], chain[0], source))
+    if chain[0] in _CLASS_REFLECTION and (
+        method is None or chain[0] in _TYPE_DATA_DESCRIPTORS
+    ):
+        return False
     if len(chain) != 1:
         return len(chain) == 2 and method is not None and chain[1] in _CLASS_METADATA
     # A bound classmethod retains the class in __self__. Its immediate call
@@ -5983,8 +5999,17 @@ def _first_positional_parameter(method: Any, source: bytes) -> str | None:
 
 
 def _implicit_class_use_escapes(
-    analysis: _Analysis, cls: Any, methods: Mapping[str, tuple[Any, bool]]
+    analysis: _Analysis,
+    cls: Any,
+    methods: Mapping[str, tuple[Any, bool]],
+    key: str,
+    implicit: dict[int, str],
 ) -> bool:
+    """Whether a method hands out the class through an implicit receiver.
+
+    Records each implicit class reference in ``implicit``, so that an
+    instance it constructs traces back to ``key``.
+    """
     for method, classmethod in methods.values():
         scope = analysis.scopes.get((method.id, "scope"))
         receiver = (
@@ -5992,6 +6017,8 @@ def _implicit_class_use_escapes(
             if classmethod
             else None
         )
+        if receiver is not None and _mangle_eligible(receiver):
+            return True  # A mangled receiver spelling is not tracked.
         for ident in _identifiers(method.child_by_field_name("body")):
             name = _text(ident, analysis.source)
             if (
@@ -6002,7 +6029,10 @@ def _implicit_class_use_escapes(
                 continue
             outcome = analysis.lookup(ident)
             if name == receiver and analysis.decided is scope and scope is not None:
-                if not _safe_class_use(ident, analysis.source, methods):
+                implicit[ident.id] = key
+                if not _safe_class_use(
+                    ident, analysis.source, methods
+                ) and not _allocates(analysis, ident):
                     return True
             if name not in ("__class__", "super"):
                 continue
@@ -6014,6 +6044,7 @@ def _implicit_class_use_escapes(
                 and outcome == _none(LOCAL)
                 and analysis.decided is None
             ):
+                implicit[ident.id] = key
                 if not _safe_class_use(ident, analysis.source, methods):
                     return True
             if name == "super" and outcome == _none("unbound"):
@@ -6027,6 +6058,41 @@ def _implicit_class_use_escapes(
     return False
 
 
+def _allocates(analysis: _Analysis, ident: Any) -> bool:
+    """``object.__new__(cls, ...)`` or ``super().__new__(cls, ...)``: the
+    builtin allocator receives the class and does not keep it."""
+    arguments = ident.parent
+    call = arguments.parent if arguments is not None else None
+    if (
+        arguments is None
+        or arguments.type != "argument_list"
+        or call is None
+        or call.type != "call"
+    ):
+        return False
+    args = _call_arguments(call)
+    if not args or not _same(args[0], ident):
+        return False
+    function = _unwrap(call.child_by_field_name("function"), skip_comments=True)
+    if (
+        function.type != "attribute"
+        or _text(function.child_by_field_name("attribute"), analysis.source)
+        != "__new__"
+    ):
+        return False
+    owner = _unwrap(function.child_by_field_name("object"), skip_comments=True)
+    if owner.type == "call" and not _call_arguments(owner):
+        owner = _unwrap(owner.child_by_field_name("function"), skip_comments=True)
+        allocator = "super"
+    else:
+        allocator = "object"
+    return (
+        owner.type == "identifier"
+        and _text(owner, analysis.source) == allocator
+        and analysis.lookup(owner) == _none("unbound")
+    )
+
+
 def _super_escapes(call: Any, source: bytes) -> bool:
     if _statement_call(call):
         return False
@@ -6038,16 +6104,31 @@ def _super_escapes(call: Any, source: bytes) -> bool:
     )
 
 
-def _instance_reflection(analysis: _Analysis, ident: Any, name: str) -> tuple[Any, Any]:
-    """The instance operand and the class value recovered by a reflective read."""
-    if name == "__class__" and ident.parent.type == "attribute" and _name_part(ident):
-        return ident.parent.child_by_field_name("object"), ident.parent
-    if name == "type":
+def _instance_reflection(
+    analysis: _Analysis, ident: Any, name: str, bound: set[str]
+) -> tuple[Any, Any]:
+    """The instance operand and the node to check as a use of its class.
+
+    ``obj.__class__``, ``type(obj)`` and ``getattr(obj, "__class__")`` give
+    the class. A classmethod read off an instance keeps the class in
+    ``__self__``, so its read is checked like the same read on the class.
+    """
+    if ident.parent.type == "attribute" and _name_part(ident):
+        instance = ident.parent.child_by_field_name("object")
+        if name == "__class__":
+            return instance, ident.parent
+        if _runtime_member(ident, name, analysis.source) in bound:
+            return instance, instance
+    if name in ("type", "getattr"):
         call = _callee_call(ident)
         if call is not None and analysis.lookup(ident) == _none("unbound"):
             args = _call_arguments(call)
-            if len(args) == 1:
+            if name == "type" and len(args) == 1:
                 return args[0], call
+            if name == "getattr" and len(args) in (2, 3):
+                member = _constant_string(args[1], analysis.source)
+                if member == "__class__" or member in bound:
+                    return args[0], call
     return None, None
 
 
@@ -6058,17 +6139,31 @@ def _class_declarations(analysis: _Analysis, ident: Any) -> Iterator[str]:
 
 
 def _instance_classes(
-    analysis: _Analysis, instance: Any, receivers: Mapping[tuple[_Scope, str], str]
+    analysis: _Analysis,
+    instance: Any,
+    receivers: Mapping[tuple[_Scope, str], str],
+    implicit: Mapping[int, str],
+    assigned: dict[str, dict[_Scope, list[Any]]],
 ) -> Iterator[str]:
-    """Trace direct constructor calls and simple assignment aliases back to a class."""
+    """Trace direct constructor calls, including ``cls()`` and ``__class__()``,
+    and simple assignment aliases back to a class.
+
+    ``assigned`` memoizes each spelling's assigned values by deciding scope.
+    """
     pending = [instance]
     seen = set()
     while pending:
         node = _unwrap(pending.pop(), skip_comments=True)
         if node.type == "call":
             callee = _unwrap(node.child_by_field_name("function"), skip_comments=True)
-            if callee.type == "identifier":
+            if callee.id in implicit:
+                yield implicit[callee.id]
+            elif callee.type == "identifier":
                 yield from _class_declarations(analysis, callee)
+        elif node.type == "assignment":  # ``a = b = C()``
+            value = node.child_by_field_name("right")
+            if value is not None:
+                pending.append(value)
         elif node.type == "identifier":
             name = _text(node, analysis.source)
             analysis.lookup(node)
@@ -6078,22 +6173,34 @@ def _instance_classes(
             seen.add((scope, name))
             if (scope, name) in receivers:
                 yield receivers[scope, name]
-            for target in analysis._binding_sites_of(name):
-                _, _, outer = py_modules._walk(target, analysis.source)
-                assignment = outer.parent
-                if assignment.type == "assignment" and _same(
-                    outer, assignment.child_by_field_name("left")
-                ):
-                    value = assignment.child_by_field_name("right")
-                    analysis.lookup(target)
-                    if value is not None and analysis.decided is scope:
-                        pending.append(value)
+            if name not in assigned:
+                assigned[name] = _assigned_values(analysis, name)
+            pending.extend(assigned[name].get(scope, ()))
+
+
+def _assigned_values(analysis: _Analysis, name: str) -> dict[_Scope, list[Any]]:
+    """The right-hand sides of simple assignments to ``name``, by scope."""
+    values: dict[_Scope, list[Any]] = {}
+    for target in analysis._binding_sites_of(name):
+        _, _, outer = py_modules._walk(target, analysis.source)
+        assignment = outer.parent
+        if assignment.type == "assignment" and _same(
+            outer, assignment.child_by_field_name("left")
+        ):
+            value = assignment.child_by_field_name("right")
+            analysis.lookup(target)
+            if value is not None and analysis.decided is not None:
+                values.setdefault(analysis.decided, []).append(value)
+    return values
 
 
 def _class_shapes(analysis: _Analysis) -> dict[str, dict[str, list[Any]]]:
     classes = {}
     names = set()
     receivers: dict[tuple[_Scope, str], str] = {}
+    implicit: dict[int, str] = {}
+    bound: set[str] = set()
+    assigned: dict[str, dict[_Scope, list[Any]]] = {}
     for scope, name, binding in analysis.events:
         if (
             binding.kind != "class"
@@ -6104,11 +6211,14 @@ def _class_shapes(analysis: _Analysis) -> dict[str, dict[str, list[Any]]]:
             continue
         cls = binding.decl
         methods = _class_methods(analysis, cls)
-        if not methods or _implicit_class_use_escapes(analysis, cls, methods):
-            continue
         key = f"{cls.start_byte}:{cls.end_byte}"
+        if not methods or _implicit_class_use_escapes(
+            analysis, cls, methods, key, implicit
+        ):
+            continue
         classes[key] = methods
         names.add(name)
+        bound.update(member for member, (_, cm) in methods.items() if cm)
         for member, (method, classmethod) in methods.items():
             if (
                 classmethod
@@ -6124,9 +6234,11 @@ def _class_shapes(analysis: _Analysis) -> dict[str, dict[str, list[Any]]]:
         if not classes:
             break
         name = _text(ident, analysis.source)
-        instance, reflected = _instance_reflection(analysis, ident, name)
+        instance, reflected = _instance_reflection(analysis, ident, name, bound)
         if instance is not None:
-            for key in _instance_classes(analysis, instance, receivers):
+            for key in _instance_classes(
+                analysis, instance, receivers, implicit, assigned
+            ):
                 if key in classes and not _safe_class_use(
                     reflected, analysis.source, classes[key]
                 ):

@@ -26,7 +26,7 @@ def _payload(**overrides):
         "path": "app.py",
         "content_hash": "sha1:abc",
         "language": "python",
-        "call_resolution_version": "48",
+        "call_resolution_version": "49",
         "grammar_version": "tree-sitter-python",
         "tool_version": "1",
         "schema_version": "1.0",
