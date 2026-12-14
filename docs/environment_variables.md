@@ -22,8 +22,10 @@ file inside it is rejected.
 
 `CHUNKER_WHEEL_LANGS` selects comma-separated languages for the auxiliary
 `scripts/fetch_grammars.py` and `scripts/build_lib.py` workflows (default:
-`python,javascript,rust`). It does not configure the installed CLI or replace
-the release's parser pairing. There are no current consumers of
+`python,javascript,rust`). Both scripts exit non-zero for unknown languages or
+failed fetches. The build script also exits non-zero if a build fails or
+produces no library. The installed CLI uses the release's parser pairing
+independently of this variable. There are no current consumers of
 `CHUNKER_BUILD_VERBOSE` or `CHUNKER_BUILD_TIMEOUT`.
 
 ## Variable Expansion in Config Files

@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The source grammar fetch and build scripts now exit unsuccessfully for an
+  unknown language, a failed fetch or build, or a build that produces no
+  library (treesitter-chunker#896).
+
 - Python call resolution withholds method targets when reflective access, a
   classmethod or `__new__` receiver, a bound classmethod, or an implicit class
   cell can expose a local class (treesitter-chunker#890). Python scoped caches
