@@ -1,0 +1,63 @@
+{
+ "files": {
+  "a.c": {
+   "cache_key": "boundary:v4:18512902fd2c9bb081c3ead8e5c59c334488909c6f537807aba06d78302103cf",
+   "key_payload": {
+    "content_hash": "sha1:b9f7659767b6b6dc9900674a61074f2c1f8fba59",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-c:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "c",
+    "path": "a.c",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "b.c": {
+   "cache_key": "boundary:v4:4ec1db5e8057a2ef4c6bcb1d90322a681f52543f05a13492b2c57c456e688329",
+   "key_payload": {
+    "content_hash": "sha1:ada38da485c72fc901db511146015fb19304d944",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-c:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "c",
+    "path": "b.c",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "c.c": {
+   "cache_key": "boundary:v4:cc2fb5d1d082af4bf830b415f75689596438e6bb64fb57c939f4baf387eaf8b5",
+   "key_payload": {
+    "content_hash": "sha1:1fd7bf98dc977fb97f19f9807712a3905078f956",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-c:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "c",
+    "path": "c.c",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  }
+ },
+ "volatile_fields": [
+  "grammar_version",
+  "runtime_version",
+  "tool_version"
+ ]
+}

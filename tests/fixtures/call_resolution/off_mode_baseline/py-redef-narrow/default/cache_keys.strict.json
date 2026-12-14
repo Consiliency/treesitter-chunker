@@ -1,9 +1,9 @@
 {
  "files": {
   "a.py": {
-   "cache_key": "boundary:v4:a29f206c6aba49e90a9d68290c4d515cc403d440e3fd3a9c44d0866f96a562bf",
+   "cache_key": "boundary:v4:48f4fd9051dd27d74d791dd74759091baed2f72aa23c0351405bafb2444c014f",
    "key_payload": {
-    "call_resolution_version": "48",
+    "call_resolution_version": "49",
     "content_hash": "sha1:9dcbf4760927fe81bd305f9380edefdca61b3af5",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -20,9 +20,9 @@
    }
   },
   "b.py": {
-   "cache_key": "boundary:v4:81559def2a1f5531d6c4f452436248f242a29ad2cb10dd02490a7e580abfefcc",
+   "cache_key": "boundary:v4:9b47e4d493e02194c7a423b9d38c1b2a1cb33ce4a01bc7e48b04dc9e1a19eb67",
    "key_payload": {
-    "call_resolution_version": "48",
+    "call_resolution_version": "49",
     "content_hash": "sha1:d58055e76fc24827e37576c551112355d3e8dbc7",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",

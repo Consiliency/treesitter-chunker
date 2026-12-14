@@ -1,0 +1,66 @@
+{
+ "files": {
+  "a.py": {
+   "cache_key": "boundary:v4:673507a586cb11742d35dbb2178afb8a8eb82529ccb5243b475a8733c9864bb0",
+   "key_payload": {
+    "call_resolution_version": "48",
+    "content_hash": "sha1:f022251acf674bd1c1a04995a42d3d996e61e46b",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "python",
+    "path": "a.py",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "c.py": {
+   "cache_key": "boundary:v4:69ed4faab5b264db609b0016d8bb6354be948aa4d34b7d732e1a493f42d9863d",
+   "key_payload": {
+    "call_resolution_version": "48",
+    "content_hash": "sha1:4bf3c3c5e17fb98d717c01ff76d26c4e696844da",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "python",
+    "path": "c.py",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "x.js": {
+   "cache_key": "boundary:v4:7e53cef2121db899b0f49a778d6db5533743d026f3469a9dec74a64cade9d47a",
+   "key_payload": {
+    "call_resolution_version": "34",
+    "content_hash": "sha1:8553b9fcf7a9f39c54ae920f47d1c76cb684dcf4",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "javascript",
+    "path": "x.js",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  }
+ },
+ "volatile_fields": [
+  "grammar_version",
+  "runtime_version",
+  "tool_version"
+ ]
+}
