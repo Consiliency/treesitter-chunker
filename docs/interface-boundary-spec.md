@@ -470,7 +470,7 @@ each edge. Their sum and `edges_total` stay constant. `parity_digest` changes fo
 on-mode document, because `run.options` is part of the parity view. Semantic
 resolvers run after syntax edges are built, so they see the narrowed edges.
 
-Cache keys include Python fact version 48 or JS-family version 34, and
+Cache keys include Python fact version 49 or JS-family version 34, and
 the collected-through-symlink input in every mode. Scoped keys also record
 the mode. The cache stores file-local observations. Assembly reevaluates
 targets against current files, exports, layouts and writers on every run.
