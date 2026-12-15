@@ -14,6 +14,10 @@ from packaging.version import InvalidVersion, Version
 from tests.test_release_hygiene_policy import _SHELL_ASSIGNMENT, _SHELL_TOKEN
 
 ADVISORY_FLOORS: dict[str, tuple[str, str]] = {
+    "cryptography": (
+        "50.0.0",
+        "GHSA-g6cj-pr64-35w5 and six earlier, see treesitter-chunker#570",
+    ),
     "filelock": (
         "4.3.0",
         "GHSA-69hj-f68j-2879, GHSA-8mx5-7m5m-r77g, GHSA-386w-3w6q-9c53, "
@@ -22,12 +26,14 @@ ADVISORY_FLOORS: dict[str, tuple[str, str]] = {
     ),
     "pyarrow": ("23.0.1", "GHSA-rgxp-2hwp-jwgg"),
     "pytest": ("9.0.3", "GHSA-6w46-j5rx-g56g"),
+    "setuptools": ("84.1.0", "GHSA-h35f-9h28-mq5c, GHSA-xmj3-9gf7-h52w"),
     "starlette": (
         "1.3.1",
         "GHSA-7f5h-v6xp-fcq8, GHSA-86qp-5c8j-p5mr, GHSA-wqp7-x3pw-xc5r, "
         "GHSA-x746-7m8f-x49c, GHSA-jp82-jpqv-5vv3, GHSA-82w8-qh3p-5jfq",
     ),
     "virtualenv": ("21.14.13", "PYSEC-2026-4402 / GHSA-cx6f-vjhg-g3cc"),
+    "wheel": ("0.46.2", "GHSA-8rrh-rw8j-w5fx"),
 }
 
 
