@@ -100,6 +100,9 @@ _VALUE_OPTIONS = {
     "--with-editable",
     "--with-requirements",
 }
+# These take a value in pip but are plain switches in the other installers.
+_PIPX_SWITCHES = {"-e", "-f", "--editable"}
+_UV_SWITCHES = {"-e", "--editable", "--no-binary"}
 _CIBW_REQUIREMENTS = "CIBW_TEST_REQUIRES"
 _PIP_INSTALL = "run (pip install)"
 _BAML_GRAMMAR_TEST = "/packages/baml-grammar/tests/test_grammar.py"
@@ -167,16 +170,21 @@ def _command(executable: str, args: list[str]) -> tuple[str, list[str]]:
     if _PYTHON.fullmatch(program):
         while args and args[0].startswith("-"):
             flag, *args = args
-            if flag.startswith("-c") or flag in ("-", "--"):
+            if flag in ("-", "--"):
                 break
-            if flag.startswith("-m"):
-                if flag == "-m" and args:
-                    program, *args = args
-                else:
-                    program = flag[2:]
-                break
-            if flag in ("-X", "-W", "--check-hash-based-pycs"):
-                args = args[1:]
+            if flag.startswith("--"):
+                if flag == "--check-hash-based-pycs":
+                    args = args[1:]
+                continue
+            # Switches can share a word with the option that ends it, as in -Im.
+            if option := re.search(r"[cmWX]", flag):
+                value = flag[option.end() :]
+                if not value and args:
+                    value, *args = args
+                if option.group() == "m":
+                    program = value
+                if option.group() in "cm":
+                    break
     if _PIP.fullmatch(program):
         program = "pip"
     words = iter(args)
@@ -192,13 +200,15 @@ def _command(executable: str, args: list[str]) -> tuple[str, list[str]]:
     return program, list(words)
 
 
-def _install_requirements(args: list[str]) -> Iterator[str]:
+def _install_requirements(
+    args: list[str], switches: Iterable[str] = ()
+) -> Iterator[str]:
     words = iter(args)
     for word in words:
         if word == "--":
             yield from words
             break
-        if word in _VALUE_OPTIONS:
+        if word in _VALUE_OPTIONS and word not in switches:
             next(words, None)
         elif not word.startswith("-"):
             yield word
@@ -206,15 +216,17 @@ def _install_requirements(args: list[str]) -> Iterator[str]:
 
 def _other_requirements(program: str, args: list[str]) -> Iterator[str]:
     """Only explicit requirements count. Stop at the command being run."""
-    if program in ("pipx install", "uv add"):
-        yield from _install_requirements(args)
+    if program == "pipx install":
+        yield from _install_requirements(args, _PIPX_SWITCHES)
+    elif program == "uv add":
+        yield from _install_requirements(args, _UV_SWITCHES)
     elif program in ("uv run", "uvx", "uv tool run", "uv tool install"):
         words = iter(args)
         for word in words:
             option, sep, value = word.partition("=")
             if option in ("--with", "-w", "--from"):
                 yield value if sep else next(words, "")
-            elif word in _VALUE_OPTIONS:
+            elif word in _VALUE_OPTIONS and word not in _UV_SWITCHES:
                 next(words, None)
             elif not word.startswith("-"):
                 if program != "uv run":
