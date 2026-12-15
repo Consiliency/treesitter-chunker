@@ -48,32 +48,41 @@ def test_locked_versions_meet_advisory_floors(package):
 _PYTHON = re.compile(r"python(?:3(?:\.\d+)?)?(?:\.exe)?", re.I)
 _PIP = re.compile(r"pip(?:[23](?:\.\d+)?)?(?:\.exe)?", re.I)
 _SHELL_PREFIXES = {"!", "{", "if", "elif", "then", "else", "while", "until", "do"}
-_PIP_VALUE_OPTIONS = {
-    "-c",
+_VALUE_OPTIONS = {
     "-C",
+    "-c",
     "-e",
     "-f",
     "-i",
+    "-p",
     "-r",
     "-t",
     "--abi",
     "--cache-dir",
     "--cert",
     "--client-cert",
+    "--config-file",
     "--config-settings",
     "--constraint",
+    "--default-index",
+    "--directory",
     "--editable",
+    "--extra",
     "--extra-index-url",
     "--find-links",
     "--group",
     "--implementation",
+    "--index",
     "--index-url",
     "--log",
     "--no-binary",
     "--only-binary",
+    "--optional",
+    "--package",
     "--platform",
     "--prefix",
     "--progress-bar",
+    "--project",
     "--proxy",
     "--python",
     "--python-version",
@@ -88,25 +97,60 @@ _PIP_VALUE_OPTIONS = {
     "--upgrade-strategy",
     "--use-deprecated",
     "--use-feature",
+    "--with-editable",
+    "--with-requirements",
 }
 _CIBW_REQUIREMENTS = "CIBW_TEST_REQUIRES"
 _PIP_INSTALL = "run (pip install)"
 _BAML_GRAMMAR_TEST = "/packages/baml-grammar/tests/test_grammar.py"
 
 
+# Extend the shared simple-command lexer for Bash redirects and a comment
+# starting at a word boundary immediately after a line continuation.
+_TOKEN = re.compile(
+    r"(?P<continued_comment>(?:\\\n)+#[^\n]*)|(?P<both>&>>?)|" + _SHELL_TOKEN.pattern
+)
+
+
+def _fold_word(raw: str) -> str:
+    """Preserve single-quoted text and consume escaped pairs together."""
+    if "\\\n" not in raw:
+        return raw
+    result: list[str] = []
+    quote = ""
+    chars = iter(raw)
+    for char in chars:
+        if char == "\\" and quote != "'":
+            escaped = next(chars)
+            if escaped != "\n":
+                result.extend((char, escaped))
+        else:
+            if char in ("'", '"'):
+                if not quote:
+                    quote = char
+                elif quote == char:
+                    quote = ""
+            result.append(char)
+    return "".join(result)
+
+
 def _workflow_commands(script: str) -> Iterator[list[str]]:
-    """Read simple shell commands and distinguish quoted words from operators."""
+    """Read direct simple commands without evaluating scripts.
+
+    Wrappers, heredoc bodies, substitutions and shell-specific quoting are
+    outside this static check. Only literal requirement arguments count.
+    """
     argv: list[str] = []
     redirect = False
-    for token in _SHELL_TOKEN.finditer(script):
+    for token in _TOKEN.finditer(script):
         if token.lastgroup == "op":
             if argv:
                 yield argv
             argv, redirect = [], False
-        elif token.lastgroup == "redir":
+        elif token.lastgroup in ("redir", "both"):
             redirect = True
         elif token.lastgroup == "word":
-            raw = token.group().replace("\\\n", "")
+            raw = _fold_word(token.group())
             if not raw:
                 continue
             if redirect:
@@ -117,16 +161,66 @@ def _workflow_commands(script: str) -> Iterator[list[str]]:
         yield argv
 
 
-def _pip_requirements(args: list[str]) -> Iterator[str]:
+def _command(executable: str, args: list[str]) -> tuple[str, list[str]]:
+    """Unwrap a Python module and identify direct installer subcommands."""
+    program = re.split(r"[\\/]", executable)[-1].lower().removesuffix(".exe")
+    if _PYTHON.fullmatch(program):
+        while args and args[0].startswith("-"):
+            flag, *args = args
+            if flag.startswith("-c") or flag in ("-", "--"):
+                break
+            if flag.startswith("-m"):
+                if flag == "-m" and args:
+                    program, *args = args
+                else:
+                    program = flag[2:]
+                break
+            if flag in ("-X", "-W", "--check-hash-based-pycs"):
+                args = args[1:]
+    if _PIP.fullmatch(program):
+        program = "pip"
+    words = iter(args)
+    while program in ("pip", "pipx", "uv", "uv pip", "uv tool"):
+        for word in words:
+            if word in _VALUE_OPTIONS:
+                next(words, None)
+            elif not word.startswith("-"):
+                program += " " + word
+                break
+        else:
+            break
+    return program, list(words)
+
+
+def _install_requirements(args: list[str]) -> Iterator[str]:
     words = iter(args)
     for word in words:
         if word == "--":
             yield from words
             break
-        if word in _PIP_VALUE_OPTIONS:
+        if word in _VALUE_OPTIONS:
             next(words, None)
         elif not word.startswith("-"):
             yield word
+
+
+def _other_requirements(program: str, args: list[str]) -> Iterator[str]:
+    """Only explicit requirements count. Stop at the command being run."""
+    if program in ("pipx install", "uv add"):
+        yield from _install_requirements(args)
+    elif program in ("uv run", "uvx", "uv tool run", "uv tool install"):
+        words = iter(args)
+        for word in words:
+            option, sep, value = word.partition("=")
+            if option in ("--with", "-w", "--from"):
+                yield value if sep else next(words, "")
+            elif word in _VALUE_OPTIONS:
+                next(words, None)
+            elif not word.startswith("-"):
+                if program != "uv run":
+                    yield re.sub(r"(?i)^pytest@(?=\d)", "pytest==", word)
+                if program != "uv tool install":
+                    break
 
 
 def _exact_pytest_pins(requirements: Iterable[str]) -> Iterator[str]:
@@ -168,27 +262,31 @@ def test_workflow_pytest_pins_meet_the_floor():
 
     for workflow in sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")]):
         document = yaml.safe_load(workflow.read_text(encoding="utf-8")) or {}
-        for job_name, job in document.get("jobs", {}).items():
-            job_env = {**document.get("env", {}), **job.get("env", {})}
+        for key, job in (document.get("jobs") or {}).items():
+            job_name = str(key)
+            job = job or {}
+            job_env = (document.get("env") or {}) | (job.get("env") or {})
             pip_site = (workflow.name, job_name, _PIP_INSTALL)
             cibw_site = (workflow.name, job_name, _CIBW_REQUIREMENTS)
-            for step in job.get("steps", []):
+            for step in job.get("steps") or []:
+                if not step:
+                    continue
                 pip_pins: list[str] = []
-                runs_cibuildwheel = step.get("uses", "").startswith(
+                runs_cibuildwheel = str(step.get("uses") or "").startswith(
                     "pypa/cibuildwheel@"
                 )
-                for executable, *args in _workflow_commands(step.get("run", "")):
-                    program = executable.rsplit("/", 1)[-1]
-                    if (
-                        _PYTHON.fullmatch(program)
-                        and args[:1] == ["-m"]
-                        and len(args) >= 2
-                    ):
-                        program, args = args[1], args[2:]
-                    elif program == "uv" and args[:1] == ["pip"]:
-                        program, args = args[0], args[1:]
-                    if _PIP.fullmatch(program) and args[:1] == ["install"]:
-                        pip_pins.extend(_exact_pytest_pins(_pip_requirements(args[1:])))
+                for executable, *args in _workflow_commands(str(step.get("run") or "")):
+                    program, args = _command(executable, args)
+                    if program in ("pip install", "uv pip install"):
+                        pip_pins.extend(_exact_pytest_pins(_install_requirements(args)))
+                    else:
+                        pins = list(
+                            _exact_pytest_pins(_other_requirements(program, args))
+                        )
+                        if pins:
+                            check_pins(
+                                (workflow.name, job_name, f"run ({program})"), pins
+                            )
                     # Each BAML test step owns the pin for its grammar invocation.
                     if (
                         program == "pytest"
@@ -199,15 +297,32 @@ def test_workflow_pytest_pins_meet_the_floor():
                     runs_cibuildwheel |= program == "cibuildwheel"
                 check_pins(pip_site, pip_pins)
                 if runs_cibuildwheel:
-                    env = {**job_env, **step.get("env", {})}
-                    cibw_pins = list(
-                        _exact_pytest_pins(shlex.split(env.get(_CIBW_REQUIREMENTS, "")))
-                    )
-                    if cibw_pins and _BAML_GRAMMAR_TEST in env.get(
-                        "CIBW_TEST_COMMAND", ""
-                    ):
+                    env = job_env | (step.get("env") or {})
+                    # cibuildwheel prefers the platform key, even if it is empty.
+                    fields = set()
+                    for platform in ("LINUX", "MACOS", "WINDOWS"):
+                        field = f"{_CIBW_REQUIREMENTS}_{platform}"
+                        fields.add(field if field in env else _CIBW_REQUIREMENTS)
+                    required = cibw_site == (
+                        baml,
+                        "wheel",
+                        _CIBW_REQUIREMENTS,
+                    ) and _BAML_GRAMMAR_TEST in str(env.get("CIBW_TEST_COMMAND") or "")
+                    if required:
                         missing.discard(cibw_site)
-                    check_pins(cibw_site, cibw_pins)
+                    for field in sorted(fields):
+                        site = (workflow.name, job_name, field)
+                        try:
+                            requirements = shlex.split(str(env.get(field) or ""))
+                        except ValueError as error:
+                            problems.append(f"{' '.join(site)}: {error}")
+                            continue
+                        pins = list(_exact_pytest_pins(requirements))
+                        check_pins(site, pins)
+                        if required and not pins:
+                            problems.append(
+                                f"{' '.join(site)}: missing exact pytest pin"
+                            )
 
     problems.extend(
         f"{' '.join(site)}: missing exact pytest pin" for site in sorted(missing)
