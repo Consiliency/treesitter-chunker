@@ -12,7 +12,6 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
-import uuid
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
@@ -105,7 +104,7 @@ class GrammarDownloadManager(GrammarDownloadContract):
                     self._metadata = loaded
                 else:
                     self._metadata = default_metadata
-            except OSError:
+            except (OSError, UnicodeDecodeError):
                 self._metadata = default_metadata
         else:
             self._metadata = default_metadata
@@ -119,21 +118,16 @@ class GrammarDownloadManager(GrammarDownloadContract):
     def _save_metadata(self) -> None:
         """Save cache metadata atomically as UTF-8 JSON."""
         self._cache_dir.mkdir(parents=True, exist_ok=True)
-        tmp_path = self._cache_dir / f".metadata_{uuid.uuid4().hex}.tmp"
-        replaced = False
+        fd, name = tempfile.mkstemp(
+            dir=self._cache_dir, prefix=".metadata_", suffix=".tmp"
+        )
+        tmp_path = Path(name)
         try:
-            fd = os.open(
-                tmp_path,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-                0o600,
-            )
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 json.dump(self._metadata, handle, indent=2)
             tmp_path.replace(self._metadata_file)
-            replaced = True
         finally:
-            if not replaced:
-                tmp_path.unlink(missing_ok=True)
+            tmp_path.unlink(missing_ok=True)
         self._metadata_stat = self._stat_metadata_file()
 
     @staticmethod
@@ -497,8 +491,8 @@ class GrammarDownloadManager(GrammarDownloadContract):
     ) -> tuple[bool, str]:
         """Download and compile a grammar in one step"""
         try:
-            if self.is_grammar_cached(language, version):
-                cached_path = self._get_cached_grammar_path(language, version)
+            cached_path = self._verified_compiled_path(language, version)
+            if cached_path is not None:
                 return True, str(cached_path)
             grammar_path = self.download_grammar(language, version)
             with tempfile.TemporaryDirectory(
@@ -583,26 +577,6 @@ class GrammarDownloadManager(GrammarDownloadContract):
     ) -> bool:
         """Check if a grammar is already cached and compiled"""
         return self._verified_compiled_path(language, version) is not None
-
-    def _get_cached_grammar_path(
-        self,
-        language: str,
-        _version: str | None = None,
-    ) -> Path:
-        """Get path to cached grammar .so file"""
-        verified = self._verified_compiled_path(language, _version)
-        if verified is not None:
-            return verified
-        metadata: object = self._metadata
-        if isinstance(metadata, dict):
-            grammars = metadata.get("grammars")
-            if isinstance(grammars, dict):
-                grammar_info = grammars.get(language)
-                if isinstance(grammar_info, dict) and isinstance(
-                    grammar_info.get("compiled"), str
-                ):
-                    return Path(grammar_info["compiled"])
-        return self._cache_dir / f"{language}.so"
 
     def clean_cache(self, keep_recent: int = 5) -> int:
         """Clean old cached grammars"""

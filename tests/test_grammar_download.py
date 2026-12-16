@@ -386,7 +386,9 @@ def test_source_only_download_does_not_serve_stale_compiled_bytes(
     # Warm reuse of B does not redownload or recompile.
     downloads_before = len(events["downloads"])
     compiles_before = len(events["compiles"])
-    ok_b2, path_b2 = manager.download_and_compile("python", "revB")
+    with patch.object(manager, "_file_sha256", wraps=manager._file_sha256) as digest:
+        ok_b2, path_b2 = manager.download_and_compile("python", "revB")
+    digest.assert_called_once_with(Path(path_b))
     assert ok_b2
     assert Path(path_b2).read_bytes() == b"compiled:revB"
     assert len(events["downloads"]) == downloads_before
@@ -496,6 +498,9 @@ def test_legacy_source_only_and_malformed_records_fail_closed(tmp_path):
 
     so_file = tmp_path / "python.so"
     so_file.write_bytes(b"stale-bytes")
+
+    (tmp_path / "metadata.json").write_bytes(b"\xff")
+    assert not GrammarDownloadManager(cache_dir=tmp_path).is_grammar_cached("python")
 
     for doc in (
         {"version": "1.0", "grammars": {"python": {"version": "revB"}}},
