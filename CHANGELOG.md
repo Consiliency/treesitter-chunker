@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `tsc boundary --incremental` reports invalid cache placement in one line on
+  stderr and exits before writing Boundary IR or cache files
+  (treesitter-chunker#916).
+
 - The source grammar fetch and build scripts now exit unsuccessfully for an
   unknown language, a failed fetch or build, or a build that produces no
   library (treesitter-chunker#896).

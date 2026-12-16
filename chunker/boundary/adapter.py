@@ -14,7 +14,7 @@ from chunker.auto import ZeroConfigAPI
 from chunker._internal.registry import baml_companion_available
 from chunker.call_resolution.facts import fact_version
 from chunker.core import _LONE_CR, chunk_file
-from chunker.exceptions import ParserInitError
+from chunker.exceptions import IncrementalCachePlacementError, ParserInitError
 from chunker.parser import get_language_info
 from chunker.symbol_graph import (
     _collected_through_symlink,
@@ -444,7 +444,7 @@ def _incremental_cache_exclusion(
             f"Invalid incremental cache directory {cache_root}: it must differ "
             "from the source root."
         )
-        raise ValueError(msg)
+        raise IncrementalCachePlacementError(msg)
     if module_imports is not None and not any(
         part.startswith(".") for part in relative.parts
     ):
@@ -453,7 +453,7 @@ def _incremental_cache_exclusion(
             f"module_imports={module_imports!r}. Choose a cache directory outside "
             "the source root or under a dot-directory within it."
         )
-        raise ValueError(msg)
+        raise IncrementalCachePlacementError(msg)
     return cache_path
 
 

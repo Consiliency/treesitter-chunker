@@ -504,6 +504,10 @@ class ConfigurationError(ChunkerError):
         return (type(self), (self.message, self.path), self.__dict__)
 
 
+class IncrementalCachePlacementError(ValueError):
+    """An incremental Boundary IR cache directory violates source-root rules."""
+
+
 class NonRegularFileError(ChunkerError):
     """Raised when a source path is not a regular file.
 
