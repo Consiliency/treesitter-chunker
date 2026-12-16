@@ -346,11 +346,22 @@ def _matrix_values(job: dict, key: str) -> list[str]:
     ]
 
 
+def _step_inputs(step: dict) -> dict | None:
+    """Return a step's `with:` mapping, or `{}` when absent or null.
+    Return None when `with:` is computed, such as `with: ${{ matrix.setup }}`,
+    because its inputs cannot be read."""
+    inputs = step.get("with") or {}
+    return inputs if isinstance(inputs, dict) else None
+
+
 def _setup_python_versions(job: dict) -> list[str]:
+    """python-version of each setup-python step whose inputs can be read.
+    _computed_setup_problems reports the others."""
     return [
-        str((step.get("with") or {}).get("python-version"))
+        str(inputs.get("python-version"))
         for step in job.get("steps") or []
         if str(step.get("uses", "")).startswith("actions/setup-python@")
+        and (inputs := _step_inputs(step)) is not None
     ]
 
 
@@ -599,18 +610,20 @@ def test_only_the_baml_companion_runs_below_the_floor():
 # - container keys (_container_problems): a job-level `container:` or
 #   `services:` key;
 # - flow style (_flow_style_problems): a flow-style workflow root or `jobs:`;
+# - computed setup inputs (_computed_setup_problems) for a setup-python step
+#   whose `with:` is a non-mapping value
 # - uv steps (_uv_interpreter_problems) and YAML anchors or aliases.
 #
 # This catches plain spellings and common quoting tricks, not arbitrary shell
 # obfuscation, which review has to catch.
 #
 # Exempt: only the whole BELOW_FLOOR_ALLOWED jobs (the BAML companion), for the
-# selectors, pin writes and container keys; the order, uv and flow checks apply
-# to every job. Since treesitter-chunker#599 no main-package matrix entry is
-# exempt. Canonical python-version: and UV_PYTHON: prefixes include literal
-# 3.14 and an inline singleton. The scan checks ${{ matrix.python-version }}
-# against parsed versions and also checks the text of the matrix declaration.
-# Named exclusions: `pytest -p no:`, `mkdir -p`,
+# selectors, pin writes and container keys; the order, uv, computed-setup and
+# flow checks apply to every job. Since treesitter-chunker#599 no main-package
+# matrix entry is exempt. Canonical python-version: and UV_PYTHON: prefixes
+# include literal 3.14 and an inline singleton. The scan checks
+# ${{ matrix.python-version }} against parsed versions and also checks the text
+# of the matrix declaration. Named exclusions: `pytest -p no:`, `mkdir -p`,
 # `tar -cpf`, the cache key shape `}}-py${{ matrix.python-version }}`, and
 # `setup-python@`.
 _TEXT_RULES = (
@@ -667,6 +680,8 @@ _TEXT_FIX = (
     "'runs uv without': set UV_PYTHON in the env of the workflow, the job or "
     "that step, or add setup-python to the job before that step. "
     "'runs a container image': remove the container: or services: key. "
+    "'gives setup-python a computed with:': write that step's inputs as a "
+    "literal with: mapping. "
     "Text selectors ('--python', '-p', 'python3.N', 'Python3NN path', "
     "'python@N', 'pypy@/graalpy@', 'py launcher', 'uv python pin|install|find', "
     "'pyenv', 'UV_PYTHON', 'python-version', 'python= spec', 'tox/nox', "
@@ -775,8 +790,8 @@ def _job_spans(text: str) -> dict[str, tuple[int, int]]:
 
 def _uv_interpreter_problems(workflow: str, text: str) -> list[str]:
     """Each step that runs uv has UV_PYTHON in its own effective env (workflow,
-    job or that step), unless its job uses setup-python. A UV_PYTHON on a
-    different step does not count."""
+    job or that step), unless its job has a setup-python step with readable
+    inputs. A UV_PYTHON on a different step does not count."""
     doc = yaml.safe_load(text) or {}
     problems = []
     for name, job in (doc.get("jobs") or {}).items():
@@ -822,23 +837,23 @@ def _python_step_problems(workflow: str, text: str) -> list[str]:
     removed. The scan of a job stops at the first actions/setup-python step
     that has no `if`, `continue-on-error` absent or false and
     `with.update-environment` absent or true (booleans or their string
-    spellings). This checks the order of steps as written. It does not check
-    which interpreter a command resolves to, a command reached through a
-    variable or another program, an action's own steps, or a reusable workflow."""
+    spellings). A computed `with:` never qualifies. This checks the order of
+    steps as written. It does not check which interpreter a command resolves
+    to, a command reached through a variable or another program, an action's
+    own steps, or a reusable workflow."""
     doc = yaml.safe_load(text) or {}
     workflow_shell = _default_shell(doc, "")
     problems = []
     for name, job in (doc.get("jobs") or {}).items():
         job_shell = _default_shell(job, workflow_shell)
         for number, step in enumerate(job.get("steps") or [], 1):
+            inputs = _step_inputs(step)
             if (
                 str(step.get("uses", "")).startswith("actions/setup-python@")
                 and "if" not in step
                 and str(step.get("continue-on-error", False)).lower() == "false"
-                and str(
-                    (step.get("with") or {}).get("update-environment", True)
-                ).lower()
-                == "true"
+                and inputs is not None
+                and str(inputs.get("update-environment", True)).lower() == "true"
             ):
                 break
             if "run" not in step:
@@ -854,6 +869,19 @@ def _python_step_problems(workflow: str, text: str) -> list[str]:
                     "before a qualifying setup-python step"
                 )
     return problems
+
+
+def _computed_setup_problems(workflow: str, jobs: dict) -> list[str]:
+    """Report each setup-python step whose `with:` is computed, in every job.
+    Its python-version and update-environment cannot be read."""
+    return [
+        f"{workflow}: [{name}] step {number} gives setup-python a computed with:, "
+        "whose inputs this scan cannot see"
+        for name, job in jobs.items()
+        for number, step in enumerate(job.get("steps") or [], 1)
+        if str(step.get("uses", "")).startswith("actions/setup-python@")
+        and _step_inputs(step) is None
+    ]
 
 
 def _container_problems(workflow: str, text: str) -> list[str]:
@@ -1109,6 +1137,7 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
             f"{workflow}: job names from the text {sorted(spans)} differ from "
             f"the parsed jobs {sorted(parsed_jobs, key=str)}"
         )
+    offenders += _computed_setup_problems(workflow, parsed_jobs)
     offenders += _uv_interpreter_problems(workflow, text)
     offenders += _python_step_problems(workflow, text)
     offenders += _container_problems(workflow, text)
@@ -1236,6 +1265,7 @@ def _docs_job(name: str, body: str, runner: str = "ubuntu-latest", keys: str = "
 
 _SETUP = "    - uses: actions/setup-python@v5\n"
 _SETUP_WITH = "      with:\n        python-version: '3.14'\n"
+_COMPUTED_WITH = "      with: ${{ fromJSON(vars.SETUP_INPUTS) }}\n"
 _PYTHON_SHELL = "    defaults:\n      run:\n        shell: python\n"
 # Three jobs on shared lines: `NOTE: python3.12` belongs to `other` but sits on
 # the line of the exempt `source` key.
@@ -2027,14 +2057,19 @@ SETUP_PYTHON_QUALIFIES = {
         + _SETUP
         + _SETUP_WITH
     ),
+    "no-inputs": _SETUP,
+    "null-inputs": _SETUP + "      with:\n",
+    "other-action-computed": (
+        "    - uses: actions/checkout@v4\n" + _COMPUTED_WITH + _SETUP + _SETUP_WITH
+    ),
 }
 
 
 @pytest.mark.parametrize("case", sorted(SETUP_PYTHON_QUALIFIES))
 def test_setup_python_step_qualifies(case):
-    """An unconditional setup-python step, with both flags absent or spelled
-    as booleans or strings, allows a later `python`. A conditional setup step
-    before it does not change that."""
+    """An unconditional setup-python step with absent, null, boolean or string
+    inputs allows a later `python`. A conditional setup step or another
+    action's computed `with:` before it does not change that."""
     text = _one_job_workflow(SETUP_PYTHON_QUALIFIES[case] + "    - run: python -V\n")
     assert _text_offenders({"policy.yml": text}) == []
 
@@ -2060,6 +2095,14 @@ def test_order_rule_honors_shell_overrides(scope):
 _ORDER = (
     "policy.yml: [test] step {} names a Python command before a qualifying "
     "setup-python step"
+)
+_COMPUTED = (
+    "policy.yml: [test] step {} gives setup-python a computed with:, whose "
+    "inputs this scan cannot see"
+)
+_UV_UNPINNED = (
+    "policy.yml: [test] step {} runs uv without setup-python or UV_PYTHON in its "
+    "workflow, job or step env, so it would fall back to the .python-version pin"
 )
 _JOB_NAMES = "policy.yml: job names from the text {} differ from the parsed jobs {}"
 
@@ -2136,6 +2179,30 @@ PARSED_CHECK_FINDINGS = {
         ],
     ),
     "quoted-yes-next-to-build": (_jobs_workflow('"yes"', "build"), []),
+    "computed-setup": (
+        _one_job_workflow(_SETUP + _COMPUTED_WITH + "    - run: echo hi\n"),
+        [_COMPUTED.format(1)],
+    ),
+    "computed-setup-python": (
+        _one_job_workflow(_SETUP + _COMPUTED_WITH + "    - run: python -V\n"),
+        [_COMPUTED.format(1), _ORDER.format(2)],
+    ),
+    "computed-setup-uv": (
+        _one_job_workflow(_SETUP + _COMPUTED_WITH + "    - run: uv sync --locked\n"),
+        [_COMPUTED.format(1), _UV_UNPINNED.format(2)],
+    ),
+    "computed-setup-after-literal": (
+        _one_job_workflow(
+            _SETUP + _SETUP_WITH + _SETUP + _COMPUTED_WITH + "    - run: python -V\n"
+        ),
+        [_COMPUTED.format(2)],
+    ),
+    "computed-setup-before-literal": (
+        _one_job_workflow(
+            _SETUP + _COMPUTED_WITH + _SETUP + _SETUP_WITH + "    - run: python -V\n"
+        ),
+        [_COMPUTED.format(1)],
+    ),
 }
 
 
@@ -2143,6 +2210,24 @@ PARSED_CHECK_FINDINGS = {
 def test_parsed_checks_report_exact_findings(case):
     text, expected = PARSED_CHECK_FINDINGS[case]
     assert _text_offenders({"policy.yml": text}) == expected
+
+
+def test_computed_setup_inputs_are_reported_in_baml_jobs():
+    """The whole-job exemption does not cover setup inputs that cannot be read."""
+    text = _one_job_workflow(_SETUP + _COMPUTED_WITH + "    - run: echo hi\n")
+    text = text.replace("  test:\n", "  wheel:\n")
+    assert _text_offenders({"baml-grammar-wheels.yml": text}) == [
+        "baml-grammar-wheels.yml: [wheel] step 1 gives setup-python a computed "
+        "with:, whose inputs this scan cannot see"
+    ]
+
+
+def test_computed_setup_inputs_name_no_version():
+    """The parsed checks read a later literal version past a computed `with:`.
+    Absent inputs still read as "None", which the floor check rejects."""
+    steps = _SETUP + _COMPUTED_WITH + _SETUP + _SETUP_WITH + _SETUP
+    job = yaml.safe_load(_one_job_workflow(steps))["jobs"]["test"]
+    assert _setup_python_versions(job) == ["3.14", "None"]
 
 
 def test_text_scan_allows_anything_only_in_named_below_floor_jobs():

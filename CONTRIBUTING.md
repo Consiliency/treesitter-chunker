@@ -160,8 +160,9 @@ value, such as `[True]`, instead of the ID as written. Outside the exempt BAML
 jobs, the container check tests for the presence of `container:` and
 `services:` regardless of their values. The order check reads steps as written;
 it does not follow composite actions or reusable workflows, or check which
-interpreter a command resolves to. A setup step whose `with:` is itself an
-expression makes the scan raise instead of reporting (treesitter-chunker#862).
+interpreter a command resolves to. A setup-python step whose `with:` is itself
+an expression is reported in every job, including the BAML companion jobs. It
+does not count as setup for the order check or the `uv` check.
 
 The scan of `.yml` and `.yaml` workflows decodes `run` scalars on direct entries
 in a job's `steps` list, including plain, literal, folded,
