@@ -267,3 +267,65 @@ def test_python_mutation_id_selection(runner, monkeypatch, capsys):
         f"KILLED\tfollowup\t{NODE}",
         "1/1 killed",
     ]
+
+
+def _edit_problems(
+    root: Path, mutations: tuple[tuple[str, str, str, str], ...]
+) -> list[str]:
+    """Name each edit that is missing, ambiguous or a no-op in ``root``."""
+    problems = []
+    seen = set()
+    sources: dict[str, str | None] = {}
+    for ident, relative, old, new in mutations:
+        if ident in seen:
+            problems.append(f"{ident}: duplicate id")
+        seen.add(ident)
+        if relative not in sources:
+            try:
+                sources[relative] = (root / relative).read_text(encoding="utf-8")
+            except FileNotFoundError:
+                sources[relative] = None
+        text = sources[relative]
+        if text is None:
+            problems.append(f"{ident}: target file missing at {relative}")
+            continue
+        count = text.count(old) if old else 0
+        if count == 0:
+            problems.append(f"{ident}: old text missing from {relative}")
+        elif count > 1:
+            problems.append(f"{ident}: old text occurs {count} times in {relative}")
+        elif text.replace(old, new, 1) == text:
+            problems.append(f"{ident}: edit leaves {relative} unchanged")
+    return problems
+
+
+@pytest.mark.parametrize("name", [TS_JS_RUNNER, PYTHON_RUNNER], ids=["ts-js", "python"])
+def test_every_mutation_applies_to_this_checkout(name):
+    """Each edit must match once and change its file (treesitter-chunker#935)."""
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.MUTATIONS
+    assert _edit_problems(module.ROOT, module.MUTATIONS) == []
+
+
+def test_edit_check_names_each_bad_edit(tmp_path):
+    (tmp_path / "a.py").write_text("x = 1\nx = 1\ny = 2\n", encoding="utf-8")
+    edits = (
+        ("moved", "gone.py", "x = 1", ""),
+        ("missing", "a.py", "z = 3", ""),
+        ("ambiguous", "a.py", "x = 1", "x = 2"),
+        ("no-op", "a.py", "y = 2", "y = 2"),
+        ("empty", "a.py", "", "w = 0\n"),
+        ("good", "a.py", "y = 2", "y = 3"),
+        ("good", "a.py", "y = 2", "y = 4"),
+    )
+    assert _edit_problems(tmp_path, edits) == [
+        "moved: target file missing at gone.py",
+        "missing: old text missing from a.py",
+        "ambiguous: old text occurs 2 times in a.py",
+        "no-op: edit leaves a.py unchanged",
+        "empty: old text missing from a.py",
+        "good: duplicate id",
+    ]

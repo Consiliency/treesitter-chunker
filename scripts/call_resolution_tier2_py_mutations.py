@@ -743,11 +743,13 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     ),
     # Engine.
     (
+        # Since treesitter-chunker#879 ``resolve_import`` checks the caller
+        # in ``PyModuleRun.resolve_binding``; the own-binding check stays.
         "caller-shutoff",
         PYM,
-        "    shutoff = run.caller_shutoff(importer)\n    if shutoff is not None:\n"
-        "        return _none(shutoff)\n    value = _resolve_binding(",
-        "    value = _resolve_binding(",
+        "        reason = own_binding_reason(self, file, local_name)"
+        " or self.caller_shutoff(file)\n",
+        "        reason = own_binding_reason(self, file, local_name)\n",
     ),
     (
         "import-groups",
@@ -1066,10 +1068,13 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
         '        "__spec__",',
     ),
     (
-        "e6-8-tier2-only-in-imports",
+        # Formerly ``e6-8-tier2-only-in-imports``. Since treesitter-chunker#879
+        # every mode shares the Python module facts; the edit restores the
+        # old ``imports``-only restriction.
+        "e6-8-module-facts-in-every-mode",
         CR + "facts.py",
-        '                tier2=mode in (None, "imports"),',
         "                tier2=True,",
+        '                tier2=mode in (None, "imports"),',
     ),
     (
         "e6-8-missing-module-facts-fail-closed",
