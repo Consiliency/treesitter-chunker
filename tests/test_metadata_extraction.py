@@ -431,14 +431,15 @@ class TestTypeScriptMetadataExtraction:
         return TypeScriptMetadataExtractor()
 
     @staticmethod
-    @pytest.mark.skip(reason="TypeScript grammar not available in test environment")
     def test_extract_typed_function(extractor):
         """Test extracting TypeScript function with types."""
         code = "\nfunction add(a: number, b: number): number {\n    return a + b;\n}\n"
         parser = get_parser("typescript")
         tree = parser.parse(code.encode())
+        assert not tree.root_node.has_error
         func_node = tree.root_node.children[0]
         signature = extractor.extract_signature(func_node, code.encode())
+        assert signature is not None
         assert signature.name == "add"
         assert len(signature.parameters) == 2
         assert signature.parameters[0]["name"] == "a"
@@ -446,29 +447,130 @@ class TestTypeScriptMetadataExtraction:
         assert signature.parameters[1]["name"] == "b"
         assert signature.parameters[1]["type"] == "number"
         assert signature.return_type == "number"
+        assert "interface_method" not in signature.modifiers
 
     @staticmethod
-    @pytest.mark.skip(reason="TypeScript grammar not available in test environment")
     def test_extract_interface_method(extractor):
-        """Test extracting interface method signature."""
+        """Test extracting interface method signatures from an interface body."""
         code = """
 interface Calculator {
     add(a: number, b: number): number;
     subtract(a: number, b: number): number;
 }
 """
+        source = code.encode()
         parser = get_parser("typescript")
-        tree = parser.parse(code.encode())
-        interface_node = tree.root_node.children[0]
+        tree = parser.parse(source)
+        assert not tree.root_node.has_error
+        interface_node = tree.root_node.named_children[0]
+        assert interface_node.type == "interface_declaration"
+        body_node = interface_node.child_by_field_name("body")
+        assert body_node is not None
+        assert body_node.type == "interface_body"
         method_nodes = [
             child
-            for child in interface_node.children
+            for child in body_node.named_children
             if child.type == "method_signature"
         ]
-        if method_nodes:
-            signature = extractor.extract_signature(method_nodes[0], code.encode())
-            assert signature is not None
+        assert len(method_nodes) == 2
+
+        signatures = [
+            extractor.extract_signature(method_node, source)
+            for method_node in method_nodes
+        ]
+        assert all(signature is not None for signature in signatures)
+        by_name = {signature.name: signature for signature in signatures}
+        assert set(by_name) == {"add", "subtract"}
+
+        expected_params = [
+            {"name": "a", "type": "number", "default": None},
+            {"name": "b", "type": "number", "default": None},
+        ]
+        for method_name in ("add", "subtract"):
+            signature = by_name[method_name]
+            assert signature.name == method_name
+            assert signature.parameters == expected_params
+            assert signature.return_type == "number"
             assert "interface_method" in signature.modifiers
+            assert "overload" not in signature.modifiers
+
+    @staticmethod
+    def test_interface_method_negative_controls(extractor):
+        """Non-interface declarations must not be labeled as interface methods."""
+        code = """
+class CalculatorImpl {
+    add(a: number, b: number): number;
+    add(a: number, b: number): number {
+        return a + b;
+    }
+}
+
+type CalculatorType = {
+    multiply(a: number, b: number): number;
+};
+
+interface HasValue {
+    value: number;
+}
+"""
+        source = code.encode()
+        parser = get_parser("typescript")
+        tree = parser.parse(source)
+        assert not tree.root_node.has_error
+
+        class_node, type_alias_node, interface_node = tree.root_node.named_children
+        class_body = class_node.child_by_field_name("body")
+        assert class_body is not None
+        class_method_sig = next(
+            child
+            for child in class_body.named_children
+            if child.type == "method_signature"
+        )
+        class_method_def = next(
+            child
+            for child in class_body.named_children
+            if child.type == "method_definition"
+        )
+
+        overload_sig = extractor.extract_signature(class_method_sig, source)
+        assert overload_sig is not None
+        assert overload_sig.name == "add"
+        assert overload_sig.return_type == "number"
+        assert "interface_method" not in overload_sig.modifiers
+        assert "overload" in overload_sig.modifiers
+
+        method_def_sig = extractor.extract_signature(class_method_def, source)
+        assert method_def_sig is not None
+        assert method_def_sig.name == "add"
+        assert "interface_method" not in method_def_sig.modifiers
+
+        object_type = type_alias_node.child_by_field_name("value")
+        assert object_type is not None
+        object_method_sig = next(
+            child
+            for child in object_type.named_children
+            if child.type == "method_signature"
+        )
+        object_sig = extractor.extract_signature(object_method_sig, source)
+        assert object_sig is not None
+        assert object_sig.name == "multiply"
+        assert object_sig.return_type == "number"
+        assert "interface_method" not in object_sig.modifiers
+        assert "overload" not in object_sig.modifiers
+
+        interface_body = interface_node.child_by_field_name("body")
+        assert interface_body is not None
+        prop_sig = next(
+            child
+            for child in interface_body.named_children
+            if child.type == "property_signature"
+        )
+        assert extractor.extract_signature(prop_sig, source) is None
+        assert extractor.extract_signature(interface_node, source) is None
+
+        js_extractor = JavaScriptMetadataExtractor()
+        assert js_extractor.extract_signature(class_method_sig, source) is None
+        assert js_extractor.extract_signature(object_method_sig, source) is None
 
     @staticmethod
     def test_extract_optional_parameter_type(extractor):

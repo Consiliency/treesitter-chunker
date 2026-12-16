@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `TypeScriptMetadataExtractor.extract_signature` now extracts TypeScript
+  `method_signature` metadata (names, typed parameters, and return types) and
+  adds the `interface_method` modifier only for methods declared inside an
+  interface body, leaving JavaScript extraction unchanged
+  (Consiliency/treesitter-chunker#936).
+
 - `tsc boundary --incremental` reports invalid cache placement in one line on
   stderr and exits before writing Boundary IR or cache files
   (treesitter-chunker#916).

@@ -19,17 +19,15 @@ class TypeScriptMetadataExtractor(JavaScriptMetadataExtractor):
 
     def extract_signature(self, node: Node, source: bytes) -> SignatureInfo | None:
         """Extract function/method signature information with TypeScript-specific handling."""
-        base_signature = super().extract_signature(node, source)
+        if node.type == "method_signature":
+            base_signature: SignatureInfo | None = self._extract_method_signature(
+                node,
+                source,
+            )
+        else:
+            base_signature = super().extract_signature(node, source)
         if not base_signature:
             return None
-        if node.type == "method_signature":
-            name_node = self._find_child_by_type(node, "property_identifier")
-            if not name_node:
-                name_node = self._find_child_by_type(node, "identifier")
-            if name_node:
-                base_signature.name = self._get_node_text(name_node, source)
-            if "interface_method" not in base_signature.modifiers:
-                base_signature.modifiers.append("interface_method")
         if (
             self._is_abstract_method(
                 node,
@@ -47,6 +45,76 @@ class TypeScriptMetadataExtractor(JavaScriptMetadataExtractor):
         ):
             base_signature.modifiers.append("overload")
         return base_signature
+
+    def _extract_method_signature(
+        self,
+        node: Node,
+        source: bytes,
+    ) -> SignatureInfo:
+        """Extract signature metadata from a TypeScript ``method_signature`` node."""
+        name_node = self._find_child_by_type(node, "property_identifier")
+        if not name_node:
+            name_node = self._find_child_by_type(node, "identifier")
+        if not name_node:
+            name_node = node.child_by_field_name("name")
+        name = self._get_node_text(name_node, source) if name_node else "<anonymous>"
+
+        params_node = self._find_child_by_type(node, "formal_parameters")
+        parameters = (
+            self._extract_parameters(params_node, source) if params_node else []
+        )
+
+        return_type: str | None = None
+        type_annotation_node = self._find_child_by_type(node, "type_annotation")
+        if type_annotation_node:
+            return_type = (
+                self._get_node_text(type_annotation_node, source).strip(":").strip()
+            )
+
+        decorators: list[str] = []
+        if node.parent and node.parent.type == "decorator":
+            decorators.append(self._get_node_text(node.parent, source).strip("@"))
+
+        modifiers: list[str] = []
+        if self._is_interface_method(node):
+            modifiers.append("interface_method")
+        for child in node.children:
+            if child.type == "accessibility_modifier":
+                modifier_text = self._get_node_text(child, source)
+                if modifier_text and modifier_text not in modifiers:
+                    modifiers.append(modifier_text)
+            elif (
+                child.type
+                in {
+                    "static",
+                    "private",
+                    "public",
+                    "protected",
+                    "readonly",
+                    "async",
+                }
+                and child.type not in modifiers
+            ):
+                modifiers.append(child.type)
+
+        return SignatureInfo(
+            name=name,
+            parameters=parameters,
+            return_type=return_type,
+            decorators=decorators,
+            modifiers=modifiers,
+        )
+
+    @staticmethod
+    def _is_interface_method(node: Node) -> bool:
+        """Check if a method signature is declared directly in an interface body."""
+        return (
+            node.type == "method_signature"
+            and node.parent is not None
+            and node.parent.type == "interface_body"
+            and node.parent.parent is not None
+            and node.parent.parent.type == "interface_declaration"
+        )
 
     def extract_dependencies(self, node: Node, source: bytes) -> set[str]:
         """Extract dependencies with TypeScript type imports."""
@@ -80,9 +148,12 @@ class TypeScriptMetadataExtractor(JavaScriptMetadataExtractor):
         return False
 
     def _is_overload_signature(self, node: Node, _source: bytes) -> bool:
-        """Check if this is a function overload signature."""
+        """Check if this is a function or class method overload signature."""
         return node.type == "function_signature" or (
             node.type == "method_signature"
+            and not self._is_interface_method(node)
+            and node.parent is not None
+            and node.parent.type == "class_body"
             and not self._find_child_by_type(node, "statement_block")
         )
 
