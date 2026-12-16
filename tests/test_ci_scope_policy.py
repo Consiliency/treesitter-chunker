@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts import run_platform_core
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -757,6 +759,170 @@ def test_topology_and_mutations():
         assert bad != ci, name
         with pytest.raises(AssertionError):
             assert_topology(bad)
+
+
+RECIPE_LANES = {
+    "platform": (
+        "Build grammars",
+        "Check controlled grammar recipes",
+        "Hosted platform mutations",
+    ),
+    "controlled-linux": (
+        "Install locked environment",
+        "Controlled builders on primary Python",
+        "Hosted Linux mutations",
+    ),
+}
+NON_LINUX = "runner.os != 'Linux'"
+BUILDER_FILES = (
+    "tests/test_reproducible_grammar_build.py",
+    "tests/test_remaining_builder_contract.py",
+)
+RECIPE_POLICY_FILES = (
+    "tests/test_release_hygiene_policy.py",
+    "tests/test_ci_scope_policy.py",
+)
+LOCKED_PYTHON = "uv run --locked --all-extras python"
+
+
+def assert_controlled_recipe_gate(steps, lane):
+    names = RECIPE_LANES[lane]
+    step_names = [step.get("name") for step in steps]
+    assert all(step_names.count(name) == 1 for name in names), f"{lane} recipe steps"
+    setup, baseline, mutation = (step_names.index(name) for name in names)
+    # The mutation runner treats test failures as kills. A green unmutated
+    # run in the same job must gate it before any source is changed.
+    assert setup < baseline < mutation, f"{lane} recipe order"
+    for index in (baseline, mutation):
+        step = steps[index]
+        diagnostic = f"{lane} {step['name']}"
+        if lane == "platform":
+            assert step.get("if") == NON_LINUX, f"{diagnostic} condition"
+        else:
+            assert "if" not in step, f"{diagnostic} condition"
+        assert "continue-on-error" not in step, f"{diagnostic} must gate"
+    files = BUILDER_FILES
+    if lane == "platform":
+        files += RECIPE_POLICY_FILES
+        assert mutation < step_names.index(
+            "Run platform core tests"
+        ), "platform recipe order"
+    expected = f"{LOCKED_PYTHON} -m pytest -q -s -rs".split() + list(files)
+    assert steps[baseline]["run"].split() == expected, f"{lane} baseline tests"
+    assert steps[mutation]["run"].split() == (
+        f"{LOCKED_PYTHON} scripts/run_builder_mutations.py".split()
+    ), f"{lane} mutation command"
+
+
+def assert_controlled_recipe_coverage(jobs, linux_selectors):
+    policy_job = jobs["policy"]
+    policy = policy_job["steps"][-1]
+    assert set(RECIPE_POLICY_FILES) <= set(policy["run"].split()), "policy recipe files"
+    assert "if" not in policy, "policy step must run"
+    assert "continue-on-error" not in policy, "policy step must gate"
+    assert "continue-on-error" not in policy_job, "policy job must gate"
+
+    core = next(
+        step for step in jobs["platform"]["steps"] if step.get("id") == "platform-core"
+    )
+    assert core["run"].strip() == (
+        f"{LOCKED_PYTHON} scripts/run_platform_core.py --platform ${{{{ matrix.platform-family }}}}"
+    )
+    assert "if" not in core, "Linux platform-core must run"
+    assert "continue-on-error" not in core, "Linux platform-core must gate"
+    assert set(BUILDER_FILES) <= set(
+        linux_selectors
+    ), "Linux platform-core builder files"
+
+
+@pytest.mark.parametrize("lane", RECIPE_LANES)
+def test_controlled_recipe_gates(lane):
+    assert_controlled_recipe_gate(workflow()["jobs"][lane]["steps"], lane)
+
+
+def test_controlled_recipe_coverage():
+    assert_controlled_recipe_coverage(
+        workflow()["jobs"], run_platform_core.tests_for_platform("linux")
+    )
+
+
+@pytest.mark.parametrize("lane", RECIPE_LANES)
+@pytest.mark.parametrize(
+    ("mutation", "diagnostic"),
+    [
+        ("delete-baseline", "recipe steps"),
+        ("move-baseline-after-mutations", "recipe order"),
+        ("change-baseline-condition", "condition"),
+        ("allow-failing-baseline", "must gate"),
+        ("allow-mutations-after-failure", "condition"),
+        ("drop-first-builder", "baseline tests"),
+        ("drop-second-builder", "baseline tests"),
+    ],
+)
+def test_controlled_recipe_gate_mutations(lane, mutation, diagnostic):
+    steps = workflow()["jobs"][lane]["steps"]
+    _, baseline_name, mutation_name = RECIPE_LANES[lane]
+    baseline = next(step for step in steps if step.get("name") == baseline_name)
+    mutate = next(step for step in steps if step.get("name") == mutation_name)
+    match mutation:
+        case "delete-baseline":
+            steps.remove(baseline)
+        case "move-baseline-after-mutations":
+            steps.remove(baseline)
+            steps.insert(steps.index(mutate) + 1, baseline)
+        case "change-baseline-condition":
+            baseline["if"] = "runner.os == 'Windows'"
+        case "allow-failing-baseline":
+            baseline["continue-on-error"] = True
+        case "allow-mutations-after-failure":
+            mutate["if"] = "always()"
+        case "drop-first-builder":
+            baseline["run"] = baseline["run"].replace(f" {BUILDER_FILES[0]}", "")
+        case "drop-second-builder":
+            baseline["run"] = baseline["run"].replace(f" {BUILDER_FILES[1]}", "")
+    with pytest.raises(AssertionError, match=diagnostic):
+        assert_controlled_recipe_gate(steps, lane)
+
+
+@pytest.mark.parametrize("path", RECIPE_POLICY_FILES)
+@pytest.mark.parametrize("lane", ["platform", "controlled-linux", "policy"])
+def test_controlled_recipe_policy_file_mutations(lane, path):
+    jobs = workflow()["jobs"]
+    steps = jobs[lane]["steps"]
+    if lane == "policy":
+        steps[-1]["run"] = steps[-1]["run"].replace(f" {path}", "")
+        with pytest.raises(AssertionError, match="policy recipe files"):
+            assert_controlled_recipe_coverage(
+                jobs, run_platform_core.tests_for_platform("linux")
+            )
+        return
+    step = next(step for step in steps if step.get("name") == RECIPE_LANES[lane][1])
+    if lane == "controlled-linux":
+        step["run"] += f" {path}"
+    else:
+        step["run"] = step["run"].replace(f" {path}", "")
+    with pytest.raises(AssertionError, match=f"{lane} baseline tests"):
+        assert_controlled_recipe_gate(steps, lane)
+
+
+def test_platform_recipe_gate_cannot_repeat_on_linux():
+    steps = workflow()["jobs"]["platform"]["steps"]
+    baseline = next(
+        step for step in steps if step.get("name") == RECIPE_LANES["platform"][1]
+    )
+    del baseline["if"]
+    with pytest.raises(
+        AssertionError, match="platform Check controlled grammar recipes condition"
+    ):
+        assert_controlled_recipe_gate(steps, "platform")
+
+
+@pytest.mark.parametrize("path", BUILDER_FILES)
+def test_controlled_recipe_linux_platform_core_file_mutation(path):
+    selectors = run_platform_core.tests_for_platform("linux")
+    selectors.remove(path)
+    with pytest.raises(AssertionError, match="Linux platform-core builder files"):
+        assert_controlled_recipe_coverage(workflow()["jobs"], selectors)
 
 
 # The Codecov upload is tokenless by owner decision (treesitter-chunker#666):
