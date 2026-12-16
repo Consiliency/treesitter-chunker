@@ -16,20 +16,22 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts import run_platform_core
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def load_script(name):
     spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # Dataclasses look up the defining module while evaluating annotations.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(sys.modules, name, module)
+        spec.loader.exec_module(module)
     return module
 
 
 changes = load_script("ci_changes")
 gate = load_script("ci_gate")
+run_platform_core = load_script("run_platform_core")
 POLICIES = {
     "test_release_hygiene_policy.py",
     "test_workflow_permissions_policy.py",
@@ -778,6 +780,11 @@ BUILDER_FILES = (
     "tests/test_reproducible_grammar_build.py",
     "tests/test_remaining_builder_contract.py",
 )
+# Only these validator cases are needed. The full file requires prefetched grammars.
+VALIDATOR_CONTROLS = (
+    "tests/test_validator_admission_contract.py::test_build_without_pin_is_not_admitted_and_with_pin_is_probed",
+    "tests/test_validator_admission_contract.py::test_fallback_bytes_still_require_raw_pin",
+)
 RECIPE_POLICY_FILES = (
     "tests/test_release_hygiene_policy.py",
     "tests/test_ci_scope_policy.py",
@@ -785,7 +792,8 @@ RECIPE_POLICY_FILES = (
 LOCKED_PYTHON = "uv run --locked --all-extras python"
 
 
-def assert_controlled_recipe_gate(steps, lane):
+def assert_controlled_recipe_gate(job, lane):
+    steps = job["steps"]
     names = RECIPE_LANES[lane]
     step_names = [step.get("name") for step in steps]
     assert all(step_names.count(name) == 1 for name in names), f"{lane} recipe steps"
@@ -793,9 +801,20 @@ def assert_controlled_recipe_gate(steps, lane):
     # The mutation runner treats test failures as kills. A green unmutated
     # run in the same job must gate it before any source is changed.
     assert setup < baseline < mutation, f"{lane} recipe order"
+    for key in ("if", "continue-on-error"):
+        assert key not in steps[setup], f"{lane} setup must gate"
+    if lane == "platform":
+        mac = step_names.index("Record macOS toolchain")
+        assert setup < mac < baseline, "macOS toolchain order"
+        assert steps[mac].get("if") == "runner.os == 'macOS'"
+        assert "continue-on-error" not in steps[mac]
     for index in (baseline, mutation):
         step = steps[index]
         diagnostic = f"{lane} {step['name']}"
+        env = job.get("env", {}) | step.get("env", {})
+        assert env.get("CHUNKER_REQUIRE_INSTALLER_COMPILER") == "1", "compiler flag"
+        assert "PYTEST_ADDOPTS" not in env and "shell" not in step
+        assert len(step["run"].splitlines()) == 1
         if lane == "platform":
             assert step.get("if") == NON_LINUX, f"{diagnostic} condition"
         else:
@@ -807,6 +826,8 @@ def assert_controlled_recipe_gate(steps, lane):
         assert mutation < step_names.index(
             "Run platform core tests"
         ), "platform recipe order"
+    else:
+        files += VALIDATOR_CONTROLS
     expected = f"{LOCKED_PYTHON} -m pytest -q -s -rs".split() + list(files)
     assert steps[baseline]["run"].split() == expected, f"{lane} baseline tests"
     assert steps[mutation]["run"].split() == (
@@ -818,6 +839,23 @@ def assert_controlled_recipe_coverage(jobs, linux_selectors):
     policy_job = jobs["policy"]
     policy = policy_job["steps"][-1]
     assert set(RECIPE_POLICY_FILES) <= set(policy["run"].split()), "policy recipe files"
+    command = policy["run"]
+    prefix = [
+        "uv",
+        "run",
+        "--locked",
+        "--all-extras",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+    ]
+    assert "shell" not in policy and len(command.splitlines()) == 1, "policy command"
+    args = command.split()
+    assert args[: len(prefix)] == prefix, "policy command"
+    assert sorted(args[len(prefix) :]) == sorted(
+        f"tests/{p}" for p in POLICIES
+    ), "policy command"
     assert "if" not in policy, "policy step must run"
     assert "continue-on-error" not in policy, "policy step must gate"
     assert "continue-on-error" not in policy_job, "policy job must gate"
@@ -837,7 +875,7 @@ def assert_controlled_recipe_coverage(jobs, linux_selectors):
 
 @pytest.mark.parametrize("lane", RECIPE_LANES)
 def test_controlled_recipe_gates(lane):
-    assert_controlled_recipe_gate(workflow()["jobs"][lane]["steps"], lane)
+    assert_controlled_recipe_gate(workflow()["jobs"][lane], lane)
 
 
 def test_controlled_recipe_coverage():
@@ -850,6 +888,8 @@ def test_controlled_recipe_coverage():
 @pytest.mark.parametrize(
     ("mutation", "diagnostic"),
     [
+        ("optional-setup", "setup must gate"),
+        ("compiler-disabled", "compiler flag"),
         ("delete-baseline", "recipe steps"),
         ("move-baseline-after-mutations", "recipe order"),
         ("change-baseline-condition", "condition"),
@@ -860,11 +900,17 @@ def test_controlled_recipe_coverage():
     ],
 )
 def test_controlled_recipe_gate_mutations(lane, mutation, diagnostic):
-    steps = workflow()["jobs"][lane]["steps"]
+    job = workflow()["jobs"][lane]
+    steps = job["steps"]
     _, baseline_name, mutation_name = RECIPE_LANES[lane]
     baseline = next(step for step in steps if step.get("name") == baseline_name)
     mutate = next(step for step in steps if step.get("name") == mutation_name)
     match mutation:
+        case "optional-setup":
+            setup = next(s for s in steps if s.get("name") == RECIPE_LANES[lane][0])
+            setup["continue-on-error"] = True
+        case "compiler-disabled":
+            baseline.setdefault("env", {})["CHUNKER_REQUIRE_INSTALLER_COMPILER"] = "0"
         case "delete-baseline":
             steps.remove(baseline)
         case "move-baseline-after-mutations":
@@ -881,14 +927,15 @@ def test_controlled_recipe_gate_mutations(lane, mutation, diagnostic):
         case "drop-second-builder":
             baseline["run"] = baseline["run"].replace(f" {BUILDER_FILES[1]}", "")
     with pytest.raises(AssertionError, match=diagnostic):
-        assert_controlled_recipe_gate(steps, lane)
+        assert_controlled_recipe_gate(job, lane)
 
 
 @pytest.mark.parametrize("path", RECIPE_POLICY_FILES)
 @pytest.mark.parametrize("lane", ["platform", "controlled-linux", "policy"])
 def test_controlled_recipe_policy_file_mutations(lane, path):
     jobs = workflow()["jobs"]
-    steps = jobs[lane]["steps"]
+    job = jobs[lane]
+    steps = job["steps"]
     if lane == "policy":
         steps[-1]["run"] = steps[-1]["run"].replace(f" {path}", "")
         with pytest.raises(AssertionError, match="policy recipe files"):
@@ -902,11 +949,71 @@ def test_controlled_recipe_policy_file_mutations(lane, path):
     else:
         step["run"] = step["run"].replace(f" {path}", "")
     with pytest.raises(AssertionError, match=f"{lane} baseline tests"):
-        assert_controlled_recipe_gate(steps, lane)
+        assert_controlled_recipe_gate(job, lane)
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
+def test_mutation_targets_have_clean_controls(platform):
+    lane = "controlled-linux" if platform == "linux" else "platform"
+    steps = workflow()["jobs"][lane]["steps"]
+    baseline = next(s for s in steps if s.get("name") == RECIPE_LANES[lane][1])
+    selectors = set(baseline["run"].split())
+    # Build only the platform's table. Never invoke the hosted mutation runner.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys, "platform", platform)
+        mutations = load_script("run_builder_mutations").MUTATIONS
+    assert mutations
+    missing = []
+    for name, _, _, _, targets in mutations:
+        for target in [targets] if isinstance(targets, str) else targets:
+            function = target.partition("[")[0]
+            if not selectors.intersection(
+                {target, function, function.partition("::")[0]}
+            ):
+                missing.append((name, target))
+    assert not missing, f"Missing clean controls: {missing}"
+
+
+@pytest.mark.parametrize("selector", VALIDATOR_CONTROLS)
+def test_linux_validator_control_is_required(selector):
+    job = workflow()["jobs"]["controlled-linux"]
+    step = next(
+        s for s in job["steps"] if s.get("name") == RECIPE_LANES["controlled-linux"][1]
+    )
+    step["run"] = step["run"].replace(f" {selector}", "")
+    with pytest.raises(AssertionError, match="baseline tests"):
+        assert_controlled_recipe_gate(job, "controlled-linux")
+
+
+def test_mac_toolchain_record_precedes_baseline():
+    job = workflow()["jobs"]["platform"]
+    steps = job["steps"]
+    mac = next(s for s in steps if s.get("name") == "Record macOS toolchain")
+    steps.remove(mac)
+    steps.append(mac)
+    with pytest.raises(AssertionError, match="macOS toolchain order"):
+        assert_controlled_recipe_gate(job, "platform")
+
+
+@pytest.mark.parametrize("change", ["comment", "collect-only", "shell"])
+def test_policy_checks_must_execute(change):
+    jobs = workflow()["jobs"]
+    step = jobs["policy"]["steps"][-1]
+    if change == "shell":
+        step["shell"] = "custom {0}"
+    elif change == "comment":
+        step["run"] = step["run"].replace(" tests/", "\n# tests/", 1)
+    else:
+        step["run"] += " --collect-only"
+    with pytest.raises(AssertionError, match="policy command"):
+        assert_controlled_recipe_coverage(
+            jobs, run_platform_core.tests_for_platform("linux")
+        )
 
 
 def test_platform_recipe_gate_cannot_repeat_on_linux():
-    steps = workflow()["jobs"]["platform"]["steps"]
+    job = workflow()["jobs"]["platform"]
+    steps = job["steps"]
     baseline = next(
         step for step in steps if step.get("name") == RECIPE_LANES["platform"][1]
     )
@@ -914,7 +1021,7 @@ def test_platform_recipe_gate_cannot_repeat_on_linux():
     with pytest.raises(
         AssertionError, match="platform Check controlled grammar recipes condition"
     ):
-        assert_controlled_recipe_gate(steps, "platform")
+        assert_controlled_recipe_gate(job, "platform")
 
 
 @pytest.mark.parametrize("path", BUILDER_FILES)
