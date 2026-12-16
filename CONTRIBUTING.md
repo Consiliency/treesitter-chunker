@@ -148,16 +148,17 @@ execution. Outside the BAML companion jobs,
 `container:` and `services:` are prohibited. The workflow root and `jobs:`
 must be block-style mappings so each job key starts its own line.
 
-The order check does not evaluate expressions in shell settings. GitHub allows
-contexts in a shell only in a job's `defaults.run`. A whole `defaults.run`
-given as an expression names no shell, so the workflow's `defaults.run.shell`
-applies. The order check matches command words in shell expressions both as
-written and with quotes and backslashes removed. For example,
-`${{ matrix['python'] }}` counts even if it resolves to `bash`, and
-`${{ matrix.python }}` does not. The scan can miss a shell selected by an expression
-(treesitter-chunker#863).
-A step or workflow `shell:` written as a lone literal expression, such as
-`${{ 'python' }}`, is read by its literal text.
+A job's `defaults.run.shell` or whole `defaults.run` containing a decoded
+`${{` is a computed shell. This job setting takes precedence over the workflow
+default. Even a literal expression such as `${{ 'bash' }}` is treated as
+computed. The scan reports that a run may use a computed Python shell if it
+precedes qualifying direct setup. If the run text itself names a Python command,
+the scan reports that command reason once. A step's own shell overrides the
+default for that run, including within a parallel group. Put qualifying direct
+setup before affected steps or their parallel group, or give a run a concrete
+shell. The scan reads workflow and step shells by their literal text, including
+`${{ 'python' }}` at those scopes. An expression used only in a working directory
+has no effect on shell selection (Consiliency/treesitter-chunker#863).
 
 A `continue-on-error` or `update-environment` given as an expression
 disqualifies that setup step. The order check reads `update-environment` in

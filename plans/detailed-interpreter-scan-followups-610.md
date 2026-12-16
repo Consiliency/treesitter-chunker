@@ -623,3 +623,27 @@ later literal in the same job, and negative/positive shell-splitting controls;
 broader multi-ending probes and fault replays remain in private executive
 checks. Keep `Consiliency/treesitter-chunker#863` and
 `Consiliency/treesitter-chunker#857` independent.
+
+## 2026-12-16 addendum for Consiliency/treesitter-chunker#863
+
+Use the effective shell for each individual run. An explicit step shell
+overrides all defaults. At job scope, a decoded expression marker in
+`defaults.run.shell` or in the value of the entire `defaults.run` makes the
+shell unknown. This includes interpolation and literal expressions. A
+computed whole run mapping takes precedence over the inherited workflow shell,
+reversing the inheritance decision in Consiliency/treesitter-chunker#861.
+A job run mapping with only a working directory inherits the workflow shell.
+Other defaults shapes follow the existing lexical rules and fallback.
+
+Before qualifying direct setup, use the Python command reason if the run
+text or its concrete effective shell supplies command evidence. Otherwise
+an unknown effective job shell yields one finding that the run may use a
+computed Python shell. This uses decoded expression markers as evidence of
+uncertainty. Workflow and step shells are read lexically. The same rule
+applies to direct steps, parallel members and the BAML companion jobs.
+
+Verify exact diagnostics for the four issue examples, shell precedence,
+literal and escaped expression markers, and independent findings after setup.
+The earlier computed job defaults fixture still reports once with the
+uncertainty reason. Confirm in the independent survey that a setup member
+gives zero order credit to later members and direct steps.
