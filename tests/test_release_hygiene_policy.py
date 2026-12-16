@@ -590,7 +590,9 @@ def test_only_the_baml_companion_runs_below_the_floor():
 #    and the `-p` rule, comments, echo
 #    output and heredoc bodies included. For matching, quotes and backslashes
 #    are removed, so `-"p"`, `--pyth''on`, `"UV_PY""THON"` and `\-p` are seen as
-#    their plain spellings. Writes to the .python-version pin are found on
+#    their plain spellings. `Python3NN path` and `py launcher` also read the
+#    line with only its quotes removed, which keeps a Windows backslash
+#    separator. Writes to the .python-version pin are found on
 #    shell words by _pin_lines, whose docstring states what it covers and what
 #    it does not. Nothing is evaluated.
 # 2. Physical text. Outside exempt job spans and accepted setting prefixes,
@@ -687,7 +689,9 @@ _TEXT_FIX = (
     "'python@N', 'pypy@/graalpy@', 'py launcher', 'uv python pin|install|find', "
     "'pyenv', 'UV_PYTHON', 'python-version', 'python= spec', 'tox/nox', "
     "'docker/podman'): remove or reword the spelling. Comments and echo output "
-    "count, and quotes and backslashes are ignored when matching. A "
+    "count, and quotes and backslashes are ignored when matching. Windows "
+    "paths such as C:\\Python312\\python.exe are also read with their "
+    "backslashes. A "
     "python-version or UV_PYTHON setting must be a literal 3.14. "
     "'computed or non-3.14 matrix python-version': use a literal matrix whose "
     "python-version values are all 3.14. "
@@ -727,15 +731,19 @@ def _short_p_excluded(text: str, match: re.Match) -> bool:
     return cluster == "py" and text[max(0, match.start() - 2) :].startswith(_CACHE_KEY)
 
 
+# Rules that also read a line with only its quotes removed, so a Windows path
+# keeps its backslash separators (C:\Tools\PY.EXE, C:\Python312\python.exe).
+_QUOTELESS_RULES = frozenset({"Python3NN path", "py launcher"})
+
+
 def _scan_text(text: str) -> list[str]:
-    # The launcher is also matched with only the quotes removed, so a Windows
-    # path keeps its separators (C:\Tools\PY.EXE).
     quoteless = text.replace("'", "").replace('"', "")
     text = _normalize(text)
     hits = [
         name
         for name, pattern in _TEXT_RULES
-        if pattern.search(text) or (name == "py launcher" and pattern.search(quoteless))
+        if pattern.search(text)
+        or (name in _QUOTELESS_RULES and pattern.search(quoteless))
     ]
     hits += [
         "-p" for match in _SHORT_P.finditer(text) if not _short_p_excluded(text, match)
@@ -1367,6 +1375,13 @@ TEXT_MUTATIONS = {
     "M502-text-windows-path": _insert_ci(
         "          C:/Python312/python.exe -m pytest\n"
     ),
+    "M502-text-windows-backslash-path": _docs_job(
+        "win-path",
+        _SETUP
+        + _SETUP_WITH
+        + "    - run: |-\n        & 'C:\\Python312\\python.exe' -V\n",
+        runner="windows-latest",
+    ),
     "M502-text-pyenv-version": _insert_ci("          PYENV_VERSION=3.12 python -V\n"),
     "M502-text-uv-python-lowercase": _insert_ci(
         "          uv_python=3.12 uv run python -V\n"
@@ -1866,6 +1881,7 @@ def test_named_exclusions_do_not_hide_a_second_p():
 TEXT_MUTATION_CHECK = {
     "M502-text-pyenv-version": "] pyenv:",
     "M502-text-py-launcher": "] py launcher:",
+    "M502-text-windows-backslash-path": "docs.yml:24 [win-path] Python3NN path:",
     "M502-text-family-scope": "[platform] --python:",
     "M502-text-uv-job-without-interpreter": "[lint] step 2 runs uv without",
     "M502-text-uv-step-without-interpreter": "[audit-probe] step 3 runs uv without",
@@ -2286,6 +2302,42 @@ def test_update_environment_matches_any_letter_case(case):
     assert _text_offenders({"policy.yml": text}) == expected
     job = yaml.safe_load(text)["jobs"]["test"]
     assert _setup_python_versions(job) == ["3.14"] * (1 + (_SETUP in inputs))
+
+
+def _selector_workflow(command: str, runner: str = "ubuntu-latest") -> str:
+    """A one-job workflow with qualifying setup on lines 7-9, `- run: |-` on
+    line 10 and ``command`` alone on line 11."""
+    return _one_job_workflow(
+        _SETUP + _SETUP_WITH + "    - run: |-\n        " + command + "\n"
+    ).replace("runs-on: ubuntu-latest", f"runs-on: {runner}")
+
+
+# Windows interpreter paths in a windows-latest job and the labels each must
+# produce on line 11 (treesitter-chunker#871).
+WINDOWS_PATH_FINDINGS = {
+    "backslash": ("& 'C:\\Python312\\python.exe' -V", ["Python3NN path"]),
+    "slash": ("& 'C:/Python312/python.exe' -V", ["Python3NN path"]),
+    "backslash-longer-digits": ("& 'C:\\Python3120\\python.exe' -V", []),
+    "slash-longer-digits": ("& 'C:/Python3120/python.exe' -V", []),
+    "backslash-longer-word": ("& 'C:\\Python312env\\python.exe' -V", []),
+    "slash-longer-word": ("& 'C:/Python312env/python.exe' -V", []),
+    "backslash-underscore": ("& 'C:\\Python312_extra\\python.exe' -V", []),
+    "slash-underscore": ("& 'C:/Python312_extra/python.exe' -V", []),
+    "normalized-only": ("echo Py\\thon312/bin", ["Python3NN path"]),
+    "launcher": ("C:\\Tools\\PY.EXE -V", ["py launcher"]),
+}
+
+
+@pytest.mark.parametrize("case", sorted(WINDOWS_PATH_FINDINGS))
+def test_windows_interpreter_paths_keep_their_boundary(case):
+    """Python3NN path also reads the line with only its quotes removed, so a
+    backslash separator ends the directory name. Longer names stay clean on
+    both separators, and each label is reported once."""
+    command, labels = WINDOWS_PATH_FINDINGS[case]
+    text = _selector_workflow(command, runner="windows-latest")
+    assert _text_offenders({"policy.yml": text}) == [
+        f"policy.yml:11 [test] {label}: {command}" for label in labels
+    ]
 
 
 def test_computed_setup_inputs_are_reported_in_baml_jobs():
