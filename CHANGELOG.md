@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `GrammarDownloadManager` now requires compiled version and digest proof before
+  reusing a cached `.so` artifact, stages builds before replacing the cached
+  library, and fails closed on legacy metadata lacking compiled version proof
+  (Consiliency/treesitter-chunker#930).
+
 - `tsc boundary --incremental` reports invalid cache placement in one line on
   stderr and exits before writing Boundary IR or cache files
   (treesitter-chunker#916).

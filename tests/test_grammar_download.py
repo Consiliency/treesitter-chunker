@@ -45,20 +45,41 @@ class TestGrammarDownloadManager:
 
     @classmethod
     def test_is_grammar_cached(cls):
-        """Test checking if grammar is cached"""
+        """Test checking if grammar is cached with compiled version proof."""
+        import hashlib
+
         with tempfile.TemporaryDirectory() as tmpdir:
             cache_dir = Path(tmpdir)
             manager = GrammarDownloadManager(cache_dir=cache_dir)
+            so_file = cache_dir / "python.so"
             assert not manager.is_grammar_cached("python")
+
+            # Legacy record without compiled_version/compiled_sha256 fails closed.
             manager._metadata["grammars"]["python"] = {
-                "version": "master",
-                "compiled": str(cache_dir / "python.so"),
+                "version": "v0.21.0",
+                "compiled": str(so_file),
             }
+            so_file.write_bytes(b"compiled:v0.21.0")
             assert not manager.is_grammar_cached("python")
-            (cache_dir / "python.so").touch()
+            assert not manager.is_grammar_cached("python", "v0.21.0")
+
+            # Record with compiled version and digest proof matches only matching bytes.
+            digest = hashlib.sha256(b"compiled:v0.21.0").hexdigest()
+            manager._metadata["grammars"]["python"] = {
+                "version": "v0.21.0",
+                "compiled": str(so_file),
+                "compiled_version": "v0.21.0",
+                "compiled_sha256": digest,
+            }
             assert manager.is_grammar_cached("python")
             assert not manager.is_grammar_cached("python", "v0.20.0")
-            assert manager.is_grammar_cached("python", "master")
+            assert manager.is_grammar_cached("python", "v0.21.0")
+
+            # Missing or modified file invalidates the warm hit.
+            so_file.write_bytes(b"compiled:different")
+            assert not manager.is_grammar_cached("python", "v0.21.0")
+            so_file.unlink()
+            assert not manager.is_grammar_cached("python", "v0.21.0")
 
     @classmethod
     def test_validate_grammar(cls):
@@ -182,19 +203,37 @@ class TestGrammarDownloadManager:
 
     @classmethod
     def test_download_and_compile_cached(cls):
-        """Test download_and_compile when grammar is cached"""
+        """Test download_and_compile warm reuse when compiled proof is valid."""
+        import hashlib
+
         with tempfile.TemporaryDirectory() as tmpdir:
             cache_dir = Path(tmpdir)
             manager = GrammarDownloadManager(cache_dir=cache_dir)
             so_file = cache_dir / "python.so"
-            so_file.touch()
+            payload = b"compiled:v0.21.0"
+            so_file.write_bytes(payload)
             manager._metadata["grammars"]["python"] = {
-                "version": "master",
+                "version": "v0.21.0",
                 "compiled": str(so_file),
+                "compiled_version": "v0.21.0",
+                "compiled_sha256": hashlib.sha256(payload).hexdigest(),
             }
-            success, path = manager.download_and_compile("python")
-            assert success
-            assert path == str(so_file)
+            with (
+                patch.object(
+                    manager,
+                    "download_grammar",
+                    side_effect=AssertionError("downloaded"),
+                ),
+                patch.object(
+                    manager, "compile_grammar", side_effect=AssertionError("compiled")
+                ),
+            ):
+                success, path = manager.download_and_compile("python")
+                assert success
+                assert path == str(so_file)
+                success_v, path_v = manager.download_and_compile("python", "v0.21.0")
+                assert success_v
+                assert path_v == str(so_file)
 
     @classmethod
     def test_unknown_language(cls):
@@ -276,3 +315,250 @@ def test_clean_cache_skips_reserved_transaction_entries(tmp_path):
     assert (live / "pending").read_text(encoding="utf-8") == "in flight"
     assert retired.read_bytes() == b"retired"
     assert lock.exists()
+
+
+def _install_fake_toolchain(
+    monkeypatch, manager, *, fail_versions=None, corrupt_on_fail=False
+):
+    """Patch download, extraction, and compiler subprocess with distinct fake outputs."""
+    import subprocess
+
+    from chunker.grammar import download as dl
+    from chunker.grammar_management import _build_tools
+
+    fail_set = set(fail_versions or ())
+    events = {"downloads": [], "compiles": []}
+
+    def fake_download(url, dest, language, progress_callback=None):
+        events["downloads"].append((language, url))
+        Path(dest).write_bytes(b"fake-archive")
+
+    def fake_extract(_archive, dest_dir: Path):
+        version = dest_dir.name.split("-", 1)[1]
+        src_dir = dest_dir / "src"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        (src_dir / "parser.c").write_text(version, encoding="utf-8")
+
+    def fake_run(argv, **kwargs):
+        cwd = Path(kwargs["cwd"])
+        version = (cwd / "src" / "parser.c").read_text(encoding="utf-8")
+        out_path = Path(argv[argv.index("-o") + 1])
+        events["compiles"].append(version)
+        if version in fail_set:
+            if corrupt_on_fail:
+                out_path.write_bytes(f"corrupt:{version}".encode())
+            return subprocess.CompletedProcess(
+                argv, 1, "", f"simulated compile error for {version}"
+            )
+        out_path.write_bytes(f"compiled:{version}".encode())
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(manager, "_download_file", fake_download)
+    monkeypatch.setattr(manager, "_extract_archive", fake_extract)
+    monkeypatch.setattr(_build_tools, "resolve_tool", lambda _name: "/fake/cc")
+    monkeypatch.setattr(dl.subprocess, "run", fake_run)
+    return events
+
+
+def test_source_only_download_does_not_serve_stale_compiled_bytes(
+    tmp_path, monkeypatch
+):
+    """After compiling A then downloading source-only B, B must not reuse A's .so."""
+    manager = GrammarDownloadManager(cache_dir=tmp_path)
+    events = _install_fake_toolchain(monkeypatch, manager)
+
+    ok_a, path_a = manager.download_and_compile("python", "revA")
+    assert ok_a
+    assert Path(path_a).read_bytes() == b"compiled:revA"
+
+    manager.download_grammar("python", "revB")
+    assert not manager.is_grammar_cached("python", "revB")
+    assert not GrammarDownloadManager(cache_dir=tmp_path).is_grammar_cached(
+        "python", "revB"
+    )
+    assert manager.is_grammar_cached("python", "revA")
+
+    ok_b, path_b = manager.download_and_compile("python", "revB")
+    assert ok_b
+    assert Path(path_b).read_bytes() == b"compiled:revB"
+    assert events["compiles"] == ["revA", "revB"]
+
+    # Warm reuse of B does not redownload or recompile.
+    downloads_before = len(events["downloads"])
+    compiles_before = len(events["compiles"])
+    ok_b2, path_b2 = manager.download_and_compile("python", "revB")
+    assert ok_b2
+    assert Path(path_b2).read_bytes() == b"compiled:revB"
+    assert len(events["downloads"]) == downloads_before
+    assert len(events["compiles"]) == compiles_before
+
+
+def test_version_switch_a_b_a_b_never_returns_wrong_compiled_bytes(
+    tmp_path, monkeypatch
+):
+    """Switching A -> B -> A -> B must always return bytes matching the requested version."""
+    manager = GrammarDownloadManager(cache_dir=tmp_path)
+    events = _install_fake_toolchain(monkeypatch, manager)
+
+    for version in ("revA", "revB", "revA", "revB"):
+        ok, path = manager.download_and_compile("python", version)
+        assert ok, path
+        assert Path(path).read_bytes() == f"compiled:{version}".encode()
+        assert manager.is_grammar_cached("python", version)
+        other = "revB" if version == "revA" else "revA"
+        assert not manager.is_grammar_cached("python", other)
+        fresh = GrammarDownloadManager(cache_dir=tmp_path)
+        assert fresh.is_grammar_cached("python", version)
+        assert not fresh.is_grammar_cached("python", other)
+
+    # Each version was downloaded once and compiled on each switch.
+    assert len(events["downloads"]) == 2
+    assert events["compiles"] == ["revA", "revB", "revA", "revB"]
+
+
+@pytest.mark.parametrize("corrupt_on_fail", [False, True])
+def test_failed_compile_b_never_serves_a_as_b_or_corrupts_a(
+    tmp_path, monkeypatch, corrupt_on_fail
+):
+    """After A compiles and B fails to compile, B must miss and A remains intact."""
+    manager = GrammarDownloadManager(cache_dir=tmp_path)
+    events = _install_fake_toolchain(
+        monkeypatch, manager, fail_versions={"revB"}, corrupt_on_fail=corrupt_on_fail
+    )
+
+    ok_a, path_a = manager.download_and_compile("python", "revA")
+    assert ok_a
+    assert Path(path_a).read_bytes() == b"compiled:revA"
+
+    ok_fail, err = manager.download_and_compile("python", "revB")
+    assert not ok_fail
+    assert "simulated compile error for revB" in err
+
+    assert not manager.is_grammar_cached("python", "revB")
+    assert not GrammarDownloadManager(cache_dir=tmp_path).is_grammar_cached(
+        "python", "revB"
+    )
+    assert manager.is_grammar_cached("python", "revA")
+    assert Path(path_a).read_bytes() == b"compiled:revA"
+
+    # Now allow revB compilation to succeed and confirm B bytes are returned.
+    _install_fake_toolchain(monkeypatch, manager)
+    ok_b, path_b = manager.download_and_compile("python", "revB")
+    assert ok_b
+    assert Path(path_b).read_bytes() == b"compiled:revB"
+    assert events["compiles"] == ["revA", "revB"]
+
+
+def test_legacy_records_without_compiled_version_proof_fail_closed(
+    tmp_path, monkeypatch
+):
+    """Legacy metadata without compiled version proof must not produce warm hits."""
+    import json
+
+    so_file = tmp_path / "python.so"
+    so_file.write_bytes(b"compiled:revA")
+    src_b = tmp_path / "python-revB" / "src"
+    src_b.mkdir(parents=True)
+    (src_b / "parser.c").write_text("revB", encoding="utf-8")
+
+    # Legacy compiled record (exact shape left behind by pre-fix A->B->A bug).
+    legacy_metadata = {
+        "version": "1.0",
+        "grammars": {
+            "python": {
+                "version": "revB",
+                "path": str(tmp_path / "python-revB"),
+                "repo": "tree-sitter/tree-sitter-python",
+                "compiled": str(so_file),
+                "abi_version": 15,
+            }
+        },
+    }
+    (tmp_path / "metadata.json").write_text(
+        json.dumps(legacy_metadata), encoding="utf-8"
+    )
+
+    manager = GrammarDownloadManager(cache_dir=tmp_path)
+    assert not manager.is_grammar_cached("python", "revB")
+    assert not manager.is_grammar_cached("python")
+
+    events = _install_fake_toolchain(monkeypatch, manager)
+    ok_b, path_b = manager.download_and_compile("python", "revB")
+    assert ok_b
+    assert Path(path_b).read_bytes() == b"compiled:revB"
+    assert events["compiles"] == ["revB"]
+    assert manager.is_grammar_cached("python", "revB")
+
+
+def test_legacy_source_only_and_malformed_records_fail_closed(tmp_path):
+    """Source-only legacy entries and malformed metadata never report warm hits."""
+    import json
+
+    so_file = tmp_path / "python.so"
+    so_file.write_bytes(b"stale-bytes")
+
+    for doc in (
+        {"version": "1.0", "grammars": {"python": {"version": "revB"}}},
+        {"version": "1.0", "grammars": {"python": "invalid"}},
+        {"version": "1.0", "grammars": None},
+        {
+            "version": "1.0",
+            "grammars": {
+                "python": {
+                    "version": "revB",
+                    "compiled": str(so_file),
+                    "compiled_version": "",
+                }
+            },
+        },
+        {
+            "version": "1.0",
+            "grammars": {
+                "python": {
+                    "version": "revB",
+                    "compiled": str(tmp_path),
+                    "compiled_version": "revB",
+                    "compiled_sha256": "0" * 64,
+                }
+            },
+        },
+    ):
+        (tmp_path / "metadata.json").write_text(json.dumps(doc), encoding="utf-8")
+        manager = GrammarDownloadManager(cache_dir=tmp_path)
+        assert not manager.is_grammar_cached("python", "revB")
+        assert not manager.is_grammar_cached("python")
+
+
+def test_process_local_multi_manager_and_standalone_compile_invalidation(
+    tmp_path, monkeypatch
+):
+    """Sibling managers observe disk updates, and standalone overwrite invalidates proof."""
+    m1 = GrammarDownloadManager(cache_dir=tmp_path)
+    m2 = GrammarDownloadManager(cache_dir=tmp_path)
+    _install_fake_toolchain(monkeypatch, m1)
+    _install_fake_toolchain(monkeypatch, m2)
+
+    ok_a, path_a = m1.download_and_compile("python", "revA")
+    assert ok_a and Path(path_a).read_bytes() == b"compiled:revA"
+
+    # Fresh manager and pre-existing sibling manager both observe warm A.
+    m3 = GrammarDownloadManager(cache_dir=tmp_path)
+    assert m2.is_grammar_cached("python", "revA")
+    assert m3.is_grammar_cached("python", "revA")
+
+    # m1 switches to revB; pre-existing m2 and m3 must never serve revB as revA.
+    ok_b, path_b = m1.download_and_compile("python", "revB")
+    assert ok_b and Path(path_b).read_bytes() == b"compiled:revB"
+    assert not m2.is_grammar_cached("python", "revA")
+    assert not m3.is_grammar_cached("python", "revA")
+    assert m2.is_grammar_cached("python", "revB")
+    assert m3.is_grammar_cached("python", "revB")
+
+    # Standalone compile_grammar keeps its public output contract and invalidates
+    # cached proof if it overwrites cache/python.so with different bytes.
+    standalone = m1.compile_grammar(tmp_path / "python-revA", tmp_path)
+    assert standalone.success
+    assert standalone.output_path == tmp_path / "python.so"
+    assert standalone.output_path.read_bytes() == b"compiled:revA"
+    assert not m1.is_grammar_cached("python", "revB")
+    assert not m2.is_grammar_cached("python", "revB")

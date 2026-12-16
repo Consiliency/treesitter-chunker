@@ -3,6 +3,7 @@
 Handles downloading, extracting, and compiling tree-sitter grammars from GitHub.
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -11,9 +12,10 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import uuid
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
-from typing import ClassVar
+from typing import Any, ClassVar
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -68,6 +70,8 @@ class GrammarDownloadManager(GrammarDownloadContract):
         self._cache_dir = cache_dir or self._default_cache_dir()
         self._cache_dir.mkdir(parents=True, exist_ok=True)
         self._metadata_file = self._cache_dir / "metadata.json"
+        self._metadata: dict[str, Any] = {"grammars": {}, "version": "1.0"}
+        self._metadata_stat: tuple[int, int, int, int] | None = None
         self._load_metadata()
 
     @classmethod
@@ -79,22 +83,151 @@ class GrammarDownloadManager(GrammarDownloadContract):
             base = Path("~/.cache").expanduser()
         return base / "treesitter-chunker" / "grammars"
 
-    def _load_metadata(self):
+    def _stat_metadata_file(self) -> tuple[int, int, int, int] | None:
+        """Return a change-detection token for metadata.json, or None if absent."""
+        try:
+            st = self._metadata_file.stat()
+        except OSError:
+            return None
+        return (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+
+    def _load_metadata(self) -> None:
         """Load cache metadata"""
-        default_metadata = {"grammars": {}, "version": "1.0"}
-        if self._metadata_file.exists():
+        default_metadata: dict[str, Any] = {"grammars": {}, "version": "1.0"}
+        stat_token = self._stat_metadata_file()
+        if stat_token is not None:
             try:
                 content = self._metadata_file.read_text(encoding="utf-8")
-                self._metadata = safe_json_loads(content, default_metadata)
+                loaded = safe_json_loads(content, default_metadata)
+                if isinstance(loaded, dict) and isinstance(
+                    loaded.get("grammars"), dict
+                ):
+                    self._metadata = loaded
+                else:
+                    self._metadata = default_metadata
             except OSError:
                 self._metadata = default_metadata
         else:
             self._metadata = default_metadata
+        self._metadata_stat = stat_token
 
-    def _save_metadata(self):
-        """Save cache metadata"""
-        with self._metadata_file.open("w") as f:
-            json.dump(self._metadata, f, indent=2)
+    def _sync_metadata_from_disk(self) -> None:
+        """Reload metadata.json if it changed on disk since our last load/save."""
+        if self._stat_metadata_file() != self._metadata_stat:
+            self._load_metadata()
+
+    def _save_metadata(self) -> None:
+        """Save cache metadata atomically as UTF-8 JSON."""
+        self._cache_dir.mkdir(parents=True, exist_ok=True)
+        tmp_path = self._cache_dir / f".metadata_{uuid.uuid4().hex}.tmp"
+        replaced = False
+        try:
+            fd = os.open(
+                tmp_path,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                0o600,
+            )
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(self._metadata, handle, indent=2)
+            tmp_path.replace(self._metadata_file)
+            replaced = True
+        finally:
+            if not replaced:
+                tmp_path.unlink(missing_ok=True)
+        self._metadata_stat = self._stat_metadata_file()
+
+    @staticmethod
+    def _file_sha256(path: Path) -> str | None:
+        """Return lowercase SHA-256 hex digest for an existing regular file."""
+        try:
+            if not path.is_file():
+                return None
+            with path.open("rb") as handle:
+                return hashlib.file_digest(handle, "sha256").hexdigest()
+        except OSError:
+            return None
+
+    def _ensure_grammars_metadata(self) -> dict[str, Any]:
+        """Ensure in-memory metadata has a mutable grammars dictionary."""
+        metadata: object = self._metadata
+        if not isinstance(metadata, dict):
+            metadata = {"grammars": {}, "version": "1.0"}
+            self._metadata = metadata
+        grammars = metadata.get("grammars")
+        if not isinstance(grammars, dict):
+            grammars = {}
+            metadata["grammars"] = grammars
+        return grammars
+
+    def _update_source_metadata(
+        self,
+        language: str,
+        version: str,
+        grammar_dir: Path,
+        repo: str,
+    ) -> None:
+        """Update downloaded source metadata while keeping proven compiled state."""
+        self._sync_metadata_from_disk()
+        grammars = self._ensure_grammars_metadata()
+        existing = grammars.get(language)
+        entry: dict[str, Any] = {
+            "version": version,
+            "path": str(grammar_dir),
+            "repo": repo,
+        }
+        if isinstance(existing, dict):
+            compiled = existing.get("compiled")
+            compiled_version = existing.get("compiled_version")
+            compiled_sha256 = existing.get("compiled_sha256")
+            if (
+                isinstance(compiled, str)
+                and compiled
+                and isinstance(compiled_version, str)
+                and compiled_version
+                and isinstance(compiled_sha256, str)
+                and compiled_sha256
+            ):
+                entry["compiled"] = compiled
+                entry["compiled_version"] = compiled_version
+                entry["compiled_sha256"] = compiled_sha256
+                if "abi_version" in existing:
+                    entry["abi_version"] = existing["abi_version"]
+        if existing != entry:
+            grammars[language] = entry
+            self._save_metadata()
+
+    def _record_compiled_metadata(
+        self,
+        language: str,
+        version: str,
+        grammar_path: Path,
+        compiled_path: Path,
+        compiled_sha256: str,
+        abi_version: int | None,
+    ) -> None:
+        """Persist source and compiled version proof after a successful build."""
+        self._sync_metadata_from_disk()
+        grammars = self._ensure_grammars_metadata()
+        existing = grammars.get(language)
+        entry: dict[str, Any] = {
+            "version": version,
+            "path": str(grammar_path),
+            "compiled": str(compiled_path),
+            "compiled_version": version,
+            "compiled_sha256": compiled_sha256,
+            "abi_version": abi_version,
+        }
+        repo = self.GRAMMAR_REPOS.get(language)
+        if (
+            repo is None
+            and isinstance(existing, dict)
+            and isinstance(existing.get("repo"), str)
+        ):
+            repo = existing["repo"]
+        if repo is not None:
+            entry["repo"] = repo
+        grammars[language] = entry
+        self._save_metadata()
 
     def download_grammar(
         self,
@@ -106,7 +239,7 @@ class GrammarDownloadManager(GrammarDownloadContract):
         if language not in self.GRAMMAR_REPOS:
             raise ValueError(f"Unknown language: {language}")
         repo = self.GRAMMAR_REPOS[language]
-        if version is None or version == "master":
+        if not version or version == "master":
             raise ValueError("Grammar downloads require an immutable commit checksum")
         # Trust model: GRAMMAR_REPOS is a hardcoded allowlist of official
         # tree-sitter/* repositories and `version` is required to be an immutable
@@ -117,6 +250,7 @@ class GrammarDownloadManager(GrammarDownloadContract):
         provenance = self.ARTIFACT_MANIFEST.get(f"{language}@{version}")
         grammar_dir = self._cache_dir / f"{language}-{version}"
         if grammar_dir.exists() and self._is_valid_grammar_dir(grammar_dir):
+            self._update_source_metadata(language, version, grammar_dir, repo)
             return grammar_dir
         url = f"https://github.com/{repo}/archive/{version}.tar.gz"
         with tempfile.NamedTemporaryFile(
@@ -130,12 +264,7 @@ class GrammarDownloadManager(GrammarDownloadContract):
                 verify_artifact(archive_path, provenance)
             grammar_dir.mkdir(parents=True, exist_ok=True)
             self._extract_archive(str(archive_path), grammar_dir)
-            self._metadata["grammars"][language] = {
-                "version": version,
-                "path": str(grammar_dir),
-                "repo": repo,
-            }
-            self._save_metadata()
+            self._update_source_metadata(language, version, grammar_dir, repo)
             return grammar_dir
         finally:
             archive_path.unlink(missing_ok=True)
@@ -372,18 +501,35 @@ class GrammarDownloadManager(GrammarDownloadContract):
                 cached_path = self._get_cached_grammar_path(language, version)
                 return True, str(cached_path)
             grammar_path = self.download_grammar(language, version)
-            result = self.compile_grammar(grammar_path, self._cache_dir)
-            if result.success:
-                if language in self._metadata["grammars"]:
-                    self._metadata["grammars"][language]["compiled"] = str(
-                        result.output_path,
+            with tempfile.TemporaryDirectory(
+                dir=self._cache_dir,
+                prefix=".compile_",
+            ) as stage_dir:
+                stage_path = Path(stage_dir)
+                result = self.compile_grammar(grammar_path, stage_path)
+                if not result.success:
+                    return False, result.error_message or "Compilation failed"
+                if result.output_path is None:
+                    return False, "Compiler produced no library"
+                compiled_sha256 = self._file_sha256(result.output_path)
+                if compiled_sha256 is None:
+                    return False, "Compiler produced no library"
+                if result.output_path.parent.resolve() == stage_path.resolve():
+                    final_path = self._cache_dir / result.output_path.name
+                    result.output_path.replace(final_path)
+                    compiled_path = final_path
+                else:
+                    compiled_path = result.output_path
+                if isinstance(version, str) and version:
+                    self._record_compiled_metadata(
+                        language=language,
+                        version=version,
+                        grammar_path=grammar_path,
+                        compiled_path=compiled_path,
+                        compiled_sha256=compiled_sha256,
+                        abi_version=result.abi_version,
                     )
-                    self._metadata["grammars"][language][
-                        "abi_version"
-                    ] = result.abi_version
-                    self._save_metadata()
-                return True, str(result.output_path)
-            return False, result.error_message or "Compilation failed"
+                return True, str(compiled_path)
         except (
             ArtifactIntegrityError,
             OSError,
@@ -398,22 +544,45 @@ class GrammarDownloadManager(GrammarDownloadContract):
         self._cache_dir.mkdir(parents=True, exist_ok=True)
         return self._cache_dir
 
+    def _verified_compiled_path(
+        self,
+        language: str,
+        version: str | None = None,
+    ) -> Path | None:
+        """Return cached library path only when compiled version and bytes match."""
+        self._sync_metadata_from_disk()
+        metadata: object = self._metadata
+        if not isinstance(metadata, dict):
+            return None
+        grammars = metadata.get("grammars")
+        if not isinstance(grammars, dict):
+            return None
+        grammar_info = grammars.get(language)
+        if not isinstance(grammar_info, dict):
+            return None
+        compiled_version = grammar_info.get("compiled_version")
+        if not isinstance(compiled_version, str) or not compiled_version:
+            return None
+        if version is not None and compiled_version != version:
+            return None
+        compiled = grammar_info.get("compiled")
+        if not isinstance(compiled, str) or not compiled:
+            return None
+        compiled_sha256 = grammar_info.get("compiled_sha256")
+        if not isinstance(compiled_sha256, str) or not compiled_sha256:
+            return None
+        compiled_path = Path(compiled)
+        if self._file_sha256(compiled_path) != compiled_sha256:
+            return None
+        return compiled_path
+
     def is_grammar_cached(
         self,
         language: str,
         version: str | None = None,
     ) -> bool:
         """Check if a grammar is already cached and compiled"""
-        if language not in self._metadata.get("grammars", {}):
-            return False
-        grammar_info = self._metadata["grammars"][language]
-        if version and grammar_info.get("version") != version:
-            return False
-        if "compiled" in grammar_info:
-            compiled_path = Path(grammar_info["compiled"])
-            return compiled_path.exists()
-        so_file = self._cache_dir / f"{language}.so"
-        return so_file.exists()
+        return self._verified_compiled_path(language, version) is not None
 
     def _get_cached_grammar_path(
         self,
@@ -421,14 +590,24 @@ class GrammarDownloadManager(GrammarDownloadContract):
         _version: str | None = None,
     ) -> Path:
         """Get path to cached grammar .so file"""
-        if language in self._metadata.get("grammars", {}):
-            grammar_info = self._metadata["grammars"][language]
-            if "compiled" in grammar_info:
-                return Path(grammar_info["compiled"])
+        verified = self._verified_compiled_path(language, _version)
+        if verified is not None:
+            return verified
+        metadata: object = self._metadata
+        if isinstance(metadata, dict):
+            grammars = metadata.get("grammars")
+            if isinstance(grammars, dict):
+                grammar_info = grammars.get(language)
+                if isinstance(grammar_info, dict) and isinstance(
+                    grammar_info.get("compiled"), str
+                ):
+                    return Path(grammar_info["compiled"])
         return self._cache_dir / f"{language}.so"
 
     def clean_cache(self, keep_recent: int = 5) -> int:
         """Clean old cached grammars"""
+        self._sync_metadata_from_disk()
+        grammars = self._ensure_grammars_metadata()
         removed = 0
         grammar_dirs = []
         so_files = []
@@ -445,8 +624,8 @@ class GrammarDownloadManager(GrammarDownloadContract):
             shutil.rmtree(dir_path)
             removed += 1
             lang = dir_path.name.split("-")[0]
-            if lang in self._metadata.get("grammars", {}):
-                del self._metadata["grammars"][lang]
+            if lang in grammars:
+                del grammars[lang]
         for so_file in so_files[keep_recent:]:
             so_file.unlink()
             removed += 1
