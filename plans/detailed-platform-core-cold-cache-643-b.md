@@ -16,7 +16,7 @@ Add `pytest.mark.pack` to confirmed cases. Production still invokes pytest once 
 
 The offline reproduction at the 8.0.0 source base (`6d169ec5`) ran `.venv/bin/python -m pytest -q -p no:cacheprovider tests/<file>` per file against a cold cache with downloads denied. The seven files from treesitter-chunker#643 produced 297 failures (its table sums to 297). Seven later files contributed another 830. Those 1,127 failures are a floor. The validator alone had five additional failing cases and a passing case which asked for an unavailable language. All five cache-cleanup variants directly request the pack's Python parser.
 
-Main's `tests_for_platform` returns 95 selectors per OS, covering 88 Linux files and 89 Windows/macOS files. `test_export_integration_advanced.py` is selected only on Windows/macOS. Linux selects the full factory module as well as two individual methods. The saved Linux baseline contains 8,750 occurrences, 8,738 distinct IDs. Set equality or equal pass counts alone would lose this detail. New enrolments change the numbers.
+At `6d169ec5`, `tests_for_platform` returned 95 selectors per OS covering 88 Linux files and 89 Windows/macOS files. At `d06590bf` it returned 97 selectors covering 90 and 91 files respectively. Use the actual implementation base for the audit. Windows and macOS include `test_export_integration_advanced.py`. Linux selects the full factory module and two individual methods. The original Linux inventory contained 8,750 occurrences of 8,738 distinct IDs. Pytest 9.0.3 collected each of the 32 factory cases once at `d06590bf`. Preserve overlapping selectors exactly and compare the multiplicities pytest actually collects.
 
 The Go limits, step-budget and BOM cases use no parser. Mutating the BOM assertion produced a real failure and zero wrapper calls. A whole-module mark would have hidden it. Conversely, `test_validation_cache_rechecks_replaced_local_grammar` explicitly gets the pack's Python binary. The registry fallback loop catches its own assertions: returning `None` for every language passed on the base.
 
@@ -52,7 +52,7 @@ Remove the blanket exception handler in `TestRegistryFallback.test_multiple_lang
 
 ### Complete the native audit before freezing the patch
 
-On each applicable OS use a clean implementation checkout with **no compiled grammar** under `build/` (including `.so`, `.dylib`, `.dll`). Keep compilers and checked-in source fixtures available. Do not remove build outputs from someone else's checkout. Use the exact selector list for that OS, including platform-only selectors, duplicates, and new tests.
+On each applicable OS use a clean implementation checkout with **no compiled grammar** under `build/` (including `.so`, `.dylib`, `.dll`). Keep compilers and checked-in source fixtures available. Do not remove build outputs from someone else's checkout. Use the exact selector list for that OS, including platform-only selectors, overlapping selectors, and new tests.
 
 The other 70 files from the base union are listed below by basename stem (each is `tests/test_<stem>.py`). They also require a recorded disposition. A name here is an audit target, not evidence that it needs a marker.
 
@@ -76,10 +76,10 @@ supported_wheel_verification trusted_artifacts_contract user_grammar_publication
 validator_admission_contract
 ```
 
-1. Before editing markers, collect and save the full ordered baseline. Run each file's **selected targets** with the slice a harness, without `-x` or marker exclusion, in a fresh empty cache for that group. Separate logged calls/requests, binary-copy failures, fixture errors, pre-existing assertion failures, skips and timeouts. Compare to the same selected IDs with the verified ready bundle. A failure alone is insufficient evidence.
+1. Before editing markers, collect and save the full ordered baseline. Run each file's **selected targets** with the slice a harness, without `-x` or marker exclusion, in a fresh empty cache for that group. Separate logged calls/requests, binary-copy failures, fixture errors, pre-existing assertion failures, skips, xfails, unexpected passes (`XPASS`) and timeouts. Compare to the same selected IDs with the verified ready bundle. A failure alone is insufficient evidence. On hosted runners, use a passive recorder for every outcome, including subtests. Reconcile the records with the collected cases and the pytest summary. Retain unexpected passes and any difference between collection and execution order for explicit disposition before acceptance.
 2. Attribute ambiguous worker requests by rerunning the suspect ID alone. Trace cache-only readers and transitive helpers. For a composite test mark only the collected case that actually traverses the dependency. A skipped ID needs inspection on the OS where it executes. Record evidence by selector, including the selectors with zero hits.
 3. Apply the table and the verified additions. Before freezing, replace candidate rows in the implementation's evidence with the exhaustive file/ID disposition, OS, exact selector, outcome/reason, pack evidence and baseline/selected multiplicities. Attach this as a runner-stamped audit amendment to the slice PR. An unclassified file or an unaudited applicable OS blocks completion.
-4. Recollect and run the two selections. Require disjoint node IDs and equality of **multisets** to the pre-edit baseline on each OS. Each full production selection must be nonempty. An individual file can return 5 only if its own nonempty baseline is entirely present in the complementary selection. Collection failures and a missing baseline never qualify. Investigate changed skips and all unrelated failures separately.
+4. Recollect and run the two selections against the verified original pre-edit baseline on each OS, preserving exact selectors, collection order and multiplicities. Require disjoint node IDs and equality of **multisets** to that pre-edit baseline on each OS. Each full production selection must be nonempty. An individual file can return 5 only if its own nonempty baseline is entirely present in the complementary selection. Investigate changed skips, unexpected passes and unrelated failures separately.
 
 ## Documentation impact
 
@@ -91,7 +91,7 @@ Land treesitter-chunker#654 first. Use slice a for the before/after observations
 
 ## Verification
 
-Run the following from the repository root on each native OS with the locked Python 3.14 interpreter. The example shell is Bash (Git Bash on Windows, use `.venv/Scripts/python.exe` there). Use private disk `TMPDIR`. Platform-wide auditing is a heavy run, even when executed file by file. Use native CI or admitted capacity, one serial run at a time.
+Run the following from the repository root on each native OS with the locked Python 3.14 interpreter. The example shell is Bash (Git Bash on Windows, use `.venv/Scripts/python.exe` there). Use isolated home, cache and private disk `TMPDIR` roots, and keep the empty `build/` check and production pack-denial harness intact. Platform-wide auditing is a heavy run, even when executed file by file. Use native hosted CI or admitted native capacity for Linux, macOS and Windows, one serial run at a time, never overlapping the nightly run. Bound discovery runs separately from production timing budgets, record interruptions as unverified, and never use discovery timings in treesitter-chunker#654.
 
 ```bash
 set -eu
@@ -197,7 +197,11 @@ export PYTHONPATH="$PWD"
 "$py" -B "$audit/audit.py" discover
 ```
 
-Keep that shell and its scratch through marker application. Before the warm proof run the existing verified prewarm and offline whole-pack prefetch recipe on the private native cache. Use `"$py" -B "$audit/audit.py" after` for the audit gate. Save its inventories, logs and original outcomes as the amendment before the trap runs. A partial discovery run is insufficient. Reconcile the full-vector **execution** in slice c too, since grouping by file changes session lifetime.
+On a persistent host, keep the same shell and scratch directory through marker application. On ephemeral hosts, save each OS's original unpatched inventories with a manifest of artifact hashes, run ID, attempt, commit and tree SHAs, exact selectors, toolchain versions and OS identity. Before `after`, verify the source run and attempt, every hash, the candidate's unpatched base and the runner environment against that manifest. Reject mixed evidence. Restore the original inventories and recollect the patched selections on the same native OS. If the base commit, tree or selectors change, collect a fresh unpatched baseline. Never replace it with a collection from the patched tree.
+
+A failed, incomplete or missing baseline, a collection error, missing outcomes or unexplained discrepancies invalidate the audit. Fail the job and withhold inputs to the ready-bundle comparison. Discovery after a failed baseline may supply diagnostics only.
+
+Before the warm proof run the existing verified prewarm and offline whole-pack prefetch recipe on the private native cache. Use `"$py" -B "$audit/audit.py" after` for the audit gate. Save its inventories, logs and original outcomes as the amendment before the trap runs. A partial discovery run is insufficient. Reconcile the full-vector **execution** in slice c too, since grouping by file changes session lifetime.
 
 `automation.suite_command`: `.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_registry_fallback.py::TestRegistryFallback::test_multiple_languages_from_fallback` on a verified/extracted cache. Run format, lint and type gates from CONTRIBUTING and `git diff --check`.
 
@@ -207,11 +211,11 @@ Keep that shell and its scratch through marker application. Before the warm proo
 | M4: remove the registry loop's marker | Its denied run reports the real lookup and fails. The strengthened assertion may now also fail. The swallowed-call oracle in slice a isolates the recorder effect. |
 | Return `None` or raise specifically for the real TypeScript lookup | The marked registry suite command fails on the warm path. Reinstating the blanket catch makes this mutant survive. |
 | Mark the whole Go module or all JS language rows | An independent assertion of first-phase membership for each Go control and the JS rows fails. Mutate the BOM expected status in a disposable checkout: `-m "not pack" -k leading_byte_order_mark` must select it and report its assertion failure. |
-| Drop one occurrence of a repeated factory ID in one selected collection | The baseline `Counter` comparison fails even when distinct IDs are unchanged. |
+| Drop one occurrence of a repeated factory ID from one selection. If pytest collected each ID once, use an isolated copy with a duplicate added to both the baseline and its selection before the deletion. Keep the original inventory intact. | The plan's actual baseline `Counter` oracle fails even when distinct IDs are unchanged. |
 
 ## Acceptance criteria
 
-- [ ] The amendment contains every implementation-base selector on its native OS. The inventory script accepts both the vector and the file groups. The denied logs contain no real pack access after classification.
+- [ ] The amendment contains every implementation-base selector on its native OS, with verified original-baseline continuity (in one shell or via hashed transfer artifacts and manifest) and complete passive outcome recording (including subtests) on hosted discovery. The inventory script accepts both the vector and the file groups. The denied logs contain no real pack access after classification.
 - [ ] The Go limits/BOM, string-decoding and all wheel-only JS controls are present in the first inventory. Pack-provided Python/JS binaries are classified by their provider. Both warm and denied assertions execute in their assigned phase.
 - [ ] All mutations fail their named oracles. Review of the marker diff finds the original IDs, values, skips and order, plus the sole strengthened registry oracle. All other errors have independent dispositions.
 
