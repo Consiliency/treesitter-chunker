@@ -16,6 +16,10 @@ literal operands bypasses directory-recursion exclusions while keeping
 ``force-exclude`` active on ``chunker/boundary/_canon.py`` and keeping
 untracked generated files ignored.
 
+treesitter-chunker#900: enroll ``scripts/`` in the canonical Ruff command so
+tracked repository scripts receive the same Ruff lint coverage as Black format
+coverage.
+
 CI, release validation, CONTRIBUTING.md and the release checklist must run
 exactly these commands.
 """
@@ -44,7 +48,14 @@ GOVERNED_TOOLS = (
     "tools/governed_scope.py",
     "tools/sync_governed_test_transport.py",
 )
-RUFF_PATHS = ("chunker/", "chunker/build/", "cli/", "tests/", *GOVERNED_TOOLS)
+RUFF_PATHS = (
+    "chunker/",
+    "chunker/build/",
+    "cli/",
+    "tests/",
+    "scripts/",
+    *GOVERNED_TOOLS,
+)
 RUFF_ARGS = (
     *RUFF_PATHS,
     "--exclude",
@@ -74,7 +85,7 @@ RUFF_EXCLUDED_FIXTURE_ROOTS = ("tests/fixtures/call_resolution",)
 # omitted directory or governed tool (treesitter-chunker#566).
 OWNED_ROOTS: dict[str, tuple[str, ...]] = {
     "black": ("chunker/", "cli/", "tests/", "scripts/"),
-    "ruff": ("chunker/", "cli/", "tests/"),
+    "ruff": ("chunker/", "cli/", "tests/", "scripts/"),
 }
 OWNED_TOOL_FILES = (
     "tools/governed_group.py",
@@ -222,6 +233,9 @@ def test_every_tracked_python_source_under_listed_roots_reaches_ruff() -> None:
     assert {
         path for path in expected if path.startswith("chunker/build/")
     }, "expected tracked chunker/build sources"
+    assert {
+        path for path in expected if path.startswith("scripts/")
+    }, "expected tracked scripts sources"
     tracked = {path for path in _tracked() if path.endswith((".py", ".pyi"))}
     excluded = tuple(f"{root}/" for root in RUFF_EXCLUDED_FIXTURE_ROOTS)
 
@@ -268,6 +282,7 @@ def _probe_repository(root: Path) -> None:
         shutil.copy2(ROOT / name, root / name)
     for relative in [
         *_tracked("chunker/build"),
+        *_tracked("scripts/ci_gate.py"),
         *GOVERNED_TOOLS,
         *_tracked("tools/__init__.py"),
     ]:
@@ -290,7 +305,8 @@ def _probe_repository(root: Path) -> None:
 
 
 def _diagnostics(root: Path) -> tuple[int, list[tuple[str, str, int]]]:
-    result = _ruff("check", "--output-format", "json", *RUFF_ARGS, cwd=root)
+    ruff_args = _ci_args("ruff", "check")
+    result = _ruff(*ruff_args, "--output-format", "json", "--no-cache", cwd=root)
     assert result.returncode in (0, 1), result.stderr
     found = [
         (
@@ -328,6 +344,35 @@ def test_violation_in_tracked_build_module_fails_ci_ruff(tmp_path: Path) -> None
     # fire on it); nothing else in the checkout, including build/, is.
     assert {(path, row) for path, _code, row in found} == {
         ("chunker/build/builder.py", probe_row),
+    }
+
+
+def test_violation_in_tracked_script_fails_ci_ruff(tmp_path: Path) -> None:
+    """A deliberate F401 in tracked ``scripts/`` fails the CI Ruff command."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    _probe_repository(root)
+    tracked = _tracked(cwd=root)
+    assert "scripts/ci_gate.py" in tracked
+    assert "build/lib/generated.py" not in tracked
+
+    # Control: tracked scripts and build sources are clean under CI Ruff, while
+    # the untracked generated build file stays ignored.
+    assert _diagnostics(root) == (0, [])
+
+    target = root / "scripts" / "ci_gate.py"
+    original = target.read_text(encoding="utf-8")
+    target.write_text(original + PROBE_IMPORT, encoding="utf-8")
+    probe_row = original.count("\n") + 1
+    _git(root, "add", "scripts/ci_gate.py")
+
+    returncode, found = _diagnostics(root)
+    assert returncode == 1
+    assert ("scripts/ci_gate.py", "F401", probe_row) in found
+    # Only the probe line in scripts/ci_gate.py is reported; nothing else in
+    # the checkout, including build/, is.
+    assert {(path, row) for path, _code, row in found} == {
+        ("scripts/ci_gate.py", probe_row),
     }
 
 
