@@ -1113,6 +1113,35 @@ def test_927_unrelated_file_traversal_keeps_native_behavior(tmp_path: Path):
     assert _tree_bytes(tmp_path) == before
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX directory search permission")
+@pytest.mark.parametrize("tail", ["..", "../app.py/../cache"])
+def test_927_denied_traversal_precedes_placement(tmp_path: Path, tail: str):
+    from chunker.exceptions import IncrementalCachePlacementError
+
+    project, _, source = _single_file_layout(tmp_path, linked=False)
+    locked = project / "locked"
+    locked.mkdir()
+    cache_dir = locked / tail
+    before = _tree_bytes(tmp_path)
+    locked.chmod(0)
+    try:
+        try:
+            (locked / "..").stat()
+        except PermissionError as exc:
+            assert exc.errno == errno.EACCES
+        else:
+            pytest.skip("runner can search directories without permission")
+        with pytest.raises(PermissionError) as denied:
+            extract_boundary_ir(source, incremental=True, cache_dir=cache_dir)
+        assert denied.value.errno == errno.EACCES
+    finally:
+        locked.chmod(0o700)
+
+    with pytest.raises(IncrementalCachePlacementError):
+        extract_boundary_ir(source, incremental=True, cache_dir=cache_dir)
+    assert _tree_bytes(tmp_path) == before
+
+
 @pytest.mark.parametrize(
     "case", ["sibling", "hidden-sibling", "linked-sibling", "external"]
 )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import math
 import hashlib
 import json
@@ -481,6 +482,14 @@ def _validate_single_file_cache_placement(source: Path, cache_root: Path) -> Non
             parent_stat is not None and os.path.samestat(cache_stat, parent_stat)
             for parent_stat in map(_existing_stat, parents)
         )
+    if conflict and os.name == "posix":
+        # realpath can fold ".." without searching the directory it leaves.
+        # Let the cache code handle failures that precede the apparent conflict.
+        try:
+            cache_root.stat()
+        except OSError as exc:
+            if exc.errno in {errno.EACCES, errno.ELOOP, errno.ENAMETOOLONG}:
+                return
     if conflict:
         msg = (
             f"Invalid incremental cache directory {cache_root}: it must not be "
