@@ -145,18 +145,15 @@ def test_lock_is_tried_once_with_zero_timeout_and_kept_until_exit(
     a clock, so the outcome does not depend on how fast the host runs.
     """
     repo = _init_repository(tmp_path)
-    locks: list[FileLock] = []
-    timeouts: list[float] = []
+    attempts: list[FileLock] = []
 
     class DelegatingSpy(FileLock):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__(*args, **kwargs)
-            locks.append(self)
-
         def acquire(
             self, timeout: float | None = None, *args: Any, **kwargs: Any
         ) -> Any:
-            timeouts.append(self.timeout if timeout is None else timeout)
+            # Check before contending. The default timeout waits indefinitely.
+            assert (self.timeout if timeout is None else timeout) == 0
+            attempts.append(self)
             return super().acquire(timeout, *args, **kwargs)
 
     monkeypatch.setattr(user_grammar_tools, "FileLock", DelegatingSpy)
@@ -169,13 +166,12 @@ def test_lock_is_tried_once_with_zero_timeout_and_kept_until_exit(
             pytest.raises(RuntimeError, match="^Grammar checkout is busy: "),
         ):
             _lock_checkout(refused, _git(), repo)
-    assert timeouts == [0]
+    assert len(attempts) == 1
 
     with ExitStack() as stack:
         _lock_checkout(stack, _git(), repo)
-        assert timeouts == [0, 0]
-        assert len(locks) == 2
-        owned = locks[-1]
+        assert len(attempts) == 2
+        owned = attempts[-1]
         assert Path(owned.lock_file) == lock_file
         assert owned.is_locked
         _assert_busy(repo)
