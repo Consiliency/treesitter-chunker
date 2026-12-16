@@ -625,7 +625,7 @@ jobs:
         python -m pip install uv==0.12.11
         uv sync --locked --all-extras
     - name: Controlled builders on primary Python
-      run: uv run --locked --all-extras python -m pytest -q -s -rs tests/test_reproducible_grammar_build.py tests/test_remaining_builder_contract.py
+      run: uv run --locked --all-extras python -m pytest -q -s -rs tests/test_reproducible_grammar_build.py tests/test_remaining_builder_contract.py tests/test_validator_admission_contract.py::test_build_without_pin_is_not_admitted_and_with_pin_is_probed tests/test_validator_admission_contract.py::test_fallback_bytes_still_require_raw_pin
     - name: Hosted Linux mutations
       run: uv run --locked --all-extras python scripts/run_builder_mutations.py
 
