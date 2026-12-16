@@ -546,3 +546,41 @@ PY
 ## Owner decisions
 
 None.
+
+## 2026-12-16 addendum for Consiliency/treesitter-chunker#868
+
+The order check covers direct steps and mapping members of a one-level
+`parallel` sequence. A qualifying direct setup-python step establishes order
+for every later direct step and parallel member in its job. A setup member
+provides zero order credit to peers and later steps, including when it sets
+a literal version. Direct step numbers include group wrappers, and members
+are reported as `step N parallel member M` in source order. Both are one-based.
+The independent order survey uses qualifying direct predecessors at strictly
+earlier top-level positions. This is a source-order rule. Version inventory,
+computed setup inputs and the job-wide `uv` check cover direct steps. That
+inventory would miss a missing version in a group if a setup member could
+satisfy the order rule after the group.
+
+The source scan also decodes `run` scalars at the member path. Mapping and
+sequence guards restrict this to the steps and their immediate members. The
+composed walk visits duplicate scalar occurrences. Existing source intervals,
+literal-line attribution, original line text and finding order apply. The BAML
+companion exemptions cover selector and pin findings at the member path as
+well. Order findings apply to every workflow and job.
+
+Verify exact member locations and phase order, including multiple members on
+one line, decoded escapes, masked scalar intervals, visible comments, malformed
+groups, BAML filenames and edits to cached workflow text. Replay isolated
+mutations for peer and later setup credit, preservation of earlier direct setup,
+member count and decoded coverage. Hosted parallel behavior is a separate
+verification concern.
+
+2026-12-17 run-interval correction: compute half-open `run` mask bounds for
+both direct steps and one-level `parallel` members from PyYAML mark source
+indices relative to physical line starts (`_line_starts`), reusing the existing
+`yaml.compose` tree without extra YAML passes. This prevents `U+FEFF` column
+drift from masking sibling selectors or pins before a `run` or truncating a
+`run` containing literal `U+FEFF`, while preserving block header comments,
+following-line end marks, blank lines, duplicate `run` occurrences, cache reuse
+and `_floor_matrix_keys` behavior. Keep `Consiliency/treesitter-chunker#863`
+independent.

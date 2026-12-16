@@ -130,8 +130,13 @@ token (`&` or `*`) once and skips its remaining checks on that file when it
 finds one.
 
 Every run step that names a Python command in its run text or effective shell
-must follow a qualifying setup-python step in that job. Check `shell:` first,
-then job and workflow `defaults.run.shell`. Command words are `python`,
+must follow a qualifying setup-python step declared directly in that job. Put
+setup before a `parallel:` group when a member needs Python. All members and subsequent
+steps rely on direct setup, even when the group contains a setup action. The
+order scan checks one level of members and reports them as `step N parallel
+member M`. Both numbers start at one. Other direct steps keep their original
+numbers (Consiliency/treesitter-chunker#868). Check `shell:` first, then job
+and workflow `defaults.run.shell`. Command words are `python`,
 `python3`, `pip`, `pip3`, `pipx` and `pytest`, including Windows `.exe`
 spellings in any case. This includes `uv run python` and `uv run pytest`.
 Setup must have no step condition, `continue-on-error` absent or literal false,
@@ -161,16 +166,17 @@ next to an ID of another type such as `build`. Quote or rename such an ID.
 Other findings in such a workflow may be missing or labelled with the loaded
 value, such as `[True]`, instead of the ID as written. Outside the exempt BAML
 jobs, the container check tests for the presence of `container:` and
-`services:` regardless of their values. The order check reads steps as written;
-it does not follow composite actions or reusable workflows, or check which
-interpreter a command resolves to. A setup-python step whose `with:` is itself
-an expression is reported in every job, including the BAML companion jobs. It
-does not count as setup for the order check or the `uv` check.
+`services:` regardless of their values. The order check uses the steps written
+in the job. Version inventory, computed setup inputs and `uv` checks inspect
+only direct steps. A direct setup-python step whose `with:` is an expression
+is reported in every job, including the BAML companion jobs. It supplies
+neither order nor `uv` credit.
 
 The scan of `.yml` and `.yaml` workflows decodes `run` scalars on direct entries
-in a job's `steps` list, including plain, literal, folded,
-single-quoted and double-quoted values in block or flow mappings.
-The order check and scalar decoding both skip steps nested in `parallel:`.
+in a job's `steps` list and on the first level of `parallel:` members. It reads
+plain, literal, folded, single-quoted and double-quoted values in block or flow
+mappings. Literal blocks report the corresponding source line. Other scalars
+report the line where the value starts. Findings show the original source line.
 Ordinary selectors use quote and backslash normalization, including mentions
 in comments and `echo` output. For example, `-"p"`, `--pyth''on` and `\-p`
 count as their plain spellings. The `Python3NN path` and `py launcher`
