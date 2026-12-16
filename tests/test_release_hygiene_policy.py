@@ -8,6 +8,7 @@ import tomllib
 import zipfile
 from functools import lru_cache
 from pathlib import Path
+from textwrap import indent
 
 import pytest
 import yaml
@@ -623,9 +624,11 @@ def test_only_the_baml_companion_runs_below_the_floor():
 # selectors, pin writes and container keys; the order, uv, computed-setup and
 # flow checks apply to every job. Since treesitter-chunker#599 no main-package
 # matrix entry is exempt. Canonical python-version: and UV_PYTHON: prefixes
-# include literal 3.14 and an inline singleton. The scan checks
-# ${{ matrix.python-version }} against parsed versions and also checks the text
-# of the matrix declaration. Named exclusions: `pytest -p no:`, `mkdir -p`,
+# include literal 3.14 and an inline singleton. A nonempty list of literal 3.14
+# values can use any YAML layout under a job's strategy.matrix.python-version.
+# Only that key is exempted from the physical scan. The scan checks
+# ${{ matrix.python-version }} against parsed versions.
+# Named exclusions include `pytest -p no:`, `mkdir -p`,
 # `tar -cpf`, the cache key shape `}}-py${{ matrix.python-version }}`, and
 # `setup-python@`. The pytest exclusion needs `pytest` earlier in the same
 # command (_command_scope).
@@ -692,8 +695,8 @@ _TEXT_FIX = (
     "'docker/podman'): remove or reword the spelling. Comments and echo output "
     "count, and quotes and backslashes are ignored when matching. Windows "
     "paths such as C:\\Python312\\python.exe are also read with their "
-    "backslashes. A "
-    "python-version or UV_PYTHON setting must be a literal 3.14. "
+    "backslashes. A python-version or UV_PYTHON setting must be a literal 3.14. "
+    "A job matrix may declare a nonempty list of literal 3.14 values. "
     "'computed or non-3.14 matrix python-version': use a literal matrix whose "
     "python-version values are all 3.14. "
     "'write .python-version': remove the operation that names the pin (a "
@@ -1158,6 +1161,45 @@ def _run_parts(
     return parts, masked
 
 
+_FLOOR_TAGS = frozenset({"tag:yaml.org,2002:str", "tag:yaml.org,2002:float"})
+
+
+def _floor_matrix_keys(root: yaml.Node | None) -> dict[int, list[tuple[int, int]]]:
+    """Map 0-based lines to the column spans of accepted matrix keys.
+
+    Each single-line python-version key under a job's strategy.matrix is
+    eligible if its own value is a nonempty sequence of literal 3.14 items.
+    """
+    keys: dict[int, list[tuple[int, int]]] = {}
+    matrices = (
+        matrix
+        for jobs in _mapping_values(root, "jobs")
+        if isinstance(jobs, yaml.MappingNode)
+        for _job_key, job in jobs.value
+        for strategy in _mapping_values(job, "strategy")
+        for matrix in _mapping_values(strategy, "matrix")
+        if isinstance(matrix, yaml.MappingNode)
+    )
+    for matrix in matrices:
+        for key, versions in matrix.value:
+            start, end = key.start_mark, key.end_mark
+            if (
+                isinstance(key, yaml.ScalarNode)
+                and key.value == "python-version"
+                and start.line == end.line
+                and isinstance(versions, yaml.SequenceNode)
+                and versions.value
+                and all(
+                    isinstance(item, yaml.ScalarNode)
+                    and item.value == PRIMARY_PYTHON
+                    and item.tag in _FLOOR_TAGS
+                    for item in versions.value
+                )
+            ):
+                keys.setdefault(start.line, []).append((start.column, end.column))
+    return keys
+
+
 def _unmasked(line: str, start: int, intervals: list[tuple[int, int]]) -> list[str]:
     """The pieces of ``line[start:]`` outside every interval, never joined."""
     pieces = []
@@ -1252,6 +1294,7 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
     # Physical scan: every other character of the file. The source spelling
     # of a `run` value is not scanned again, and text on either side of one
     # is scanned as separate pieces.
+    floor_keys = _floor_matrix_keys(root)
     for index, line in enumerate(lines):
         if exempt[index]:
             continue
@@ -1273,7 +1316,11 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
                     hits.append("computed or non-3.14 matrix python-version")
             if accepted:
                 start = canonical.end()
-        for piece in _unmasked(line, start, intervals):
+        # Preserve columns and keep pin-write matches intact across a key.
+        visible = line
+        for left, right in floor_keys.get(index, []):
+            visible = visible[:left] + " " * (right - left) + visible[right:]
+        for piece in _unmasked(visible, start, intervals):
             hits += _scan_text(piece)
             plain = _normalize(piece)
             hits += [
@@ -1328,10 +1375,10 @@ ANCHOR_TOKEN_LINES = {
         ],
     ),
     "split-anchor-then-alias": (
-        "name: policy\non: push\nenv:\n  A: !!str\n    &value ok\n  B: *value\n",
+        "name: policy\non: push\nenv:\n  A: !!str\n    &value ok\n\n\n  B: *value\n",
         [
             "policy.yml:5 YAML anchor/alias: &value ok",
-            "policy.yml:6 YAML anchor/alias: B: *value",
+            "policy.yml:8 YAML anchor/alias: B: *value",
         ],
     ),
     "anchor-before-tag": (
@@ -1349,7 +1396,7 @@ ANCHOR_TOKEN_LINES = {
 @pytest.mark.parametrize("case", sorted(ANCHOR_TOKEN_LINES))
 def test_anchor_findings_name_the_token_line(case):
     header, expected = ANCHOR_TOKEN_LINES[case]
-    command = "echo one && echo two" if case == "not-tokens" else "echo ok"
+    command = "echo one && echo two" if case == "not-tokens" else "python3.12 -V"
     jobs = (
         f"jobs:\n  test:\n    runs-on: ubuntu-latest\n"
         f"    steps:\n    - run: {command}\n"
@@ -2366,6 +2413,180 @@ PARSED_CHECK_FINDINGS = {
 def test_parsed_checks_report_exact_findings(case):
     text, expected = PARSED_CHECK_FINDINGS[case]
     assert _text_offenders({"policy.yml": text}) == expected
+
+
+_MATRIX_REFERENCE = (
+    _SETUP
+    + "      with:\n        python-version: ${{ matrix.python-version }}\n"
+    + "    - run: python -V\n"
+)
+
+
+def _matrix_declaration(
+    body: str,
+    *findings: tuple[int, str, str],
+    steps: str = "    - run: echo ok\n",
+    flow: bool = False,
+) -> tuple[str, list[str]]:
+    """The matrix starts on line 7 and its block contents start on line 8."""
+    matrix = f" {body}" if flow else "\n" + indent(body, "        ")
+    text = _one_job_workflow(steps, keys=f"    strategy:\n      matrix:{matrix}\n")
+    expected = [
+        f"policy.yml:{line} [test] {label}: {detail}"
+        for line, label, detail in findings
+    ]
+    return text, expected
+
+
+MATRIX_DECLARATIONS = {
+    "block-singleton": _matrix_declaration('python-version:\n  - "3.14"'),
+    "inline-repeated": _matrix_declaration('python-version: ["3.14", "3.14"]'),
+    "block-repeated-unquoted": _matrix_declaration(
+        "python-version:\n  - 3.14\n  - '3.14'"
+    ),
+    "flow-across-lines": _matrix_declaration(
+        'python-version: [\n  "3.14",\n  "3.14",\n]'
+    ),
+    "quoted-key": _matrix_declaration('"python-version": ["3.14"]'),
+    "inline-singleton": _matrix_declaration('python-version: ["3.14"]'),
+    "flow-matrix": _matrix_declaration('{python-version: ["3.14"]}', flow=True),
+    "block-with-reference": _matrix_declaration(
+        'python-version:\n  - "3.14"\n  - "3.14"', steps=_MATRIX_REFERENCE
+    ),
+    "key-comment": _matrix_declaration(
+        'python-version: # uv run --python 3.12\n  - "3.14"',
+        (8, "--python", "python-version: # uv run --python 3.12"),
+    ),
+    "item-comment": _matrix_declaration(
+        'python-version:\n  - "3.14" # python3.12',
+        (9, "python3.N", '- "3.14" # python3.12'),
+    ),
+    "between-items-comment": _matrix_declaration(
+        'python-version:\n  - "3.14"\n  # uv python install 3.12\n  - "3.14"',
+        (10, "uv python pin|install|find", "# uv python install 3.12"),
+    ),
+    "inline-comment": _matrix_declaration(
+        'python-version: ["3.14", "3.14"] # python-version: 3.12',
+        (
+            8,
+            "python-version",
+            'python-version: ["3.14", "3.14"] # python-version: 3.12',
+        ),
+    ),
+    "singleton-comment": _matrix_declaration(
+        'python-version: ["3.14"] # python-version: 3.12',
+        (8, "python-version", 'python-version: ["3.14"] # python-version: 3.12'),
+    ),
+    "flow-pin-across-key": _matrix_declaration(
+        '{note: ["tee"], python-version: ["3.14"], pin: [x/.python-version]}',
+        (
+            7,
+            "write .python-version",
+            'matrix: {note: ["tee"], python-version: ["3.14"], pin: [x/.python-version]}',
+        ),
+        flow=True,
+    ),
+    "split-key": _matrix_declaration(
+        '? !!str # -p 3.12\n  python-version\n: ["3.14", "3.14"]',
+        (8, "-p", "? !!str # -p 3.12"),
+        (9, "python-version", "python-version"),
+    ),
+    "block-mixed": _matrix_declaration(
+        'python-version:\n  - "3.14"\n  - "3.12"',
+        (8, "python-version", "python-version:"),
+    ),
+    "inline-mixed": _matrix_declaration(
+        'python-version: ["3.14", "3.12"]',
+        (8, "python-version", 'python-version: ["3.14", "3.12"]'),
+    ),
+    "empty": _matrix_declaration(
+        "python-version: []", (8, "python-version", "python-version: []")
+    ),
+    "longer-version": _matrix_declaration(
+        'python-version: ["3.14", "3.14.1"]',
+        (8, "python-version", 'python-version: ["3.14", "3.14.1"]'),
+    ),
+    "float-spelling": _matrix_declaration(
+        "python-version: [3.140, 3.140]",
+        (8, "python-version", "python-version: [3.140, 3.140]"),
+    ),
+    "nested-list": _matrix_declaration(
+        'python-version: [["3.14"]]',
+        (8, "python-version", 'python-version: [["3.14"]]'),
+    ),
+    "null-tag": _matrix_declaration(
+        'python-version: ["3.14", !!null "3.14"]',
+        (8, "python-version", 'python-version: ["3.14", !!null "3.14"]'),
+    ),
+    "computed-item": _matrix_declaration(
+        'python-version: ["3.14", "${{ vars.PY }}"]',
+        (8, "python-version", 'python-version: ["3.14", "${{ vars.PY }}"]'),
+    ),
+    "computed-list": _matrix_declaration(
+        "python-version: ${{ fromJSON(vars.PYS) }}",
+        (8, "python-version", "python-version: ${{ fromJSON(vars.PYS) }}"),
+    ),
+    "duplicate-hides-old": _matrix_declaration(
+        'python-version: ["3.12", "3.12"]\npython-version: ["3.14", "3.14"]',
+        (8, "python-version", 'python-version: ["3.12", "3.12"]'),
+    ),
+    "nested-key": _matrix_declaration(
+        'tool:\n  - python-version:\n      - "3.14"',
+        (9, "python-version", "- python-version:"),
+    ),
+    "include-list": _matrix_declaration(
+        'include:\n  - python-version: ["3.14", "3.14"]',
+        (9, "python-version", '- python-version: ["3.14", "3.14"]'),
+    ),
+    "flow-include-old": _matrix_declaration(
+        '{python-version: ["3.14"], include: [{python-version: "3.12"}]}',
+        (
+            7,
+            "python-version",
+            'matrix: {python-version: ["3.14"], include: [{python-version: "3.12"}]}',
+        ),
+        flow=True,
+    ),
+    "mixed-with-reference": _matrix_declaration(
+        'python-version:\n  - "3.14"\n  - "3.12"',
+        (8, "python-version", "python-version:"),
+        (
+            14,
+            "computed or non-3.14 matrix python-version",
+            "python-version: ${{ matrix.python-version }}",
+        ),
+        (14, "python-version", "python-version: ${{ matrix.python-version }}"),
+        steps=_MATRIX_REFERENCE,
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(MATRIX_DECLARATIONS))
+def test_matrix_declaration_layouts(case):
+    text, expected = MATRIX_DECLARATIONS[case]
+    assert _text_offenders({"policy.yml": text}) == expected
+
+
+def test_text_scan_caches_each_yaml_outcome():
+    workflow = "policy.yml"
+    invalid = "name: *missing\n"
+    with pytest.raises(yaml.YAMLError) as error:
+        yaml.compose(invalid)
+    cases = [
+        (invalid, [f"{workflow}: unparseable workflow YAML: {error.value}"]),
+        ANCHOR_TOKEN_LINES["tag-then-anchor"],
+        MATRIX_DECLARATIONS["block-singleton"],
+        MATRIX_DECLARATIONS["block-mixed"],
+    ]
+    _workflow_text_offenders.cache_clear()
+    try:
+        for _ in range(2):
+            for text, expected in cases:
+                assert _text_offenders({workflow: text}) == expected
+        info = _workflow_text_offenders.cache_info()
+        assert (info.misses, info.hits) == (4, 4)
+    finally:
+        _workflow_text_offenders.cache_clear()
 
 
 # Inputs on line 10, after the setup-python step on lines 7-9, and the steps
