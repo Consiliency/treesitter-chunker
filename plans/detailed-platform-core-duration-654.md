@@ -161,13 +161,14 @@ git diff --exit-code "$base" -- .github/workflows/ci.yml .github/workflows/relea
 import runpy
 import subprocess
 import sys
+from types import ModuleType
 
 path = "scripts/run_platform_core.py"
-prior = {"__name__": "prior_runner"}
-exec(subprocess.check_output(["git", "show", f"{sys.argv[1]}:{path}"]), prior)
+prior = sys.modules["prior_runner"] = ModuleType("prior_runner")
+exec(subprocess.check_output(["git", "show", f"{sys.argv[1]}:{path}"]), vars(prior))
 current = runpy.run_path(path)
 for platform in ("linux", "macos", "windows"):
-    assert current["tests_for_platform"](platform) == prior["tests_for_platform"](platform), platform
+    assert current["tests_for_platform"](platform) == prior.tests_for_platform(platform), platform
 PY
 ```
 
