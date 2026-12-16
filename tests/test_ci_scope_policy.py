@@ -966,9 +966,14 @@ def assert_windows_compiler_before_build(steps):
     build = names.index("Build grammars")
     setup = [names.index(name) for name in WINDOWS_COMPILER_STEPS]
     assert setup == sorted(setup) and setup[-1] < build, names
-    for index in setup:
-        assert steps[index]["if"].startswith("runner.os == 'Windows'")
-    assert "if" not in steps[build] and "continue-on-error" not in steps[build]
+    windows = "runner.os == 'Windows'"
+    fallback = f"{windows} && steps.mingw.outputs.found != 'true'"
+    assert steps[setup[0]]["id"] == "mingw"
+    assert [steps[i]["if"] for i in setup] == [windows, fallback, fallback, windows]
+    assert all("continue-on-error" not in steps[i] for i in [*setup, build])
+    assert "if" not in steps[build]
+    build_command = "uv run --locked --all-extras python scripts/build_lib.py"
+    assert steps[build]["run"] == build_command
 
 
 def test_windows_compiler_is_set_up_before_platform_build():
