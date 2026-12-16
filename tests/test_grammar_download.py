@@ -360,6 +360,43 @@ def _install_fake_toolchain(
     return events
 
 
+@pytest.mark.parametrize("failed_save", [1, 2], ids=["source", "compiled"])
+def test_failed_metadata_save_does_not_create_a_local_hit(
+    tmp_path, monkeypatch, failed_save
+):
+    manager = GrammarDownloadManager(cache_dir=tmp_path)
+    events = _install_fake_toolchain(monkeypatch, manager)
+    assert manager.download_and_compile("python", "revA")[0]
+    replace = Path.replace
+    saves = 0
+
+    def fail_once(path, target):
+        nonlocal saves
+        if target == tmp_path / "metadata.json":
+            saves += 1
+            if saves == failed_save:
+                raise OSError("metadata write failed")
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", fail_once)
+    ok, message = manager.download_and_compile("python", "revB")
+    assert not ok and "metadata write failed" in message
+    assert saves == failed_save
+    reopened = GrammarDownloadManager(cache_dir=tmp_path)
+    assert not manager.is_grammar_cached("python", "revB")
+    assert not reopened.is_grammar_cached("python", "revB")
+    assert manager._metadata == reopened._metadata
+    assert not list(tmp_path.glob(".metadata_*.tmp"))
+
+    ok, path = manager.download_and_compile("python", "revB")
+    assert ok and Path(path).read_bytes() == b"compiled:revB"
+    # Only a failed compiled-record save requires a second compilation of B.
+    expected = ["revA", "revB"] if failed_save == 1 else ["revA", "revB", "revB"]
+    assert events["compiles"] == expected
+    fresh = GrammarDownloadManager(cache_dir=tmp_path)
+    assert fresh.is_grammar_cached("python", "revB")
+
+
 def test_source_only_download_does_not_serve_stale_compiled_bytes(
     tmp_path, monkeypatch
 ):

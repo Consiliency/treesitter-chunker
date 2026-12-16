@@ -153,6 +153,16 @@ class GrammarDownloadManager(GrammarDownloadContract):
             metadata["grammars"] = grammars
         return grammars
 
+    def _save_grammar_entry(self, language: str, entry: dict[str, Any]) -> None:
+        self._ensure_grammars_metadata()[language] = entry
+        try:
+            self._save_metadata()
+        except (OSError, TypeError, ValueError):
+            # A failed replace leaves the stat token unchanged. Without a
+            # reload, this manager could reuse a build it never recorded.
+            self._load_metadata()
+            raise
+
     def _update_source_metadata(
         self,
         language: str,
@@ -187,8 +197,7 @@ class GrammarDownloadManager(GrammarDownloadContract):
                 if "abi_version" in existing:
                     entry["abi_version"] = existing["abi_version"]
         if existing != entry:
-            grammars[language] = entry
-            self._save_metadata()
+            self._save_grammar_entry(language, entry)
 
     def _record_compiled_metadata(
         self,
@@ -220,8 +229,7 @@ class GrammarDownloadManager(GrammarDownloadContract):
             repo = existing["repo"]
         if repo is not None:
             entry["repo"] = repo
-        grammars[language] = entry
-        self._save_metadata()
+        self._save_grammar_entry(language, entry)
 
     def download_grammar(
         self,
