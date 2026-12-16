@@ -147,8 +147,10 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "alias-assume-complete-inventory",
         ENG,
-        "alias_module_run(modules, variant_paths)\n            if modules and variant_paths is not None",
-        "alias_module_run(modules, variant_paths if variant_paths is not None else tuple(modules.index.paths))\n            if modules",
+        "alias_module_run(modules, variant_paths)\n"
+        "            if mode == MODE_IMPORTS and modules and variant_paths is not None",
+        "alias_module_run(modules, variant_paths if variant_paths is not None"
+        " else tuple(modules.index.paths))\n            if mode == MODE_IMPORTS and modules",
     ),
     (
         "alias-emit-collision",
@@ -1582,9 +1584,11 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
         "    if False:",
     ),
     (
+        # The qualified-reference gate (treesitter-chunker#879); the member,
+        # outcome and proof checks around it stay in place.
         "namespace-form-only",
         ENG,
-        '            or binding.get("form") != "namespace"\n',
+        '            or raw["binding"].get("form") != "namespace"\n',
         "",
     ),
     # Evaluators (E5-3).
