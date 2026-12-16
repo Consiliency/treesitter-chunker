@@ -186,7 +186,10 @@ def boundary(
             force_rebuild=force_rebuild,
         )
     except IncrementalCachePlacementError as exc:
-        message = str(exc).replace("\r", r"\r").replace("\n", r"\n")
+        # Escape controls before Click can strip ANSI sequences from a path.
+        message = "".join(
+            char if char.isprintable() else repr(char)[1:-1] for char in str(exc)
+        )
         typer.echo(message, err=True)
         raise typer.Exit(1) from exc
     summary_text = _format_boundary_summary(ir)

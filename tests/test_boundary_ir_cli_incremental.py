@@ -47,6 +47,7 @@ def test_boundary_cli_rejects_invalid_incremental_cache_placement(
             "--output",
             str(output),
         ],
+        catch_exceptions=False,
     )
 
     assert result.exit_code == 1
@@ -54,6 +55,32 @@ def test_boundary_cli_rejects_invalid_incremental_cache_placement(
     assert result.stderr == f"Invalid incremental cache directory {cache_dir}{detail}\n"
     assert not output.exists()
     assert list(root.iterdir()) == [source]
+
+
+def test_boundary_cli_escapes_cache_path_controls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from chunker.exceptions import IncrementalCachePlacementError
+
+    # Exercise characters that cannot all be used in filenames on every OS.
+    def reject_cache(root: Path, cache_root: Path) -> None:
+        raise IncrementalCachePlacementError(
+            "Invalid cache C:\\new\\café\r\n\x0b\x1b[31m\x7f\x85\u2028\u2029"
+        )
+
+    monkeypatch.setattr(adapter, "_incremental_cache_exclusion", reject_cache)
+    result = runner.invoke(
+        app,
+        ["boundary", str(tmp_path), "--incremental", "--summary"],
+        catch_exceptions=False,
+    )
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr == (
+        r"Invalid cache C:\new\café\r\n\x0b\x1b[31m\x7f\x85\u2028\u2029" + "\n"
+    )
+    assert len(result.stderr.splitlines()) == 1
 
 
 def test_boundary_cli_propagates_unrelated_incremental_value_error(
