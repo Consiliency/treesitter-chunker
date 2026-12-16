@@ -218,10 +218,12 @@ The type gate compares complete messages and error codes, normalizing only
 leading file locations. Literal values, numeric colons and backslashes inside
 messages remain significant. For a diagnostic-format migration, measure and
 reconcile the baseline from unchanged accepted code before candidate edits. A new
-candidate's errors must be fixed or tracked separately. `--update` only
-removes cleared signatures: when mypy reports a signature absent from the
-baseline, it fails and leaves the file unchanged, so new errors cannot be
-absorbed (treesitter-chunker#587).
+candidate's errors must be fixed or tracked separately. The baseline holds one
+line per accepted error instance. The gate fails when mypy reports more instances
+of a signature than the baseline holds lines for it (treesitter-chunker#594).
+`--update` only removes lines and fails, leaving the file unchanged, when any
+signature exceeds its count (treesitter-chunker#587). Run `--update` on Linux in
+the locked environment that CI checks.
 
 `[tool.mypy] python_version` follows the 3.14 floor, so the gate checks the
 same target whichever interpreter runs it. Moving it from 3.12 to 3.14 added no
