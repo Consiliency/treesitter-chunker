@@ -18,6 +18,7 @@ serially.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -1689,13 +1690,22 @@ _FAILED_NODE = re.compile(
 
 
 def _pytest(root: Path) -> subprocess.CompletedProcess[str]:
+    # Inherited plugins and options can turn a timeout or captured text
+    # into a named failure. Only the outer deadline should stop the run.
+    env = os.environ.copy()
+    env.pop("PYTEST_ADDOPTS", None)
+    env.pop("PYTEST_TIMEOUT", None)
+    env["PYTHONIOENCODING"] = "utf-8"
     return subprocess.run(
         [
             sys.executable,
+            "-B",
             "-m",
             "pytest",
             "-p",
             "no:cacheprovider",
+            "-p",
+            "no:timeout",
             "-q",
             "-x",
             "-rf",
@@ -1706,7 +1716,9 @@ def _pytest(root: Path) -> subprocess.CompletedProcess[str]:
         ],
         cwd=root,
         capture_output=True,
-        text=True,
+        env=env,
+        encoding="utf-8",
+        errors="replace",
         timeout=300,
         check=False,
     )
@@ -1728,7 +1740,10 @@ def main() -> int:
         copy = Path(tmp) / "repo"
         copy.mkdir()
         for name in ("chunker", "tests", "scripts"):
-            shutil.copytree(ROOT / name, copy / name)
+            # -B still reads cached bytecode, which can mask equal-size edits.
+            shutil.copytree(
+                ROOT / name, copy / name, ignore=shutil.ignore_patterns("__pycache__")
+            )
         shutil.copy2(ROOT / "pyproject.toml", copy / "pyproject.toml")
         baseline = _pytest(copy)
         if baseline.returncode != 0:

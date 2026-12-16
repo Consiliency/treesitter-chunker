@@ -1,4 +1,4 @@
-"""Check mutation reporting with tiny source copies and stubbed pytest runs."""
+"""Check mutation reporting with real and stubbed pytest runs on tiny source trees."""
 
 from __future__ import annotations
 
@@ -136,6 +136,58 @@ def test_mutation_outcomes(
     assert captured.err == ""
     assert seen == [ORIGINAL, "value = 2\n", "value = 3\n"]
     assert (runner.ROOT / TARGET).read_text(encoding="utf-8") == ORIGINAL
+
+
+@BOTH_RUNNERS
+def test_real_pytest_reports_only_the_current_edit(runner, monkeypatch, capsys):
+    root = runner.ROOT
+    for folder in ("chunker", "scripts", "tests"):
+        cache = root / folder / "__pycache__"
+        cache.mkdir()
+        (cache / "copied").touch()
+    (root / "chunker/__init__.py").touch()
+    test = "tests/test_sample.py"
+    (root / test).write_text(
+        """import os
+import sys
+from pathlib import Path
+
+import pytest
+from chunker.input import value
+
+@pytest.fixture
+def check(pytestconfig):
+    assert not pytestconfig.pluginmanager.hasplugin("timeout")
+    assert "PYTEST_TIMEOUT" not in os.environ and "PYTEST_ADDOPTS" not in os.environ
+    assert sys.dont_write_bytecode
+    assert not list(Path.cwd().glob("*/__pycache__/copied"))
+    if value == 2:
+        print("\\nFAILED tests/test_sample.py::test_rule[fake]")
+        pytest.fail("setup only")
+
+@pytest.mark.parametrize("arg", [1], ids=["a] - b"])
+def test_rule(check, arg):
+    if value == 3:
+        pytest.fail("café")
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-s --no-summary")
+    monkeypatch.setenv("PYTEST_TIMEOUT", "60")
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("PYTHONIOENCODING", "latin-1")
+    monkeypatch.setenv("COLUMNS", "160")
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    runner.TESTS = (test,)
+    runner.MUTATIONS += (("passing", TARGET, ORIGINAL, "value = 4\n"),)
+
+    assert runner.main() == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "UNVERIFIED\tcase\texit 1 without a failing test ID",
+        f"KILLED\tfollowup\t{test}::test_rule[a] - b] - Failed: café",
+        "SURVIVED\tpassing\t",
+        "1/3 killed",
+    ]
 
 
 @BOTH_RUNNERS
