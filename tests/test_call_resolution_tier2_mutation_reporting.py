@@ -1,0 +1,166 @@
+"""Check mutation reporting with tiny source copies and stubbed pytest runs."""
+
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+from pathlib import Path
+from types import ModuleType
+from unittest.mock import Mock
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+TS_JS_RUNNER = "call_resolution_tier2_mutations"
+PYTHON_RUNNER = "call_resolution_tier2_py_mutations"
+BOTH_RUNNERS = pytest.mark.parametrize(
+    "runner",
+    [TS_JS_RUNNER, PYTHON_RUNNER],
+    indirect=True,
+    ids=["ts-js", "python"],
+)
+TARGET = "chunker/input.py"
+ORIGINAL = "value = 1\n"
+NODE = "tests/test_example.py::TestRules::test_rule"
+PARAM_NODE = f"{NODE}[space - text: [nested]::value]"
+NAMED_FAILURE = f"FAILED {NODE}\n"
+
+
+@pytest.fixture
+def runner(request, tmp_path, monkeypatch) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        request.param,
+        SCRIPTS / f"{request.param}.py",
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for name in ("chunker", "tests", "scripts"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "pyproject.toml").touch()
+    (tmp_path / TARGET).write_text(ORIGINAL, encoding="utf-8")
+    monkeypatch.setattr(module, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        module,
+        "MUTATIONS",
+        (
+            ("case", TARGET, ORIGINAL, "value = 2\n"),
+            ("followup", TARGET, ORIGINAL, "value = 3\n"),
+        ),
+    )
+    monkeypatch.setattr(module.sys, "argv", [spec.origin])
+    return module
+
+
+@BOTH_RUNNERS
+@pytest.mark.parametrize(
+    ("returncode", "output", "status", "detail"),
+    [
+        (1, NAMED_FAILURE, "KILLED", NODE),
+        (
+            1,
+            f"FAILED {PARAM_NODE} - AssertionError: [1] != [2]\n",
+            "KILLED",
+            PARAM_NODE,
+        ),
+        (1, "1 failed in 0.21s\n", "UNVERIFIED", "exit 1 without a failing test ID"),
+        (1, "", "UNVERIFIED", "exit 1 without a failing test ID"),
+        (1, "FAILED \n", "UNVERIFIED", "exit 1 without a failing test ID"),
+        (1, "FAILED garbage\n", "UNVERIFIED", "exit 1 without a failing test ID"),
+        (
+            1,
+            "FAILED tests/test_example.py::\n",
+            "UNVERIFIED",
+            "exit 1 without a failing test ID",
+        ),
+        (
+            1,
+            f"FAILED {NODE}[unfinished - AssertionError\n",
+            "UNVERIFIED",
+            "exit 1 without a failing test ID",
+        ),
+        (1, f"FAILED {NODE}", "UNVERIFIED", "exit 1 without a failing test ID"),
+        (None, NAMED_FAILURE, "TIMEOUT", "timeout (hang)"),
+        (0, NAMED_FAILURE, "SURVIVED", ""),
+        (2, NAMED_FAILURE, "BROKEN", "exit 2"),
+    ],
+    ids=[
+        "plain-node",
+        "parametrized-node",
+        "nameless",
+        "empty",
+        "empty-failed-line",
+        "garbage",
+        "missing-test-name",
+        "truncated-parameters",
+        "unterminated-line",
+        "timeout-with-partial-output",
+        "passed",
+        "collection-error",
+    ],
+)
+def test_mutation_outcomes(
+    runner, monkeypatch, capsys, returncode, output, status, detail
+):
+    # The follow-up edit can apply only if the first edit was restored.
+    seen = []
+
+    def run_pytest(copy: Path) -> subprocess.CompletedProcess[str]:
+        assert copy != runner.ROOT
+        seen.append((copy / TARGET).read_text(encoding="utf-8"))
+        if len(seen) == 1:
+            return subprocess.CompletedProcess([], 0, "", "")
+        if len(seen) == 2:
+            if returncode is None:
+                raise subprocess.TimeoutExpired("pytest", 300, output=output.encode())
+            return subprocess.CompletedProcess([], returncode, output, "")
+        return subprocess.CompletedProcess([], 1, NAMED_FAILURE, "")
+
+    monkeypatch.setattr(runner, "_pytest", run_pytest)
+    killed = status == "KILLED"
+    assert runner.main() == (0 if killed else 1)
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [
+        f"{status}\tcase\t{detail}",
+        f"KILLED\tfollowup\t{NODE}",
+        f"{2 if killed else 1}/2 killed",
+    ]
+    assert captured.err == ""
+    assert seen == [ORIGINAL, "value = 2\n", "value = 3\n"]
+    assert (runner.ROOT / TARGET).read_text(encoding="utf-8") == ORIGINAL
+
+
+@BOTH_RUNNERS
+def test_failing_baseline_stops_before_mutations(runner, monkeypatch, capsys):
+    pytest_run = Mock(
+        return_value=subprocess.CompletedProcess([], 1, NAMED_FAILURE, "")
+    )
+    monkeypatch.setattr(runner, "_pytest", pytest_run)
+
+    assert runner.main() == 2
+    pytest_run.assert_called_once()
+    assert capsys.readouterr() == (
+        f"{NAMED_FAILURE}\n",
+        "baseline fails; no mutation is meaningful\n",
+    )
+
+
+@pytest.mark.parametrize("runner", [PYTHON_RUNNER], indirect=True)
+def test_python_mutation_id_selection(runner, monkeypatch, capsys):
+    pytest_run = Mock(
+        side_effect=[
+            subprocess.CompletedProcess([], 0, "", ""),
+            subprocess.CompletedProcess([], 1, NAMED_FAILURE, ""),
+        ],
+    )
+    monkeypatch.setattr(runner, "_pytest", pytest_run)
+
+    assert runner.main(["missing"]) == 2
+    pytest_run.assert_not_called()
+    assert "unknown mutation ids" in capsys.readouterr().err
+    assert runner.main(["followup"]) == 0
+    assert pytest_run.call_count == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"KILLED\tfollowup\t{NODE}",
+        "1/1 killed",
+    ]

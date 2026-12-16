@@ -4,9 +4,10 @@ Each mutation disables one rule by a single textual edit. The script copies
 the checkout to a temporary directory, checks that the unmutated copy passes,
 then applies each mutation alone and runs the Tier 2 Python tests, the
 ``imports`` expected-table test, the shared K-3 main-string regressions
-and the Tier 1 half of the shared S2 string-code classifier serially. A mutation is *killed* when a test fails. The script prints one
-tab-separated line per mutation and exits non-zero if any mutation survives
-or does not apply.
+and the Tier 1 half of the shared S2 string-code classifier serially.
+A mutation is *killed* when pytest exits with status 1 and identifies a
+failing test. The script prints one tab-separated line per mutation and
+exits non-zero unless all selected mutations are killed.
 
 Usage (Python 3.14, from the repository root)::
 
@@ -20,6 +21,7 @@ mutation, serially.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -2288,6 +2290,13 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
 )
 
 
+# Match a complete pytest failure line, including any parametrization.
+_FAILED_NODE = re.compile(
+    r"^FAILED ([^:\s]+\.py(?:::[^\W\d]\w*)+(?:\[[^\r\n]*?\])?)(?: - [^\r\n]*)?\r?\n",
+    re.MULTILINE,
+)
+
+
 def _pytest(root: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
@@ -2299,6 +2308,7 @@ def _pytest(root: Path) -> subprocess.CompletedProcess[str]:
             "-q",
             "-x",
             "-rf",
+            "--color=no",
             "-o",
             "addopts=--tb=no",
             *TESTS,
@@ -2309,6 +2319,17 @@ def _pytest(root: Path) -> subprocess.CompletedProcess[str]:
         timeout=300,
         check=False,
     )
+
+
+def _mutation_result(result: subprocess.CompletedProcess[str]) -> tuple[str, str]:
+    if result.returncode == 0:
+        return "SURVIVED", ""
+    if result.returncode != 1:
+        return "BROKEN", f"exit {result.returncode}"
+    failed = _FAILED_NODE.search(result.stdout)
+    if failed is None:
+        return "UNVERIFIED", "exit 1 without a failing test ID"
+    return "KILLED", failed[1]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2340,31 +2361,13 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             path.write_text(original.replace(old, new, 1), encoding="utf-8")
             try:
-                result = _pytest(copy)
+                status, detail = _mutation_result(_pytest(copy))
             except subprocess.TimeoutExpired:
-                # A hang (for example a lexer that stops advancing) is a
-                # failing test run: the mutation is killed.
-                print(f"KILLED\t{ident}\ttimeout (hang)")
-                continue
+                status, detail = "TIMEOUT", "timeout (hang)"
             finally:
                 path.write_text(original, encoding="utf-8")
-            failed = next(
-                (
-                    line.removeprefix("FAILED ")
-                    for line in result.stdout.splitlines()
-                    if line.startswith("FAILED ")
-                ),
-                "",
-            )
-            if result.returncode not in (0, 1):
-                # A collection or import error is not a kill: the edit broke
-                # the copy instead of disabling a rule.
-                print(f"BROKEN\t{ident}\texit {result.returncode}")
-                bad += 1
-                continue
-            killed = result.returncode == 1
-            bad += not killed
-            print(f"{'KILLED' if killed else 'SURVIVED'}\t{ident}\t{failed}")
+            bad += status != "KILLED"
+            print(f"{status}\t{ident}\t{detail}")
         total = len(selected)
         print(f"{total - bad}/{total} killed")
         return 1 if bad else 0
