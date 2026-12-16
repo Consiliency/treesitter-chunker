@@ -152,11 +152,10 @@ Only [two of the first five attempts](https://github.com/Consiliency/treesitter-
 git diff --check
 ```
 
-Verify the workflow, parser pins and ordered selector lists against the clean implementation base. Set `base` to its SHA before editing (the reviewed base is `6d169ec5`). Both commands must exit zero.
+Verify the workflows, parser pins and ordered selector lists against the clean base for the change under review. Set `base` to that commit's SHA before editing. The original implementation used `6d169ec5`. For a later amendment, use its own base. Both commands must exit zero.
 
 ```bash
-base=6d169ec5
-git diff --exit-code "$base" -- .github/workflows/ci.yml .github/workflows/release.yml pyproject.toml uv.lock
+git diff --exit-code "${base:?Set base to the pre-edit commit SHA}" -- .github/workflows/ci.yml .github/workflows/release.yml pyproject.toml uv.lock &&
 .venv/bin/python -B - "$base" <<'PY'
 import runpy
 import subprocess
