@@ -680,6 +680,8 @@ _TEXT_FIX = (
     "'YAML anchor/alias': write the repeated content out. "
     "'unparseable workflow YAML' and 'job names from the text': repair the "
     "YAML so that every job key parses and starts its own line. "
+    "Quote or rename a job ID that YAML loads as another type (yes, on, true "
+    "or null). "
     "Only a job that deliberately checks a separate distribution on its own "
     "lower minimum may be exempt: add (workflow, job, None) to "
     "BELOW_FLOOR_ALLOWED in tests/test_release_hygiene_policy.py with a "
@@ -1105,7 +1107,7 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
     if set(spans) != set(parsed_jobs):
         offenders.append(
             f"{workflow}: job names from the text {sorted(spans)} differ from "
-            f"the parsed jobs {sorted(parsed_jobs)}"
+            f"the parsed jobs {sorted(parsed_jobs, key=str)}"
         )
     offenders += _uv_interpreter_problems(workflow, text)
     offenders += _python_step_problems(workflow, text)
@@ -2059,6 +2061,16 @@ _ORDER = (
     "policy.yml: [test] step {} names a Python command before a qualifying "
     "setup-python step"
 )
+_JOB_NAMES = "policy.yml: job names from the text {} differ from the parsed jobs {}"
+
+
+def _jobs_workflow(*jobs: str, run: str = "echo hi") -> str:
+    return "name: policy\non: push\njobs:\n" + "".join(
+        f"  {job}:\n    runs-on: ubuntu-latest\n    steps:\n    - run: {run}\n"
+        for job in jobs
+    )
+
+
 PARSED_CHECK_FINDINGS = {
     # A computed job `defaults.run` names no shell the scan can read, so the
     # workflow default applies (both say python here).
@@ -2093,6 +2105,37 @@ PARSED_CHECK_FINDINGS = {
             "mappings, one job key per line"
         ],
     ),
+    "yes-then-build": (
+        _jobs_workflow("yes", "build"),
+        [_JOB_NAMES.format(["build", "yes"], [True, "build"])],
+    ),
+    "build-then-yes": (
+        _jobs_workflow("build", "yes"),
+        [_JOB_NAMES.format(["build", "yes"], [True, "build"])],
+    ),
+    "null-then-build": (
+        _jobs_workflow("null", "build"),
+        [_JOB_NAMES.format(["build", "null"], [None, "build"])],
+    ),
+    "yes-then-null": (
+        _jobs_workflow("yes", "null"),
+        [_JOB_NAMES.format(["null", "yes"], [None, True])],
+    ),
+    "two-boolean-ids": (
+        _jobs_workflow("yes", "no"),
+        [_JOB_NAMES.format(["no", "yes"], [False, True])],
+    ),
+    "mixed-ids-keep-job-findings": (
+        _jobs_workflow("yes", "build", run="python -V"),
+        [
+            _JOB_NAMES.format(["build", "yes"], [True, "build"]),
+            "policy.yml: [True] step 1 names a Python command before a qualifying "
+            "setup-python step",
+            "policy.yml: [build] step 1 names a Python command before a qualifying "
+            "setup-python step",
+        ],
+    ),
+    "quoted-yes-next-to-build": (_jobs_workflow('"yes"', "build"), []),
 }
 
 

@@ -153,16 +153,15 @@ A step or workflow `shell:` written as a lone literal expression, such as
 A `continue-on-error` or `update-environment` given as an expression
 disqualifies that setup step. The order check looks up `update-environment` by
 its lowercase name and treats bare `yes` and `on` as true. Job IDs that load
-as non-strings (`yes`, `on`, `true`, `null`) can produce a job-name mismatch
-or, next to an ID of another type such as `build`, a scan exception
-(treesitter-chunker#865). Other findings in such a workflow may be missing or
-labelled with the loaded value, such as `[True]`, instead of the ID as written.
-Outside the exempt BAML jobs, the container check tests for the presence of
-`container:` and `services:` regardless of their values.
-The order check reads steps as written; it does not follow composite
-actions or reusable workflows, or check which interpreter a command resolves
-to. A setup step whose `with:` is itself an expression makes the scan raise
-instead of reporting (treesitter-chunker#862).
+as non-strings (`yes`, `on`, `true`, `null`) produce a job-name mismatch, also
+next to an ID of another type such as `build`. Quote or rename such an ID.
+Other findings in such a workflow may be missing or labelled with the loaded
+value, such as `[True]`, instead of the ID as written. Outside the exempt BAML
+jobs, the container check tests for the presence of `container:` and
+`services:` regardless of their values. The order check reads steps as written;
+it does not follow composite actions or reusable workflows, or check which
+interpreter a command resolves to. A setup step whose `with:` is itself an
+expression makes the scan raise instead of reporting (treesitter-chunker#862).
 
 The scan of `.yml` and `.yaml` workflows decodes `run` scalars on direct entries
 in a job's `steps` list, including plain, literal, folded,
