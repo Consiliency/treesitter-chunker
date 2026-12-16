@@ -151,8 +151,10 @@ A step or workflow `shell:` written as a lone literal expression, such as
 `${{ 'python' }}`, is read by its literal text.
 
 A `continue-on-error` or `update-environment` given as an expression
-disqualifies that setup step. The order check looks up `update-environment` by
-its lowercase name and treats bare `yes` and `on` as true. Job IDs that load
+disqualifies that setup step. The order check reads `update-environment` in
+any letter case and treats bare `yes` and `on` as true. When a setup step
+spells it more than once, every spelling must be true. This conservative local
+rule makes no claim about which spelling the runner reads. Job IDs that load
 as non-strings (`yes`, `on`, `true`, `null`) produce a job-name mismatch, also
 next to an ID of another type such as `build`. Quote or rename such an ID.
 Other findings in such a workflow may be missing or labelled with the loaded
