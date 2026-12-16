@@ -75,17 +75,25 @@ Run the narrow affected tests first, then the local CI checks:
 
 ```bash
 uv run --locked --all-extras ruff check chunker/ chunker/build/ cli/ tests/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py --exclude archive --exclude logs --exclude site
-uv run --locked --all-extras black --check chunker/ cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py
+uv run --locked --all-extras black --check chunker/ chunker/build/__init__.py chunker/build/builder.py chunker/build/platform.py chunker/build/system.py cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py
 uv run --locked --all-extras python scripts/mypy_gate.py
 uv run --locked --all-extras mypy --follow-imports=silent --allow-untyped-defs --allow-incomplete-defs --allow-untyped-calls --check-untyped-defs --no-pretty --no-error-summary --show-error-codes tools/sync_governed_test_transport.py
 uv run --locked --with toml --all-extras python scripts/run_ci_smoke.py
 ```
 
-The Ruff command names `chunker/build/` explicitly. Ruff's recursive discovery
-honors the `build/` ignore and exclude entries meant for generated output, which
-also match that tracked source package. `ci.yml`, `release.yml` and this block
-use the same lint and format path lists; `tests/test_lint_path_policy.py`
-checks that they match.
+The Ruff command names `chunker/build/` explicitly because Ruff's recursive
+discovery honors the `build/` ignore and exclude entries meant for generated
+output, which also match that tracked source package, while a directory named on
+the command line bypasses those exclusions. Black applies `.gitignore`,
+`[tool.black] extend-exclude`, and its built-in default exclude even to a named
+directory, so the Black command lists each tracked `chunker/build/` source as a
+literal file operand instead (keeping `force-exclude` active on
+`chunker/boundary/_canon.py` and leaving untracked files ignored). Adding a new
+tracked module or `.pyi` stub under `chunker/build/` requires listing it in the
+Black command everywhere it is mirrored (`ci.yml`, `release.yml`, this block,
+and `docs/development/RELEASE_CHECKLIST.md`) and in `BLACK_PATHS` in
+`tests/test_lint_path_policy.py`, which enforces both command parity and full
+source discovery.
 
 The mypy gate blocks new errors against the committed baseline; it does not
 require clearing all existing type debt. Pull-request CI runs the fast smoke
