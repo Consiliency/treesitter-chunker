@@ -953,6 +953,42 @@ def test_cache_recipe_and_event_scope():
     assert warm["concurrency"]["cancel-in-progress"] is False
 
 
+WINDOWS_COMPILER_STEPS = (
+    "Locate the image's MinGW-w64 gcc",
+    "Install MSYS2 UCRT64 gcc (only if the image has no MinGW)",
+    "Put MSYS2 UCRT64 gcc on PATH (fallback)",
+    "Check the installer's gcc is MinGW-w64",
+)
+
+
+def assert_windows_compiler_before_build(steps):
+    names = [step.get("name") for step in steps]
+    build = names.index("Build grammars")
+    setup = [names.index(name) for name in WINDOWS_COMPILER_STEPS]
+    assert setup == sorted(setup) and setup[-1] < build, names
+    windows = "runner.os == 'Windows'"
+    fallback = f"{windows} && steps.mingw.outputs.found != 'true'"
+    assert steps[setup[0]]["id"] == "mingw"
+    assert [steps[i]["if"] for i in setup] == [windows, fallback, fallback, windows]
+    assert all("continue-on-error" not in steps[i] for i in [*setup, build])
+    assert "if" not in steps[build]
+    build_command = "uv run --locked --all-extras python scripts/build_lib.py"
+    assert steps[build]["run"] == build_command
+
+
+def test_windows_compiler_is_set_up_before_platform_build():
+    # treesitter-chunker#905: the required build must not use an implicit gcc.
+    steps = workflow()["jobs"]["platform"]["steps"]
+    assert_windows_compiler_before_build(steps)
+    old = copy.deepcopy(steps)
+    build = next(s for s in old if s.get("name") == "Build grammars")
+    old.remove(build)
+    fetch = next(i for i, s in enumerate(old) if s.get("name") == "Fetch grammars")
+    old.insert(fetch + 1, build)
+    with pytest.raises(AssertionError):
+        assert_windows_compiler_before_build(old)
+
+
 def test_scripts_compile_and_gate_env_only(tmp_path):
     # Parse with the supported floor's grammar, from requires-python.
     requires = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))

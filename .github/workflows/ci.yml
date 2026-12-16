@@ -469,9 +469,6 @@ jobs:
     - name: Fetch grammars
       run: uv run --locked --all-extras python scripts/fetch_grammars.py
 
-    - name: Build grammars
-      run: uv run --locked --all-extras python scripts/build_lib.py
-
     # The installer runs the gcc first on PATH (treesitter-chunker#621). On
     # Windows that must be MinGW-w64: the image's own, found by the Phase A
     # diagnostic (run 42547736508: C:\mingw64\bin\gcc.exe, target
@@ -519,6 +516,9 @@ jobs:
         $machine = if ($target) { $target[0].Groups[1].Value } else { '' }
         Write-Host "gcc target machine: $machine"
         if ($machine -notmatch 'w64-mingw32') { throw "gcc on PATH is not MinGW-w64: $machine" }
+
+    - name: Build grammars
+      run: uv run --locked --all-extras python scripts/build_lib.py
 
     - name: Record macOS toolchain
       if: runner.os == 'macOS'
