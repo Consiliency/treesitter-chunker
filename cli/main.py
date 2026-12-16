@@ -21,7 +21,7 @@ from rich.table import Table
 from chunker import chunk_file, chunk_text
 from chunker.boundary import dumps_boundary_ir, extract_boundary_ir
 from chunker.core import ensure_regular_file
-from chunker.exceptions import NonRegularFileError
+from chunker.exceptions import IncrementalCachePlacementError, NonRegularFileError
 from chunker.export import write_boundary_ir
 from chunker.parser import list_languages
 
@@ -172,18 +172,23 @@ def boundary(
         if input_error:
             _print_input_error(input_error)
             raise typer.Exit(1)
-    ir = extract_boundary_ir(
-        path,
-        language,
-        canonical=True,
-        resolution_mode=resolution_mode.value,
-        call_resolution=call_resolution.value,
-        fail_fast=fail_fast,
-        include_timings=include_timings,
-        incremental=incremental,
-        cache_dir=cache_dir,
-        force_rebuild=force_rebuild,
-    )
+    try:
+        ir = extract_boundary_ir(
+            path,
+            language,
+            canonical=True,
+            resolution_mode=resolution_mode.value,
+            call_resolution=call_resolution.value,
+            fail_fast=fail_fast,
+            include_timings=include_timings,
+            incremental=incremental,
+            cache_dir=cache_dir,
+            force_rebuild=force_rebuild,
+        )
+    except IncrementalCachePlacementError as exc:
+        message = str(exc).replace("\r", r"\r").replace("\n", r"\n")
+        typer.echo(message, err=True)
+        raise typer.Exit(1) from exc
     summary_text = _format_boundary_summary(ir)
     if output is None:
         print(dumps_boundary_ir(ir, pretty=pretty), end="")
