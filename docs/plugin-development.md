@@ -108,6 +108,13 @@ custom values remain strings. The application must explicitly apply plugin
 directories and enabled-language selection. See [configuration](configuration.md)
 and [environment variables](environment_variables.md).
 
+In the JavaScript and TypeScript plugins, an export with an immediate child
+selected by `chunk_types` emits that child once, subject to the usual size
+filters. The child's ID and span are preserved. Its `parent_context` comes from
+the enclosing chunk and is empty for top-level exports. With the default chunk
+types, `export const f = () => 42` still produces three distinct chunks for
+the export statement, the variable declarator, and the arrow function.
+
 ## Test with Real Parsing
 
 Save as `test_example_plugin.py` beside the plugin. Run using the locked

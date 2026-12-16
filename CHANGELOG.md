@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- JavaScript and TypeScript plugins emit directly exported declarations once,
+  preserving the existing chunk ID, span, and enclosing parent context
+  (treesitter-chunker#931).
+
 - `tsc boundary --incremental` reports invalid cache placement in one line on
   stderr and exits before writing Boundary IR or cache files
   (treesitter-chunker#916).
