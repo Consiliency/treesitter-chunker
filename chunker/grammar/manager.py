@@ -248,6 +248,7 @@ class TreeSitterGrammarManager(GrammarManager):
                         f"Git checkout failed: {result.stderr}",
                     )
             grammar.status = GrammarStatus.NOT_BUILT
+            grammar.error = None
             grammar.path = grammar_path
             self._save_config()
 

@@ -37,9 +37,11 @@ def _validate_retry_policy(
     if (
         isinstance(max_attempts, bool)
         or not isinstance(max_attempts, int)
-        or max_attempts < 1
+        or not 1 <= max_attempts <= FETCH_MAX_ATTEMPTS
     ):
-        raise ValueError("max_attempts must be a positive integer")
+        raise ValueError(
+            f"max_attempts must be an integer from 1 to {FETCH_MAX_ATTEMPTS}"
+        )
     delays: list[float] = []
     for delay in backoff_delays:
         if (

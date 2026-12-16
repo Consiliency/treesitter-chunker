@@ -236,6 +236,33 @@ def test_fetch_grammars_retry_outcomes(
         assert "Failed to fetch grammar 'rust'" in captured.err
 
 
+def test_recovered_fetch_clears_saved_error(tmp_path, monkeypatch, recorded_sleeps):
+    fetch_mod = _import_fetch_grammars(monkeypatch)
+    grammars, build = tmp_path / "grammars", tmp_path / "build"
+    actual = manager.TreeSitterGrammarManager(grammars, build)
+    monkeypatch.setattr(
+        manager._build_tools.ToolSelection, "require", lambda _, name: name
+    )
+
+    def clone(args, **kwargs):
+        assert args[:2] == ["git", "clone"]
+        checkout = Path(args[-1])
+        checkout.mkdir()
+        if not recorded_sleeps:
+            return subprocess.CompletedProcess(args, 1, stderr="interrupted")
+        (checkout / "grammar.js").write_text("module.exports = {};")
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(subprocess, "run", clone)
+    assert fetch_mod.fetch_grammars(actual, ["rust"]) == ["rust"]
+    assert recorded_sleeps == [1.0]
+    restored = manager.TreeSitterGrammarManager(grammars, build)
+    for instance in (actual, restored):
+        info = instance.get_grammar_info("rust")
+        assert info.status == manager.GrammarStatus.NOT_BUILT
+        assert info.error is None
+
+
 def test_fetch_grammars_custom_backoff_and_validation(monkeypatch, recorded_sleeps):
     fetch_mod = _import_fetch_grammars(monkeypatch)
     injected_delays: list[float] = []
@@ -265,6 +292,7 @@ def test_fetch_grammars_custom_backoff_and_validation(monkeypatch, recorded_slee
 
     for kwargs in (
         {"max_attempts": 0},
+        {"max_attempts": 4},
         {"max_attempts": False},
         {"max_attempts": 2, "backoff_delays": ()},
         {"backoff_delays": (-0.1,)},
