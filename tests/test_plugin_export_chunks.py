@@ -19,6 +19,7 @@ def plugin_file(request, tmp_path):
     return plugin_class, tmp_path / f"example.{extension}"
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
 @pytest.mark.parametrize(
     ("prefix", "node_type", "declaration", "suffix", "nested_chunks"),
     [
@@ -34,12 +35,12 @@ def plugin_file(request, tmp_path):
     ],
 )
 def test_exported_declaration_is_emitted_once(
-    plugin_file, prefix, node_type, declaration, suffix, nested_chunks
+    plugin_file, prefix, node_type, declaration, suffix, nested_chunks, newline
 ):
     plugin_class, path = plugin_file
     plugin = plugin_class()
-    header = "// café\n"
-    path.write_text(f"{header}{prefix}{declaration}{suffix}\n", encoding="utf-8")
+    header = f"// café{newline}"
+    path.write_bytes(f"{header}{prefix}{declaration}{suffix}{newline}".encode())
 
     chunks = plugin.chunk_file(path)
 
@@ -61,10 +62,9 @@ def test_exported_declaration_is_emitted_once(
 
 def test_exported_interface_keeps_enclosing_namespace_context(tmp_path):
     path = tmp_path / "example.ts"
-    path.write_text(
-        "namespace N { export interface Nested { id: number } }\n"
-        "export interface Top { id: number }\n",
-        encoding="utf-8",
+    path.write_bytes(
+        b"namespace N { export interface Nested { id: number } }\n"
+        b"export interface Top { id: number }\n"
     )
 
     chunks = TypeScriptPlugin().chunk_file(path)
@@ -79,9 +79,7 @@ def test_exported_interface_keeps_enclosing_namespace_context(tmp_path):
 
 def test_exported_const_keeps_wrapper_declarator_and_arrow(plugin_file):
     plugin_class, path = plugin_file
-    path.write_text(
-        "export const f = () => 42;\nfunction local() {}\n", encoding="utf-8"
-    )
+    path.write_bytes(b"export const f = () => 42;\nfunction local() {}\n")
 
     chunks = plugin_class().chunk_file(path)
 
@@ -119,10 +117,7 @@ def test_export_selection_respects_filters_and_custom_types(
     plugin_file, config, expected_node_type, expected_content
 ):
     plugin_class, path = plugin_file
-    path.write_text(
-        "export function outer() {\n    function inner() {}\n}\n",
-        encoding="utf-8",
-    )
+    path.write_bytes(b"export function outer() {\n    function inner() {}\n}\n")
 
     chunks = plugin_class(config).chunk_file(path)
 
