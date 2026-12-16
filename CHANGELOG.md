@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ParallelChunker.chunk_files_parallel` now handles `BrokenProcessPool` raised
+  during task submission instead of aborting the batch. Already-accepted futures
+  are still collected under the caller's deadline, completed results are
+  preserved, and rejected or unsubmitted paths are reported with empty chunk
+  lists (Consiliency/treesitter-chunker#948).
+
 - `tsc boundary --incremental` reports invalid cache placement in one line on
   stderr and exits before writing Boundary IR or cache files
   (treesitter-chunker#916).
