@@ -110,10 +110,16 @@ uses stderr so stdout remains parseable JSON.
 `--cache-dir` selects the persistent Boundary IR cache directory. If the cache
 is inside the source root, extraction omits that directory by path, including
 a dot-prefixed cache such as `.boundary-cache`, and never follows links out of
-it. If the cache directory equals the source root, the command reports a
-single-line error on stderr and exits with status 1 before writing Boundary IR
-or cache files. `--force-rebuild` bypasses cache reads and refreshes records
-for the current snapshot.
+it. For a single source file, the cache must not be the file, lie beneath it,
+or be the directory that contains it, either as given or as resolved through
+links; a dedicated folder next to the file, such as `.cache/boundary`, works.
+If the cache directory equals the source root or breaks a single-file rule, the
+command reports a single-line error on stderr and exits with status 1 before
+writing Boundary IR or cache files. Reserve each cache directory for the cache:
+it writes `index.json` and record files there, and a directory chosen
+explicitly for the cache is not otherwise checked for unrelated data.
+`--force-rebuild` bypasses cache reads and refreshes records for the current
+snapshot.
 
 Source exclusions such as `build/`, `dist/` and `archive/` apply below the
 selected source root. You can select a directory with one of those names or a

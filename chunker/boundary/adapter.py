@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 import hashlib
 import json
+import os
+import stat
 import time
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -423,6 +425,62 @@ def _cache_dir_for(root: Path, cache_dir: str | Path | None) -> Path:
     return Path.home() / ".cache" / "treesitter-chunker" / "boundary" / digest
 
 
+def _existing_stat(path: Path) -> os.stat_result | None:
+    try:
+        return path.stat()
+    except (OSError, ValueError):
+        return None
+
+
+def _intended_path(path: Path) -> Path:
+    """Resolve links and ``..`` even when a component does not exist yet."""
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError):
+        return path.absolute()
+
+
+def _validate_single_file_cache_placement(source: Path, cache_root: Path) -> None:
+    """Reject a cache that would write over a single source file or its folder.
+
+    The cache stores ``index.json`` and record files in its own directory, so
+    it must not be the file, lie beneath it, or be the folder holding the file
+    as given or as resolved through links. Existing aliases, such as hard
+    links, are compared by filesystem identity. Missing and special inputs keep
+    their existing handling.
+    """
+    source_stat = _existing_stat(source)
+    if source_stat is None or not stat.S_ISREG(source_stat.st_mode):
+        return
+
+    resolved_source = _intended_path(source)
+    parents = {_intended_path(source.absolute().parent), resolved_source.parent}
+    cache_path = _intended_path(cache_root)
+
+    conflict = cache_path in parents or cache_path.is_relative_to(resolved_source)
+    if not conflict:
+        # The deepest existing component is the file itself, or a hard link to
+        # it, when the cache names the file or lies beneath it.
+        for candidate in (cache_path, *cache_path.parents):
+            candidate_stat = _existing_stat(candidate)
+            if candidate_stat is not None:
+                conflict = os.path.samestat(candidate_stat, source_stat)
+                break
+    if not conflict:
+        cache_stat = _existing_stat(cache_path)
+        conflict = cache_stat is not None and any(
+            parent_stat is not None and os.path.samestat(cache_stat, parent_stat)
+            for parent_stat in map(_existing_stat, parents)
+        )
+    if conflict:
+        msg = (
+            f"Invalid incremental cache directory {cache_root}: it must not be "
+            "the source file, lie beneath it or be the directory that contains "
+            "it. Choose a dedicated cache directory."
+        )
+        raise IncrementalCachePlacementError(msg)
+
+
 def _incremental_cache_exclusion(
     root: Path,
     cache_root: Path,
@@ -431,6 +489,7 @@ def _incremental_cache_exclusion(
 ) -> Path | None:
     """Validate an in-tree cache for a marker run and return its resolved path."""
     if not root.is_dir():
+        _validate_single_file_cache_placement(root, cache_root)
         return None
 
     cache_path = cache_root.resolve()

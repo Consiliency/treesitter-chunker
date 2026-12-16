@@ -1012,3 +1012,104 @@ class TestClass:
             assert result.exit_code == 0
             assert "5-10" in result.output
             assert "class_definition" not in result.output
+
+
+@pytest.mark.parametrize(
+    "case", ["file", "parent", "cwd", "missing-child", "hardlink", "target-parent"]
+)
+def test_927_boundary_single_file_cache_rejects_source_and_its_folder(
+    tmp_path, monkeypatch, case
+):
+    project = tmp_path / "project"
+    shared = tmp_path / "shared"
+    project.mkdir()
+    shared.mkdir()
+    target = shared / "target.py"
+    target.write_bytes(b"def example():\n    return 42\n")
+    source = project / "app.py"
+    if case == "target-parent":
+        try:
+            source.symlink_to(target)
+        except (OSError, NotImplementedError) as exc:
+            pytest.skip(f"file symlink unavailable: {exc}")
+    else:
+        source.write_bytes(target.read_bytes())
+    index = b'{"kind": "project data"}\n'
+    for folder in (project, shared):
+        (folder / "index.json").write_bytes(index)
+    output = tmp_path / "boundary.json"
+    output.write_bytes(b"keep me")
+    item = source
+    if case == "file":
+        cache_dir = source
+    elif case == "parent":
+        cache_dir = project
+    elif case == "cwd":
+        monkeypatch.chdir(project)
+        item, cache_dir = Path("app.py"), Path()
+    elif case == "missing-child":
+        cache_dir = project / "missing" / ".."
+    elif case == "hardlink":
+        cache_dir = tmp_path / "hard.py"
+        try:
+            cache_dir.hardlink_to(source)
+        except (OSError, NotImplementedError) as exc:
+            pytest.skip(f"hard link unavailable: {exc}")
+    else:
+        cache_dir = shared
+
+    def tree():
+        return {
+            path.relative_to(tmp_path).as_posix(): (
+                ("link", str(path.readlink()))
+                if path.is_symlink()
+                else path.read_bytes() if path.is_file() else "dir"
+            )
+            for path in sorted(tmp_path.rglob("*"))
+        }
+
+    before = tree()
+    result = runner.invoke(
+        app,
+        [
+            "boundary",
+            str(item),
+            "--incremental",
+            "--cache-dir",
+            str(cache_dir),
+            "--output",
+            str(output),
+        ],
+        catch_exceptions=False,
+    )
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith(
+        f"Invalid incremental cache directory {cache_dir}: "
+    )
+    assert len(result.stderr.splitlines()) == 1
+    assert tree() == before
+
+
+def test_927_boundary_single_file_sibling_cache_is_reused(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    source = project / "app.py"
+    source.write_bytes(b"def example():\n    return 42\n")
+    index = b'{"kind": "project data"}\n'
+    (project / "index.json").write_bytes(index)
+    cache_dir = project / "cache"
+    args = ["boundary", str(source), "--incremental", "--cache-dir", str(cache_dir)]
+
+    cold = runner.invoke(app, args, catch_exceptions=False)
+    stable = {path: path.read_bytes() for path in cache_dir.rglob("*")}
+    warm = runner.invoke(app, args, catch_exceptions=False)
+
+    assert cold.exit_code == warm.exit_code == 0
+    assert cold.stderr == warm.stderr == ""
+    assert json.loads(cold.stdout)["files"][0]["path"] == "app.py"
+    assert warm.stdout == cold.stdout
+    assert {path: path.read_bytes() for path in cache_dir.rglob("*")} == stable
+    assert (project / "index.json").read_bytes() == index
+    assert source.read_bytes() == b"def example():\n    return 42\n"

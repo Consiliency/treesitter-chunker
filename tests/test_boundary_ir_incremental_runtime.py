@@ -969,3 +969,129 @@ def test_492_null_custom_export_is_typed_and_preserves_mixed_cache(
     assert all(item["status"] == "parsed" for item in recovered["files"])
     assert dumps_boundary_ir(recovered) == dumps_boundary_ir(recovered_warm)
     assert _cache_bytes(cache_dir) == stable
+
+
+_PROJECT_INDEX = b'{"kind": "project data"}\n'
+
+
+def _single_file_layout(tmp_path: Path, *, linked: bool) -> tuple[Path, Path, Path]:
+    """Lay out a project file, optionally linked to a file in another folder."""
+    project = tmp_path / "project"
+    shared = tmp_path / "shared"
+    project.mkdir()
+    shared.mkdir()
+    target = shared / "target.py"
+    target.write_bytes(b"def example():\n    return 42\n")
+    source = project / "app.py"
+    if linked:
+        try:
+            source.symlink_to(target)
+        except (OSError, NotImplementedError) as exc:
+            pytest.skip(f"file symlink unavailable: {exc}")
+    else:
+        source.write_bytes(target.read_bytes())
+    for folder in (project, shared):
+        (folder / "index.json").write_bytes(_PROJECT_INDEX)
+    return project, shared, source
+
+
+def _tree_bytes(root: Path) -> dict[str, object]:
+    return {
+        path.relative_to(root).as_posix(): (
+            ("link", str(path.readlink()))
+            if path.is_symlink()
+            else path.read_bytes() if path.is_file() else "dir"
+        )
+        for path in sorted(root.rglob("*"))
+    }
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "file",
+        "file-child",
+        "parent",
+        "cwd",
+        "missing-child",
+        "parent-alias",
+        "hardlink",
+        "link-parent",
+        "target-parent",
+        "target-file",
+    ],
+)
+def test_927_single_file_cache_cannot_replace_source_or_project_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+):
+    from chunker.exceptions import IncrementalCachePlacementError
+
+    linked = case in {"link-parent", "target-parent", "target-file"}
+    project, shared, source = _single_file_layout(tmp_path, linked=linked)
+    item = source
+    if case == "file":
+        cache_dir = source
+    elif case == "file-child":
+        cache_dir = source / "cache"
+    elif case in {"parent", "link-parent"}:
+        cache_dir = project
+    elif case == "cwd":
+        monkeypatch.chdir(project)
+        item, cache_dir = Path("app.py"), Path()
+    elif case == "missing-child":
+        cache_dir = project / "missing" / ".."
+    elif case == "parent-alias":
+        cache_dir = tmp_path / "alias"
+        try:
+            cache_dir.symlink_to(project, target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            pytest.skip(f"directory symlink unavailable: {exc}")
+    elif case == "hardlink":
+        cache_dir = tmp_path / "hard.py"
+        try:
+            cache_dir.hardlink_to(source)
+        except (OSError, NotImplementedError) as exc:
+            pytest.skip(f"hard link unavailable: {exc}")
+    elif case == "target-parent":
+        cache_dir = shared
+    else:
+        cache_dir = shared / "target.py"
+    before = _tree_bytes(tmp_path)
+
+    with pytest.raises(
+        IncrementalCachePlacementError, match="^Invalid incremental cache directory"
+    ):
+        extract_boundary_ir(item, incremental=True, cache_dir=cache_dir)
+
+    assert _tree_bytes(tmp_path) == before
+
+
+@pytest.mark.parametrize(
+    "case", ["sibling", "hidden-sibling", "linked-sibling", "external"]
+)
+def test_927_dedicated_single_file_cache_keeps_working(tmp_path: Path, case: str):
+    project, shared, source = _single_file_layout(
+        tmp_path, linked=case == "linked-sibling"
+    )
+    cache_dir = {
+        "sibling": project / "cache",
+        "hidden-sibling": project / ".cache",
+        "linked-sibling": project / "cache",
+        "external": tmp_path / "private",
+    }[case]
+    source_bytes = source.read_bytes()
+
+    cold = extract_boundary_ir(source, incremental=True, cache_dir=cache_dir)
+    stable = _cache_bytes(cache_dir)
+    warm = extract_boundary_ir(source, incremental=True, cache_dir=cache_dir)
+
+    assert dumps_boundary_ir(cold) == dumps_boundary_ir(warm)
+    assert _cache_bytes(cache_dir) == stable
+    assert source.read_bytes() == source_bytes
+    for folder in (project, shared):
+        assert (folder / "index.json").read_bytes() == _PROJECT_INDEX
+    index = load_cache_index(cache_dir)
+    assert index.cache_version == "4"
+    assert [key.split(":")[:2] for key in index.records.values()] == [
+        ["boundary", "v4"]
+    ]
