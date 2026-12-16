@@ -5,6 +5,7 @@ Tests for enhanced CLI features.
 from __future__ import annotations
 
 import csv
+import errno
 import io
 import json
 import os
@@ -1015,7 +1016,16 @@ class TestClass:
 
 
 @pytest.mark.parametrize(
-    "case", ["file", "parent", "cwd", "missing-child", "hardlink", "target-parent"]
+    "case",
+    [
+        "file",
+        "parent",
+        "cwd",
+        "missing-child",
+        "through-file",
+        "hardlink",
+        "target-parent",
+    ],
 )
 def test_927_boundary_single_file_cache_rejects_source_and_its_folder(
     tmp_path, monkeypatch, case
@@ -1030,7 +1040,14 @@ def test_927_boundary_single_file_cache_rejects_source_and_its_folder(
     if case == "target-parent":
         try:
             source.symlink_to(target)
-        except (OSError, NotImplementedError) as exc:
+        except NotImplementedError as exc:
+            pytest.skip(f"file symlink unsupported: {exc}")
+        except OSError as exc:
+            if (
+                exc.errno not in {errno.ENOSYS, errno.ENOTSUP}
+                and getattr(exc, "winerror", None) != 1314
+            ):
+                raise
             pytest.skip(f"file symlink unavailable: {exc}")
     else:
         source.write_bytes(target.read_bytes())
@@ -1049,11 +1066,19 @@ def test_927_boundary_single_file_cache_rejects_source_and_its_folder(
         item, cache_dir = Path("app.py"), Path()
     elif case == "missing-child":
         cache_dir = project / "missing" / ".."
+    elif case == "through-file":
+        cache_dir = project / "missing" / ".." / source.name / ".."
+        if sys.platform != "win32":
+            cache_dir /= "cache"
     elif case == "hardlink":
         cache_dir = tmp_path / "hard.py"
         try:
             cache_dir.hardlink_to(source)
-        except (OSError, NotImplementedError) as exc:
+        except NotImplementedError as exc:
+            pytest.skip(f"hard link unsupported: {exc}")
+        except OSError as exc:
+            if exc.errno not in {errno.ENOSYS, errno.ENOTSUP}:
+                raise
             pytest.skip(f"hard link unavailable: {exc}")
     else:
         cache_dir = shared

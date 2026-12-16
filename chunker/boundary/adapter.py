@@ -435,7 +435,16 @@ def _existing_stat(path: Path) -> os.stat_result | None:
 def _intended_path(path: Path) -> Path:
     """Resolve links and ``..`` even when a component does not exist yet."""
     try:
-        return path.resolve()
+        if os.name == "nt":
+            # Windows normalizes ".." before traversing the path.
+            return path.resolve()
+        # Non-strict resolution erases the blocking file in "file/../cache".
+        # Allow absent components, but compare the first non-directory with
+        # the source before collection or directory creation.
+        allow_missing: Any = getattr(os.path, "ALLOW_MISSING", False)
+        return Path(os.path.realpath(path, strict=allow_missing))
+    except NotADirectoryError as exc:
+        return Path(exc.filename) if exc.filename is not None else path.absolute()
     except (OSError, RuntimeError):
         return path.absolute()
 

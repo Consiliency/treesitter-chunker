@@ -1,3 +1,4 @@
+import errno
 import hashlib
 import inspect
 import json
@@ -986,7 +987,14 @@ def _single_file_layout(tmp_path: Path, *, linked: bool) -> tuple[Path, Path, Pa
     if linked:
         try:
             source.symlink_to(target)
-        except (OSError, NotImplementedError) as exc:
+        except NotImplementedError as exc:
+            pytest.skip(f"file symlink unsupported: {exc}")
+        except OSError as exc:
+            if (
+                exc.errno not in {errno.ENOSYS, errno.ENOTSUP}
+                and getattr(exc, "winerror", None) != 1314
+            ):
+                raise
             pytest.skip(f"file symlink unavailable: {exc}")
     else:
         source.write_bytes(target.read_bytes())
@@ -1011,6 +1019,7 @@ def _tree_bytes(root: Path) -> dict[str, object]:
     [
         "file",
         "file-child",
+        "through-file",
         "parent",
         "cwd",
         "missing-child",
@@ -1040,17 +1049,32 @@ def test_927_single_file_cache_cannot_replace_source_or_project_index(
         item, cache_dir = Path("app.py"), Path()
     elif case == "missing-child":
         cache_dir = project / "missing" / ".."
+    elif case == "through-file":
+        cache_dir = project / "missing" / ".." / source.name / ".."
+        if sys.platform != "win32":
+            cache_dir /= "cache"
     elif case == "parent-alias":
         cache_dir = tmp_path / "alias"
         try:
             cache_dir.symlink_to(project, target_is_directory=True)
-        except (OSError, NotImplementedError) as exc:
+        except NotImplementedError as exc:
+            pytest.skip(f"directory symlink unsupported: {exc}")
+        except OSError as exc:
+            if (
+                exc.errno not in {errno.ENOSYS, errno.ENOTSUP}
+                and getattr(exc, "winerror", None) != 1314
+            ):
+                raise
             pytest.skip(f"directory symlink unavailable: {exc}")
     elif case == "hardlink":
         cache_dir = tmp_path / "hard.py"
         try:
             cache_dir.hardlink_to(source)
-        except (OSError, NotImplementedError) as exc:
+        except NotImplementedError as exc:
+            pytest.skip(f"hard link unsupported: {exc}")
+        except OSError as exc:
+            if exc.errno not in {errno.ENOSYS, errno.ENOTSUP}:
+                raise
             pytest.skip(f"hard link unavailable: {exc}")
     elif case == "target-parent":
         cache_dir = shared
@@ -1058,11 +1082,34 @@ def test_927_single_file_cache_cannot_replace_source_or_project_index(
         cache_dir = shared / "target.py"
     before = _tree_bytes(tmp_path)
 
+    def unexpected_io(*args, **kwargs):
+        pytest.fail("placement must be checked before collection or cache access")
+
+    monkeypatch.setattr("chunker.boundary.adapter.collect_source_files", unexpected_io)
+    monkeypatch.setattr("chunker.boundary.adapter.load_cache_index", unexpected_io)
     with pytest.raises(
         IncrementalCachePlacementError, match="^Invalid incremental cache directory"
     ):
         extract_boundary_ir(item, incremental=True, cache_dir=cache_dir)
 
+    assert _tree_bytes(tmp_path) == before
+
+
+def test_927_unrelated_file_traversal_keeps_native_behavior(tmp_path: Path):
+    from chunker.exceptions import IncrementalCachePlacementError
+
+    project, _, source = _single_file_layout(tmp_path, linked=False)
+    other = project / "other.py"
+    other.touch()
+    before = _tree_bytes(tmp_path)
+    # Windows folds ".." to the protected parent before filesystem traversal.
+    expected = (
+        IncrementalCachePlacementError
+        if sys.platform == "win32"
+        else NotADirectoryError
+    )
+    with pytest.raises(expected):
+        extract_boundary_ir(source, incremental=True, cache_dir=other / "..")
     assert _tree_bytes(tmp_path) == before
 
 

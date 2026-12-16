@@ -116,7 +116,7 @@ For a single source file, choose a dedicated cache folder such as
 `.cache/boundary` next to the file. The cache cannot be the file itself,
 a hard link to it, or a path beneath it. It also cannot be the file’s
 containing directory. For a symbolic link, this rule protects both the
-directory containing the link and the directory containing its target.
+directory containing the link and the directory containing its final target.
 
 If the cache directory equals the source root or breaks a single-file rule,
 the command prints one line on stderr and exits with status 1 before writing
