@@ -1680,9 +1680,10 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
 )
 
 
-# Match a complete pytest failure line, including any parametrization.
+# Keep the whole failure detail. A parameter ID can itself contain "] - ",
+# so stripping the assertion message can truncate the test ID.
 _FAILED_NODE = re.compile(
-    r"^FAILED ([^:\s]+\.py(?:::[^\W\d]\w*)+(?:\[[^\r\n]*?\])?)(?: - [^\r\n]*)?\r?\n",
+    r"^FAILED ([^:\s]+\.py(?:::[^\W\d]\w*)+(?:\[[^\r\n]*?\])?(?: - [^\r\n]*)?)\r?\n",
     re.MULTILINE,
 )
 

@@ -23,6 +23,7 @@ TARGET = "chunker/input.py"
 ORIGINAL = "value = 1\n"
 NODE = "tests/test_example.py::TestRules::test_rule"
 PARAM_NODE = f"{NODE}[space - text: [nested]::value]"
+AMBIGUOUS_NODE = f"{NODE}[foo] - detail]"
 NAMED_FAILURE = f"FAILED {NODE}\n"
 
 
@@ -61,7 +62,13 @@ def runner(request, tmp_path, monkeypatch) -> ModuleType:
             1,
             f"FAILED {PARAM_NODE} - AssertionError: [1] != [2]\n",
             "KILLED",
-            PARAM_NODE,
+            f"{PARAM_NODE} - AssertionError: [1] != [2]",
+        ),
+        (
+            1,
+            f"FAILED {AMBIGUOUS_NODE} - assert 1...\n",
+            "KILLED",
+            f"{AMBIGUOUS_NODE} - assert 1...",
         ),
         (1, "1 failed in 0.21s\n", "UNVERIFIED", "exit 1 without a failing test ID"),
         (1, "", "UNVERIFIED", "exit 1 without a failing test ID"),
@@ -87,6 +94,7 @@ def runner(request, tmp_path, monkeypatch) -> ModuleType:
     ids=[
         "plain-node",
         "parametrized-node",
+        "delimiter-in-param-id",
         "nameless",
         "empty",
         "empty-failed-line",
