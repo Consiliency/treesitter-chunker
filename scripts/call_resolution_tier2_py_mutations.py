@@ -2390,4 +2390,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # A failure detail from the UTF-8 child may not fit redirected stdout.
+    sys.stdout.reconfigure(errors="backslashreplace")
     raise SystemExit(main())

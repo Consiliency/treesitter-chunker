@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
+import sys
 from pathlib import Path
 from types import ModuleType
 from unittest.mock import Mock
@@ -187,6 +189,47 @@ def test_rule(check, arg):
         f"KILLED\tfollowup\t{test}::test_rule[a] - b] - Failed: café",
         "SURVIVED\tpassing\t",
         "1/3 killed",
+    ]
+
+
+@BOTH_RUNNERS
+def test_script_reports_all_rows_on_ascii_stdout(runner):
+    root = runner.ROOT
+    (root / "chunker/__init__.py").touch()
+    test = "tests/test_sample.py"
+    (root / test).write_text(
+        """import pytest
+from chunker.input import value
+
+def test_rule():
+    if value != 1:
+        pytest.fail("got → x" if value == 2 else "plain")
+""",
+        encoding="utf-8",
+    )
+    # Run the real entry point with only this fixture's two edits.
+    source = Path(runner.__file__).read_text(encoding="utf-8")
+    prefix, guard, body = source.rpartition('if __name__ == "__main__":')
+    assert guard
+    script = root / "scripts" / "runner.py"
+    script.write_text(
+        f"{prefix}TESTS = ({test!r},)\nMUTATIONS = {runner.MUTATIONS!r}\n{guard}{body}",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [sys.executable, "-B", str(script)],
+        cwd=root,
+        env={**os.environ, "PYTHONIOENCODING": "ascii:strict", "COLUMNS": "160"},
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == b""
+    assert result.stdout.splitlines() == [
+        b"KILLED\tcase\ttests/test_sample.py::test_rule - Failed: got \\u2192 x",
+        b"KILLED\tfollowup\ttests/test_sample.py::test_rule - Failed: plain",
+        b"2/2 killed",
     ]
 
 
