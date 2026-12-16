@@ -307,7 +307,9 @@ def test_every_mutation_applies_to_this_checkout(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert module.MUTATIONS
-    assert _edit_problems(module.ROOT, module.MUTATIONS) == []
+    problems = _edit_problems(module.ROOT, module.MUTATIONS)
+    if problems:
+        pytest.fail("\n".join(problems))
 
 
 def test_edit_check_names_each_bad_edit(tmp_path):

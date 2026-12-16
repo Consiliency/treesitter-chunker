@@ -1183,6 +1183,8 @@ def test_scripts_compile_and_gate_env_only(tmp_path):
         "tests/test_symbol_graph_incremental_facts.py",
         "tests/test_symbol_graph_resolution.py",
         "tests/test_qualified_transition.py",
+        "tests/test_call_resolution_tier2_mutation_reporting.py::test_every_mutation_applies_to_this_checkout",
+        "tests/test_call_resolution_tier2_mutation_reporting.py::test_edit_check_names_each_bad_edit",
     ],
 )
 def test_smoke_selects_resolution_regressions(selector):
