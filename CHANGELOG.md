@@ -21,11 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stderr and exits before writing Boundary IR or cache files
   (treesitter-chunker#916).
 
-- `tsc boundary --incremental` on a single file rejects a cache directory that
-  is the file, lies beneath it, or is the directory containing the file as
-  given or through a link or hard link. It previously replaced an `index.json`
-  next to the file or failed with a filesystem error. Dedicated cache folders,
-  including one next to the file, keep working (treesitter-chunker#927).
+- For a single file, `tsc boundary --incremental` now rejects the file and
+  its containing directory as cache locations. This protects an existing
+  `index.json` beside the file, including when the input is a symbolic link.
+  Dedicated cache folders still work (treesitter-chunker#927).
 
 - The source grammar fetch and build scripts now exit unsuccessfully for an
   unknown language, a failed fetch or build, or a build that produces no
