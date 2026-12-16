@@ -125,8 +125,9 @@ back to the `.python-version` pin.
 The interpreter checks and fixtures are in `tests/test_release_hygiene_policy.py`.
 The follow-up issues are listed in
 [treesitter-chunker#866](https://github.com/Consiliency/treesitter-chunker/pull/866).
-The workflow text scan reports YAML anchors and aliases by line and skips its
-remaining checks on that file when it finds one.
+The workflow text scan reports each line containing a YAML anchor or alias
+token (`&` or `*`) once and skips its remaining checks on that file when it
+finds one.
 
 Every run step that names a Python command in its run text or effective shell
 must follow a qualifying setup-python step in that job. Check `shell:` first,
