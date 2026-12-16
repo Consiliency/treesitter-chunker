@@ -221,8 +221,18 @@ value can still trigger a finding on the matrix declaration. The rest of a
 canonical setting line is still scanned.
 
 Named exclusions include `pytest -p no:`, `mkdir -p`, `tar -cpf`, the platform
-cache key `}}-py${{ matrix.python-version }}`, and `setup-python@`. An earlier
-`pytest` on the same line can also exempt a later command's `-p no:…`.
+cache key `}}-py${{ matrix.python-version }}`, and `setup-python@`. The
+`pytest -p no:` exclusion needs an earlier `pytest` in the same command. The
+scan finds command starts after `&&`, `||`, `;`, `|`, `&`, `(` and `)` on the
+line as written, before it removes quotes and backslashes. A quoted or
+escaped operator and a redirection such as `2>&1`, `&>` or `&>>` start no
+command. Treating adjacent `&>` and `&>>` as combined redirections assumes
+Bash rather than shells where `&` backgrounds the command; spaced `& >`
+still starts a new command. After an unterminated quote or a trailing
+backslash on a line, later options keep their finding. This is a bounded
+textual heuristic. It cannot establish arbitrary shell command identity or
+the semantics of nested expansions, and `echo pytest -p no:x` also counts as
+excluded.
 
 YAML anchors and aliases are not allowed in workflows.
 `tests/test_release_hygiene_policy.py` checks this layout
