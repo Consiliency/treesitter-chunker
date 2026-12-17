@@ -341,12 +341,13 @@ Steps an agent lane cannot perform. The lane plan holds the exact command and ev
 | Choose the release treatment (D-815) | SL-815 | before the merge is scheduled | PR stays ready and unmerged; default holds it for 9.0 |
 | Approve the exact four-path deletion set, or choose regeneration (D-679) | SL-679 | before implementation | no file is deleted; lane does not start |
 | Clear public redistribution of the pinned upstream release and bundled grammars (D-644-4). Supply the source, licence links and required notices | SL-644b | before any upload | retain upstream-only acquisition; SL-644b and SL-643c wait |
+| Verify the owner amendment record for both supplier requests (EC-EXTGATE-8) | SL-357, SL-543 | before adoption | Adoption remains blocked and EC-EXTGATE-8 stays open pending evidence of both owner amendments. Only a separately documented, explicit owner revision can change this requirement. |
 | Record the consumer-floor choice on treesitter-chunker#570 (D-570-1) | DEPS | at release planning | lock PRs may land; executive closure waits |
 | Restart WIN and notify the executive; decide any remaining historical evidence or scoped-trust exceptions individually in writing (D-623-2) | SL-623 | notice before the live attempt; dispositions before issue closure | keep host posture private (D-623-1); a passing candidate may be documented while criteria remain open |
 | Set the organization's Codecov setting so that token authentication is not required for public repositories (D-666, decided 2026-12-06: Alternative A, tokenless; no `CODECOV_TOKEN` secret) | SL-666 | when ready for hosted verification | wiring merges; publication of main snapshots stays unverified |
 | Pick the document-only alternative for local actions (D-670), if wanted | SL-670 | before execution starts | none: the default ships |
 | Run the locked-interpreter selections and the `report_launcher_pid` mutation on the Windows host; keep event 3077 evidence when a real denial occurs | SL-613B | part B available on the host | portable acceptance can pass; the Windows assertion stays unrecorded |
-| Record acceptance of a weaker bound or exception, if choosing one (D-357-2, D-357-3, D-543-2) | SL-357, SL-543 | before the alternative is offered | defaults apply |
+| Record any change of scope, weaker bound or exception (D-357-1, D-357-2, D-357-3, D-543-1, D-543-2) | SL-357, SL-543 | before the alternative is offered | defaults apply |
 | Send the two prompts in the plan's appendices to the harness and dotfiles owners | SL-481 | now | closure evidence cannot start |
 | Install phase-loop-runtime 0.7.49 or later on the team host | SL-481 | after the interim rule is applied | harness criteria unmet |
 | Dotfiles transport acceptance for both team users; quota rollout after its own approval (D-481-2 default) | SL-481 | attended windows | dotfiles criteria unmet |
@@ -375,7 +376,7 @@ Steps an agent lane cannot perform. The lane plan holds the exact command and ev
 | Attach the decision reference; run the committed-lane check; record both SHAs, the deletion list and the guard verdict | SL-679 | owner approval recorded |
 | Attach Windows artifacts in a runner-stamped amendment before claiming a live join | SL-613B | a real denial is observed |
 | Open the slice PRs without a closing keyword; run HR-4; publish the top-12 view; reconcile tracker, matrix and issue body | COVER | gates pass; both slices merged |
-| File or link the SL-357 unsafe-language fallback gap and assign the deployment-guide examples. Record the dated upstream decisions on the downstream issues and attach qualification evidence at adoption | SL-357, SL-543 | supplier replies received, qualification pending |
+| File or link the SL-357 unsafe-language fallback gap and assign the deployment-guide examples. Record the dated upstream decisions on the downstream issues and attach qualification evidence at adoption | SL-357, SL-543 | SL-357 requires compatibility and runtime checks. SL-543 keeps the pack bypass pending selected-image evidence. |
 | Obtain the private comparison sample and WIN-wide reservation, recheck headroom and run HR-8. After `PASS`, submit the four-file docs PR by reference. After merge, post the six-item status and close separately only when every item has evidence or a linked owner disposition | SL-623 | owner’s restart notice and destination admission; same-attempt evidence for publication |
 | File the follow-up issue for the in-checkout `TMPDIR` hazard; apply the interim `TMPDIR` rule to every governed brief; run the runbook and close | SL-481 | now; now; after the owner steps |
 
@@ -383,16 +384,20 @@ Steps an agent lane cannot perform. The lane plan holds the exact command and ev
 
 | Dependency | Needed by | State at planning |
 |---|---|---|
-| [xberg-io/tree-sitter-language-pack#233](https://github.com/xberg-io/tree-sitter-language-pack/issues/233) for a deadline inside the native getter | SL-357 adoption | Closed as completed. The 2026-12-03 reply names 1.29.0 and static Linux x86-64 wheel inspection found global deadline and cache-only functions. The 2.2.0 declarations use pack-handle methods for those capabilities. |
-| [xberg-io/tree-sitter-language-pack#234](https://github.com/xberg-io/tree-sitter-language-pack/issues/234) for selected-image identity | SL-543 adoption | Closed as completed through [xberg-io/tree-sitter-language-pack#250](https://github.com/xberg-io/tree-sitter-language-pack/pull/250). Static inspection of the Linux x86-64 2.2.0 wheel found embedded source and query hashes without a digest bound to the selected image. |
+| [xberg-io/tree-sitter-language-pack#233](https://github.com/xberg-io/tree-sitter-language-pack/issues/233) for a deadline inside the native getter | SL-357 adoption | Closed as completed. The 2026-12-03 reply names 1.29.0 and static Linux x86-64 wheel inspection found global deadline and cache-only functions. The inspected 2.2.0 wheel provides pack methods. Its declared public Python exports omit both global wrappers, `get_parser` and `LanguageRegistry`. Verify shared global acquisition state before considering a handle. |
+| [xberg-io/tree-sitter-language-pack#234](https://github.com/xberg-io/tree-sitter-language-pack/issues/234) for selected-image identity | SL-543 adoption | Closed as completed through [xberg-io/tree-sitter-language-pack#250](https://github.com/xberg-io/tree-sitter-language-pack/pull/250). That change embeds the source and query hashes at build time. The inspected Linux x86-64 2.2.0 wheel declares no selected-image digest in `GrammarSource`. |
 | agent-harness#1220: fix released in phase-loop-runtime 0.7.49; not installed on the team host | SL-481 closure | released, not installed |
 | dotfiles#34 (transport acceptance) and dotfiles#158 (quota rollout) | SL-481 closure | open |
 | Codecov organization setup for tokenless uploads (no token) | SL-666 live check | uploads rejected on 2026-12-01; tokenless PR-head uploads accepted on 2026-12-06; main snapshots unobserved |
 | GitHub-hosted `macos-15` arm64 and `macos-15-intel` runners | SL-536 | available |
 | The Windows validation host and its destination coordinator | SL-623 live check; shared host for SL-609, SL-613B and HR-5 | SL-623 awaits a qualifying restart and an exclusive cross-account grant through process-tree exit; defer if the grant or headroom is unavailable |
 
-As of 2026-12-16, both supplier requests have received the 2026-12-02 feature-form details.
-The 2027-01-05 17:00 UTC checkpoint was conditional on receiving no technical answer.
+An upstream member supplied both sets of form details on 2026-12-02. The technical replies retired the
+2027-01-05 17:00 UTC no-answer checkpoint. Use the replies for EC-EXTGATE-2 and EC-EXTGATE-4.
+The inspected 2.2.0 Linux x86-64 wheel is tagged `manylinux_2_38`. The other two are tagged `manylinux_2_34`.
+A separate compatibility change must follow the DEPS single-writer rule for `uv.lock`. Check the deployment floor,
+the pinned CI assertion, `chunker/prewarm.py` and the type gate coordinated with SL-594. Recheck the SL-644 mirror
+and D-644-4 clearance for the proposed version. Re-plan SL-623 if the Windows oracle changes before the live attempt.
 Both newer releases are outside language-pack `>=1.20,<1.21`, and the locked 1.20.0 wheel lacks the new interfaces.
 The detailed plans record the published wheels and signatures. Downstream evidence recording, compatibility admission
 and runtime proof remain pending. Keep verified prewarm, current native defaults and the bypass for unidentified selections.
@@ -968,13 +973,13 @@ Deliver the parts of treesitter-chunker#357, treesitter-chunker#543, treesitter-
 
 **Exit criteria**
 - [ ] EC-EXTGATE-1 — treesitter-chunker#357 local slice: on the current lock, local recovery preserves the ABI failure type, gives an actionable artifact-specific command on expiry and leaves unrelated errors distinguishable; the first-use guide corrections are published; the issue stays open.
-- [ ] EC-EXTGATE-2 — treesitter-chunker#357 adoption: on an admitted release, v4 goal `EC-FOLLOWUP-2` passes with the release and evidence attached and the issue is closed; or the upstream decision or the 2027-01-05 17:00 UTC checkpoint is recorded and the dependency is parked with the local recovery retained.
+- [ ] EC-EXTGATE-2 — treesitter-chunker#357 adoption: on an admitted release, v4 goal `EC-FOLLOWUP-2` passes with the release and evidence attached and the issue is closed; or the dated upstream decision is recorded and the dependency is parked with the local recovery retained.
 - [ ] EC-EXTGATE-3 — treesitter-chunker#543 local slice: the held-handle test passes on language-pack 1.20 with no source published, and the pack-version mutation fails.
-- [ ] EC-EXTGATE-4 — treesitter-chunker#543 adoption: on a qualified provider, two independently hashed builds produce distinct, isolated cache results and unidentified selections bypass both cache operations; or the reply or the checkpoint is recorded, the bypass stays, and the per-provider residuals are listed on the issue.
+- [ ] EC-EXTGATE-4 — treesitter-chunker#543 adoption: on a qualified provider, two independently hashed builds produce distinct, isolated cache results and unidentified selections bypass both cache operations; or the dated reply is recorded, the bypass stays, and the per-provider residuals are listed on the issue.
 - [ ] EC-EXTGATE-5 — treesitter-chunker#623: after the owner’s restart notice, private comparison and destination admission, the live candidate earns `PASS` with all ten stage receipts. Only then may the four-file host record merge, using reference-only wording and the private disclosure default. Post the six-item status after merge. Keep historical attribution, provenance, scoped trust and remedy persistence open pending evidence or explicit linked owner dispositions. Record `FAIL`, `STOP` or `UNVERIFIED` without publishing the host record.
 - [ ] EC-EXTGATE-6 — treesitter-chunker#481 repo part: the scratch-root policy tests pass on main, agent guidance Markdown no longer names the system temp root, and both mutations fail their named test.
 - [ ] EC-EXTGATE-7 — treesitter-chunker#481 closure: the runbook results are posted on the issue (harness installed and verified on this repository without a `TMPDIR` override, plus the dotfiles evidence chosen under D-481-2), the follow-up issue for the in-checkout `TMPDIR` hazard is resolved, seat scratch and cleanup are verified, and the issue is closed.
-- [ ] EC-EXTGATE-8 — The two upstream requests are amended by the owner and their URLs and dates are recorded on the downstream issues (IF-0-EXTGATE-1). No pin is changed to open a gate.
+- [ ] EC-EXTGATE-8 — [executive] Record the URL and date of each owner amendment, form response and upstream decision on the corresponding downstream issue (IF-0-EXTGATE-1). Keep this criterion open until both owner amendments are evidenced. Only a separately documented, explicit owner revision can change that requirement. Supplier responses alone do not establish owner action. No further supplier contact is authorized. No pin is changed to open a gate.
 
 **Scope notes**
 - Decompose into four lanes, each with a local slice that starts now and a gated remainder:
@@ -1015,7 +1020,7 @@ Deliver the parts of treesitter-chunker#357, treesitter-chunker#543, treesitter-
 - target surfaces: `docs/development/windows-validation-host.md`, `docs/troubleshooting.md`, `docs/performance-guide.md`, the four downstream issues
 - evidence paths: `plans/phase-plan-v5-EXTGATE.md`, upstream issue links, the host check logs, the runbook output
 - redaction posture: `metadata_only` (no user name, address or home path)
-- human input required: the owner’s host restart, private comparison, WIN-wide reservation and deployment steps (`blocker_class=admin_approval`); D-623-2 for unresolved WIN criteria, D-357-1 to D-357-3, D-543-1, D-543-2, D-481-1, D-481-2 (`blocker_class=product_decision_missing`)
+- human input required: the owner’s host restart, private comparison, WIN-wide reservation, supplier amendment evidence and deployment steps (`blocker_class=admin_approval`); D-623-2 for unresolved WIN criteria, D-357-1 to D-357-3, D-543-1, D-543-2, D-481-1, D-481-2 (`blocker_class=product_decision_missing`)
 - proxy evidence: needs a runner-stamped roadmap amendment before it counts as a gate verdict
 
 ---
