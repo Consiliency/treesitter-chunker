@@ -627,7 +627,8 @@ def test_only_the_baml_companion_runs_below_the_floor():
 # ${{ matrix.python-version }} against parsed versions and also checks the text
 # of the matrix declaration. Named exclusions: `pytest -p no:`, `mkdir -p`,
 # `tar -cpf`, the cache key shape `}}-py${{ matrix.python-version }}`, and
-# `setup-python@`.
+# `setup-python@`. The pytest exclusion needs `pytest` earlier in the same
+# command (_command_scope).
 _TEXT_RULES = (
     ("--python", re.compile(r"--python")),
     ("python3.N", re.compile(r"python3\.\d+")),
@@ -715,19 +716,70 @@ def _normalize(line: str) -> str:
     return line.replace("'", "").replace('"', "").replace("\\", "")
 
 
-def _short_p_excluded(text: str, match: re.Match) -> bool:
-    """Each named exclusion covers only its own adjacent token."""
+def _command_scope(line: str) -> tuple[list[int], int]:
+    """Offsets in ``_normalize(line)`` where a command starts, and the offset
+    up to which those starts are known for a single line.
+
+    Lines are scanned independently with _SHELL_TOKEN before quotes and
+    backslashes are removed, so a quoted or escaped operator and a redirection
+    such as `2>&1`, `>|` (with optional numeric descriptor), `&>` or `&>>`
+    start no command. A `redir` token matching `[0-9]*>` immediately followed
+    by `|` consumes that adjacent `|` here only (advancing both cursors
+    without changing _SHELL_TOKEN or the shell pin check); an escaped `\\>`
+    is a word token so a following `|` still starts a new command. A command
+    starts at 0 and after each `&&`, `||`, `;`, `|`, `&`, `(` and `)` operator
+    token, except a single `&` immediately followed by `>` (Bash combined
+    redirection; spaced `& >` and `&&>` still start a new command). Each token
+    advances the offset by the length of its normalized text, keeping offsets
+    aligned with ``_normalize(line)``. Starts are known up to an unterminated
+    quote (later options on the same line keep their finding) or a trailing
+    backslash (which leaves no later character on that line and does not carry
+    scope to the next line), otherwise to the end of the line. Unquoted
+    operators or parentheses inside expressions or command substitutions
+    (such as `pytest ${{ inputs.x || 'tests' }} -p no:one` or
+    `pytest $(cat args) -p no:one`) start a new span; moving `-p no:…`
+    immediately after `pytest` avoids a finding."""
+    starts, position, offset = [0], 0, 0
+    while position < len(line):
+        token = _SHELL_TOKEN.match(line, position)
+        if token is None:
+            break
+        raw = token.group()
+        offset += len(_normalize(raw))
+        position = token.end()
+        if (
+            token.lastgroup == "redir"
+            and re.fullmatch(r"[0-9]*>", raw)
+            and line.startswith("|", position)
+        ):
+            position += 1
+            offset += 1
+        elif token.lastgroup == "op" and not (
+            raw == "&" and line.startswith(">", position)
+        ):
+            starts.append(offset)
+    return starts, offset
+
+
+def _short_p_excluded(text: str, match: re.Match, scope: tuple[list[int], int]) -> bool:
+    """Each named exclusion covers only its own adjacent token. The pytest
+    exclusion looks for `pytest` only in the current command on the same line,
+    from its last start in ``scope`` (see _command_scope) up to the option.
+    An option past the known part of the line keeps its finding. This bounded
+    textual heuristic does not establish which program a command runs or
+    evaluate nested expansions, so `echo pytest -p no:x` is also excluded and
+    moving `-p no:…` immediately after `pytest` avoids false positives after
+    unquoted expression operators or command substitutions."""
     cluster, before, after = match.group(1), text[: match.start()], text[match.end() :]
     if cluster == "p" and re.search(r"\bmkdir[ \t]+$", before):
         return True
     if cluster == "cpf" and re.search(r"\btar[ \t]+$", before):
         return True
-    if (
-        cluster == "p"
-        and re.match(r"[ =]?no:", after)
-        and re.search(r"\bpytest\b", before)
-    ):
-        return True
+    starts, known = scope
+    if cluster == "p" and re.match(r"[ =]?no:", after) and match.start() < known:
+        command = max(start for start in starts if start <= match.start())
+        if re.search(r"\bpytest\b", text[command : match.start()]):
+            return True
     return cluster == "py" and text[max(0, match.start() - 2) :].startswith(_CACHE_KEY)
 
 
@@ -738,6 +790,7 @@ _QUOTELESS_RULES = frozenset({"Python3NN path", "py launcher"})
 
 def _scan_text(text: str) -> list[str]:
     quoteless = text.replace("'", "").replace('"', "")
+    scope = _command_scope(text)
     text = _normalize(text)
     hits = [
         name
@@ -746,7 +799,9 @@ def _scan_text(text: str) -> list[str]:
         or (name in _QUOTELESS_RULES and pattern.search(quoteless))
     ]
     hits += [
-        "-p" for match in _SHORT_P.finditer(text) if not _short_p_excluded(text, match)
+        "-p"
+        for match in _SHORT_P.finditer(text)
+        if not _short_p_excluded(text, match, scope)
     ]
     return hits
 
@@ -1478,6 +1533,12 @@ TEXT_MUTATIONS = {
     "M502-text-pytest-substitution": _insert_ci(
         '          uv run pytest -p no:cacheprovider "$(uv run -p 3.12 python -V)"\n'
     ),
+    "M502-text-pytest-next-command": _docs_job(
+        "plugin-scope",
+        _SETUP
+        + _SETUP_WITH
+        + "    - run: |-\n        pytest -p no:one && echo -p no:two\n",
+    ),
     # round 2: python@ forms
     "M502-text-uvx-cpython-at": _insert_ci("          uvx cpython@3.12 -V\n"),
     "M502-text-pypy-at": _insert_ci("          uvx pypy@3.11 -V\n"),
@@ -1882,6 +1943,7 @@ TEXT_MUTATION_CHECK = {
     "M502-text-pyenv-version": "] pyenv:",
     "M502-text-py-launcher": "] py launcher:",
     "M502-text-windows-backslash-path": "docs.yml:24 [win-path] Python3NN path:",
+    "M502-text-pytest-next-command": "docs.yml:24 [plugin-scope] -p:",
     "M502-text-family-scope": "[platform] --python:",
     "M502-text-uv-job-without-interpreter": "[lint] step 2 runs uv without",
     "M502-text-uv-step-without-interpreter": "[audit-probe] step 3 runs uv without",
@@ -2338,6 +2400,213 @@ def test_windows_interpreter_paths_keep_their_boundary(case):
     assert _text_offenders({"policy.yml": text}) == [
         f"policy.yml:11 [test] {label}: {command}" for label in labels
     ]
+
+
+_CI_POLICY_PYTEST = (
+    "uv run --locked --all-extras pytest -q -p no:cacheprovider "
+    "tests/test_release_hygiene_policy.py tests/test_workflow_permissions_policy.py"
+)
+_COMMAND_SEPARATORS = ("&&", "||", ";", "|", "&")
+
+# Commands on line 11 and whether the scan reports `-p` there
+# (treesitter-chunker#872). The pytest plugin exclusion stays in its command.
+PYTEST_SCOPE_FINDINGS = {
+    **{
+        f"separator {separator}": (f"pytest -p no:one {separator} echo -p no:two", True)
+        for separator in _COMMAND_SEPARATORS
+    },
+    **{
+        f"reverse {separator}": (f"echo -p no:two {separator} pytest -p no:one", True)
+        for separator in _COMMAND_SEPARATORS
+    },
+    "unspaced separator": ("pytest -p no:one;echo -p no:two", True),
+    "group then echo": ("(pytest -p no:one) && echo -p no:two", True),
+    "echo in group": ("(pytest -p no:one; echo -p no:two)", True),
+    "echo alone": ("echo -p no:two", True),
+    "pytest alone": ("pytest -p no:one", False),
+    "pytest in group": ("(pytest -p no:one -p no:two)", False),
+    "two pytest commands": ("pytest -p no:one && pytest -p no:two", False),
+    "consecutive pytest": ("pytest -p no:one; pytest -p no:two", False),
+    "repeated exclusion": ("pytest -p no:one -p no:two", False),
+    "quoted operator": ("pytest -k 'a && b' -p no:one", False),
+    "double-quoted pipe": ('pytest -k "a | b" -p no:one', False),
+    "escaped semicolon": ("pytest -k a\\; -p no:one", False),
+    "redirection": ("pytest -q 2>&1 -p no:one", False),
+    "combined redirect &>": ("pytest &>out -p no:one", False),
+    "combined redirect &>>": ("pytest &>>out -p no:one", False),
+    "combined redirect &> then echo": (
+        "pytest &>out -p no:one && echo -p no:two",
+        True,
+    ),
+    "combined redirect &>> then echo": (
+        "pytest &>>out -p no:one && echo -p no:two",
+        True,
+    ),
+    "spaced background redirect": ("pytest & >out -p no:one", True),
+    "ci policy step": (_CI_POLICY_PYTEST, False),
+    "echo pytest": ("echo pytest -p no:two", False),
+    "python -m pytest": ("python -m pytest -p no:two", False),
+    "unterminated quote before": ("pytest 'a -p no:one", True),
+    "unterminated quote after": ('pytest -p no:one -k "a', False),
+    "mkdir then uv": ("mkdir -p d && uv run -p 3.12 -V", True),
+    "mkdir": ("mkdir -p dist/wheelhouse", False),
+    "tar": ("tar -cpf out.tar dist", False),
+    "cache key": ("echo ${{ runner.os }}-py${{ matrix.python-version }}-x", False),
+    "pytest substitution": (
+        'uv run pytest -p no:cacheprovider "$(uv run -p 3.12 python -V)"',
+        True,
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(PYTEST_SCOPE_FINDINGS))
+def test_pytest_plugin_exclusion_stays_in_its_command(case):
+    command, reported = PYTEST_SCOPE_FINDINGS[case]
+    assert _text_offenders({"policy.yml": _selector_workflow(command)}) == (
+        [f"policy.yml:11 [test] -p: {command}"] if reported else []
+    )
+
+
+@pytest.mark.parametrize("separator", _COMMAND_SEPARATORS)
+@pytest.mark.parametrize("reverse", [False, True], ids=["pytest-first", "echo-first"])
+def test_pytest_exclusion_marks_each_short_option(separator, reverse):
+    """Each `-p` candidate is judged on its own before line de-duplication, so
+    one reported label cannot hide a wrongly reported first candidate."""
+    commands = ["pytest -p no:one", "echo -p no:two"][:: -1 if reverse else 1]
+    line = f" {separator} ".join(commands)
+    text, scope = _normalize(line), _command_scope(line)
+    excluded = [_short_p_excluded(text, m, scope) for m in _SHORT_P.finditer(text)]
+    assert excluded == ([False, True] if reverse else [True, False])
+
+
+# Bash combined redirections (`&>`, `&>>`), clobber redirections (`>|`, `1>|`),
+# escaped `>` pipelines, spaced background (`& >`), adjacent AND-list redirects
+# (`&&>`, `&&>>`), normalized offsets, and later real commands
+# (treesitter-chunker#872): command, per-option exclusion decisions before line
+# de-duplication, and raw `-p` hits.
+PYTEST_REDIRECT_SCOPE_CASES = {
+    "adjacent &>": ("pytest &>out -p no:one", [True], 0),
+    "adjacent &>>": ("pytest &>>out -p no:one", [True], 0),
+    "adjacent &> spaced target": ("pytest &> out -p no:one", [True], 0),
+    "adjacent &>> spaced target": ("pytest &>> out -p no:one", [True], 0),
+    "quoted pytest &>": ("py''test &>out -p no:one", [True], 0),
+    "adjacent &> then && echo": (
+        "pytest &>out -p no:one && echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "adjacent &>> then && echo": (
+        "pytest &>>out -p no:one && echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "adjacent &> then & echo": (
+        "pytest &>out -p no:one & echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "adjacent &>> then & >out echo": (
+        "pytest &>>out -p no:one & >out echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "adjacent &> then | echo": (
+        "pytest &>out -p no:one | echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "quoted pytest &>> then && echo": (
+        "py''test &>>out -p no:one && echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "spaced background >out": ("pytest & >out -p no:one", [False], 1),
+    "spaced background >>out": ("pytest & >>out -p no:one", [False], 1),
+    "spaced background >out echo": (
+        "pytest -p no:one & >out echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "quoted &> literal": ('pytest "&>out" -p no:one', [True], 0),
+    "escaped &> literal": (r"pytest \&\>out -p no:one", [True], 0),
+    "fd redirect then && echo": (
+        "pytest 2>&1 -p no:one && echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "clobber >|": ("pytest >| out -p no:one", [True], 0),
+    "fd clobber 1>| then | echo": (
+        "pytest 1>|out -p no:one | echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "escaped > then | echo": (
+        r"pytest -p no:one \>| echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "quoted arg then && pytest": ("pytest -k 'a' && pytest -p no:two", [True], 0),
+    "quoted args then && echo": (
+        "pytest 'a' 'b' 'c' 'd' && echo -p no:two",
+        [False],
+        1,
+    ),
+    "adjacent &&> echo": (
+        "pytest -p no:one &&>out echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "adjacent &&>> echo": (
+        "pytest -p no:one &&>>out echo -p no:two",
+        [True, False],
+        1,
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(PYTEST_REDIRECT_SCOPE_CASES))
+def test_pytest_combined_redirect_marks_each_short_option(case):
+    """Adjacent Bash `&>`/`&>>` and clobber `>|`/`1>|` stay in the pytest
+    command while spaced `& >`, escaped `\\>|`, adjacent `&&>`/`&&>>` and later
+    real commands start a new command; verify normalized offsets, each `-p`
+    before line de-duplication, and the displayed workflow finding."""
+    command, expected_excluded, raw_hits = PYTEST_REDIRECT_SCOPE_CASES[case]
+    text, scope = _normalize(command), _command_scope(command)
+    excluded = [_short_p_excluded(text, m, scope) for m in _SHORT_P.finditer(text)]
+    assert excluded == expected_excluded
+    assert _scan_text(command) == ["-p"] * raw_hits
+    assert _text_offenders({"policy.yml": _selector_workflow(command)}) == (
+        [f"policy.yml:11 [test] -p: {command}"] if raw_hits else []
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "expected_prefix", "expected_line"),
+    [
+        (
+            "pytest >| out -p no:one | echo -p no:two",
+            "pytest >| out -p no:one |",
+            "pytest >| out -p no:one | echo -p no:two",
+        ),
+        (
+            "pytest 'a' 1>|out -p no:one | echo -p no:two",
+            "pytest a 1>|out -p no:one |",
+            "pytest a 1>|out -p no:one | echo -p no:two",
+        ),
+    ],
+    ids=["plain-clobber", "quoted-fd-clobber"],
+)
+def test_pytest_clobber_redirect_tracks_normalized_scope_offsets(
+    command, expected_prefix, expected_line
+):
+    """Consuming `>|` advances both raw and normalized offsets so a complete
+    clobber line stays known to its normalized end and the next real command
+    starts at the exact normalized boundary."""
+    assert _normalize(command) == expected_line
+    assert _command_scope(command) == (
+        [0, len(expected_prefix)],
+        len(expected_line),
+    )
 
 
 def test_computed_setup_inputs_are_reported_in_baml_jobs():

@@ -221,8 +221,26 @@ value can still trigger a finding on the matrix declaration. The rest of a
 canonical setting line is still scanned.
 
 Named exclusions include `pytest -p no:`, `mkdir -p`, `tar -cpf`, the platform
-cache key `}}-py${{ matrix.python-version }}`, and `setup-python@`. An earlier
-`pytest` on the same line can also exempt a later command's `-p no:…`.
+cache key `}}-py${{ matrix.python-version }}`, and `setup-python@`. The
+`pytest -p no:` exclusion needs an earlier `pytest` in the same command;
+decoded lines are scanned independently. The scan finds command starts after
+`&&`, `||`, `;`, `|`, `&`, `(` and `)` on the line as written, before it
+removes quotes and backslashes. A quoted or escaped operator and a redirection
+such as `2>&1`, `>|` (with an optional numeric descriptor such as `1>|`), `&>`
+or `&>>` start no command. This `>|` handling applies only to the `pytest`
+command scope; the shell pin check above is unchanged. Treating adjacent `&>`
+and `&>>` as combined redirections assumes Bash rather than shells where `&`
+backgrounds the command and could hide a separate command; spaced `& >` still
+starts a new command. An unterminated quote stops scope tracking for the rest
+of that line, so later options on the same line keep their finding; a trailing
+backslash leaves no later character on that line and does not carry scope to
+the next line. This is a bounded textual heuristic: unquoted operators or
+parentheses inside expressions or substitutions—such as
+`pytest ${{ inputs.x || 'tests' }} -p no:one` or
+`pytest $(cat args) -p no:one`—start a new span and report `-p` (move the
+`-p no:…` plugin flag immediately after `pytest` instead). It cannot establish
+arbitrary shell command identity or the semantics of nested expansions, and
+`echo pytest -p no:x` also counts as excluded.
 
 YAML anchors and aliases are not allowed in workflows.
 `tests/test_release_hygiene_policy.py` checks this layout
