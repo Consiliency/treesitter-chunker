@@ -1740,6 +1740,7 @@ def test_text_scan_reuses_only_unchanged_workflows(tmp_path, monkeypatch):
     clean = _one_job_workflow("    - run: echo cache-probe\n").replace(
         "  test:\n", "  wheel:\n"
     )
+    clean += f"# {tmp_path.name}\n"
     text = clean.replace("echo cache-probe", "echo cache-probe --python 3.12")
     (workflows / "baml-grammar-wheels.yml").write_text(text, encoding="utf-8")
     assert _text_offenders() == []
