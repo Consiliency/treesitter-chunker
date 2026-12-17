@@ -627,7 +627,8 @@ def test_only_the_baml_companion_runs_below_the_floor():
 # include literal 3.14 and an inline singleton. A nonempty standard sequence of
 # literal 3.14 values can span any YAML list layout under a single-line string
 # strategy.matrix.python-version key in ordinary YAML mappings.
-# Only that key is exempted from the physical scan. The scan checks
+# Only that key is exempted from physical selector matching; physical pin
+# checks keep each piece's original text. The scan checks
 # ${{ matrix.python-version }} against parsed versions.
 # Named exclusions include `pytest -p no:`, `mkdir -p`,
 # `tar -cpf`, the cache key shape `}}-py${{ matrix.python-version }}`, and
@@ -1181,13 +1182,29 @@ def _standard_mapping_values(node: yaml.Node | None, key: str) -> list[yaml.Node
     ]
 
 
-def _floor_matrix_keys(root: yaml.Node | None) -> dict[int, list[tuple[int, int]]]:
-    """Map 0-based lines to the column spans of accepted matrix keys.
+def _line_starts(text: str) -> list[int]:
+    """0-based character offset where each physical line of ``text`` starts."""
+    starts: list[int] = []
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        starts.append(offset)
+        offset += len(line)
+    return starts
+
+
+def _floor_matrix_keys(
+    root: yaml.Node | None, text: str
+) -> dict[int, list[tuple[int, int]]]:
+    """Map 0-based lines to source-index spans of accepted matrix keys.
 
     Each single-line string python-version key under a job's strategy.matrix is
     eligible when every mapping on the path uses the standard map tag and the
-    value is a nonempty standard sequence of literal 3.14 items.
+    value is a nonempty standard sequence of literal 3.14 items. Spans use
+    PyYAML mark indices relative to each physical line start and withhold the
+    exemption when an offset cannot be verified against ``text``.
     """
+    lines = text.splitlines()
+    line_starts = _line_starts(text)
     keys: dict[int, list[tuple[int, int]]] = {}
     matrices = (
         matrix
@@ -1216,19 +1233,37 @@ def _floor_matrix_keys(root: yaml.Node | None) -> dict[int, list[tuple[int, int]
                     for item in versions.value
                 )
             ):
-                keys.setdefault(start.line, []).append((start.column, end.column))
+                line_index = start.line
+                if not (0 <= line_index < len(line_starts)):
+                    continue
+                offset = line_starts[line_index]
+                left = start.index - offset
+                right = end.index - offset
+                if (
+                    0 <= left < right <= len(lines[line_index])
+                    and start.buffer is not None
+                    and start.buffer is end.buffer
+                    and start.pointer is not None
+                    and end.pointer is not None
+                    and lines[line_index][left:right]
+                    == start.buffer[start.pointer : end.pointer]
+                ):
+                    keys.setdefault(line_index, []).append((left, right))
     return keys
 
 
-def _unmasked(line: str, start: int, intervals: list[tuple[int, int]]) -> list[str]:
-    """The pieces of ``line[start:]`` outside every interval, never joined."""
-    pieces = []
+def _unmasked_spans(
+    line: str, start: int, intervals: list[tuple[int, int]]
+) -> list[tuple[int, int]]:
+    """Non-blank half-open spans of ``line[start:]`` outside every interval."""
+    spans = []
     for left, right in sorted(intervals):
         if left > start:
-            pieces.append(line[start:left])
+            spans.append((start, min(left, len(line))))
         start = max(start, right)
-    pieces.append(line[start:])
-    return [piece for piece in pieces if piece.strip()]
+    if start < len(line):
+        spans.append((start, len(line)))
+    return [(left, right) for left, right in spans if line[left:right].strip()]
 
 
 def _yaml_anchor_lines(text: str) -> list[int]:
@@ -1314,7 +1349,7 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
     # Physical scan: every other character of the file. The source spelling
     # of a `run` value is not scanned again, and text on either side of one
     # is scanned as separate pieces.
-    floor_keys = _floor_matrix_keys(root)
+    floor_keys = _floor_matrix_keys(root, text)
     for index, line in enumerate(lines):
         if exempt[index]:
             continue
@@ -1336,13 +1371,16 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
                     hits.append("computed or non-3.14 matrix python-version")
             if accepted:
                 start = canonical.end()
-        # Preserve columns and keep pin-write matches intact across a key.
+        # Blank only accepted key spans for selector matching while keeping
+        # each piece's original text intact for physical pin checks.
         visible = line
         for left, right in floor_keys.get(index, []):
             visible = visible[:left] + " " * (right - left) + visible[right:]
-        for piece in _unmasked(visible, start, intervals):
-            hits += _scan_text(piece)
-            plain = _normalize(piece)
+        for left, right in _unmasked_spans(line, start, intervals):
+            visible_piece = visible[left:right]
+            if visible_piece.strip():
+                hits += _scan_text(visible_piece)
+            plain = _normalize(line[left:right])
             hits += [
                 name for name, pattern in _PHYSICAL_PIN_RULES if pattern.search(plain)
             ]
@@ -2754,7 +2792,238 @@ MATRIX_NODE_TAG_CONTROLS = {
 @pytest.mark.parametrize("case", sorted(MATRIX_NODE_TAG_CONTROLS))
 def test_floor_matrix_keys_requires_standard_node_tags(case):
     text, expected = MATRIX_NODE_TAG_CONTROLS[case]
-    assert _floor_matrix_keys(yaml.compose(text)) == expected
+    assert _floor_matrix_keys(yaml.compose(text), text) == expected
+
+
+_BOM_SHIFTED_FLOW = (
+    '{"note":["\ufeff\ufeff\ufeff\ufeffpyenv"],"python-version":["3.14"]}'
+)
+_BOM_SHIFTED_TAGGED_FLOW = (
+    '{"note":["\ufeff\ufeff\ufeff\ufeffpyenv"],!!str "python-version":["3.14"]}'
+)
+
+MATRIX_KEY_SPAN_CONTROLS = {
+    "crlf-after-lines": (
+        _matrix_declaration(_BOM_SHIFTED_FLOW, flow=True)[0].replace("\n", "\r\n"),
+        {6: [(36, 52)]},
+        ['"python-version"'],
+    ),
+    "crlf-plain-after-lines": (
+        _matrix_declaration('{"python-version":["3.14"]}', flow=True)[0].replace(
+            "\n", "\r\n"
+        ),
+        {6: [(15, 31)]},
+        ['"python-version"'],
+    ),
+    "crlf-tagged-bom": (
+        _matrix_declaration(_BOM_SHIFTED_TAGGED_FLOW, flow=True)[0].replace(
+            "\n", "\r\n"
+        ),
+        {6: [(36, 58)]},
+        ['!!str "python-version"'],
+    ),
+    "lf-bom": (
+        _matrix_declaration(_BOM_SHIFTED_FLOW, flow=True)[0],
+        {6: [(36, 52)]},
+        ['"python-version"'],
+    ),
+    "cr-bom": (
+        _matrix_declaration(_BOM_SHIFTED_FLOW, flow=True)[0].replace("\n", "\r"),
+        {6: [(36, 52)]},
+        ['"python-version"'],
+    ),
+    "nel-bom": (
+        _matrix_declaration(_BOM_SHIFTED_FLOW, flow=True)[0].replace("\n", "\x85"),
+        {6: [(36, 52)]},
+        ['"python-version"'],
+    ),
+    "ls-bom": (
+        _matrix_declaration(_BOM_SHIFTED_FLOW, flow=True)[0].replace("\n", "\u2028"),
+        {6: [(36, 52)]},
+        ['"python-version"'],
+    ),
+    "ps-bom": (
+        _matrix_declaration(_BOM_SHIFTED_FLOW, flow=True)[0].replace("\n", "\u2029"),
+        {6: [(36, 52)]},
+        ['"python-version"'],
+    ),
+    "same-line-two-keys-crlf": (
+        _matrix_declaration(
+            '{"python-version":["3.14"],"python-version":["3.14"]}', flow=True
+        )[0].replace("\n", "\r\n"),
+        {6: [(15, 31), (41, 57)]},
+        ['"python-version"', '"python-version"'],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(MATRIX_KEY_SPAN_CONTROLS))
+def test_floor_matrix_keys_uses_line_relative_source_indices(case):
+    text, expected, expected_slices = MATRIX_KEY_SPAN_CONTROLS[case]
+    spans = _floor_matrix_keys(yaml.compose(text), text)
+    assert spans == expected
+    lines = text.splitlines()
+    actual_slices = [
+        lines[line_index][left:right]
+        for line_index, intervals in sorted(spans.items())
+        for left, right in intervals
+    ]
+    assert actual_slices == expected_slices
+
+
+def test_floor_matrix_keys_withholds_unverified_offsets():
+    lf = _matrix_declaration(_BOM_SHIFTED_FLOW, flow=True)[0]
+    crlf = lf.replace("\n", "\r\n")
+    root = yaml.compose(crlf)
+    assert _floor_matrix_keys(root, "name: short\n") == {}
+    assert _floor_matrix_keys(root, lf) == {}
+    assert (
+        _floor_matrix_keys(
+            yaml.compose(lf), lf.replace("\ufeff", "", 4).replace("]}", "]}    ")
+        )
+        == {}
+    )
+
+
+def test_unmasked_spans_keep_aligned_pieces_when_blanking_empties_one():
+    line = 'python-version"run"of=x/.python-version'
+    visible = '              "run"of=x/.python-version'
+    spans = _unmasked_spans(line, 0, [(14, 19)])
+    assert spans == [(0, 14), (19, 39)]
+    assert visible[0:14].strip() == ""
+    assert line[0:14] == "python-version"
+    assert visible[19:39] == line[19:39] == "of=x/.python-version"
+
+
+def _flow_job_workflow(job_body: str, suffix: str = "", sep: str = "\n") -> str:
+    return (
+        f"name: policy{sep}on: push{sep}jobs:{sep}"
+        f"  test: {{{job_body}}}{suffix}{sep}"
+    )
+
+
+_MIXED_PIN_BEFORE_RUN_BODY = (
+    'runs-on: ubuntu-latest, strategy: {matrix: {"o":["of=x"],'
+    '"python-version":["3.14"],"p":["y/.python-version"]}}, '
+    'steps: [{run: "echo ok"}]'
+)
+_MIXED_MATRIX_THEN_RUN_BODY = (
+    'runs-on: ubuntu-latest, strategy: {matrix: {"python-version":["3.14"]}}, '
+    'steps: [{run: "echo foo > .python-version"}]'
+)
+_MIXED_RUN_THEN_MATRIX_BODY = (
+    'runs-on: ubuntu-latest, steps: [{run: "echo foo > .python-version"}], '
+    'strategy: {matrix: {"python-version":["3.14"]}}'
+)
+
+MATRIX_EXEMPTION_REGRESSIONS = {
+    "bom-shifted-pyenv-lf": _matrix_declaration(
+        _BOM_SHIFTED_FLOW,
+        (7, "pyenv", f"matrix: {_BOM_SHIFTED_FLOW}"),
+        flow=True,
+    ),
+    "bom-shifted-pyenv-six-lf": _matrix_declaration(
+        '{"note":["\ufeff\ufeff\ufeff\ufeff\ufeff\ufeffpyenv"],"python-version":["3.14"]}',
+        (
+            7,
+            "pyenv",
+            'matrix: {"note":["\ufeff\ufeff\ufeff\ufeff\ufeff\ufeffpyenv"],"python-version":["3.14"]}',
+        ),
+        flow=True,
+    ),
+    "bom-shifted-pyenv-crlf": (
+        _matrix_declaration(_BOM_SHIFTED_FLOW, flow=True)[0].replace("\n", "\r\n"),
+        [f"policy.yml:7 [test] pyenv: matrix: {_BOM_SHIFTED_FLOW}"],
+    ),
+    "compact-pin-retained": _matrix_declaration(
+        '{"o":["of=x"],"python-version":["3.14"],"p":["y/.python-version"]}',
+        (
+            7,
+            "write .python-version",
+            'matrix: {"o":["of=x"],"python-version":["3.14"],"p":["y/.python-version"]}',
+        ),
+        flow=True,
+    ),
+    "compact-pin-not-gained": _matrix_declaration(
+        '{"o":["install"],"python-version":["3.14"],"p":["y/.python-version"]}',
+        flow=True,
+    ),
+    "same-line-two-valid-keys": _matrix_declaration(
+        '{"python-version":["3.14"],"python-version":["3.14"]}',
+        flow=True,
+    ),
+    "same-line-valid-then-invalid": _matrix_declaration(
+        '{"python-version":["3.14"],"python-version":["3.12"]}',
+        (
+            7,
+            "python-version",
+            'matrix: {"python-version":["3.14"],"python-version":["3.12"]}',
+        ),
+        flow=True,
+    ),
+    "same-line-invalid-then-valid": _matrix_declaration(
+        '{"python-version":["3.12"],"python-version":["3.14"]}',
+        (
+            7,
+            "python-version",
+            'matrix: {"python-version":["3.12"],"python-version":["3.14"]}',
+        ),
+        flow=True,
+    ),
+    "mixed-pin-before-run-then-selector": (
+        _flow_job_workflow(_MIXED_PIN_BEFORE_RUN_BODY, suffix=" # python3.12"),
+        [
+            f"policy.yml:4 [test] write .python-version: test: {{{_MIXED_PIN_BEFORE_RUN_BODY}}} # python3.12",
+            f"policy.yml:4 [test] python3.N: test: {{{_MIXED_PIN_BEFORE_RUN_BODY}}} # python3.12",
+        ],
+    ),
+    "mixed-matrix-then-run-pin-and-selector": (
+        _flow_job_workflow(_MIXED_MATRIX_THEN_RUN_BODY, suffix=" # python3.12"),
+        [
+            f"policy.yml:4 [test] write .python-version: test: {{{_MIXED_MATRIX_THEN_RUN_BODY}}} # python3.12",
+            f"policy.yml:4 [test] python3.N: test: {{{_MIXED_MATRIX_THEN_RUN_BODY}}} # python3.12",
+        ],
+    ),
+    "mixed-run-pin-then-matrix-and-selector-crlf": (
+        _flow_job_workflow(
+            _MIXED_RUN_THEN_MATRIX_BODY, suffix=" # python3.12", sep="\r\n"
+        ),
+        [
+            f"policy.yml:4 [test] write .python-version: test: {{{_MIXED_RUN_THEN_MATRIX_BODY}}} # python3.12",
+            f"policy.yml:4 [test] python3.N: test: {{{_MIXED_RUN_THEN_MATRIX_BODY}}} # python3.12",
+        ],
+    ),
+    "mixed-selector-then-pin-same-piece": _matrix_declaration(
+        '{"a":"pyenv","o":["of=x"],"python-version":["3.14"],"p":["y/.python-version"]}',
+        (
+            7,
+            "pyenv",
+            'matrix: {"a":"pyenv","o":["of=x"],"python-version":["3.14"],"p":["y/.python-version"]}',
+        ),
+        (
+            7,
+            "write .python-version",
+            'matrix: {"a":"pyenv","o":["of=x"],"python-version":["3.14"],"p":["y/.python-version"]}',
+        ),
+        flow=True,
+    ),
+    "mixed-no-concat-across-run": (
+        _flow_job_workflow(
+            'runs-on: ubuntu-latest, note: "tee", steps: [{run: "echo ok"}], '
+            'strategy: {matrix: {"python-version":["3.14"], pin: "x/.python-version"}}'
+        ),
+        [],
+    ),
+    "key-only-line-whitespace-after-blanking": _matrix_declaration(
+        '?\n  python-version\n: ["3.14"]'
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(MATRIX_EXEMPTION_REGRESSIONS))
+def test_matrix_exemption_preserves_spans_pins_and_order(case):
+    text, expected = MATRIX_EXEMPTION_REGRESSIONS[case]
+    assert _text_offenders({"policy.yml": text}) == expected
 
 
 def test_text_scan_caches_each_yaml_outcome():
