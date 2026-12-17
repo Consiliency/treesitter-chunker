@@ -172,9 +172,11 @@ single-quoted and double-quoted values in block or flow mappings.
 The order check and scalar decoding both skip steps nested in `parallel:`.
 Ordinary selectors use quote and backslash normalization, including mentions
 in comments and `echo` output. For example, `-"p"`, `--pyth''on` and `\-p`
-count as their plain spellings. Shell pin checks use complete words in direct
-simple commands, pipelines, lists and parenthesized groups. Other YAML text
-and comments retain the physical text scan.
+count as their plain spellings. The `Python3NN path` and `py launcher`
+selectors also read each line with only its quotes removed, so a Windows
+backslash still ends a directory name. Shell pin checks use complete words in
+direct simple commands, pipelines, lists and parenthesized groups. Other
+YAML text and comments retain the physical text scan.
 Known limits of the shell pin check include `eval`, heredocs,
 variable indirection, command substitution, globbing, nested shell strings,
 shell wrappers and commands given by path, a command after `then`, `do`, `else`
@@ -189,8 +191,10 @@ Outside the BAML companion jobs, these fail:
 - `--python`
 - a `-p` option (a single `-` not preceded by an ASCII letter, an ASCII digit
   or `-`, then ASCII letters including `p`, as in `-p`, `-qp` and `${X}-p`)
-- `python3.N`, paths such as `C:/Python312/python.exe`, and versioned names
-  such as `python@3`, `pypy@3` or `graalpy@3` (`setup-python@` is excluded)
+- `python3.N`, paths such as `C:/Python312/python.exe` and
+  `C:\Python312\python.exe` (longer directory names such as `Python3120`
+  and `Python312env` pass), and versioned names such as `python@3`, `pypy@3`
+  or `graalpy@3` (`setup-python@` is excluded)
 - `uv python pin|install|find`
 - `UV_PYTHON` and `pyenv` in any case, including `PYENV_VERSION`
 - package specs of the forms `python=3.N`, `python==3.N` and `python>=3.N`,
