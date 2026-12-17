@@ -312,7 +312,7 @@ Trains run concurrently. Inside a train, PRs merge left to right; a group in par
 | ID | Run | Lane | Place | Who | Trigger |
 |---|---|---|---|---|---|
 | HR-1 | Base and candidate measurement on the eight frozen roots, both scoped modes, one root and mode at a time | SL-812 | team host | `[executive]` | base before implementation; candidate on the final head |
-| HR-2 | Denied-pack audit of the full platform-core selector list in a checkout with no compiled grammar on native Linux, macOS and Windows, one serial run at a time, never overlapping the nightly run | SL-643b | native hosted CI or admitted native host for Linux, macOS and Windows | lane under admission, or `[executive]` on hosted CI | SL-643a's harness available, outside the nightly window |
+| HR-2 | Denied-pack audit of the full platform-core selector list in a checkout with no compiled grammar on native Linux, macOS and Windows, one serial run at a time across all venues and OSes, subject to each place limit and outside the nightly run | SL-643b | admitted native host or separately reviewed and admitted native hosted CI route outside `ci.yml` for Linux, macOS and Windows | lane under admission, or `[executive]` on hosted CI | SL-643a's harness available, outside the nightly window |
 | HR-3 | Pre-push smoke batch where a plan calls for admission | SL-536 and others | team host | lane, under admission | before first push |
 | HR-4 | Representative coverage measurement over `tests` and `spec_tests`, serial | COVER | team host | `[executive]` | both slices merged |
 | HR-5 | Standing Windows preflight | SL-536, SL-357, SL-543 | Windows host | `[executive]` | focused checks pass |

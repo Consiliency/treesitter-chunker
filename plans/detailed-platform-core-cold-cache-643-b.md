@@ -52,8 +52,6 @@ Remove the blanket exception handler in `TestRegistryFallback.test_multiple_lang
 
 ### Complete the native audit before freezing the patch
 
-On each applicable OS use a clean implementation checkout with **no compiled grammar** under `build/` (including `.so`, `.dylib`, `.dll`). Keep compilers and checked-in source fixtures available. Do not remove build outputs from someone else's checkout. Use the exact selector list for that OS, including platform-only selectors, overlapping selectors, and new tests.
-
 The other 70 files from the base union are listed below by basename stem (each is `tests/test_<stem>.py`). They also require a recorded disposition. A name here is an audit target, not evidence that it needs a marker.
 
 ```text
@@ -76,132 +74,311 @@ supported_wheel_verification trusted_artifacts_contract user_grammar_publication
 validator_admission_contract
 ```
 
-1. Before editing markers, collect and save the full ordered baseline. Run each file's **selected targets** with the slice a harness, without `-x` or marker exclusion, in a fresh empty cache for that group. Separate logged calls/requests, binary-copy failures, fixture errors, pre-existing assertion failures, skips, xfails, unexpected passes (`XPASS`) and timeouts. Compare to the same selected IDs with the verified ready bundle. A failure alone is insufficient evidence. On hosted runners, use a passive recorder for every outcome, including subtests. Reconcile the records with the collected cases and the pytest summary. Retain unexpected passes and any difference between collection and execution order for explicit disposition before acceptance.
-2. Attribute ambiguous worker requests by rerunning the suspect ID alone. Trace cache-only readers and transitive helpers. For a composite test mark only the collected case that actually traverses the dependency. A skipped ID needs inspection on the OS where it executes. Record evidence by selector, including the selectors with zero hits.
-3. Apply the table and the verified additions. Before freezing, replace candidate rows in the implementation's evidence with the exhaustive file/ID disposition, OS, exact selector, outcome/reason, pack evidence and baseline/selected multiplicities. Attach this as a runner-stamped audit amendment to the slice PR. An unclassified file or an unaudited applicable OS blocks completion.
-4. Recollect and run the two selections against the verified original pre-edit baseline on each OS, preserving exact selectors, collection order and multiplicities. Require disjoint node IDs and equality of **multisets** to that pre-edit baseline on each OS. Each full production selection must be nonempty. An individual file can return 5 only if its own nonempty baseline is entirely present in the complementary selection. Investigate changed skips, unexpected passes and unrelated failures separately.
-
 ## Documentation impact
 
 The completed inventory feeds the contract documentation in slice c. Keep the operational audit with the implementation evidence.
 
 ## Dependencies & order
 
-Land treesitter-chunker#654 first. Use slice a for the before/after observations. Slices a and b leave `main` on one pytest invocation throughout the observation window. Slice c waits for this audit, treesitter-chunker#644 slice b and the five-job disposition.
+Land treesitter-chunker#654 first. Use slice a for the before/after observations. Slices a and b leave `main` on one pytest invocation throughout the follow-up timing window. Slice c waits for this audit and treesitter-chunker#644 slice b. Record the follow-up timing disposition on treesitter-chunker#654 before merging slice c, even if inconclusive.
 
 ## Verification
 
-Run the following from the repository root on each native OS with the locked Python 3.14 interpreter. The example shell is Bash (Git Bash on Windows, use `.venv/Scripts/python.exe` there). Use isolated home, cache and private disk `TMPDIR` roots, and keep the empty `build/` check and production pack-denial harness intact. Platform-wide auditing is a heavy run, even when executed file by file. Use native hosted CI or admitted native capacity for Linux, macOS and Windows, one serial run at a time, never overlapping the nightly run. Bound discovery runs separately from production timing budgets, record interruptions as unverified, and never use discovery timings in treesitter-chunker#654.
+HR-2 requires the slice a harness and native Linux, macOS and Windows.
+Use admitted native capacity or a separately reviewed and admitted hosted
+route outside `ci.yml`. The lane owns native admission and the executive owns
+hosted execution. Run one HR-2 audit at a time across all venues and OSes,
+within the heavy-run limit for each place and outside the nightly window.
+The treesitter-chunker#654 follow-up selects ordinary `ci.yml` Linux attempts
+by metadata, including manual runs. Keep HR-2 outside that cohort. The
+initial 2/5 comparable attempts leave the slice c timing dependency open.
 
-```bash
-set -eu
-audit=$(mktemp -d "${TMPDIR:?}/core-audit.XXXXXXXX")
-export audit
-trap 'rm -rf -- "$audit"' EXIT
-cat > "$audit/inventory_plugin.py" <<'PY'
-import json
-import os
+### Native setup and commands
+
+Use private disk scratch outside the checkout and set `TMPDIR` explicitly.
+On Windows set `TMPDIR`, `TEMP` and `TMP` to native absolute paths. Isolate the
+effective home, user config, pins and cache lookups, including `USERPROFILE`
+and `APPDATA` on Windows, `~/Library/Application Support` on macOS, and XDG
+config/cache roots and home fallbacks. Keep native compilers, SDKs and
+checked-in source fixtures available. Run `native_preflight` below before
+collection on each checkout. Reject inherited grammar overrides and prebuilt
+grammar libraries in either build root.
+
+Scrub inherited `PYTEST_*`, `CHUNKER_PYTEST_SKIP_REPORT*`, `COV_CORE_*`,
+`COVERAGE_*`, `TREE_SITTER_LANGUAGE_PACK_*` and `_CHUNKER_PYTEST_PACK_LEDGER`
+before constructing phase environments. Set `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`
+and `PYTHONIOENCODING=utf-8`. Use a controlled `PYTHONPATH` for the checkout
+and reviewed plugins. Preserve the repository configuration and required
+plugins, loading any required external plugins explicitly. Record the
+effective arguments and environment controls.
+
+Invoke from the checkout root with the locked Python 3.14 environment
+(`.venv/bin/python` or `.venv/Scripts/python.exe`) and
+`-B -m pytest -q -p no:cacheprovider -p <passive-recorder-module>`.
+Append `--collect-only` for inventory children or `-rfEs` for execution.
+Pass the exact selector arguments last. Use serial pytest with no xdist or
+fail-fast. Use no marker filter for originals and comparisons, then
+`-m "not pack"` and `-m pack` for the two post-edit selections.
+
+For each collection or denied child, start with an empty denial cache in a
+fresh slice a `scripts.run_platform_core.hermetic_env()`. Pass its environment
+and `-p scripts.pytest_pack_gate`. Set finite per-child deadlines before the run,
+including for acquisition, extraction and isolated reruns. Supervise the
+native process tree (a process group on POSIX, a job object or equivalent on
+Windows). On timeout or interruption terminate and reap the entire tree
+within a bounded cleanup window. Call `gate.finish(raw_status)` only after
+pytest and its descendants have exited. Save the raw and supervised statuses,
+wrapped calls, request ledger, reported count and diagnostics before the
+denial context closes. Ledger or recorder errors invalidate the invocation
+even with status 0 or 1.
+
+Point `TREE_SITTER_LANGUAGE_PACK_CACHE_DIR` at the separate private ready
+cache for comparisons and warm proofs. Before each ready pass verify it with
+`chunker.prewarm.prewarm(deadline=300)` and extract the whole pack offline with
+`prefetch(list(get_args(SupportedLanguage)))` from `tree_sitter_language_pack`
+using `typing.get_args`. Require bounded successful extraction with external
+access denied and verify the extracted library paths used by binary readers.
+The version directory passed to verified prewarm's worker is `cache.parent`.
+On Windows its `root.parent.parent` must be under the actual `LOCALAPPDATA`,
+satisfy `base.resolve() == base` for that base, and pass native path checks.
+On POSIX retain the existing ownership and trusted-ancestor checks. Bundle
+verification or extraction failure blocks proof. Record the verified bundle
+identity, archive hash and extraction evidence before both ready passes.
+
+### Phase protocol
+
+1. **Originals.** On each OS pin a clean unpatched implementation commit and
+   tree. Derive the exact ordered `tests_for_platform` vector and file groups
+   by full repository-relative path with `group_targets`. Keep overlapping
+   selectors, methods, platform-only selectors and concurrent enrolments.
+   Collect and save the full vector and each group's nonempty ordered list.
+   Validate collection reports, list and counts against the invocation's
+   actual selected items. Stop on missing, failed, partial or inconsistent
+   originals and withhold them from comparison.
+2. **Discovery and unpatched comparison.** Run every original file group
+   unfiltered in denial, then with the verified extracted bundle. Match both
+   executions to that group's original inventory. An accounted discovery
+   status 1 permits investigation and comparison with intact records. Keep
+   the cause visible. Require 0 for each unpatched ready group. Isolate
+   suspect IDs in bounded reruns with the same recording rules. A child
+   request has run scope. Attribute it with an isolated rerun and supporting
+   evidence. Trace transitive and cache-only or binary-only readers, record
+   fixture failures and original skips, and retain every selector's
+   disposition, including zero hits. Require affirmative pack evidence for
+   every marked ID on an OS where it applies. Treat failures and silence
+   alone as inconclusive.
+3. **Candidate binding and assignments.** Review the full diff from the
+   exact original commit and tree to the exact candidate commit and tree.
+   Record both tree SHAs and the SHA-256 of
+   `git diff --binary --full-index --no-ext-diff --no-textconv --no-renames`
+   with the original and candidate SHAs as endpoints. Verify the binding
+   before using the candidate. Allow only audited markers, necessary
+   supporting edits and the specified registry assertion repair. Prepare the
+   expected assignment ledger before patched collection. Review each ID
+   individually, using original counts per invocation and a source-derived
+   list of exact control IDs. Require Go limits, step
+   budget and every BOM case, JavaScript wheel rows, Tier 2
+   `test_string_literals_decode_exactly` and
+   `test_string_literals_that_do_not_decode_fail_closed` and
+   `test_copied_collection_constants_match_the_collector` offline. Require
+   TypeScript and TSX rows of `test_js_outer_call_sites.py` in pack. Include
+   all language rows for metadata, graph/IR and Annex B. Keep other
+   verified wheel-only routes offline and classify Python/JS binary
+   consumers by their actual provider.
+4. **Patched proof.** Recollect full, offline and pack inventories for the
+   vector and every group. Run `check_partition` and `check_assignments`
+   before executing both selections for each file. Require 0 for nonempty
+   executions. File status 5 is valid only for a genuinely empty filtered
+   side with the complete nonempty ordered complement already proved,
+   including an empty execution record. Require zero denied PACK calls and
+   requests after editing, including on an empty side. Reserve full-vector
+   execution for slice c because grouping changes pytest session lifetime.
+
+On either venue load the same passive recorder for every invocation,
+including collection, both original executions, isolated reruns and both
+patched executions. Record collection reports, actual selected order, a
+1-based occurrence index per node ID within each invocation, execution
+order, applicable setup/call/teardown, subtests, final outcomes and reasons,
+including xfail and XPASS. Match the records to the ordered inventory and
+pytest's own totals. Compare by occurrence against that OS's original ready
+run. Review every changed outcome, warm skip, XPASS, unrelated failure and
+execution-order discrepancy. Preserve platform skips, require proof on
+applicable OSes and give assertion credit only for execution. An unexplained
+discrepancy, abnormal exit, timeout, interruption or missing evidence blocks
+proof. Retain interrupted attempts as unverified.
+
+On persistent and ephemeral hosts save a manifest and evidence outside
+disposable scratch before cleanup, including on failure. Use unique run,
+OS, phase, full-path group and rerun keys. Bind the source run and attempt
+(or native equivalent), OS, architecture and image, locked toolchain,
+exact selectors, plan and applicable workflow revisions, driver, plugin
+and gate hashes, bundle identity and artifact hashes. Retain original and
+patched inventories, logs including warm output, outcomes, statuses and
+diagnostics. Before reusing originals verify their source, candidate binding
+and matching inputs. Pin the source manifest SHA-256 independently of the
+transfer and run `check_transfer` with a fresh SHA-256 of the restored
+manifest and each restored artifact. Reject mixed evidence. On drift,
+recollect at the unpatched implementation commit. A patched restore starts
+at candidate verification with the preserved originals.
+
+### Executable predicates
+
+Extract this Python 3.14 block and call the predicates on the saved inputs.
+Any exception fails the relevant transition. Run `check_collection` for
+every invocation using pytest's total before marker deselection and its
+independently reported deselected count. For `check_totals` supply one
+terminal row per executed occurrence in selected order, keyed by node ID and
+per-ID ordinal. Tally execution results from phase and subtest reports,
+including multiple contributions when pytest counts them separately.
+Compare to pytest's independently captured execution-result totals with
+zero entries omitted. Preserve observed execution order separately.
+
+Run `check_status` after reconciliation. Only pass `complete=True` when the
+reports, inventory, totals and process-tree evidence agree. Use `empty_file=True`
+only on a filtered file side that passed `check_partition` with its
+complement. `cause` is a recorded, accounted discovery diagnosis. For denied
+children, `ledger_ok` and the call and request counts come from verified
+ledger and gate evidence.
+
+```python
+from collections import Counter
 from pathlib import Path
 
-def pytest_collection_finish(session):
-    Path(os.environ["INVENTORY"]).write_text(
-        json.dumps([item.nodeid for item in session.items]), encoding="utf-8"
-    )
-PY
-cat > "$audit/audit.py" <<'PY'
-from collections import Counter, defaultdict
-from contextlib import redirect_stderr, redirect_stdout
-import json
-import os
-from pathlib import Path
-import subprocess
-import sys
-from scripts.run_platform_core import hermetic_env, tests_for_platform
 
-work = Path(os.environ["audit"])
-family = {"linux": "linux", "darwin": "macos", "win32": "windows"}[sys.platform]
-targets = tests_for_platform(family)
-groups = defaultdict(list)
-for target in targets:
-    groups[target.partition("::")[0]].append(target)
-assert not any(p.suffix.lower() in {".so", ".dylib", ".dll"} for p in Path("build").rglob("*"))
-mode = sys.argv[1]
-assert mode in {"before", "discover", "after"}
-env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(work), str(Path.cwd())]))
-env.pop("PYTEST_ADDOPTS", None)
-cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
 
-def collect(label, selected, args):
-    loc = work / (label + ".json")
-    loc.unlink(missing_ok=True)
-    call = [*cmd, "--collect-only", "-p", "inventory_plugin", *args, *selected]
-    ret = subprocess.run(call, env=dict(env, INVENTORY=str(loc))).returncode
-    ids = json.loads(loc.read_text(encoding="utf-8"))
-    assert ret == (0 if ids else 5), (selected, ret)
+
+def native_preflight(repo, inherited):
+    def unreadable(error):
+        raise error
+
+    require("CHUNKER_GRAMMAR_BUILD_DIR" not in inherited, "inherited grammar override")
+    for relative in ("build", "chunker/data/grammars/build"):
+        root = Path(repo) / relative
+        try:
+            root.lstat()
+        except FileNotFoundError:
+            continue
+        for directory, dirs, files in root.walk(on_error=unreadable):
+            for path in (directory, *(directory / name for name in dirs + files)):
+                require(not (path.is_symlink() or path.is_junction()), f"linked path: {path}")
+            for name in files:
+                lower = name.lower()
+                compiled = lower.endswith((".so", ".dylib", ".dll", ".pyd")) or ".so." in lower
+                require(not compiled, f"prebuilt grammar: {directory / name}")
+
+
+def group_targets(targets):
+    groups = {}
+    for target in targets:
+        path = target.partition("::")[0]
+        groups.setdefault(path, []).append(target)
+    return groups
+
+
+def inventory(ids):
+    require(isinstance(ids, list) and all(isinstance(i, str) and i for i in ids),
+            "missing or invalid inventory")
     return ids
 
-def denied(selected, args, log):
-    with hermetic_env() as gate, log.open("w", encoding="utf-8") as out:
-        child_env = dict(gate.env, PYTHONPATH=env["PYTHONPATH"])
-        child_env.pop("PYTEST_ADDOPTS", None)
-        result = subprocess.run([*cmd, "-rfEs", "-p", "scripts.pytest_pack_gate",
-                                 *args, *selected], env=child_env, stdout=out,
-                                stderr=subprocess.STDOUT)
-        with redirect_stdout(out), redirect_stderr(out):
-            return gate.finish(result.returncode)
 
-for label, selected in [("vector", targets), *groups.items()]:
-    prefix = Path(label).name
-    ref = work / (prefix + "-baseline.json")
-    if mode == "before":
-        assert collect(prefix + "-baseline", selected, [])
-        continue
-    if mode == "discover":
-        if label != "vector":
-            status = denied(selected, [], work / (prefix + "-discovery.log"))
-            print("DISCOVERY", label, status, flush=True)
-        continue
-    base = json.loads(ref.read_text(encoding="utf-8"))
-    assert base and collect(prefix + "-all", selected, []) == base
-    left = Counter(collect(prefix + "-offline", selected, ["-m", "not pack"]))
-    right = Counter(collect(prefix + "-pack", selected, ["-m", "pack"]))
-    assert not (left & right) and left + right == Counter(base), label
-    if label == "vector":
-        assert left and right
-        continue
-    if label == "tests/test_go_version_hints_contract.py":
-        controls = ("::test_large_build_expressions_are_bounded",
-                    "::test_build_expression_search_has_a_step_budget",
-                    "::test_leading_byte_order_mark_is_skipped")
-        for control in controls:
-            expected = Counter(i for i in base if control in i)
-            assert expected and not (expected - left), control
-    if label == "tests/test_js_outer_call_sites.py":
-        wheel = Counter(i for i in base if "javascript-js" in i)
-        assert wheel and not (wheel - left)
-    if label == "tests/test_call_resolution_tier2_js.py":
-        pure = Counter(i for i in base if "::test_string_literals_" in i)
-        assert pure and not (pure - left)
-    log = work / (prefix + "-offline.log")
-    status = denied(selected, ["-m", "not pack"], log)
-    assert status == (0 if left else 5), (label, status)
-    assert not any(line.startswith("PACK ") for line in
-                   log.read_text(encoding="utf-8", errors="replace").splitlines()), label
-    warm = subprocess.run([*cmd, "-rfEs", "-m", "pack", *selected], env=env)
-    assert warm.returncode == (0 if right else 5), (label, warm.returncode)
-PY
-py=.venv/bin/python
-if [ -x .venv/Scripts/python.exe ]; then py=.venv/Scripts/python.exe; fi
-export PYTHONPATH="$PWD"
-"$py" -B "$audit/audit.py" before
-"$py" -B "$audit/audit.py" discover
+def check_transfer(source_manifest_digest, restored_manifest_digest, recorded, observed):
+    require(source_manifest_digest and restored_manifest_digest == source_manifest_digest,
+            "source manifest digest mismatch")
+    require(recorded and observed == recorded, "missing or changed transfer artifacts")
+
+
+def check_collection(selected, pytest_collected, pytest_deselected, *, filtered):
+    require(type(pytest_collected) is int and type(pytest_deselected) is int,
+            "invalid pytest collection counts")
+    require(pytest_deselected >= 0 and (filtered or pytest_deselected == 0),
+            "unexpected deselections")
+    require(len(inventory(selected)) + pytest_deselected == pytest_collected,
+            "pytest collection totals disagree")
+
+
+def check_partition(original, full, offline, pack, *, vector):
+    base = inventory(original)
+    require(base, "empty original inventory")
+    require(inventory(full) == base, "patched full inventory changed")
+    left, right = Counter(inventory(offline)), Counter(inventory(pack))
+    require(not left.keys() & right.keys(), "overlapping IDs")
+    require(left + right == Counter(base), "occurrence counts changed")
+    require(offline == [i for i in base if i in left], "offline order changed")
+    require(pack == [i for i in base if i in right], "pack order changed")
+    require(not vector or (offline and pack), "empty vector selection")
+
+
+def check_assignments(selections, groups, expected, controls):
+    # None denotes the vector. File keys are the original full paths.
+    # expected: node ID -> (phase, original vector count, original file count).
+    # controls: independently enumerated exact node ID -> required phase.
+    require(selections.keys() == {None, *groups}, "incomplete invocation set")
+    counts = {key: {"offline": Counter(), "pack": Counter()} for key in selections}
+    require(controls, "missing independent controls")
+    for node, phase in controls.items():
+        require(node in expected, f"control missing from assignment ledger: {node}")
+        assigned, vector_count, file_count = expected[node]
+        require(assigned == phase and vector_count > 0 and file_count > 0,
+                f"control assignment or original presence: {node}")
+    for node, (phase, vector_count, file_count) in expected.items():
+        path = node.partition("::")[0]
+        require(path in groups and phase in ("offline", "pack"), f"invalid assignment: {node}")
+        require(all(type(n) is int and n >= 0 for n in (vector_count, file_count))
+                and (vector_count or file_count), f"invalid original counts: {node}")
+        if vector_count:
+            counts[None][phase][node] = vector_count
+        if file_count:
+            counts[path][phase][node] = file_count
+    for key, (offline, pack) in selections.items():
+        require(Counter(offline) == counts[key]["offline"], f"offline assignments: {key}")
+        require(Counter(pack) == counts[key]["pack"], f"pack assignments: {key}")
+
+
+def check_totals(selected, rows, pytest_totals):
+    seen, observed = Counter(), Counter()
+    require(len(rows) == len(selected), "missing or extra terminal outcomes")
+    for node, (key, ordinal, outcome, tally) in zip(selected, rows, strict=True):
+        seen[node] += 1
+        require((key, ordinal) == (node, seen[node]), "occurrence identity or order")
+        require(outcome in {"passed", "failed", "error", "skipped", "xfailed", "xpassed"},
+                "missing or invalid terminal outcome")
+        require(tally and all(type(n) is int and n > 0 for n in tally.values()),
+                "missing or invalid result tally")
+        observed.update(tally)
+    require(dict(observed) == pytest_totals, "pytest totals disagree")
+
+
+def check_status(selected, raw, supervised, *, complete, denied=False,
+                 ledger_ok=None, calls=None, requests=None, discovery=False,
+                 cause=None, empty_file=False):
+    require(complete is True, "incomplete or interrupted invocation")
+    require(type(raw) is int and type(supervised) is int, "missing exit status")
+    if denied:
+        require(ledger_ok is True, "invalid request ledger")
+        require(all(type(n) is int and n >= 0 for n in (calls, requests)),
+                "missing or invalid pack observations")
+        require(discovery or (calls == requests == 0), "unexpected denied pack access")
+    if not inventory(selected):
+        require(empty_file and not discovery and raw == supervised == 5,
+                "invalid empty selection status")
+    elif discovery:
+        require(denied and (raw, supervised) in {(0, 0), (0, 1), (1, 1)},
+                "invalid discovery status")
+        require(supervised == 1 or not (calls or requests), "unreflected pack evidence")
+        require(supervised == 0 or cause, "unaccounted discovery failure")
+    else:
+        require(raw == supervised == 0, "nonempty proof failed")
 ```
 
-On a persistent host, keep the same shell and scratch directory through marker application. On ephemeral hosts, save each OS's original unpatched inventories with a manifest of artifact hashes, run ID, attempt, commit and tree SHAs, exact selectors, toolchain versions and OS identity. Before `after`, verify the source run and attempt, every hash, the candidate's unpatched base and the runner environment against that manifest. Reject mixed evidence. Restore the original inventories and recollect the patched selections on the same native OS. If the base commit, tree or selectors change, collect a fresh unpatched baseline. Never replace it with a collection from the patched tree.
-
-A failed, incomplete or missing baseline, a collection error, missing outcomes or unexplained discrepancies invalidate the audit. Fail the job and withhold inputs to the ready-bundle comparison. Discovery after a failed baseline may supply diagnostics only.
-
-Before the warm proof run the existing verified prewarm and offline whole-pack prefetch recipe on the private native cache. Use `"$py" -B "$audit/audit.py" after` for the audit gate. Save its inventories, logs and original outcomes as the amendment before the trap runs. A partial discovery run is insufficient. Reconcile the full-vector **execution** in slice c too, since grouping by file changes session lifetime.
+Take `controls` from the reviewed test declarations and parameter products,
+independent of either filtered inventory. Require each control in the
+original vector and its original file inventory. Record the two actual
+multiplicities separately in `expected` and check both against the assigned
+side. Use the original per-invocation counts for every other reviewed ID
+as well. A historic count is calibration evidence only.
 
 `automation.suite_command`: `.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_registry_fallback.py::TestRegistryFallback::test_multiple_languages_from_fallback` on a verified/extracted cache. Run format, lint and type gates from CONTRIBUTING and `git diff --check`.
 
@@ -211,13 +388,15 @@ Before the warm proof run the existing verified prewarm and offline whole-pack p
 | M4: remove the registry loop's marker | Its denied run reports the real lookup and fails. The strengthened assertion may now also fail. The swallowed-call oracle in slice a isolates the recorder effect. |
 | Return `None` or raise specifically for the real TypeScript lookup | The marked registry suite command fails on the warm path. Reinstating the blanket catch makes this mutant survive. |
 | Mark the whole Go module or all JS language rows | An independent assertion of first-phase membership for each Go control and the JS rows fails. Mutate the BOM expected status in a disposable checkout: `-m "not pack" -k leading_byte_order_mark` must select it and report its assertion failure. |
-| Drop one occurrence of a repeated factory ID from one selection. If pytest collected each ID once, use an isolated copy with a duplicate added to both the baseline and its selection before the deletion. Keep the original inventory intact. | The plan's actual baseline `Counter` oracle fails even when distinct IDs are unchanged. |
+| Drop one occurrence of a repeated factory ID from one selection. If pytest collected each ID once, use an isolated copy with a duplicate added to both the baseline and its selection before the deletion. Run `check_partition` directly on the copies before and after deletion. The intact control must pass. | The baseline `Counter` oracle fails even when distinct IDs are unchanged. |
 
 ## Acceptance criteria
 
-- [ ] The amendment contains every implementation-base selector on its native OS, with verified original-baseline continuity (in one shell or via hashed transfer artifacts and manifest) and complete passive outcome recording (including subtests) on hosted discovery. The inventory script accepts both the vector and the file groups. The denied logs contain no real pack access after classification.
-- [ ] The Go limits/BOM, string-decoding and all wheel-only JS controls are present in the first inventory. Pack-provided Python/JS binaries are classified by their provider. Both warm and denied assertions execute in their assigned phase.
-- [ ] All mutations fail their named oracles. Review of the marker diff finds the original IDs, values, skips and order, plus the sole strengthened registry oracle. All other errors have independent dispositions.
+- [ ] The runner-stamped amendment covers every original selector on each native OS. The manifests, inventories, reviewed full diff and phase evidence prove original-to-candidate continuity. The ordered partition, totals, statuses and assignment checks pass for the vector and groups as applicable.
+- [ ] All original and patched executions, including isolated reruns, have reconciled per-occurrence outcomes and subtests. The evidence accounts for changed results, skips, XPASS, unrelated failures and order discrepancies. Each marked ID has applicable pack evidence. Both phases exercise their assigned assertions and post-edit denied runs show zero pack calls and requests.
+- [ ] All named mutations fail their oracles. The marker diff preserves IDs, values, skips and order, with the specified registry assertion repair.
+- [ ] Before a real audit, separately review and admit the driver, recorder, transfer, cleanup and any hosted route. Demonstrate failure propagation, repeated ID, fixture, subtest, skip and XPASS reconciliation and native isolation. Slice b acceptance requires the runner-stamped inventories, outcomes and mutation evidence from all three OSes.
+- [ ] For this plan amendment, record fresh locked offline checks of the exact revised predicates and unchanged controls, scope, routing and whitespace. Require fresh reviews and CI at the exact revision before promotion.
 
 ## Owner decisions
 
