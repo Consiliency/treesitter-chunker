@@ -218,9 +218,11 @@ At the start of a line, the scan accepts `python-version:` or `UV_PYTHON:`
 followed by the literal `3.14` or an inline singleton such as `["3.14"]`.
 A `${{ matrix.python-version }}` reference there requires a literal matrix with
 one or more Python versions that are all 3.14. A list directly under a job's
-`strategy.matrix.python-version` is accepted in any YAML list layout when it
-is nonempty and every item is a literal `3.14` string or float. The scan still
-checks comments and other text on those lines and after canonical settings.
+`strategy.matrix.python-version` (using ordinary YAML mappings and string keys)
+is accepted when the `python-version` key fits on one source line, the list is
+a nonempty YAML sequence that may span multiple lines, and every item is a
+literal `3.14` string or float. The scan still checks comments and other text
+on those lines and after canonical settings.
 
 Named exclusions include `pytest -p no:`, `mkdir -p`, `tar -cpf`, the platform
 cache key `}}-py${{ matrix.python-version }}`, and `setup-python@`. The

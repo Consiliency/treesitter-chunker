@@ -624,8 +624,9 @@ def test_only_the_baml_companion_runs_below_the_floor():
 # selectors, pin writes and container keys; the order, uv, computed-setup and
 # flow checks apply to every job. Since treesitter-chunker#599 no main-package
 # matrix entry is exempt. Canonical python-version: and UV_PYTHON: prefixes
-# include literal 3.14 and an inline singleton. A nonempty list of literal 3.14
-# values can use any YAML layout under a job's strategy.matrix.python-version.
+# include literal 3.14 and an inline singleton. A nonempty standard sequence of
+# literal 3.14 values can span any YAML list layout under a single-line string
+# strategy.matrix.python-version key in ordinary YAML mappings.
 # Only that key is exempted from the physical scan. The scan checks
 # ${{ matrix.python-version }} against parsed versions.
 # Named exclusions include `pytest -p no:`, `mkdir -p`,
@@ -1161,33 +1162,52 @@ def _run_parts(
     return parts, masked
 
 
-_FLOOR_TAGS = frozenset({"tag:yaml.org,2002:str", "tag:yaml.org,2002:float"})
+_STR_TAG = "tag:yaml.org,2002:str"
+_MAP_TAG = "tag:yaml.org,2002:map"
+_SEQ_TAG = "tag:yaml.org,2002:seq"
+_FLOOR_TAGS = frozenset({_STR_TAG, "tag:yaml.org,2002:float"})
+
+
+def _standard_mapping_values(node: yaml.Node | None, key: str) -> list[yaml.Node]:
+    """Every value stored under a standard string ``key`` in a standard mapping."""
+    if not (isinstance(node, yaml.MappingNode) and node.tag == _MAP_TAG):
+        return []
+    return [
+        value
+        for name, value in node.value
+        if isinstance(name, yaml.ScalarNode)
+        and name.tag == _STR_TAG
+        and name.value == key
+    ]
 
 
 def _floor_matrix_keys(root: yaml.Node | None) -> dict[int, list[tuple[int, int]]]:
     """Map 0-based lines to the column spans of accepted matrix keys.
 
-    Each single-line python-version key under a job's strategy.matrix is
-    eligible if its own value is a nonempty sequence of literal 3.14 items.
+    Each single-line string python-version key under a job's strategy.matrix is
+    eligible when every mapping on the path uses the standard map tag and the
+    value is a nonempty standard sequence of literal 3.14 items.
     """
     keys: dict[int, list[tuple[int, int]]] = {}
     matrices = (
         matrix
-        for jobs in _mapping_values(root, "jobs")
-        if isinstance(jobs, yaml.MappingNode)
+        for jobs in _standard_mapping_values(root, "jobs")
+        if isinstance(jobs, yaml.MappingNode) and jobs.tag == _MAP_TAG
         for _job_key, job in jobs.value
-        for strategy in _mapping_values(job, "strategy")
-        for matrix in _mapping_values(strategy, "matrix")
-        if isinstance(matrix, yaml.MappingNode)
+        for strategy in _standard_mapping_values(job, "strategy")
+        for matrix in _standard_mapping_values(strategy, "matrix")
+        if isinstance(matrix, yaml.MappingNode) and matrix.tag == _MAP_TAG
     )
     for matrix in matrices:
         for key, versions in matrix.value:
             start, end = key.start_mark, key.end_mark
             if (
                 isinstance(key, yaml.ScalarNode)
+                and key.tag == _STR_TAG
                 and key.value == "python-version"
                 and start.line == end.line
                 and isinstance(versions, yaml.SequenceNode)
+                and versions.tag == _SEQ_TAG
                 and versions.value
                 and all(
                     isinstance(item, yaml.ScalarNode)
@@ -2565,6 +2585,176 @@ MATRIX_DECLARATIONS = {
 def test_matrix_declaration_layouts(case):
     text, expected = MATRIX_DECLARATIONS[case]
     assert _text_offenders({"policy.yml": text}) == expected
+
+
+def _tagged_matrix_workflow(
+    *,
+    root_tag: str = "",
+    jobs_key: str = "jobs",
+    jobs_tag: str = "",
+    job_key: str = "test",
+    job_tag: str = "",
+    strategy_key: str = "strategy",
+    strategy_tag: str = "",
+    matrix_key: str = "matrix",
+    matrix_tag: str = "",
+    version_key: str = "python-version",
+    versions: str = '["3.14", "3.14"]',
+    extra_matrix_lines: str = "",
+    steps: str = "    - run: echo ok\n",
+) -> str:
+    """One-job workflow with matrix declaration on line 8 (line 9 with root_tag)."""
+    prefix = f"{root_tag}\n" if root_tag else ""
+    jobs_val = f" {jobs_tag}" if jobs_tag else ""
+    job_val = f" {job_tag}" if job_tag else ""
+    strategy_val = f" {strategy_tag}" if strategy_tag else ""
+    matrix_val = f" {matrix_tag}" if matrix_tag else ""
+    return (
+        f"{prefix}name: policy\non: push\n{jobs_key}:{jobs_val}\n"
+        f"  {job_key}:{job_val}\n"
+        f"    runs-on: ubuntu-latest\n"
+        f"    {strategy_key}:{strategy_val}\n"
+        f"      {matrix_key}:{matrix_val}\n"
+        f"        {version_key}: {versions}\n"
+        f"{extra_matrix_lines}"
+        f"    steps:\n{steps}"
+    )
+
+
+MATRIX_DECLARATION_TAGS = {
+    "null-jobs-key": (
+        _tagged_matrix_workflow(jobs_key="!!null jobs"),
+        [
+            _JOB_NAMES.format(["test"], []),
+            'policy.yml:8 [test] python-version: python-version: ["3.14", "3.14"]',
+        ],
+    ),
+    "null-strategy-key": (
+        _tagged_matrix_workflow(strategy_key="!!null strategy"),
+        ['policy.yml:8 [test] python-version: python-version: ["3.14", "3.14"]'],
+    ),
+    "null-matrix-key": (
+        _tagged_matrix_workflow(matrix_key="!!null matrix"),
+        ['policy.yml:8 [test] python-version: python-version: ["3.14", "3.14"]'],
+    ),
+    "null-version-key": (
+        _tagged_matrix_workflow(version_key="!!null python-version"),
+        ['policy.yml:8 [test] python-version: !!null python-version: ["3.14", "3.14"]'],
+    ),
+    "null-version-key-comment": (
+        _tagged_matrix_workflow(
+            version_key="!!null python-version",
+            versions='["3.14", "3.14"] # python3.12 -V',
+        ),
+        [
+            'policy.yml:8 [test] python3.N: !!null python-version: ["3.14", "3.14"] # python3.12 -V',
+            'policy.yml:8 [test] python-version: !!null python-version: ["3.14", "3.14"] # python3.12 -V',
+        ],
+    ),
+    "binary-strategy-key": (
+        _tagged_matrix_workflow(strategy_key="!!binary strategy"),
+        ['policy.yml:8 [test] python-version: python-version: ["3.14", "3.14"]'],
+    ),
+    "set-strategy": (
+        _tagged_matrix_workflow(strategy_tag="!!set"),
+        ['policy.yml:8 [test] python-version: python-version: ["3.14", "3.14"]'],
+    ),
+    "set-matrix": (
+        _tagged_matrix_workflow(matrix_tag="!!set"),
+        ['policy.yml:8 [test] python-version: python-version: ["3.14", "3.14"]'],
+    ),
+    "duplicate-null-then-valid": (
+        _tagged_matrix_workflow(
+            version_key="!!null python-version",
+            extra_matrix_lines='        python-version: ["3.14", "3.14"]\n',
+        ),
+        ['policy.yml:8 [test] python-version: !!null python-version: ["3.14", "3.14"]'],
+    ),
+    "explicit-str-keys": (
+        _tagged_matrix_workflow(
+            jobs_key="!!str jobs",
+            strategy_key="!!str strategy",
+            matrix_key="!!str matrix",
+            version_key="!!str python-version",
+            steps=_MATRIX_REFERENCE,
+        ),
+        [],
+    ),
+    "explicit-str-key-comment": (
+        _tagged_matrix_workflow(
+            version_key="!!str python-version",
+            versions='["3.14", "3.14"] # python3.12 -V',
+        ),
+        [
+            'policy.yml:8 [test] python3.N: !!str python-version: ["3.14", "3.14"] # python3.12 -V'
+        ],
+    ),
+    "explicit-map-seq-str-float": (
+        _tagged_matrix_workflow(
+            root_tag="!!map",
+            jobs_tag="!!map",
+            job_tag="!!map",
+            strategy_tag="!!map",
+            matrix_tag="!!map",
+            versions="!!seq [!!str 3.14, !!float 3.14]",
+            steps=_MATRIX_REFERENCE,
+        ),
+        [],
+    ),
+    "explicit-block-seq-float": (
+        _tagged_matrix_workflow(
+            strategy_tag="!!map",
+            matrix_tag="!!map",
+            versions='!!seq\n          - !!str "3.14"\n          - !!float 3.14',
+        ),
+        [],
+    ),
+    "explicit-float-nonexact": (
+        _tagged_matrix_workflow(versions="!!seq [!!float 3.140, !!str 3.14]"),
+        [
+            "policy.yml:8 [test] python-version: python-version: !!seq [!!float 3.140, !!str 3.14]"
+        ],
+    ),
+    "wildcard-nonstring-job-id": (
+        _tagged_matrix_workflow(job_key="yes"),
+        [_JOB_NAMES.format(["yes"], [True])],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(MATRIX_DECLARATION_TAGS))
+def test_matrix_declaration_tags(case):
+    text, expected = MATRIX_DECLARATION_TAGS[case]
+    assert _text_offenders({"policy.yml": text}) == expected
+
+
+MATRIX_NODE_TAG_CONTROLS = {
+    "set-root": (_tagged_matrix_workflow(root_tag="!!set"), {}),
+    "set-jobs": (_tagged_matrix_workflow(jobs_tag="!!set"), {}),
+    "set-job": (_tagged_matrix_workflow(job_tag="!!set"), {}),
+    "custom-seq": (_tagged_matrix_workflow(versions='!custom ["3.14", "3.14"]'), {}),
+    "explicit-standard-tags": (
+        _tagged_matrix_workflow(
+            root_tag="!!map",
+            jobs_key="!!str jobs",
+            jobs_tag="!!map",
+            job_tag="!!map",
+            strategy_key="!!str strategy",
+            strategy_tag="!!map",
+            matrix_key="!!str matrix",
+            matrix_tag="!!map",
+            version_key="!!str python-version",
+            versions="!!seq [!!str 3.14, !!float 3.14]",
+        ),
+        {8: [(8, 28)]},
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(MATRIX_NODE_TAG_CONTROLS))
+def test_floor_matrix_keys_requires_standard_node_tags(case):
+    text, expected = MATRIX_NODE_TAG_CONTROLS[case]
+    assert _floor_matrix_keys(yaml.compose(text)) == expected
 
 
 def test_text_scan_caches_each_yaml_outcome():
