@@ -1,5 +1,7 @@
 """Tests for the refactored parser module."""
 
+import os
+import tempfile
 from unittest.mock import patch
 
 import pytest
@@ -15,6 +17,7 @@ from chunker import (
     list_languages,
     return_parser,
 )
+from chunker.parser import acquire_parser
 from chunker._internal.registry import LanguageMetadata
 from chunker.exceptions import ParserConfigError
 from tests.test_language_pack import (
@@ -109,6 +112,48 @@ class TestParserAPI:
         clear_cache()
         parser2 = get_parser("python")
         assert isinstance(parser2, Parser)
+
+    @staticmethod
+    def test_acquire_parser_disables_dot_graphs_before_reuse():
+        """Public lease release flushes and disables DOT tracing before reuse."""
+        clear_cache()
+        initial_source = b"n = 2\n"
+        next_source = b"def other():\n    return 99\n"
+        sentinel = b"# caller-ok\n"
+
+        with tempfile.TemporaryFile("w+b") as trace_file:
+            with acquire_parser("python") as first:
+                first.print_dot_graphs(os.dup(trace_file.fileno()))
+                first_tree = first.parse(initial_source)
+                assert first_tree.root_node.text == initial_source
+                assert not first_tree.root_node.has_error
+
+            trace_file.seek(0)
+            after_first = trace_file.read()
+            assert b"digraph" in after_first
+            assert after_first.count(b'label="new_parse"') == 1
+            assert b"function_definition" not in after_first
+
+            with acquire_parser("python") as second:
+                assert second is first
+                try:
+                    second_tree = second.parse(next_source)
+                    assert second_tree.root_node.text == next_source
+                    assert not second_tree.root_node.has_error
+                finally:
+                    second.print_dot_graphs(None)
+
+            trace_file.seek(0)
+            after_second = trace_file.read()
+            assert after_second == after_first
+            assert after_second.count(b'label="new_parse"') == 1
+            assert b"function_definition" not in after_second
+
+            trace_file.seek(0, os.SEEK_END)
+            trace_file.write(sentinel)
+            trace_file.flush()
+            trace_file.seek(0)
+            assert trace_file.read() == after_first + sentinel
 
 
 class TestParserCaching:
