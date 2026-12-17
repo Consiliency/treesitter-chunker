@@ -1170,13 +1170,12 @@ def _unmasked(line: str, start: int, intervals: list[tuple[int, int]]) -> list[s
 
 
 def _yaml_anchor_lines(text: str) -> list[int]:
-    """1-based lines of YAML anchors or aliases (rejected in workflows)."""
+    """Return each 1-based line holding a YAML anchor or alias token once."""
     return sorted(
         {
-            event.start_mark.line + 1
-            for event in yaml.parse(text)
-            if isinstance(event, yaml.AliasEvent)
-            or (getattr(event, "anchor", None) is not None)
+            token.start_mark.line + 1
+            for token in yaml.scan(text)
+            if isinstance(token, (yaml.AnchorToken, yaml.AliasToken))
         }
     )
 
@@ -1201,12 +1200,12 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
     except yaml.YAMLError as error:
         offenders.append(f"{workflow}: unparseable workflow YAML: {error}")
         return tuple(offenders)
-    for number in _yaml_anchor_lines(text):
-        offenders.append(
+    anchor_lines = _yaml_anchor_lines(text)
+    if anchor_lines:
+        return tuple(
             f"{workflow}:{number} YAML anchor/alias: {lines[number - 1].strip()}"
+            for number in anchor_lines
         )
-    if _yaml_anchor_lines(text):
-        return tuple(offenders)
     parsed_jobs = (yaml.safe_load(text) or {}).get("jobs") or {}
     spans = _job_spans(text)
     if set(spans) != set(parsed_jobs):
@@ -1314,6 +1313,61 @@ def test_text_job_attribution_matches_parsed_jobs():
 def test_workflows_use_no_yaml_anchors_or_aliases():
     for workflow, text in _workflow_texts().items():
         assert _yaml_anchor_lines(text) == [], workflow
+
+
+ANCHOR_TOKEN_LINES = {
+    "tag-then-anchor": (
+        "name: !!str\n  &title Demo\non: push\n",
+        ["policy.yml:2 YAML anchor/alias: &title Demo"],
+    ),
+    "outer-and-inner": (
+        "name: policy\non: push\nenv: &outer {A: !!str\n  &inner ok}\n",
+        [
+            "policy.yml:3 YAML anchor/alias: env: &outer {A: !!str",
+            "policy.yml:4 YAML anchor/alias: &inner ok}",
+        ],
+    ),
+    "split-anchor-then-alias": (
+        "name: policy\non: push\nenv:\n  A: !!str\n    &value ok\n  B: *value\n",
+        [
+            "policy.yml:5 YAML anchor/alias: &value ok",
+            "policy.yml:6 YAML anchor/alias: B: *value",
+        ],
+    ),
+    "anchor-before-tag": (
+        "name: &title\n  !!str Demo\non: push\n",
+        ["policy.yml:1 YAML anchor/alias: name: &title"],
+    ),
+    "same-line": (
+        "name: policy\non: push\nenv: {A: &v ok, B: *v}\n",
+        ["policy.yml:3 YAML anchor/alias: env: {A: &v ok, B: *v}"],
+    ),
+    "not-tokens": ("name: 'a & *b' # &x *x\non: push\n", []),
+}
+
+
+@pytest.mark.parametrize("case", sorted(ANCHOR_TOKEN_LINES))
+def test_anchor_findings_name_the_token_line(case):
+    header, expected = ANCHOR_TOKEN_LINES[case]
+    command = "echo one && echo two" if case == "not-tokens" else "echo ok"
+    jobs = (
+        f"jobs:\n  test:\n    runs-on: ubuntu-latest\n"
+        f"    steps:\n    - run: {command}\n"
+    )
+    assert _text_offenders({"policy.yml": header + jobs}) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["name: *missing\n", "name: &title Demo\non: [push\n"],
+    ids=["undefined-alias", "unclosed-flow"],
+)
+def test_unparseable_workflow_reports_only_the_parse_error(text):
+    with pytest.raises(yaml.YAMLError) as error:
+        yaml.compose(text)
+    assert _text_offenders({"policy.yml": text}) == [
+        f"policy.yml: unparseable workflow YAML: {error.value}"
+    ]
 
 
 # Mutation tests. Each edits workflow text in memory and must be rejected with
