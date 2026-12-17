@@ -119,10 +119,10 @@ One row per executable lane plan. "Closes" says whether the lane’s finishing P
 | SL-612 | treesitter-chunker#612 | [detailed-commit-lookup-limit-test-612.md](../plans/detailed-commit-lookup-limit-test-612.md) | TESTREL | yes | none |
 | SL-590 | treesitter-chunker#590 | [detailed-interrupted-run-timeout-590.md](../plans/detailed-interrupted-run-timeout-590.md) | TESTREL | yes | none |
 | SL-609 | treesitter-chunker#609 | [detailed-barrier-read-permission-609.md](../plans/detailed-barrier-read-permission-609.md) | TESTREL | yes | `[executive]` Windows nodes and preflight |
-| SL-654 | treesitter-chunker#654 | [detailed-platform-core-duration-654.md](../plans/detailed-platform-core-duration-654.md) | PACKCI | no | none; disposition after five instrumented runs |
+| SL-654 | treesitter-chunker#654 | [detailed-platform-core-duration-654.md](../plans/detailed-platform-core-duration-654.md) | PACKCI | no | No implementation prerequisites. Preserve the original five attempts and their inconclusive result. Record the follow-up disposition on treesitter-chunker#654 before SL-643c. |
 | SL-643a | treesitter-chunker#643 | [detailed-platform-core-cold-cache-643-a.md](../plans/detailed-platform-core-cold-cache-643-a.md) | PACKCI | no | SL-654 |
 | SL-643b | treesitter-chunker#643 | [detailed-platform-core-cold-cache-643-b.md](../plans/detailed-platform-core-cold-cache-643-b.md) | PACKCI | no | SL-654, SL-643a; native audit on each OS |
-| SL-643c | treesitter-chunker#643 | [detailed-platform-core-cold-cache-643-c.md](../plans/detailed-platform-core-cold-cache-643-c.md) | PACKCI | yes | SL-654, SL-643a, SL-643b, SL-644b; `[executive]` five-run disposition of treesitter-chunker#654 |
+| SL-643c | treesitter-chunker#643 | [detailed-platform-core-cold-cache-643-c.md](../plans/detailed-platform-core-cold-cache-643-c.md) | PACKCI | yes | SL-654, SL-643a, SL-643b and SL-644b. `[executive]` records the follow-up disposition on treesitter-chunker#654, even if inconclusive. |
 | SL-644a | treesitter-chunker#644 | [detailed-language-pack-mirror-644-a.md](../plans/detailed-language-pack-mirror-644-a.md) | PACKCI | no | SL-654 |
 | SL-644b | treesitter-chunker#644 | [detailed-language-pack-mirror-644-b.md](../plans/detailed-language-pack-mirror-644-b.md) | PACKCI | yes | SL-654, SL-644a; `[owner]` D-644-4 clearance before publication; `[executive]` release read-back and three hosted cold checks |
 | SL-570a | treesitter-chunker#570 | [detailed-dependency-advisories-570-a.md](../plans/detailed-dependency-advisories-570-a.md) | DEPS | no | `[executive]` three-OS full tier |
@@ -228,7 +228,7 @@ SL-594 ─► SL-593                                                 counted bas
 SL-611 ─► SL-613A ─► SL-613B                                     v2 reader before v1 retirement
 SL-654 ─► SL-643a ─► SL-643b ──────────────────────────────┐      register marker and audit on each OS
       └─► SL-644a ─► clearance + verified release ─► SL-644b ├─► SL-643c
-SL-654 five-run disposition ───────────────────────────────┘      one measured pytest child until then
+SL-654 recorded follow-up disposition ─────────────────────┘      one measured pytest child until then
 SL-678a ─► (SL-678b, SL-678c, SL-678d) ─► SL-678e               parts f and g are reference data
 SL-610 group 1 ─► group 2 ─► group 3                             only the final group closes
 (SL-69s15, SL-69s17) ─► measurement ─► D-69-1 and D-69-2
@@ -249,7 +249,7 @@ Order reads left to right. **Hard** orders are binding. **Soft** orders are tie-
 | `tests/test_api_rest_contract.py` | SL-570a → SL-570b | hard | Part b extends part a's contract test. |
 | `scripts/run_ci_smoke.py` | SL-644a → SL-570a → SL-570d → SL-570g → SL-678a | soft, except SL-570a → SL-570d (hard) | Five writers append selectors. Rebase by entry and retain every enrolled test. SL-570g can land before SL-570a. |
 | `.github/workflows/baml-grammar-wheels.yml` | SL-536 → SL-570e | hard | SL-570e needs the repaired macOS arm64 jobs to run its grammar tests at the new pin. |
-| `scripts/run_platform_core.py` | SL-654 → (SL-643a, SL-644a) → SL-643c | hard | Every PACKCI slice names SL-654 first. SL-643a adds a helper and one selector, SL-644a one selector; both leave `main()` on one pytest child. SL-643c changes `main()` last, after the five-run disposition of treesitter-chunker#654. |
+| `scripts/run_platform_core.py` | SL-654 → (SL-643a, SL-644a) → SL-643c | hard | Every PACKCI slice names SL-654 first. SL-643a adds a helper and one selector. SL-644a adds one selector. Both leave `main()` on one pytest child. SL-643c changes `main()` last, after the follow-up disposition is recorded on treesitter-chunker#654. |
 | `tests/test_pytest_skip_report.py` | SL-654 → SL-643c | hard | SL-643c edits the test SL-654 adds. |
 | `tests/test_platform_core_pack_partition.py` | SL-643a → SL-643c | hard | Created by slice a, extended by slice c. |
 | `docs/development/cache-transaction-contract.md` | SL-590 → SL-644b → SL-643c | hard for SL-644b → SL-643c | SL-590 adds near line 1078 and is independent. SL-644b rewrites the CI cache paragraph and keeps the network inventory in place; SL-643c then moves the inventory and rebases on SL-644b. |
@@ -298,7 +298,7 @@ Trains run concurrently. Inside a train, PRs merge left to right; a group in par
 |---|---|---|
 | CORRECT | (SL-812, SL-815 held per D-815) | SL-812 creates `## [Unreleased]` if it merges first |
 | TESTREL | (SL-536, SL-612, SL-590, SL-609) | SL-612 first if both cache-transaction patches are ready; SL-536 before SL-570e (hard) and SL-610 (soft) |
-| PACKCI | SL-654 → (SL-643a → SL-643b, SL-644a → SL-644b) → SL-643c | SL-644b after D-644-4 and release read-back. SL-643c waits for both branches and the five-job disposition. |
+| PACKCI | SL-654 → (SL-643a → SL-643b, SL-644a → SL-644b) → SL-643c | SL-644b after D-644-4 and release read-back. SL-643c waits for both branches and the follow-up disposition recorded on treesitter-chunker#654. |
 | DEPS | SL-570a → SL-570b → SL-570c → SL-570d → SL-570e → SL-570f; SL-570g independent | Parts a to e each require a candidate full tier. SL-570e also needs SL-536 and a matched base run. |
 | WFPOL | (SL-670, SL-657, SL-666, SL-610) | Prefer SL-657 before SL-666, and SL-610 after SL-679 and the ready workflow edits. Keep SL-610’s three groups in order. |
 | GATES | SL-566; SL-594 → SL-593; SL-679 on approval | SL-594 in a quiet window; SL-566's dispatch after the DEPS dispatches or between two of them |
@@ -363,8 +363,9 @@ Steps an agent lane cannot perform. The lane plan holds the exact command and ev
 | Run HR-5 and HR-9; record run URL, attempt, SHA and filenames; close the issue | SL-536 | pre-push gates pass |
 | File the follow-up for other SIGINT-driven tests and ask the reporter how the original runs were launched | SL-590 | implementation PR opens |
 | Run HR-6; keep reports with the candidate SHA | SL-609 | narrow checks pass |
-| Land SL-654 first and preserve the measured one-child runner while collecting its five attempts | PACKCI | before the partition or mirror helpers land |
-| Save the first five instrumented Linux platform attempts; report and apply the plan's closing rule | SL-654 | first ordinary CI traffic with instrumentation |
+| Land SL-654 first and preserve the measured one-child runner through the follow-up disposition | PACKCI | before the partition or mirror helpers land |
+| Preserve the original five instrumented Linux platform attempts and their inconclusive result (two comparable) | SL-654 | original instrumented sample |
+| Follow the [timing follow-up plan](../plans/detailed-platform-core-duration-654.md#follow-up-cohort) and record its disposition on treesitter-chunker#654, even if inconclusive | SL-654 | before SL-643c merges |
 | Publish or verify `language-pack-mirror-v1.20.0` and read back the target, notices and all seven assets. Run HR-10 before adopting the mirror | SL-644b | SL-644a merged, inputs verified and D-644-4 clearance recorded |
 | Run HR-10a and HR-11 to HR-15. Compare SL-570e’s six skip artifacts with its exact merge base. Close separately after all seven parts merge or are explicitly declined and the owner records D-570-1 | DEPS | per part, after the final rebase; issue closure after the dispositions |
 | Open the PRs with the body statements the plans require | SL-670, SL-610, SL-678e | lanes ready |
@@ -597,7 +598,7 @@ Show where Linux platform-core spends its time (treesitter-chunker#654), make pl
 
 **Exit criteria**
 - [ ] EC-PACKCI-1 — treesitter-chunker#654 instrumentation: on Linux the runner prints the CPU model and usable logical CPU count where available and each pytest phase that takes at least one second; selectors, coverage flags and both time budgets are unchanged.
-- [ ] EC-PACKCI-2 — treesitter-chunker#654 disposition: the first five instrumented Linux platform attempts are saved with their conclusions, the number of comparable full workloads out of five is reported, and the plan's closing rule is applied. An insufficient sample or an unexplained recurring slowdown leaves the issue open with what is missing.
+- [ ] EC-PACKCI-2 — Preserve the original five instrumented Linux platform attempts, including their conclusions and the inconclusive result with two comparable workloads. Apply the follow-up plan's closing rule and record the follow-up disposition on treesitter-chunker#654 before SL-643c merges, even if inconclusive.
 - [ ] EC-PACKCI-3 — treesitter-chunker#643: with an empty home and unreachable proxies, `scripts/run_platform_core.py --platform linux` exits 10 with one `language-pack bundle unavailable` line and no `FAILED` line; the hermetic audit is clean; hosted platform core passes on Linux, Windows and macOS; the audited test edits preserve collected cases and strengthen the swallowed registry fallback assertion (IF-0-PACKCI-1, HR-2).
 - [ ] EC-PACKCI-4 — treesitter-chunker#644: redistribution clearance, approved notices and read-back at the reviewed tag target are recorded; the release `language-pack-mirror-v1.20.0` lists `parsers.json` and six platform archives and is not marked latest; a dispatched cache workflow run passes the cold mirror check on three OSes; no workflow gains a write grant (IF-0-PACKCI-2, HR-10).
 - [ ] EC-PACKCI-5 — The runner carries both changes: the duration options appear in both phases and the runner test expects two pytest children on success and one on a first-child failure.
@@ -607,7 +608,7 @@ Show where Linux platform-core spends its time (treesitter-chunker#654), make pl
 - Decompose into six lanes. SL-654 lands first with the runner observations and tests. Two branches can then proceed:
   - **SL-643a** adds the denial harness, marker and selector. **SL-643b** uses it to classify all selected cases on each applicable OS, including concurrently enrolled selectors, and repairs the swallowed registry fallback assertion.
   - **SL-644a** adds the mirror script and offline tests to smoke and platform core. **SL-644b** adopts it in CI after owner clearance, publication and read-back.
-- **SL-643c** changes the runner last, after both branches and the five-job SL-654 disposition. The helper and selector additions leave the measured single pytest invocation intact. Both successful Linux phases retain the duration flags. A first-child failure still returns immediately.
+- **SL-643c** changes the runner last, after both branches and the follow-up disposition recorded on treesitter-chunker#654. The helper and selector additions leave the measured single pytest invocation intact. Both successful Linux phases retain the duration flags. A first-child failure still returns immediately.
 - SL-643's audit runs in a checkout without a locally built Rust grammar. A test that fails there for a reason other than a missing grammar is a finding, not something to mark.
 - SL-644b needs the cleared mirror release published and verified before wiring the workflows. Its cold check goes directly after `Save language pack` (IF-0-PACKCI-2).
 
@@ -639,7 +640,7 @@ Show where Linux platform-core spends its time (treesitter-chunker#654), make pl
 - schema: `spec_delta_closeout.v1`
 - decision: `canonical_spec_update`
 - target surfaces: `docs/development/cache-transaction-contract.md`, `CONTRIBUTING.md`, `docs/development/RELEASE_CHECKLIST.md`
-- evidence paths: `plans/phase-plan-v5-PACKCI.md`, PR logs, the five saved job logs, owner clearance, release read-back and hosted cold checks
+- evidence paths: `plans/phase-plan-v5-PACKCI.md`, PR logs, the original five job logs and their disposition, the recorded follow-up disposition on treesitter-chunker#654, owner clearance, release read-back and hosted cold checks
 - redaction posture: `metadata_only`
 - human input required: owner redistribution clearance (D-644-4) before publication, SL-644b and SL-643c
 - missing or malformed evidence: `blocker_class=contract_bug`
@@ -1079,7 +1080,7 @@ Confirm that each of the 26 issues is closed with evidence or carries a dated di
 - **Human and external gates:** PACKCI needs owner clearance and executive release read-back before SL-644b, then three hosted cold checks. SL-623 needs a live post-restart WIN attempt with private comparison inputs, a destination-wide reservation and headroom. Only a `PASS` permits its docs PR. Keep the issue open until each criterion has evidence or a linked owner disposition, including historical attribution, provenance, scoped trust and remedy persistence. Other gates include D-815, D-679, D-570-1, the Codecov organization setting for tokenless uploads (D-666), the Windows fixture evidence, the coverage closure decisions, the scratch-harness and dotfiles evidence, and the upstream replies or the 2027-01-05 17:00 UTC checkpoint.
 - **Loop stop points:**
   - **CORRECT** at SL-815's merge (`product_decision_missing`, D-815);
-  - **PACKCI** before mirror publication until D-644-4 is recorded, and before CI adoption until executive read-back passes; SL-643c waits for SL-644b and the SL-654 disposition;
+  - **PACKCI** waits for D-644-4 before mirror publication and for executive read-back before CI adoption. SL-643c waits for SL-644b and the follow-up disposition recorded on treesitter-chunker#654.
   - **DEPS** at issue closure until every part has merged or been explicitly declined and D-570-1 is recorded;
   - **GATES** at SL-679's start (`product_decision_missing`, D-679);
   - **WFPOL** at EC-WFPOL-4 (`admin_approval`, D-666);
