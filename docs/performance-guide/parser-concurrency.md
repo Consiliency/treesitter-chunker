@@ -18,31 +18,43 @@ with acquire_parser("python") as parser:
     tree = parser.parse(source.encode())
 ```
 
-Every lease return detaches ownership once and disables DOT graph tracing
-(`parser.print_dot_graphs(None)`) outside the factory lock before discard
-checks. That cleanup runs on normal returns, exceptional exits, configured
-leases, parsers with changed ranges, language or logging callbacks, and leases
-invalidated by `clear_cache()`. Before returning a reusable parser to the idle
-cache or pool, the factory also resets unfinished parses (`parser.reset()`).
-Configured, mutated, and stale parsers are discarded rather than reused, a
-caller holding a lease can finish its work after `clear_cache()`, and each
-lease hands its parser back at most once even when `release()` overlaps or
-re-enters. Because native DOT shutdown flushes and closes its stream on the
-returning thread, a slow or blocking destination can still block that thread
-during lease exit.
+Give each lease one owner. Finish parsing before you release it. Never call
+`release()` from a parse callback or signal handler, and never use a retained
+parser reference after release. The lease hands its parser back at most once,
+even if calls to `release()` overlap or logging calls it again.
 
-Calling `parser.print_dot_graphs(...)` explicitly transfers ownership of the
-supplied OS file descriptor to the native `tree-sitter` parser. The binding
-accepts both integer descriptors and `fileno()` objects, cannot infer whether a
-descriptor is borrowed, and closes the transferred descriptor when tracing is
-disabled. Directly supplied file objects are not preserved on disable. When
-enabling DOT tracing on a leased parser, pass a dedicated duplicate descriptor
-reserved solely for transfer (for example,
-`parser.print_dot_graphs(os.dup(trace_file.fileno()))`) while retaining your
-separate original file handle to read, write, and close. Never reuse the
-transferred duplicate or close it yourself after transfer, even if an exception
-or interruption occurs, and expect lease exit (including invalidated and
-exceptional exits) to close it.
+On normal and exceptional exits, the factory disables DOT tracing outside
+the factory lock before it checks whether to reuse the parser. It discards
+configured parsers and those that return with changed language, included
+ranges or logging callbacks. A lease held across `clear_cache()` can finish
+its work, but the factory discards its parser on return. The factory resets
+any unfinished parse before putting a reusable parser in the idle cache or pool.
+
+## DOT trace files
+
+Use a writable regular file. On the tested Linux build, passing a read-only
+descriptor produces no trace, raises no error and leaves the descriptor open.
+
+Disabling an active trace closes the supplied descriptor. Avoid passing a
+live file object directly. It still owns the descriptor and could later
+close it again after the operating system has reused the number. To keep
+your file open, pass a dedicated duplicate with
+`parser.print_dot_graphs(os.dup(trace_file.fileno()))`. Never reuse or close
+a transferred duplicate yourself.
+
+Wait for the caller returning the parser to finish before using the original
+handle. A second `release()` can return before the first finishes flushing.
+On POSIX, a duplicate shares the file position and status flags. On Linux
+with the tested tree-sitter 0.26.0 binding, tracing leaves the original in
+append mode, so even a write after `seek(0)` goes to the end. Open the trace
+path separately if you need independent positioning.
+
+The thread returning the lease flushes the trace. On the tested Linux build
+of CPython 3.14.10 with tree-sitter 0.26.0, the binding holds Python's GIL
+during that flush. A slow destination can stall other Python threads. A full
+pipe drained by another Python thread in the same interpreter can deadlock.
+
+## Thread-owned parsers
 
 Existing callers of `return_parser()` remain valid, but it is intentionally a
 no-op for thread-owned parser instances. Use a lease when a parser must be
