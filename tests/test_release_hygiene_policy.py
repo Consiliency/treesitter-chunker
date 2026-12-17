@@ -2267,3 +2267,218 @@ def test_native_distribution_stays_suspended():
     assert commands[0].startswith('echo "::error::')
     assert "distribution is suspended for v5" in commands[0]
     assert commands[1] == "exit 1"
+
+
+def _assert_pre_commit_matches_lock(repos: list[dict], packages: list[dict]) -> None:
+    for tool, url, prefix, ids in (
+        ("black", "https://github.com/psf/black", "", {"black"}),
+        (
+            "ruff",
+            "https://github.com/astral-sh/ruff-pre-commit",
+            "v",
+            {"ruff", "ruff-check"},
+        ),
+    ):
+        versions = [p["version"] for p in packages if p["name"] == tool]
+        assert len(versions) == 1, f"Expected one lock entry for {tool}"
+        matches = [repo for repo in repos if repo["repo"] == url]
+        assert len(matches) == 1, f"Expected one pre-commit repo for {tool}"
+        repo = matches[0]
+        assert repo["rev"] == prefix + versions[0], tool
+        hooks = [h for h in repo["hooks"] if h["id"] in ids]
+        assert len(hooks) == 1, f"Expected one active {tool} hook"
+        if tool == "ruff":
+            assert hooks[0].get("args") == ["--exit-non-zero-on-fix"]
+
+
+def test_pre_commit_black_and_ruff_pins_match_uv_lock():
+    """Check the active hook definitions against the project lock offline."""
+    from pre_commit.clientlib import load_config
+
+    config = load_config(str(ROOT / ".pre-commit-config.yaml"))
+    with (ROOT / "uv.lock").open("rb") as lock:
+        packages = tomllib.load(lock)["package"]
+    _assert_pre_commit_matches_lock(config["repos"], packages)
+
+
+@pytest.mark.parametrize(
+    ("tool", "change"),
+    [
+        ("black", {"rev": "24.3.0"}),
+        ("black", {"rev": "v25.12.0"}),
+        ("ruff", {"rev": "v0.3.4"}),
+        ("ruff", {"rev": "0.12.5"}),
+        ("black", {"repo": "https://github.com/psf/black-pre-commit-mirror"}),
+        ("ruff", {"repo": "https://github.com/charliermarsh/ruff-pre-commit"}),
+        ("black", {"hooks": []}),
+        ("black", {"hooks": [{"id": "black-jupyter"}]}),
+        ("ruff", {"hooks": []}),
+        (
+            "ruff",
+            {"hooks": [{"id": "ruff-format", "args": ["--exit-non-zero-on-fix"]}]},
+        ),
+        ("ruff", {"hooks": [{"id": "ruff"}]}),
+        ("ruff", {"hooks": [{"id": "ruff", "args": ["--fix"]}]}),
+        (
+            "ruff",
+            {"hooks": [{"id": "ruff", "args": ["--fix", "--exit-non-zero-on-fix"]}]},
+        ),
+    ],
+)
+def test_pre_commit_lock_parity_rejects_mutations(tool, change):
+    """Keep the controls independent of the checkout's YAML spelling and layout."""
+    packages = [
+        {"name": "black", "version": "25.12.0"},
+        {"name": "ruff", "version": "0.12.5"},
+    ]
+    repos = {
+        "black": {
+            "repo": "https://github.com/psf/black",
+            "rev": "25.12.0",
+            "hooks": [{"id": "black"}],
+        },
+        "ruff": {
+            "repo": "https://github.com/astral-sh/ruff-pre-commit",
+            "rev": "v0.12.5",
+            "hooks": [{"id": "ruff-check", "args": ["--exit-non-zero-on-fix"]}],
+        },
+    }
+    _assert_pre_commit_matches_lock(list(repos.values()), packages)
+    repos[tool].update(change)
+    with pytest.raises(AssertionError):
+        _assert_pre_commit_matches_lock(list(repos.values()), packages)
+
+
+_BLACK_FIXTURE_EXCLUDE = r"^tests/fixtures/call_resolution/"
+_BLACK_EXCLUDED_FIXTURE_PATHS = (
+    "tests/fixtures/call_resolution/root.py",
+    "tests/fixtures/call_resolution/authored/py-cond-e/svc.py",
+    "tests/fixtures/call_resolution/greenfield-r1/py-sameline/svc.py",
+    "tests/fixtures/call_resolution/greenfield-r1/r9-py/tests/test_svc.py",
+    "tests/fixtures/call_resolution/probe-r9/py/pkg/__init__.py",
+    "tests/fixtures/call_resolution/probe-r9/py/stub.pyi",
+)
+_BLACK_INCLUDED_ADJACENT_PATHS = (
+    "tests/fixtures/call_resolution.py",
+    "tests/fixtures/call_resolution_extra/svc.py",
+    "tests/fixtures/boundary_ir/repos/python/app/formatting.py",
+    "tests/fixtures/graph_same_span.py",
+    "tests/test_call_resolution_fixture_collection.py",
+    "tests/test_release_hygiene_policy.py",
+    "other/tests/fixtures/call_resolution/svc.py",
+    "chunker/boundary/_canon.py",
+    "chunker/core.py",
+    "cli/main.py",
+    "scripts/run_ci_smoke.py",
+    "tools/governed_group.py",
+)
+
+
+def _assert_pre_commit_black_fixture_exclude(config: dict) -> None:
+    from pre_commit.commands.run import filter_by_include_exclude
+
+    assert config.get("files", "") == "", "top-level pre-commit files must stay default"
+    assert (
+        config.get("exclude", "^$") == "^$"
+    ), "fixture exclude must stay scoped to the Black hook, not top-level config"
+    repos = config["repos"]
+    black_repos = [r for r in repos if r["repo"] == "https://github.com/psf/black"]
+    assert len(black_repos) == 1, "Expected one pre-commit repo for black"
+    black_hooks = [h for h in black_repos[0]["hooks"] if h["id"] == "black"]
+    assert len(black_hooks) == 1, "Expected one active black hook"
+    black_hook = black_hooks[0]
+
+    for repo in repos:
+        for hook in repo["hooks"]:
+            if hook["id"] not in {"ruff", "ruff-check", "isort"}:
+                continue
+            assert hook.get("exclude") in (
+                None,
+                "^$",
+            ), f"Unexpected exclude on non-Black hook {hook['id']!r}"
+            assert hook.get("files") in (
+                None,
+                "",
+            ), f"Unexpected files filter on non-Black hook {hook['id']!r}"
+
+    assert black_hook.get("files") in (None, ""), "Black hook must not narrow files"
+    for key in ("types", "types_or", "exclude_types"):
+        assert not black_hook.get(key), f"Black hook must not override {key}"
+
+    exclude = black_hook.get("exclude")
+    assert isinstance(exclude, str) and exclude, "Black hook must define exclude"
+    files = black_hook.get("files") or ""
+    assert (
+        list(filter_by_include_exclude(_BLACK_EXCLUDED_FIXTURE_PATHS, files, exclude))
+        == []
+    ), f"Black exclude {exclude!r} missed pinned call_resolution fixtures"
+    assert list(
+        filter_by_include_exclude(_BLACK_INCLUDED_ADJACENT_PATHS, files, exclude)
+    ) == list(
+        _BLACK_INCLUDED_ADJACENT_PATHS
+    ), f"Black exclude {exclude!r} over-excluded adjacent or non-fixture paths"
+    assert (
+        exclude == _BLACK_FIXTURE_EXCLUDE
+    ), f"Black hook exclude must be exactly {_BLACK_FIXTURE_EXCLUDE!r}"
+
+
+def test_pre_commit_black_excludes_only_call_resolution_fixtures():
+    """Black skips byte-pinned call_resolution fixtures without narrowing other hooks."""
+    from pre_commit.clientlib import load_config
+
+    config = load_config(str(ROOT / ".pre-commit-config.yaml"))
+    _assert_pre_commit_black_fixture_exclude(config)
+
+
+@pytest.mark.parametrize(
+    ("target", "key", "value"),
+    [
+        ("black", "exclude", None),
+        ("black", "exclude", ""),
+        ("black", "exclude", "^$"),
+        ("black", "exclude", r"^tests/fixtures/call_resolution/authored/"),
+        ("black", "exclude", r"^tests/fixtures/call_resolution/[^/]+$"),
+        ("black", "exclude", r"^tests/fixtures/call_resolution/.*\.py$"),
+        ("black", "exclude", r"^tests/fixtures/call_resolution"),
+        ("black", "exclude", r"tests/fixtures/call_resolution/"),
+        ("black", "exclude", r"call_resolution"),
+        ("black", "exclude", r"^tests/fixtures/"),
+        ("black", "exclude", r"^tests/"),
+        ("black", "exclude", r".*"),
+        ("black", "exclude", r"^(?:tests/fixtures/call_resolution/|docs/)"),
+        ("black", "files", r"^chunker/"),
+        ("black", "exclude_types", ["pyi"]),
+        ("top", "exclude", _BLACK_FIXTURE_EXCLUDE),
+        ("top", "files", r"^chunker/"),
+        ("ruff", "exclude", _BLACK_FIXTURE_EXCLUDE),
+        ("isort", "exclude", _BLACK_FIXTURE_EXCLUDE),
+    ],
+)
+def test_pre_commit_black_fixture_exclude_rejects_mutations(target, key, value):
+    """Reject missing, incomplete, overbroad, or mis-scoped Black exclusions."""
+    repos = {
+        "black": {
+            "repo": "https://github.com/psf/black",
+            "rev": "25.12.0",
+            "hooks": [{"id": "black", "exclude": _BLACK_FIXTURE_EXCLUDE}],
+        },
+        "isort": {
+            "repo": "https://github.com/pycqa/isort",
+            "rev": "5.13.0",
+            "hooks": [{"id": "isort"}],
+        },
+        "ruff": {
+            "repo": "https://github.com/astral-sh/ruff-pre-commit",
+            "rev": "v0.12.5",
+            "hooks": [{"id": "ruff-check", "args": ["--exit-non-zero-on-fix"]}],
+        },
+    }
+    config = {"files": "", "exclude": "^$", "repos": list(repos.values())}
+    _assert_pre_commit_black_fixture_exclude(config)
+    item = config if target == "top" else repos[target]["hooks"][0]
+    if value is None:
+        del item[key]
+    else:
+        item[key] = value
+    with pytest.raises(AssertionError):
+        _assert_pre_commit_black_fixture_exclude(config)
