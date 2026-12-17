@@ -674,7 +674,8 @@ _TEXT_FIX = (
     "'names a Python command before a qualifying setup-python step': move the "
     "step after an actions/setup-python step of the same job that has no if:, "
     "continue-on-error absent or a literal false and with.update-environment "
-    "absent or a literal true, or add such a step before it. "
+    "absent or a literal true in every letter case spelling, or add such a "
+    "step before it. "
     "'must be block-style mappings': write the workflow root and jobs: as "
     "block mappings, one job key per line. "
     "'runs uv without': set UV_PYTHON in the env of the workflow, the job or "
@@ -827,6 +828,19 @@ def _default_shell(scope: dict, inherited: str) -> str:
     return run.get("shell", inherited) if isinstance(run, dict) else inherited
 
 
+def _updates_environment(inputs: dict) -> bool:
+    """Whether every string key of a setup-python `with:` mapping that equals
+    update-environment in any letter case has a true value (a boolean or its
+    string spelling). An absent input counts as true. When several spellings
+    are present, each must be true. This local rule makes no claim about which
+    spelling the runner reads. Keys of other types are ignored."""
+    return all(
+        str(value).lower() == "true"
+        for key, value in inputs.items()
+        if isinstance(key, str) and key.lower() == "update-environment"
+    )
+
+
 def _python_step_problems(workflow: str, text: str) -> list[str]:
     """Report a run step that names a Python command before qualifying setup.
 
@@ -835,12 +849,12 @@ def _python_step_problems(workflow: str, text: str) -> list[str]:
     or in its effective shell (step `shell:`, else job, else workflow
     `defaults.run.shell`), read both as written and with quotes and backslashes
     removed. The scan of a job stops at the first actions/setup-python step
-    that has no `if`, `continue-on-error` absent or false and
-    `with.update-environment` absent or true (booleans or their string
-    spellings). A computed `with:` never qualifies. This checks the order of
-    steps as written. It does not check which interpreter a command resolves
-    to, a command reached through a variable or another program, an action's
-    own steps, or a reusable workflow."""
+    that has no `if`, `continue-on-error` absent or false and every
+    `with.update-environment` in any letter case absent or true (booleans or
+    their string spellings). A computed `with:` never qualifies. This checks
+    the order of steps as written. It does not check which interpreter a
+    command resolves to, a command reached through a variable or another
+    program, an action's own steps, or a reusable workflow."""
     doc = yaml.safe_load(text) or {}
     workflow_shell = _default_shell(doc, "")
     problems = []
@@ -853,7 +867,7 @@ def _python_step_problems(workflow: str, text: str) -> list[str]:
                 and "if" not in step
                 and str(step.get("continue-on-error", False)).lower() == "false"
                 and inputs is not None
-                and str(inputs.get("update-environment", True)).lower() == "true"
+                and _updates_environment(inputs)
             ):
                 break
             if "run" not in step:
@@ -1643,6 +1657,12 @@ TEXT_MUTATIONS = {
         + _SETUP_WITH
         + "        update-environment: false\n    - run: python -V\n",
     ),
+    "M502-text-uppercase-no-path-setup": _docs_job(
+        "upper-input",
+        _SETUP
+        + _SETUP_WITH
+        + "        UPDATE-ENVIRONMENT: false\n    - run: python -V\n",
+    ),
     "M502-text-windows-python": _docs_job(
         "windows-python",
         "    - run: C:\\Tools\\PYTHON.EXE -V\n",
@@ -1894,6 +1914,10 @@ TEXT_MUTATION_CHECK = {
     "M502-text-conditional-setup": "docs.yml: [conditional-setup] step 2 names",
     "M502-text-continued-setup": "docs.yml: [continued-setup] step 2 names",
     "M502-text-no-path-setup": "docs.yml: [no-path-setup] step 2 names",
+    "M502-text-uppercase-no-path-setup": (
+        "docs.yml: [upper-input] step 2 names a Python command before a "
+        "qualifying setup-python step"
+    ),
     "M502-text-windows-python": "docs.yml: [windows-python] step 1 names",
     "M502-text-windows-pip": "docs.yml: [windows-pip] step 1 names",
     "M502-text-split-python-command": ("docs.yml: [split-python-command] step 1 names"),
@@ -2210,6 +2234,58 @@ PARSED_CHECK_FINDINGS = {
 def test_parsed_checks_report_exact_findings(case):
     text, expected = PARSED_CHECK_FINDINGS[case]
     assert _text_offenders({"policy.yml": text}) == expected
+
+
+# Inputs on line 10, after the setup-python step on lines 7-9, and the steps
+# that follow them (treesitter-chunker#870). Every spelling of
+# update-environment in any letter case must be true.
+SETUP_INPUT_SPELLINGS = {
+    "lowercase-false": ("        update-environment: false\n", [_ORDER.format(2)]),
+    "uppercase-false": ("        UPDATE-ENVIRONMENT: false\n", [_ORDER.format(2)]),
+    "mixed-quoted-false": (
+        "        Update-Environment: 'false'\n",
+        [_ORDER.format(2)],
+    ),
+    "mixed-expression": (
+        "        uPdAtE-eNvIrOnMeNt: ${{ false }}\n",
+        [_ORDER.format(2)],
+    ),
+    "lowercase-null": ("        update-environment:\n", [_ORDER.format(2)]),
+    "uppercase-null": ("        UPDATE-ENVIRONMENT:\n", [_ORDER.format(2)]),
+    "true-then-false": (
+        "        update-environment: true\n        UPDATE-ENVIRONMENT: false\n",
+        [_ORDER.format(2)],
+    ),
+    "false-then-true": (
+        "        Update-Environment: false\n        update-environment: true\n",
+        [_ORDER.format(2)],
+    ),
+    "absent": ("", []),
+    "uppercase-true": ("        UPDATE-ENVIRONMENT: true\n", []),
+    "mixed-quoted-true": ("        Update-Environment: 'TrUe'\n", []),
+    "bare-yes": ("        update-environment: yes\n", []),
+    "two-true-spellings": (
+        "        update-environment: 'true'\n        UPDATE-ENVIRONMENT: on\n",
+        [],
+    ),
+    "non-string-key": ("        true: false\n        Update-Environment: true\n", []),
+    "false-then-setup": (
+        "        UPDATE-ENVIRONMENT: false\n" + _SETUP + _SETUP_WITH,
+        [],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(SETUP_INPUT_SPELLINGS))
+def test_update_environment_matches_any_letter_case(case):
+    """The order check reads update-environment in any letter case. A setup
+    step qualifies only when every spelling present is true, in either order.
+    The version reader keeps its exact lowercase python-version lookup."""
+    inputs, expected = SETUP_INPUT_SPELLINGS[case]
+    text = _one_job_workflow(_SETUP + _SETUP_WITH + inputs + "    - run: python -V\n")
+    assert _text_offenders({"policy.yml": text}) == expected
+    job = yaml.safe_load(text)["jobs"]["test"]
+    assert _setup_python_versions(job) == ["3.14"] * (1 + (_SETUP in inputs))
 
 
 def test_computed_setup_inputs_are_reported_in_baml_jobs():
