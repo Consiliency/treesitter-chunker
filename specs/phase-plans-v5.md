@@ -346,7 +346,6 @@ Steps an agent lane cannot perform. The lane plan holds the exact command and ev
 | Set the organization's Codecov setting so that token authentication is not required for public repositories (D-666, decided 2026-12-06: Alternative A, tokenless; no `CODECOV_TOKEN` secret) | SL-666 | when ready for hosted verification | wiring merges; publication of main snapshots stays unverified |
 | Pick the document-only alternative for local actions (D-670), if wanted | SL-670 | before execution starts | none: the default ships |
 | Run the locked-interpreter selections and the `report_launcher_pid` mutation on the Windows host; keep event 3077 evidence when a real denial occurs | SL-613B | part B available on the host | portable acceptance can pass; the Windows assertion stays unrecorded |
-| Amend the upstream requests xberg-io/tree-sitter-language-pack#233 and xberg-io/tree-sitter-language-pack#234 through the feature-request form; record URL and date downstream | SL-357, SL-543 | now | adoption cannot start; checkpoint 2027-01-05 17:00 UTC |
 | Record acceptance of a weaker bound or exception, if choosing one (D-357-2, D-357-3, D-543-2) | SL-357, SL-543 | before the alternative is offered | defaults apply |
 | Send the two prompts in the plan's appendices to the harness and dotfiles owners | SL-481 | now | closure evidence cannot start |
 | Install phase-loop-runtime 0.7.49 or later on the team host | SL-481 | after the interim rule is applied | harness criteria unmet |
@@ -376,7 +375,7 @@ Steps an agent lane cannot perform. The lane plan holds the exact command and ev
 | Attach the decision reference; run the committed-lane check; record both SHAs, the deletion list and the guard verdict | SL-679 | owner approval recorded |
 | Attach Windows artifacts in a runner-stamped amendment before claiming a live join | SL-613B | a real denial is observed |
 | Open the slice PRs without a closing keyword; run HR-4; publish the top-12 view; reconcile tracker, matrix and issue body | COVER | gates pass; both slices merged |
-| File or link the SL-357 unsafe-language fallback gap and assign the deployment-guide examples. Record the upstream decisions and make one dated read at the 2027-01-05 17:00 UTC checkpoint; attach evidence at adoption | SL-357, SL-543 | upstream reply or the checkpoint |
+| File or link the SL-357 unsafe-language fallback gap and assign the deployment-guide examples. Record the dated upstream decisions on the downstream issues and attach qualification evidence at adoption | SL-357, SL-543 | supplier replies received, qualification pending |
 | Obtain the private comparison sample and WIN-wide reservation, recheck headroom and run HR-8. After `PASS`, submit the four-file docs PR by reference. After merge, post the six-item status and close separately only when every item has evidence or a linked owner disposition | SL-623 | owner’s restart notice and destination admission; same-attempt evidence for publication |
 | File the follow-up issue for the in-checkout `TMPDIR` hazard; apply the interim `TMPDIR` rule to every governed brief; run the runbook and close | SL-481 | now; now; after the owner steps |
 
@@ -384,13 +383,19 @@ Steps an agent lane cannot perform. The lane plan holds the exact command and ev
 
 | Dependency | Needed by | State at planning |
 |---|---|---|
-| xberg-io/tree-sitter-language-pack#233: a deadline inside the native getter, in an admitted release | SL-357 adoption | open request |
-| xberg-io/tree-sitter-language-pack#234: a selected-image identity, in an admitted release | SL-543 adoption | open request |
+| [xberg-io/tree-sitter-language-pack#233](https://github.com/xberg-io/tree-sitter-language-pack/issues/233) for a deadline inside the native getter | SL-357 adoption | Closed as completed. The 2026-12-03 reply names 1.29.0 and static Linux x86-64 wheel inspection found global deadline and cache-only functions. The 2.2.0 declarations use pack-handle methods for those capabilities. |
+| [xberg-io/tree-sitter-language-pack#234](https://github.com/xberg-io/tree-sitter-language-pack/issues/234) for selected-image identity | SL-543 adoption | Closed as completed through [xberg-io/tree-sitter-language-pack#250](https://github.com/xberg-io/tree-sitter-language-pack/pull/250). Static inspection of the Linux x86-64 2.2.0 wheel found embedded source and query hashes without a digest bound to the selected image. |
 | agent-harness#1220: fix released in phase-loop-runtime 0.7.49; not installed on the team host | SL-481 closure | released, not installed |
 | dotfiles#34 (transport acceptance) and dotfiles#158 (quota rollout) | SL-481 closure | open |
 | Codecov organization setup for tokenless uploads (no token) | SL-666 live check | uploads rejected on 2026-12-01; tokenless PR-head uploads accepted on 2026-12-06; main snapshots unobserved |
 | GitHub-hosted `macos-15` arm64 and `macos-15-intel` runners | SL-536 | available |
 | The Windows validation host and its destination coordinator | SL-623 live check; shared host for SL-609, SL-613B and HR-5 | SL-623 awaits a qualifying restart and an exclusive cross-account grant through process-tree exit; defer if the grant or headroom is unavailable |
+
+As of 2026-12-16, both supplier requests have received the 2026-12-02 feature-form details.
+The 2027-01-05 17:00 UTC checkpoint was conditional on receiving no technical answer.
+Both newer releases are outside language-pack `>=1.20,<1.21`, and the locked 1.20.0 wheel lacks the new interfaces.
+The detailed plans record the published wheels and signatures. Downstream evidence recording, compatibility admission
+and runtime proof remain pending. Keep verified prewarm, current native defaults and the bypass for unidentified selections.
 
 ---
 
@@ -1010,7 +1015,7 @@ Deliver the parts of treesitter-chunker#357, treesitter-chunker#543, treesitter-
 - target surfaces: `docs/development/windows-validation-host.md`, `docs/troubleshooting.md`, `docs/performance-guide.md`, the four downstream issues
 - evidence paths: `plans/phase-plan-v5-EXTGATE.md`, upstream issue links, the host check logs, the runbook output
 - redaction posture: `metadata_only` (no user name, address or home path)
-- human input required: the owner’s host restart, private comparison, WIN-wide reservation, upstream amendments and deployment steps (`blocker_class=admin_approval`); D-623-2 for unresolved WIN criteria, D-357-1 to D-357-3, D-543-1, D-543-2, D-481-1, D-481-2 (`blocker_class=product_decision_missing`)
+- human input required: the owner’s host restart, private comparison, WIN-wide reservation and deployment steps (`blocker_class=admin_approval`); D-623-2 for unresolved WIN criteria, D-357-1 to D-357-3, D-543-1, D-543-2, D-481-1, D-481-2 (`blocker_class=product_decision_missing`)
 - proxy evidence: needs a runner-stamped roadmap amendment before it counts as a gate verdict
 
 ---
@@ -1066,7 +1071,7 @@ Confirm that each of the 26 issues is closed with evidence or carries a dated di
 ## Execution Notes
 
 - **Next phase:** CORRECT — Product correctness. **Next command:** `/claude-plan-phase CORRECT`.
-- **Day one:** send the owner asks in **Owner, Executive and External Steps** (D-815, D-679, D-644-4 redistribution clearance before upload, the WIN restart, the Codecov organization setting for tokenless uploads (D-666), the two upstream amendments and the two prompts for treesitter-chunker#481). Request the D-570-1 consumer-floor record at release planning. The `[executive]` files the follow-up issue for the in-checkout `TMPDIR` hazard and applies the interim `TMPDIR` rule.
+- **Day one:** send the owner asks in **Owner, Executive and External Steps** (D-815, D-679, D-644-4 redistribution clearance before upload, the WIN restart, the Codecov organization setting for tokenless uploads (D-666), and the two prompts for treesitter-chunker#481). Request the D-570-1 consumer-floor record at release planning. The `[executive]` files the follow-up issue for the in-checkout `TMPDIR` hazard and applies the interim `TMPDIR` rule.
 - **Planning order (priority, within the three-phase cap):**
   1. CORRECT, TESTREL, PACKCI;
   2. DEPS and WFPOL as slots free up (DEPS first: its chain is the longest);
@@ -1077,7 +1082,7 @@ Confirm that each of the 26 issues is closed with evidence or carries a dated di
 - **First lanes to start:** SL-812 (with HR-1 base measurement), SL-815 (to "ready"), SL-536, SL-612, SL-609, SL-654. SL-590 can start independently. SL-643a and SL-644a follow SL-654, and SL-570a starts when DEPS is admitted.
 - **Execution:** `/claude-execute-phase <alias>` after each plan is approved. At most three phases execute at once.
 - **Critical path (automated):** SL-570a → SL-570b → SL-570c → SL-570d → SL-570e → SL-570f → CLOSEOUT. It has six serial lock merges, five candidate full tiers and an extra base run only if SL-570e lacks a matching one. SL-536 must land before SL-570e. Start SL-570a as soon as a slot is free. **Other chains:** SL-611 → SL-613A → SL-613B, with SL-609 reconciled at part B; SL-594 → SL-593; SL-678a → (SL-678b, SL-678c, SL-678d) → SL-678e. Pending source PRs that passed the old mypy gate are rechecked after SL-594.
-- **Human and external gates:** PACKCI needs owner clearance and executive release read-back before SL-644b, then three hosted cold checks. SL-623 needs a live post-restart WIN attempt with private comparison inputs, a destination-wide reservation and headroom. Only a `PASS` permits its docs PR. Keep the issue open until each criterion has evidence or a linked owner disposition, including historical attribution, provenance, scoped trust and remedy persistence. Other gates include D-815, D-679, D-570-1, the Codecov organization setting for tokenless uploads (D-666), the Windows fixture evidence, the coverage closure decisions, the scratch-harness and dotfiles evidence, and the upstream replies or the 2027-01-05 17:00 UTC checkpoint.
+- **Human and external gates:** PACKCI needs owner clearance and executive release read-back before SL-644b, then three hosted cold checks. SL-623 needs a live post-restart WIN attempt with private comparison inputs, a destination-wide reservation and headroom. Only a `PASS` permits its docs PR. Keep the issue open until each criterion has evidence or a linked owner disposition, including historical attribution, provenance, scoped trust and remedy persistence. Other gates include D-815, D-679, D-570-1, the Codecov organization setting for tokenless uploads (D-666), the Windows fixture evidence, the coverage closure decisions, the scratch-harness and dotfiles evidence, and the remaining supplier evidence and qualification gates in IF-0-EXTGATE-1.
 - **Loop stop points:**
   - **CORRECT** at SL-815's merge (`product_decision_missing`, D-815);
   - **PACKCI** waits for D-644-4 before mirror publication and for executive read-back before CI adoption. SL-643c waits for SL-644b and the follow-up disposition recorded on treesitter-chunker#654.
