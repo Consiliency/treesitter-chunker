@@ -718,39 +718,58 @@ def _normalize(line: str) -> str:
 
 def _command_scope(line: str) -> tuple[list[int], int]:
     """Offsets in ``_normalize(line)`` where a command starts, and the offset
-    up to which those starts are known.
+    up to which those starts are known for a single line.
 
-    The original line is read with _SHELL_TOKEN before quotes and backslashes
-    are removed, so a quoted or escaped operator and a redirection such as
-    `2>&1`, `&>` or `&>>` start no command. A command starts at 0 and after
-    each `&&`, `||`, `;`, `|`, `&`, `(` and `)` operator token, except an `&`
-    immediately followed by `>` in the original line (Bash combined
-    redirection; spaced `& >` still starts a new command). Each token advances
-    the offset by the length of its normalized text, which keeps the offsets
-    aligned with the normalized line. The starts are known up to an
-    unterminated quote or a trailing backslash, otherwise to the end of the
-    line. Nothing is dropped from the scan at that point."""
+    Lines are scanned independently with _SHELL_TOKEN before quotes and
+    backslashes are removed, so a quoted or escaped operator and a redirection
+    such as `2>&1`, `>|` (with optional numeric descriptor), `&>` or `&>>`
+    start no command. A `redir` token matching `[0-9]*>` immediately followed
+    by `|` consumes that adjacent `|` here only (advancing both cursors
+    without changing _SHELL_TOKEN or the shell pin check); an escaped `\\>`
+    is a word token so a following `|` still starts a new command. A command
+    starts at 0 and after each `&&`, `||`, `;`, `|`, `&`, `(` and `)` operator
+    token, except a single `&` immediately followed by `>` (Bash combined
+    redirection; spaced `& >` and `&&>` still start a new command). Each token
+    advances the offset by the length of its normalized text, keeping offsets
+    aligned with ``_normalize(line)``. Starts are known up to an unterminated
+    quote (later options on the same line keep their finding) or a trailing
+    backslash (which leaves no later character on that line and does not carry
+    scope to the next line), otherwise to the end of the line. Unquoted
+    operators or parentheses inside expressions or command substitutions
+    (such as `pytest ${{ inputs.x || 'tests' }} -p no:one` or
+    `pytest $(cat args) -p no:one`) start a new span; moving `-p no:…`
+    immediately after `pytest` avoids a finding."""
     starts, position, offset = [0], 0, 0
     while position < len(line):
         token = _SHELL_TOKEN.match(line, position)
         if token is None:
             break
-        offset += len(_normalize(token.group()))
-        if token.lastgroup == "op" and not (
-            token.group() == "&" and line.startswith(">", token.end())
+        raw = token.group()
+        offset += len(_normalize(raw))
+        position = token.end()
+        if (
+            token.lastgroup == "redir"
+            and re.fullmatch(r"[0-9]*>", raw)
+            and line.startswith("|", position)
+        ):
+            position += 1
+            offset += 1
+        elif token.lastgroup == "op" and not (
+            raw == "&" and line.startswith(">", position)
         ):
             starts.append(offset)
-        position = token.end()
     return starts, offset
 
 
 def _short_p_excluded(text: str, match: re.Match, scope: tuple[list[int], int]) -> bool:
     """Each named exclusion covers only its own adjacent token. The pytest
-    exclusion looks for `pytest` only in the current command, from its last
-    start in ``scope`` (see _command_scope) up to the option. An option past
-    the known part of the line keeps its finding. This bounded textual
-    heuristic does not establish which program a command runs, so
-    `echo pytest -p no:x` is also excluded."""
+    exclusion looks for `pytest` only in the current command on the same line,
+    from its last start in ``scope`` (see _command_scope) up to the option.
+    An option past the known part of the line keeps its finding. This bounded
+    textual heuristic does not establish which program a command runs or
+    evaluate nested expansions, so `echo pytest -p no:x` is also excluded and
+    moving `-p no:…` immediately after `pytest` avoids false positives after
+    unquoted expression operators or command substitutions."""
     cluster, before, after = match.group(1), text[: match.start()], text[match.end() :]
     if cluster == "p" and re.search(r"\bmkdir[ \t]+$", before):
         return True
@@ -2460,9 +2479,11 @@ def test_pytest_exclusion_marks_each_short_option(separator, reverse):
     assert excluded == ([False, True] if reverse else [True, False])
 
 
-# Bash combined redirections (`&>`, `&>>`), spaced background (`& >`), and
-# later real commands (treesitter-chunker#872): command, per-option exclusion
-# decisions before line de-duplication, and raw `-p` hits.
+# Bash combined redirections (`&>`, `&>>`), clobber redirections (`>|`, `1>|`),
+# escaped `>` pipelines, spaced background (`& >`), adjacent AND-list redirects
+# (`&&>`, `&&>>`), normalized offsets, and later real commands
+# (treesitter-chunker#872): command, per-option exclusion decisions before line
+# de-duplication, and raw `-p` hits.
 PYTEST_REDIRECT_SCOPE_CASES = {
     "adjacent &>": ("pytest &>out -p no:one", [True], 0),
     "adjacent &>>": ("pytest &>>out -p no:one", [True], 0),
@@ -2513,14 +2534,42 @@ PYTEST_REDIRECT_SCOPE_CASES = {
         [True, False],
         1,
     ),
+    "clobber >|": ("pytest >| out -p no:one", [True], 0),
+    "fd clobber 1>| then | echo": (
+        "pytest 1>|out -p no:one | echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "escaped > then | echo": (
+        r"pytest -p no:one \>| echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "quoted arg then && pytest": ("pytest -k 'a' && pytest -p no:two", [True], 0),
+    "quoted args then && echo": (
+        "pytest 'a' 'b' 'c' 'd' && echo -p no:two",
+        [False],
+        1,
+    ),
+    "adjacent &&> echo": (
+        "pytest -p no:one &&>out echo -p no:two",
+        [True, False],
+        1,
+    ),
+    "adjacent &&>> echo": (
+        "pytest -p no:one &&>>out echo -p no:two",
+        [True, False],
+        1,
+    ),
 }
 
 
 @pytest.mark.parametrize("case", sorted(PYTEST_REDIRECT_SCOPE_CASES))
 def test_pytest_combined_redirect_marks_each_short_option(case):
-    """Adjacent Bash `&>`/`&>>` stay in the pytest command while spaced `& >`
-    and later real commands start a new command; verify each `-p` before
-    line de-duplication as well as the displayed workflow finding."""
+    """Adjacent Bash `&>`/`&>>` and clobber `>|`/`1>|` stay in the pytest
+    command while spaced `& >`, escaped `\\>|`, adjacent `&&>`/`&&>>` and later
+    real commands start a new command; verify normalized offsets, each `-p`
+    before line de-duplication, and the displayed workflow finding."""
     command, expected_excluded, raw_hits = PYTEST_REDIRECT_SCOPE_CASES[case]
     text, scope = _normalize(command), _command_scope(command)
     excluded = [_short_p_excluded(text, m, scope) for m in _SHORT_P.finditer(text)]
@@ -2528,6 +2577,35 @@ def test_pytest_combined_redirect_marks_each_short_option(case):
     assert _scan_text(command) == ["-p"] * raw_hits
     assert _text_offenders({"policy.yml": _selector_workflow(command)}) == (
         [f"policy.yml:11 [test] -p: {command}"] if raw_hits else []
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "expected_prefix", "expected_line"),
+    [
+        (
+            "pytest >| out -p no:one | echo -p no:two",
+            "pytest >| out -p no:one |",
+            "pytest >| out -p no:one | echo -p no:two",
+        ),
+        (
+            "pytest 'a' 1>|out -p no:one | echo -p no:two",
+            "pytest a 1>|out -p no:one |",
+            "pytest a 1>|out -p no:one | echo -p no:two",
+        ),
+    ],
+    ids=["plain-clobber", "quoted-fd-clobber"],
+)
+def test_pytest_clobber_redirect_tracks_normalized_scope_offsets(
+    command, expected_prefix, expected_line
+):
+    """Consuming `>|` advances both raw and normalized offsets so a complete
+    clobber line stays known to its normalized end and the next real command
+    starts at the exact normalized boundary."""
+    assert _normalize(command) == expected_line
+    assert _command_scope(command) == (
+        [0, len(expected_prefix)],
+        len(expected_line),
     )
 
 
