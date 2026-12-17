@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tomllib
 import zipfile
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -1074,104 +1075,111 @@ def _yaml_anchor_lines(text: str) -> list[int]:
 
 
 def _text_offenders(texts: dict[str, str] | None = None) -> list[str]:
+    if texts is None:
+        texts = _workflow_texts()
+    return [
+        offender
+        for workflow, text in texts.items()
+        for offender in _workflow_text_offenders(workflow, text)
+    ]
+
+
+@lru_cache(maxsize=128)
+def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
+    """Return one workflow's ordered findings as an immutable cache value."""
     offenders = []
-    for workflow, text in (texts if texts is not None else _workflow_texts()).items():
-        lines = text.splitlines()
-        try:
-            root = yaml.compose(text)
-        except yaml.YAMLError as error:
-            offenders.append(f"{workflow}: unparseable workflow YAML: {error}")
-            continue
-        for number in _yaml_anchor_lines(text):
-            offenders.append(
-                f"{workflow}:{number} YAML anchor/alias: {lines[number - 1].strip()}"
-            )
-        if _yaml_anchor_lines(text):
-            continue
-        parsed_jobs = (yaml.safe_load(text) or {}).get("jobs") or {}
-        spans = _job_spans(text)
-        if set(spans) != set(parsed_jobs):
-            offenders.append(
-                f"{workflow}: job names from the text {sorted(spans)} differ from "
-                f"the parsed jobs {sorted(parsed_jobs)}"
-            )
-        offenders += _uv_interpreter_problems(workflow, text)
-        offenders += _python_step_problems(workflow, text)
-        offenders += _container_problems(workflow, text)
-        offenders += _flow_style_problems(workflow, text)
-        owner: list[str | None] = [None] * len(lines)
-        exempt = [False] * len(lines)
-        for job, (start, end) in spans.items():
-            for index in range(start, min(end, len(lines))):
-                owner[index] = job
-                if (workflow, job, None) in BELOW_FLOOR_ALLOWED:
-                    exempt[index] = True
-        # Labels per (source line, job), each distinct label once, so a hit
-        # found in both the decoded run text and the physical text reports once.
-        labels: dict[tuple[int, str | None], list[str]] = {}
-
-        def add(index: int, job: str | None, hits: list[str]) -> None:
-            found = labels.setdefault((index, job), [])
-            found += [hit for hit in dict.fromkeys(hits) if hit not in found]
-
-        # Decoded scan: each step's `run` value is read once, as the shell gets
-        # it. A literal (`|`) line maps to its own source line; every other
-        # style is attributed to the line where the scalar starts.
-        parts, masked = _run_parts(root, lines)
-        for job, node in parts:
+    lines = text.splitlines()
+    try:
+        root = yaml.compose(text)
+    except yaml.YAMLError as error:
+        offenders.append(f"{workflow}: unparseable workflow YAML: {error}")
+        return tuple(offenders)
+    for number in _yaml_anchor_lines(text):
+        offenders.append(
+            f"{workflow}:{number} YAML anchor/alias: {lines[number - 1].strip()}"
+        )
+    if _yaml_anchor_lines(text):
+        return tuple(offenders)
+    parsed_jobs = (yaml.safe_load(text) or {}).get("jobs") or {}
+    spans = _job_spans(text)
+    if set(spans) != set(parsed_jobs):
+        offenders.append(
+            f"{workflow}: job names from the text {sorted(spans)} differ from "
+            f"the parsed jobs {sorted(parsed_jobs)}"
+        )
+    offenders += _uv_interpreter_problems(workflow, text)
+    offenders += _python_step_problems(workflow, text)
+    offenders += _container_problems(workflow, text)
+    offenders += _flow_style_problems(workflow, text)
+    owner: list[str | None] = [None] * len(lines)
+    exempt = [False] * len(lines)
+    for job, (start, end) in spans.items():
+        for index in range(start, min(end, len(lines))):
+            owner[index] = job
             if (workflow, job, None) in BELOW_FLOOR_ALLOWED:
-                continue
-            first = node.start_mark.line
+                exempt[index] = True
+    # Labels per (source line, job), each distinct label once, so a hit
+    # found in both the decoded run text and the physical text reports once.
+    labels: dict[tuple[int, str | None], list[str]] = {}
 
-            def source(decoded: int, first=first, literal=node.style == "|") -> int:
-                return min(first + 1 + decoded, len(lines) - 1) if literal else first
+    def add(index: int, job: str | None, hits: list[str]) -> None:
+        found = labels.setdefault((index, job), [])
+        found += [hit for hit in dict.fromkeys(hits) if hit not in found]
 
-            for decoded, line in enumerate(node.value.split("\n")):
-                add(source(decoded), job, _scan_text(line))
-            for decoded in _pin_lines(node.value):
-                add(source(decoded), job, [_PIN_WRITE])
-        # Physical scan: every other character of the file. The source spelling
-        # of a `run` value is not scanned again, and text on either side of one
-        # is scanned as separate pieces.
-        for index, line in enumerate(lines):
-            if exempt[index]:
-                continue
-            job = owner[index]
-            intervals = masked.get(index, [])
-            start, hits = 0, []
-            canonical = _CANONICAL_SETTING.match(line)
-            if canonical and not any(
-                left < canonical.end() and line[left:right].strip()
-                for left, right in intervals
-            ):
-                accepted = True
-                if "matrix.python-version" in canonical.group("value"):
-                    pairs = _literal_matrix_versions(parsed_jobs.get(job) or {})
-                    accepted = pairs is not None and all(
-                        version == PRIMARY_PYTHON for version, _family in pairs
-                    )
-                    if not accepted:
-                        hits.append("computed or non-3.14 matrix python-version")
-                if accepted:
-                    start = canonical.end()
-            for piece in _unmasked(line, start, intervals):
-                hits += _scan_text(piece)
-                plain = _normalize(piece)
-                hits += [
-                    name
-                    for name, pattern in _PHYSICAL_PIN_RULES
-                    if pattern.search(plain)
-                ]
-            add(index, job, hits)
-        offenders += [
-            f"{workflow}:{index + 1} [{job or '<workflow>'}] {hit}: "
-            f"{lines[index].strip()}"
-            for (index, job), hits in sorted(
-                labels.items(), key=lambda item: item[0][0]
-            )
-            for hit in hits
-        ]
-    return offenders
+    # Decoded scan: each step's `run` value is read once, as the shell gets
+    # it. A literal (`|`) line maps to its own source line; every other
+    # style is attributed to the line where the scalar starts.
+    parts, masked = _run_parts(root, lines)
+    for job, node in parts:
+        if (workflow, job, None) in BELOW_FLOOR_ALLOWED:
+            continue
+        first = node.start_mark.line
+
+        def source(decoded: int, first=first, literal=node.style == "|") -> int:
+            return min(first + 1 + decoded, len(lines) - 1) if literal else first
+
+        for decoded, line in enumerate(node.value.split("\n")):
+            add(source(decoded), job, _scan_text(line))
+        for decoded in _pin_lines(node.value):
+            add(source(decoded), job, [_PIN_WRITE])
+    # Physical scan: every other character of the file. The source spelling
+    # of a `run` value is not scanned again, and text on either side of one
+    # is scanned as separate pieces.
+    for index, line in enumerate(lines):
+        if exempt[index]:
+            continue
+        job = owner[index]
+        intervals = masked.get(index, [])
+        start, hits = 0, []
+        canonical = _CANONICAL_SETTING.match(line)
+        if canonical and not any(
+            left < canonical.end() and line[left:right].strip()
+            for left, right in intervals
+        ):
+            accepted = True
+            if "matrix.python-version" in canonical.group("value"):
+                pairs = _literal_matrix_versions(parsed_jobs.get(job) or {})
+                accepted = pairs is not None and all(
+                    version == PRIMARY_PYTHON for version, _family in pairs
+                )
+                if not accepted:
+                    hits.append("computed or non-3.14 matrix python-version")
+            if accepted:
+                start = canonical.end()
+        for piece in _unmasked(line, start, intervals):
+            hits += _scan_text(piece)
+            plain = _normalize(piece)
+            hits += [
+                name for name, pattern in _PHYSICAL_PIN_RULES if pattern.search(plain)
+            ]
+        add(index, job, hits)
+    offenders += [
+        f"{workflow}:{index + 1} [{job or '<workflow>'}] {hit}: "
+        f"{lines[index].strip()}"
+        for (index, job), hits in sorted(labels.items(), key=lambda item: item[0][0])
+        for hit in hits
+    ]
+    return tuple(offenders)
 
 
 def _assert_no_text_offenders(texts: dict[str, str] | None = None) -> None:
@@ -1715,6 +1723,45 @@ def test_yaml_workflow_extension_is_scanned(tmp_path, monkeypatch):
     offenders = _text_offenders()
     assert offenders and all(o.startswith("extra.yaml:") for o in offenders), offenders
     assert ("extra.yaml", "extra", None) in _below_floor_uses()
+
+
+def test_text_scan_reuses_only_unchanged_workflows(tmp_path, monkeypatch):
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    scanned = []
+    job_spans = _job_spans
+
+    def count_scan(text):
+        scanned.append(text)
+        return job_spans(text)
+
+    monkeypatch.setattr(sys.modules[__name__], "_job_spans", count_scan)
+    clean = _one_job_workflow("    - run: echo cache-probe\n").replace(
+        "  test:\n", "  wheel:\n"
+    )
+    clean += f"# {tmp_path.name}\n"
+    text = clean.replace("echo cache-probe", "echo cache-probe --python 3.12")
+    (workflows / "baml-grammar-wheels.yml").write_text(text, encoding="utf-8")
+    assert _text_offenders() == []
+
+    path = workflows / "cache-probe.yaml"
+    path.write_text(text, encoding="utf-8")
+    expected = [
+        "cache-probe.yaml:7 [wheel] --python: - run: echo cache-probe --python 3.12"
+    ]
+    offenders = _text_offenders()
+    assert offenders == expected
+    offenders.clear()
+    assert _text_offenders() == expected
+
+    path.write_text(clean, encoding="utf-8")
+    assert _text_offenders() == []
+    path.write_text(text, encoding="utf-8")
+    assert _text_offenders() == expected
+    path.unlink()
+    assert _text_offenders() == []
+    assert scanned == [text, text, clean]
 
 
 # Text that must not be reported: the named -p exclusions, and commands that
