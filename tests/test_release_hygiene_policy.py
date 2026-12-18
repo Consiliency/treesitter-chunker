@@ -1455,12 +1455,17 @@ _TEXT_FIX = (
     "the run or its parallel group, or give the run a concrete shell. "
     "'must be block-style mappings': write the workflow root and jobs: as "
     "block mappings, one job key per line. "
-    "'runs uv without': for a direct uv command, set a nonblank UV_PYTHON in "
-    "the effective env of the workflow, the job or that step, or put a "
-    "qualifying direct setup-python step before it (a later, disabled or "
-    "parallel setup-python step, or setup-uv, does not qualify). An "
-    "astral-sh/setup-uv action keeps the job-wide readable setup-python "
-    "exemption and env key check. "
+    "'runs uv without' means the scan found no usable setup or pin to guard "
+    "against fallback. For a direct uv command, set a nonblank UV_PYTHON in "
+    "the workflow, job or step env. A nearer null or blank value or unreadable "
+    "env blocks inheritance. A nonblank step value restores the pin. "
+    "Alternatively, put direct setup-python earlier in the same job with "
+    "readable inputs and no if:. Omit continue-on-error or use literal false. "
+    "Omit with.update-environment or use literal true for every spelling. "
+    "Boolean and quoted forms count. Parallel setup and setup-uv do not qualify. "
+    "The astral-sh/setup-uv action itself accepts readable direct setup-python "
+    "anywhere in the job or a UV_PYTHON key in any workflow, job or action-step "
+    "env mapping, even if a nearer env is unreadable. "
     "'runs a container image': remove the container: or services: key. "
     "'gives setup-python a computed with:': write that step's inputs as a "
     "literal with: mapping. "
@@ -7400,6 +7405,51 @@ UV_DIRECT_ORDER_CASES = {
         "",
         "",
         ["policy.yml:9 [test] UV_PYTHON: UV_PYTHON: '  '"],
+    ),
+    "action-workflow-string": (
+        _UV_ACTION,
+        "env: UV_PYTHON\n",
+        "",
+        [
+            _UV_UNPINNED.format(1),
+            "policy.yml:3 [<workflow>] UV_PYTHON: env: UV_PYTHON",
+        ],
+    ),
+    "action-job-list": (
+        _UV_ACTION,
+        "",
+        "    env: [UV_PYTHON]\n",
+        [
+            _UV_UNPINNED.format(1),
+            "policy.yml:6 [test] UV_PYTHON: env: [UV_PYTHON]",
+        ],
+    ),
+    "action-step-string": (
+        _UV_ACTION + "      env: UV_PYTHON\n",
+        "",
+        "",
+        [
+            _UV_UNPINNED.format(1),
+            "policy.yml:8 [test] UV_PYTHON: env: UV_PYTHON",
+        ],
+    ),
+    "action-step-boolean": (
+        _UV_ACTION + "      env: true\n",
+        "",
+        "",
+        [_UV_UNPINNED.format(1)],
+    ),
+    "action-step-boolean-workflow-pin": (
+        _UV_ACTION + "      env: true\n",
+        _UV_PIN_WORKFLOW,
+        "",
+        [],
+    ),
+    "action-step-boolean-late-setup": (
+        _UV_ACTION + "      env: true\n" + _SETUP + _SETUP_WITH,
+        "",
+        "",
+        [],
     ),
     "action-no-credit-for-direct": (
         _UV_ACTION + _UV_PIN_STEP + _UV_DIRECT_SYNC,

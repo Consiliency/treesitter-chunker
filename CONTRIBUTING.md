@@ -118,14 +118,19 @@ and `wheel` jobs run on 3.12, the companion's own minimum. No interpreter is
 chosen by event. Each direct run step that matches a `uv` or `uvx` command must
 have an effective nonblank `UV_PYTHON` in the workflow, job or that step's
 `env:`, or follow an earlier qualifying direct setup-python step in that job
-(Consiliency/treesitter-chunker#969). That setup rule matches the Python order
-criteria below, so a later, conditional, `continue-on-error`, disabled or
-parallel setup-python step—or an `astral-sh/setup-uv` action—grants no direct
-command credit; an `astral-sh/setup-uv` action still accepts readable direct
-setup-python anywhere in the job or `UV_PYTHON` in its workflow, job or step
-`env:`. A `UV_PYTHON` on a different step does not count. A job whose
-setup-python version is not the floor must also set `UV_PYTHON` for its direct
-uv steps. Without these, uv would fall back to the `.python-version` pin.
+(Consiliency/treesitter-chunker#969). Setup must have readable inputs and no
+`if:`. Omit `continue-on-error` or set it to literal false. Omit
+`with.update-environment` or set every spelling of it to literal true.
+Boolean and quoted forms count. Neither a parallel setup nor
+`astral-sh/setup-uv` qualifies. A job whose setup-python version differs
+from the floor must also set `UV_PYTHON` for its direct uv steps. These
+checks guard against falling back to the `.python-version` pin.
+
+The `astral-sh/setup-uv` action itself accepts readable direct setup-python
+anywhere in the job, even after the action. It also accepts the presence of
+the `UV_PYTHON` key in any workflow, job or action-step `env:` mapping.
+A blank value counts here. An unreadable nearer environment cannot cancel
+a broader key. A pin on a sibling step counts for neither rule.
 
 For both the direct `uv` order check and the non-floor pin check, the nearest
 declaration of `UV_PYTHON` applies, in step, job and workflow order. A missing
