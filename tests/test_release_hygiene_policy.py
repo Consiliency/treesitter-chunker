@@ -1455,8 +1455,12 @@ _TEXT_FIX = (
     "the run or its parallel group, or give the run a concrete shell. "
     "'must be block-style mappings': write the workflow root and jobs: as "
     "block mappings, one job key per line. "
-    "'runs uv without': set UV_PYTHON in the env of the workflow, the job or "
-    "that step, or add setup-python to the job before that step. "
+    "'runs uv without': for a direct uv command, set a nonblank UV_PYTHON in "
+    "the effective env of the workflow, the job or that step, or put a "
+    "qualifying direct setup-python step before it (a later, disabled or "
+    "parallel setup-python step, or setup-uv, does not qualify). An "
+    "astral-sh/setup-uv action keeps the job-wide readable setup-python "
+    "exemption and env key check. "
     "'runs a container image': remove the container: or services: key. "
     "'gives setup-python a computed with:': write that step's inputs as a "
     "literal with: mapping. "
@@ -1696,28 +1700,64 @@ def _matrix_jobs(root: yaml.Node | None, parsed_jobs: object) -> dict[str, dict]
     }
 
 
+def _has_effective_uv_python(workflow_env: object, job: dict, step: dict) -> bool:
+    """Whether the nearest deciding env scope declares a nonblank UV_PYTHON.
+    Uses _uv_python_env so an unreadable nearer layer, null or whitespace
+    cannot establish or inherit a pin unless a nearer explicit key restores it."""
+    _scope, env = _uv_python_env(workflow_env, job, step)
+    if not isinstance(env, dict):
+        return False
+    value = env.get("UV_PYTHON")
+    return value is not None and bool(str(value).strip())
+
+
 def _uv_interpreter_problems(workflow: str, text: str) -> list[str]:
-    """Each step that runs uv has UV_PYTHON in its own effective env (workflow,
-    job or that step), unless its job has a setup-python step with readable
-    inputs. A UV_PYTHON on a different step does not count."""
+    """Each direct uv command needs an earlier qualifying direct setup-python
+    step or an effective nonblank UV_PYTHON in its workflow, job or step env.
+    An astral-sh/setup-uv action keeps the job-wide readable setup-python
+    exemption and env key check. A UV_PYTHON on a sibling step does not count."""
     doc = yaml.safe_load(text) or {}
+    workflow_env = doc.get("env", {})
+    workflow_has_key = isinstance(workflow_env, dict) and "UV_PYTHON" in workflow_env
     problems = []
     for name, job in (doc.get("jobs") or {}).items():
-        if _setup_python_versions(job):
-            continue
-        inherited = "UV_PYTHON" in (doc.get("env") or {}) or "UV_PYTHON" in (
-            job.get("env") or {}
+        has_readable_setup = bool(_setup_python_versions(job))
+        job_env = job.get("env")
+        action_inherited = workflow_has_key or (
+            isinstance(job_env, dict) and "UV_PYTHON" in job_env
         )
+        prior_setup = False
         for number, step in enumerate(job.get("steps") or [], start=1):
-            runs_uv = _UV_COMMAND.search(str(step.get("run", ""))) or str(
-                step.get("uses", "")
-            ).startswith("astral-sh/setup-uv")
-            if runs_uv and not (inherited or "UV_PYTHON" in (step.get("env") or {})):
-                problems.append(
-                    f"{workflow}: [{name}] step {number} runs uv without setup-python "
-                    "or UV_PYTHON in its workflow, job or step env, so it would fall "
-                    "back to the .python-version pin"
+            if not isinstance(step, dict):
+                continue
+            if _qualifying_setup_python(step):
+                prior_setup = True
+                continue
+            if _UV_COMMAND.search(str(step.get("run", ""))):
+                if not (
+                    prior_setup or _has_effective_uv_python(workflow_env, job, step)
+                ):
+                    target = (
+                        "an earlier qualifying setup-python step"
+                        if has_readable_setup
+                        else "setup-python"
+                    )
+                    problems.append(
+                        f"{workflow}: [{name}] step {number} runs uv without {target} "
+                        "or UV_PYTHON in its workflow, job or step env, so it would "
+                        "fall back to the .python-version pin"
+                    )
+            elif str(step.get("uses", "")).startswith("astral-sh/setup-uv"):
+                step_env = step.get("env")
+                has_action_pin = action_inherited or (
+                    isinstance(step_env, dict) and "UV_PYTHON" in step_env
                 )
+                if not (has_readable_setup or has_action_pin):
+                    problems.append(
+                        f"{workflow}: [{name}] step {number} runs uv without "
+                        "setup-python or UV_PYTHON in its workflow, job or step env, "
+                        "so it would fall back to the .python-version pin"
+                    )
     return problems
 
 
@@ -1753,6 +1793,22 @@ def _updates_environment(inputs: dict) -> bool:
     )
 
 
+def _qualifying_setup_python(step: dict) -> bool:
+    """Whether a direct step is an unconditional actions/setup-python step
+    with continue-on-error absent or false, readable inputs and every
+    update-environment spelling absent or true."""
+    if not isinstance(step, dict):
+        return False
+    inputs = _step_inputs(step)
+    return (
+        str(step.get("uses", "")).startswith("actions/setup-python@")
+        and "if" not in step
+        and str(step.get("continue-on-error", False)).lower() == "false"
+        and inputs is not None
+        and _updates_environment(inputs)
+    )
+
+
 def _python_step_problems(workflow: str, text: str) -> list[str]:
     """Report runs that name or may use Python before qualifying setup.
 
@@ -1778,14 +1834,7 @@ def _python_step_problems(workflow: str, text: str) -> list[str]:
     for name, job in (doc.get("jobs") or {}).items():
         job_shell = _default_shell(job, workflow_shell, job_scope=True)
         for number, step in enumerate(job.get("steps") or [], 1):
-            inputs = _step_inputs(step)
-            if (
-                str(step.get("uses", "")).startswith("actions/setup-python@")
-                and "if" not in step
-                and str(step.get("continue-on-error", False)).lower() == "false"
-                and inputs is not None
-                and _updates_environment(inputs)
-            ):
+            if _qualifying_setup_python(step):
                 break
             candidates = [(str(number), step)]
             parallel = step.get("parallel")
@@ -3021,6 +3070,16 @@ TEXT_MUTATIONS = {
     "M502-text-setup-python-version-case": _docs_job(
         "version-case", _SETUP + _SETUP_WITH + "        Python-Version: '3.12'\n"
     ),
+    # treesitter-chunker#969: direct uv before or after unqualified setup-python
+    "M502-text-uv-before-setup": _docs_job(
+        "uv-before", "    - run: uv sync\n" + _SETUP + _SETUP_WITH
+    ),
+    "M502-text-uv-after-disabled-setup": _docs_job(
+        "uv-disabled",
+        _SETUP
+        + _SETUP_WITH
+        + "        update-environment: false\n    - run: uv sync\n",
+    ),
 }
 
 
@@ -3283,6 +3342,16 @@ TEXT_MUTATION_CHECK = {
         "docs.yml: [version-case] step 1 gives setup-python non-lowercase input "
         "'Python-Version'; use one lowercase 'python-version' key"
     ),
+    "M502-text-uv-before-setup": (
+        "docs.yml: [uv-before] step 1 runs uv without an earlier qualifying "
+        "setup-python step or UV_PYTHON in its workflow, job or step env, so it "
+        "would fall back to the .python-version pin"
+    ),
+    "M502-text-uv-after-disabled-setup": (
+        "docs.yml: [uv-disabled] step 2 runs uv without an earlier qualifying "
+        "setup-python step or UV_PYTHON in its workflow, job or step env, so it "
+        "would fall back to the .python-version pin"
+    ),
 }
 
 
@@ -3487,6 +3556,11 @@ _UV_UNPINNED = (
     "policy.yml: [test] step {} runs uv without setup-python or UV_PYTHON in its "
     "workflow, job or step env, so it would fall back to the .python-version pin"
 )
+_UV_UNPINNED_ORDER = (
+    "policy.yml: [test] step {} runs uv without an earlier qualifying "
+    "setup-python step or UV_PYTHON in its workflow, job or step env, so it "
+    "would fall back to the .python-version pin"
+)
 _JOB_NAMES = "policy.yml: job names from the text {} differ from the parsed jobs {}"
 
 
@@ -3579,7 +3653,7 @@ _PARALLEL_ORDER_CASES = {
     ),
     "uv-direct": (
         _parallel_workflow(_UV_RUN, _FLOOR_SETUP, _parallel(_PYTHON_RUN, _ECHO_RUN)),
-        [],
+        [_UV_UNPINNED_ORDER.format(1)],
     ),
     "uv-member": (_parallel_workflow(_parallel(_UV_RUN, _ECHO_RUN)), []),
     "late-input": (
@@ -7249,6 +7323,219 @@ def test_baml_setup_python_version_key_is_not_exempt(name):
         assert _text_offenders({**texts, workflow: text}) == [expected]
         docs = {**_workflow_docs(), workflow: yaml.safe_load(text)}
         assert _floor_failure(docs) == [expected]
+
+
+_UV_DIRECT_SYNC = "    - run: uv sync\n"
+_UV_ACTION = "    - uses: astral-sh/setup-uv@v5\n"
+_UV_PIN_WORKFLOW = "env:\n  UV_PYTHON: '3.14'\n"
+_UV_PIN_JOB = "    env:\n      UV_PYTHON: '3.14'\n"
+_UV_PIN_STEP = "      env:\n        UV_PYTHON: '3.14'\n"
+
+# Consiliency/treesitter-chunker#969: direct uv commands need an earlier
+# qualifying direct setup-python step or an effective nonblank UV_PYTHON.
+UV_DIRECT_ORDER_CASES = {
+    "late": (
+        _UV_DIRECT_SYNC + _SETUP + _SETUP_WITH,
+        "",
+        "",
+        [_UV_UNPINNED_ORDER.format(1)],
+    ),
+    "condition": (
+        _SETUP + "      if: false\n" + _SETUP_WITH + _UV_DIRECT_SYNC,
+        "",
+        "",
+        [_UV_UNPINNED_ORDER.format(2)],
+    ),
+    "tolerated": (
+        _SETUP + "      continue-on-error: true\n" + _SETUP_WITH + _UV_DIRECT_SYNC,
+        "",
+        "",
+        [_UV_UNPINNED_ORDER.format(2)],
+    ),
+    "disabled": (
+        _SETUP + _SETUP_WITH + "        update-environment: false\n" + _UV_DIRECT_SYNC,
+        "",
+        "",
+        [_UV_UNPINNED_ORDER.format(2)],
+    ),
+    "disabled-case": (
+        _SETUP + _SETUP_WITH + "        Update-Environment: false\n" + _UV_DIRECT_SYNC,
+        "",
+        "",
+        [_UV_UNPINNED_ORDER.format(2)],
+    ),
+    "recovery": (
+        _SETUP
+        + "      if: false\n"
+        + _SETUP_WITH
+        + _UV_DIRECT_SYNC
+        + _SETUP
+        + _SETUP_WITH
+        + _UV_DIRECT_SYNC,
+        "",
+        "",
+        [_UV_UNPINNED_ORDER.format(2)],
+    ),
+    "early-python-with-pin": (
+        "    - run: uv run python -V\n" + _UV_PIN_STEP + _SETUP + _SETUP_WITH,
+        "",
+        "",
+        [_ORDER.format(1)],
+    ),
+    "late-python-unpinned": (
+        "    - run: uv run python -V\n" + _SETUP + _SETUP_WITH,
+        "",
+        "",
+        [_UV_UNPINNED_ORDER.format(1), _ORDER.format(1)],
+    ),
+    "action-late-setup": (_UV_ACTION + _SETUP + _SETUP_WITH, "", "", []),
+    "action-disabled-setup": (
+        _SETUP + _SETUP_WITH + "        update-environment: false\n" + _UV_ACTION,
+        "",
+        "",
+        [],
+    ),
+    "action-blank-env": (
+        _UV_ACTION + "      env:\n        UV_PYTHON: '  '\n",
+        "",
+        "",
+        ["policy.yml:9 [test] UV_PYTHON: UV_PYTHON: '  '"],
+    ),
+    "action-no-credit-for-direct": (
+        _UV_ACTION + _UV_PIN_STEP + _UV_DIRECT_SYNC,
+        "",
+        "",
+        [_UV_UNPINNED.format(2)],
+    ),
+    "parallel-setup-no-credit": (
+        indent(_parallel(_FLOOR_SETUP, _ECHO_RUN), "    ")
+        + _UV_DIRECT_SYNC
+        + _SETUP
+        + _SETUP_WITH
+        + _UV_DIRECT_SYNC,
+        "",
+        "",
+        [_UV_UNPINNED_ORDER.format(2)],
+    ),
+    "parallel-member-only": (
+        indent(_parallel(_FLOOR_SETUP, _UV_RUN), "    ") + _UV_DIRECT_SYNC,
+        "",
+        "",
+        [_UV_UNPINNED.format(2)],
+    ),
+    "sibling-pin-late-setup": (
+        "    - run: echo ok\n" + _UV_PIN_STEP + _UV_DIRECT_SYNC + _SETUP + _SETUP_WITH,
+        "",
+        "",
+        [_UV_UNPINNED_ORDER.format(2)],
+    ),
+    "step-pin-late-setup": (
+        _UV_DIRECT_SYNC + _UV_PIN_STEP + _SETUP + _SETUP_WITH,
+        "",
+        "",
+        [],
+    ),
+    "job-pin-late-setup": (_UV_DIRECT_SYNC + _SETUP + _SETUP_WITH, "", _UV_PIN_JOB, []),
+    "workflow-pin-late-setup": (
+        _UV_DIRECT_SYNC + _SETUP + _SETUP_WITH,
+        _UV_PIN_WORKFLOW,
+        "",
+        [],
+    ),
+    "step-blank-clears-job-pin": (
+        _UV_DIRECT_SYNC + "      env:\n        UV_PYTHON: '  '\n",
+        "",
+        _UV_PIN_JOB,
+        [_UV_UNPINNED.format(1), "policy.yml:11 [test] UV_PYTHON: UV_PYTHON: '  '"],
+    ),
+    "job-null-clears-workflow-pin": (
+        _UV_DIRECT_SYNC + _SETUP + _SETUP_WITH,
+        _UV_PIN_WORKFLOW,
+        "    env:\n      UV_PYTHON: null\n",
+        [
+            _UV_UNPINNED_ORDER.format(1),
+            "policy.yml:9 [test] UV_PYTHON: UV_PYTHON: null",
+        ],
+    ),
+    "step-restores-cleared-pin": (
+        _UV_DIRECT_SYNC + _UV_PIN_STEP + _SETUP + _SETUP_WITH,
+        _UV_PIN_WORKFLOW,
+        "    env:\n      UV_PYTHON: ''\n",
+        ["policy.yml:9 [test] UV_PYTHON: UV_PYTHON: ''"],
+    ),
+    "unknown-job-env-blocks-workflow-pin": (
+        _UV_DIRECT_SYNC + _SETUP + _SETUP_WITH,
+        _UV_PIN_WORKFLOW,
+        "    env: ${{ matrix.env }}\n",
+        [_UV_UNPINNED_ORDER.format(1)],
+    ),
+    "unknown-step-env-blocks-job-pin": (
+        _UV_DIRECT_SYNC + "      env: null\n" + _SETUP + _SETUP_WITH,
+        "",
+        _UV_PIN_JOB,
+        [_UV_UNPINNED_ORDER.format(1)],
+    ),
+    "step-restores-over-unknown-job-env": (
+        _UV_DIRECT_SYNC + _UV_PIN_STEP + _SETUP + _SETUP_WITH,
+        _UV_PIN_WORKFLOW,
+        "    env: ${{ matrix.env }}\n",
+        [],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(UV_DIRECT_ORDER_CASES))
+def test_uv_direct_requires_earlier_qualifying_setup_or_effective_pin(case):
+    """Direct uv commands require an earlier qualifying direct setup-python
+    step or an effective nonblank UV_PYTHON, while astral-sh/setup-uv keeps its
+    job-wide credit and Python order and selector checks remain independent."""
+    steps, defaults, keys, expected = UV_DIRECT_ORDER_CASES[case]
+    text = _one_job_workflow(steps, defaults=defaults, keys=keys)
+    for eol in ("\n", "\r\n"):
+        assert _text_offenders({"policy.yml": text.replace("\n", eol)}) == expected
+
+
+@pytest.mark.parametrize("name", ["source", "wheel"])
+def test_baml_companion_uv_direct_order(name):
+    """Companion jobs enforce direct uv order, keep non-floor pin equality
+    independent and retain job-wide credit for astral-sh/setup-uv."""
+    workflow = "baml-grammar-wheels.yml"
+    texts = _workflow_texts()
+    marker = "      - uses: actions/setup-python@"
+    at = texts[workflow].index(marker, texts[workflow].index(f"\n  {name}:\n"))
+
+    def with_step(step_yaml: str) -> tuple[dict[str, str], dict[str, dict]]:
+        text = texts[workflow][:at] + step_yaml + texts[workflow][at:]
+        return {**texts, workflow: text}, {
+            **_workflow_docs(),
+            workflow: yaml.safe_load(text),
+        }
+
+    unpinned_texts, _ = with_step("      - run: uv sync\n")
+    assert _text_offenders(unpinned_texts) == [
+        f"{workflow}: [{name}] step 2 runs uv without an earlier qualifying "
+        "setup-python step or UV_PYTHON in its workflow, job or step env, so "
+        "it would fall back to the .python-version pin"
+    ]
+
+    ok_texts, ok_docs = with_step(
+        "      - run: uv sync\n        env:\n          UV_PYTHON: '3.12'\n"
+    )
+    assert _text_offenders(ok_texts) == []
+    _assert_uv_jobs_pin_uv_python(ok_docs)
+
+    wrong_texts, wrong_docs = with_step(
+        "      - run: uv sync\n        env:\n          UV_PYTHON: '3.14'\n"
+    )
+    assert _text_offenders(wrong_texts) == []
+    with pytest.raises(
+        AssertionError, match=f"{workflow}:{name} runs uv on Python 3.12"
+    ):
+        _assert_uv_jobs_pin_uv_python(wrong_docs)
+
+    action_texts, action_docs = with_step("      - uses: astral-sh/setup-uv@v5\n")
+    assert _text_offenders(action_texts) == []
+    _assert_uv_jobs_pin_uv_python(action_docs)
 
 
 def _selector_workflow(command: str, runner: str = "ubuntu-latest") -> str:
