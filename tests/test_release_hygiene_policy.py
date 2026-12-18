@@ -676,7 +676,15 @@ def _below_floor_uses(
     if unreadable:
         unexpected = sorted(
             uses - set(BELOW_FLOOR_ALLOWED),
-            key=lambda item: (item[0], item[1], item[2] is not None, item[2] or ""),
+            key=lambda item: (
+                item[0],
+                str(item[1]),
+                type(item[1]).__module__,
+                type(item[1]).__qualname__,
+                repr(item[1]),
+                item[2] is not None,
+                item[2] or "",
+            ),
         )
         detail = f"; unexpected below-floor uses: {unexpected!r}" if unexpected else ""
         raise AssertionError(f"{unreadable[0]}{detail}")
@@ -998,6 +1006,91 @@ def test_interpreter_inventory_preserves_findings_alongside_unreadable_env(monke
         f"{prefix}; event offenders: [({_COMPANION!r}, 'source', {event!r})]",
         prefix,
     )
+
+    # Heterogeneously typed YAML job IDs alongside an ordinary job and an
+    # unreadable step keep their raw tuples in a deterministic order in both
+    # job orders, without coercing keys or dropping colliding spellings.
+    opaque_block = (
+        "  opaque:\n"
+        "    steps:\n"
+        "      - run: echo hi\n"
+        f"        env: {_ENV_EXPR}\n"
+    )
+    build_block = '  build:\n    env:\n      UV_PYTHON: "3.13"\n'
+    for raw_key, loaded_key, expected_names in (
+        ("yes", True, [True, "build"]),
+        ("null", None, [None, "build"]),
+        ("0", 0, [0, "build"]),
+        ('"yes"', "yes", ["build", "yes"]),
+        ("ordinary", "ordinary", ["build", "ordinary"]),
+    ):
+        typed_block = f'  {raw_key}:\n    env:\n      UV_PYTHON: "3.12"\n'
+        for blocks in (
+            (opaque_block, typed_block, build_block),
+            (build_block, typed_block, opaque_block),
+        ):
+            doc = yaml.safe_load("jobs:\n" + "".join(blocks))
+            assert any(
+                key == loaded_key and type(key) is type(loaded_key)
+                for key in doc["jobs"]
+            )
+            docs = {**base, "policy.yml": doc}
+            prefix = unknown("policy.yml", "opaque", "step 1")
+            expected_uses = [("policy.yml", job_id, None) for job_id in expected_names]
+            assert run_both(docs) == (
+                prefix,
+                f"{prefix}; unexpected below-floor uses: {expected_uses!r}",
+            )
+
+    # Distinct raw keys with identical str() spellings stay separate and sorted
+    # deterministically in both orders, without interleaving family entries.
+    for raw_key, quoted_key, expected_names in (
+        ("yes", '"True"', [True, "True"]),
+        ("null", '"None"', [None, "None"]),
+        ("0", '"0"', [0, "0"]),
+    ):
+        typed_block = f'  {raw_key}:\n    env:\n      UV_PYTHON: "3.12"\n'
+        quoted_block = f'  {quoted_key}:\n    env:\n      UV_PYTHON: "3.13"\n'
+        for blocks in (
+            (opaque_block, typed_block, quoted_block),
+            (quoted_block, typed_block, opaque_block),
+        ):
+            doc = yaml.safe_load("jobs:\n" + "".join(blocks))
+            docs = {**base, "policy.yml": doc}
+            prefix = unknown("policy.yml", "opaque", "step 1")
+            expected_uses = [("policy.yml", job_id, None) for job_id in expected_names]
+            assert run_both(docs) == (
+                prefix,
+                f"{prefix}; unexpected below-floor uses: {expected_uses!r}",
+            )
+
+    yes_matrix_block = (
+        "  yes:\n"
+        "    strategy:\n"
+        "      matrix:\n"
+        "        include:\n"
+        '          - python-version: "3.12"\n'
+        "            platform-family: linux\n"
+        "    env:\n"
+        '      UV_PYTHON: "3.12"\n'
+        "    steps:\n"
+        "      - uses: actions/setup-python@v5\n"
+        "        with:\n"
+        '          python-version: "${{ matrix.python-version }}"\n'
+    )
+    quoted_true_block = '  "True":\n    env:\n      UV_PYTHON: "3.13"\n'
+    for blocks in (
+        (opaque_block, yes_matrix_block, quoted_true_block),
+        (quoted_true_block, yes_matrix_block, opaque_block),
+    ):
+        family_collision = yaml.safe_load("jobs:\n" + "".join(blocks))
+        prefix = unknown("policy.yml", "opaque", "step 1")
+        assert run_both({**base, "policy.yml": family_collision}) == (
+            prefix,
+            f"{prefix}; unexpected below-floor uses: "
+            "[('policy.yml', True, None), ('policy.yml', True, 'linux'), "
+            "('policy.yml', 'True', None)]",
+        )
 
 
 # Workflow interpreter scan (maintainer decision, 2026-11-01; extended by
