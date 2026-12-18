@@ -494,13 +494,12 @@ def _uv_python_env(workflow_env: object, job: dict, step: dict) -> tuple[str, ob
 
 def _assert_uv_jobs_pin_uv_python(docs: dict[str, dict] | None = None) -> None:
     floor = _floor_text()
-    uv_command = re.compile(r"(^|[\s;&|(])uvx?\s+(run|sync|pip|export|build|tool)\b")
     for workflow, name, workflow_env, job in _workflow_jobs(docs):
         steps = job.get("steps") or []
         uv_steps = [
             (number, s)
             for number, s in enumerate(steps, start=1)
-            if uv_command.search(str(s.get("run", "")))
+            if _UV_COMMAND.search(str(s.get("run", "")))
         ]
         if not uv_steps:
             continue
@@ -754,7 +753,8 @@ _UNREADABLE_ENVS = (_ENV_EXPR, None, 0, False, "", [], 1, ["UV_PYTHON"], "UV_PYT
 
 def _companion_uv_docs(name, workflow=_NO_ENV, job=_NO_ENV, step=_NO_ENV, **opts):
     """An in-memory companion workflow whose `name` job ends with `uv sync`.
-    opts: setup (python-version), pinned (env of an extra step before it)."""
+    opts: setup (python-version), pinned (env of an extra step before it),
+    command (run text of the final step instead of `uv sync`)."""
     doc = _workflow(_COMPANION)
     target = doc["jobs"][name]
     steps = target["steps"]
@@ -762,7 +762,7 @@ def _companion_uv_docs(name, workflow=_NO_ENV, job=_NO_ENV, step=_NO_ENV, **opts
     setup["with"]["python-version"] = opts.get("setup", "3.12")
     if "pinned" in opts:
         steps.append({"run": "echo pinned", "env": opts["pinned"]})
-    steps.append({"run": "uv sync"})
+    steps.append({"run": opts.get("command", "uv sync")})
     for owner, env in ((doc, workflow), (target, job), (steps[-1], step)):
         if env is not _NO_ENV:
             owner["env"] = env
@@ -904,6 +904,69 @@ def test_interpreter_inventory_reports_every_unreadable_env(name, monkeypatch):
     jobs = {"jobs": {"build": {}}}
     rows = _workflow_jobs({"a.yml": jobs, "b.yml": {"env": None, **jobs}})
     assert [env for _w, _n, env, _job in rows] == [{}, None]
+
+
+@pytest.mark.parametrize("command", ["uv sync", "uv venv", "uv lock"])
+@pytest.mark.parametrize("name", ["source", "wheel"])
+def test_uv_pin_covers_every_direct_uv_command(name, command):
+    """treesitter-chunker#968: the parsed pin comparison recognizes the direct
+    uv commands of the text check (_UV_COMMAND), so uv venv and uv lock need
+    the job's interpreter pin as uv sync does. setup-uv actions stay unchecked."""
+    mismatch = f"{_COMPANION}:{name} runs uv on Python 3.12 without UV_PYTHON"
+    cases = [
+        ("no pin", _NO_ENV, _NO_ENV, _NO_ENV, mismatch),
+        ("wrong workflow", _PIN_314, _NO_ENV, _NO_ENV, mismatch),
+        ("wrong job", _NO_ENV, _PIN_314, _NO_ENV, mismatch),
+        ("wrong step", _NO_ENV, _NO_ENV, _PIN_314, mismatch),
+        ("workflow pin", _PIN_312, _NO_ENV, _NO_ENV, None),
+        ("job pin", _NO_ENV, _PIN_312, {"OTHER": "x"}, None),
+        ("step pin", _NO_ENV, _NO_ENV, _PIN_312, None),
+        ("step override", _PIN_314, _PIN_314, _PIN_312, None),
+        ("null key", _NO_ENV, _PIN_312, {"UV_PYTHON": None}, mismatch),
+        ("empty key", _PIN_312, _NO_ENV, {"UV_PYTHON": ""}, mismatch),
+        ("blank key", _NO_ENV, _PIN_312, {"UV_PYTHON": " "}, mismatch),
+        ("unreadable workflow", _ENV_EXPR, _NO_ENV, _NO_ENV, "workflow"),
+        ("unreadable job", _PIN_312, _ENV_EXPR, _NO_ENV, "job"),
+        ("unreadable step", _NO_ENV, _PIN_312, _ENV_EXPR, "step"),
+        ("job over unreadable workflow", _ENV_EXPR, _PIN_312, _NO_ENV, None),
+        ("step over unreadable job", _NO_ENV, _ENV_EXPR, _PIN_312, None),
+    ]
+    for label, workflow, job, step, expected in cases:
+        docs, number = _companion_uv_docs(name, workflow, job, step, command=command)
+        if expected in ("step", "job", "workflow"):
+            env = {"step": step, "job": job, "workflow": workflow}[expected]
+            expected = (
+                f"{_COMPANION}:{name} step {number} runs uv under an unreadable "
+                f"{expected} env, so UV_PYTHON is unknown: {env!r}"
+            )
+        assert _first_failure(_assert_uv_jobs_pin_uv_python, docs) == expected, label
+
+    # A sibling pin does not apply; the floor and setup-uv actions are exempt.
+    docs, _ = _companion_uv_docs(name, pinned=_PIN_312, command=command)
+    assert _first_failure(_assert_uv_jobs_pin_uv_python, docs) == mismatch
+    docs, _ = _companion_uv_docs(name, job=_ENV_EXPR, setup="3.14", command=command)
+    _assert_uv_jobs_pin_uv_python(docs)
+    docs, _ = _companion_uv_docs(name, command=command)
+    docs[_COMPANION]["jobs"][name]["steps"][-1] = {"uses": "astral-sh/setup-uv@v6"}
+    _assert_uv_jobs_pin_uv_python(docs)
+
+    # Matrix pins keep exact equality, including repeated constants.
+    expr = "${{ matrix.python-version }}"
+    matrix_mismatch = f"{_COMPANION}:{name} runs uv on Python {expr} without UV_PYTHON"
+    for axis, pin, expected in (
+        (["3.12"], "3.12", None),
+        (["3.12", "3.14"], expr, None),
+        (["3.12", "3.14"], "3.12", matrix_mismatch),
+        (["3.12", "3.12"], "3.12", matrix_mismatch),
+        (["3.14"], "3.12", None),
+    ):
+        docs, _ = _companion_uv_docs(
+            name, step={"UV_PYTHON": pin}, setup=expr, command=command
+        )
+        docs[_COMPANION]["jobs"][name]["strategy"] = {
+            "matrix": {"python-version": axis}
+        }
+        assert _first_failure(_assert_uv_jobs_pin_uv_python, docs) == expected, axis
 
 
 def test_interpreter_inventory_preserves_findings_alongside_unreadable_env(monkeypatch):
