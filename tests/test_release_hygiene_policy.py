@@ -453,6 +453,7 @@ def _assert_setup_python_versions_respect_floor(
     floor = _python_floor()
     companion = _baml_companion_floor()
     checked = 0
+    spellings = []
     for workflow, name, _env, job in _workflow_jobs(docs):
         for value in _setup_python_versions(job):
             resolved = _resolve(job, value)
@@ -464,7 +465,9 @@ def _assert_setup_python_versions_respect_floor(
                 else:
                     assert _version(version) >= floor, (workflow, name, version)
                 checked += 1
+        spellings += _setup_version_key_problems(workflow, {name: job})
     assert checked
+    assert not spellings, "\n".join(spellings)
 
 
 def test_workflow_setup_python_versions_respect_floor():
@@ -1457,6 +1460,8 @@ _TEXT_FIX = (
     "'runs a container image': remove the container: or services: key. "
     "'gives setup-python a computed with:': write that step's inputs as a "
     "literal with: mapping. "
+    "'gives setup-python non-lowercase input': write the version input once "
+    "as lowercase python-version. "
     "Text selectors ('--python', '-p', 'python3.N', 'Python3NN path', "
     "'python@N', 'pypy@/graalpy@', 'py launcher', 'uv python pin|install|find', "
     "'pyenv', 'UV_PYTHON', 'python-version', 'python= spec', 'tox/nox', "
@@ -1822,6 +1827,25 @@ def _computed_setup_problems(workflow: str, jobs: dict) -> list[str]:
         for number, step in enumerate(job.get("steps") or [], 1)
         if str(step.get("uses", "")).startswith("actions/setup-python@")
         and _step_inputs(step) is None
+    ]
+
+
+def _setup_version_key_problems(workflow: str, jobs: dict) -> list[str]:
+    """Report each other letter-case spelling of python-version among the
+    readable inputs of a direct setup-python step, in every job and in mapping
+    order. The version reader takes only the lowercase key."""
+    return [
+        f"{workflow}: [{name}] step {number} gives setup-python non-lowercase "
+        f"input {key!r}; use one lowercase 'python-version' key"
+        for name, job in jobs.items()
+        for number, step in enumerate(job.get("steps") or [], 1)
+        if isinstance(step, dict)
+        and str(step.get("uses", "")).startswith("actions/setup-python@")
+        and (inputs := _step_inputs(step)) is not None
+        for key in inputs
+        if isinstance(key, str)
+        and key != "python-version"
+        and key.lower() == "python-version"
     ]
 
 
@@ -2272,6 +2296,7 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
         )
     offenders += duplicate_jobs
     offenders += _computed_setup_problems(workflow, parsed_jobs)
+    offenders += _setup_version_key_problems(workflow, parsed_jobs)
     offenders += _uv_interpreter_problems(workflow, text)
     offenders += _python_step_problems(workflow, text)
     offenders += _container_problems(workflow, text)
@@ -2992,6 +3017,10 @@ TEXT_MUTATIONS = {
         "    steps:\n"
         "    - run: echo ok\n",
     ),
+    # treesitter-chunker#967: another letter case of the setup version input
+    "M502-text-setup-python-version-case": _docs_job(
+        "version-case", _SETUP + _SETUP_WITH + "        Python-Version: '3.12'\n"
+    ),
 }
 
 
@@ -3249,6 +3278,10 @@ TEXT_MUTATION_CHECK = {
     ),
     "M502-text-duplicate-job-id": (
         "docs.yml:19 duplicate job ID 'build' (first declared on line 15)"
+    ),
+    "M502-text-setup-python-version-case": (
+        "docs.yml: [version-case] step 1 gives setup-python non-lowercase input "
+        "'Python-Version'; use one lowercase 'python-version' key"
     ),
 }
 
@@ -7036,6 +7069,176 @@ def test_update_environment_matches_any_letter_case(case):
     assert _text_offenders({"policy.yml": text}) == expected
     job = yaml.safe_load(text)["jobs"]["test"]
     assert _setup_python_versions(job) == ["3.14"] * (1 + (_SETUP in inputs))
+
+
+_VERSION_CASE = (
+    "{0}: [{1}] step {2} gives setup-python non-lowercase input {3!r}; "
+    "use one lowercase 'python-version' key"
+)
+_WITH_FLOOR = "      with:\n        python-version: '3.14'\n        {}\n"
+_FLOOR_MATRIX = "    strategy:\n      matrix:\n        python-version: ['{}']\n"
+_MATRIX_INPUT = "python-version: ${{ matrix.python-version }}"
+# treesitter-chunker#967: (steps, job keys, text findings, first lines of the
+# parsed floor failure). A (step, key) pair is a spelling finding, and
+# "spelling" expects the floor check to list those findings. Bare inputs follow
+# a lowercase 3.14 on setup step 1; other steps without a leading "- " follow
+# _SETUP.
+SETUP_VERSION_KEY_CASES = {
+    "issue": ("Python-Version: '3.12'", "", [(1, "Python-Version")], "spelling"),
+    "reverse": (
+        "      with:\n        Python-Version: '3.12'\n        python-version: '3.14'\n",
+        "",
+        [(1, "Python-Version")],
+        "spelling",
+    ),
+    "lone": (
+        "      with:\n        Python-Version: '3.14'\n",
+        "",
+        [(1, "Python-Version")],
+        "('policy.yml', 'test', 'None')",
+    ),
+    "equal": ("Python-Version: '3.14'", "", [(1, "Python-Version")], "spelling"),
+    "quoted": ("\"PYTHON-VERSION\": '3.12'", "", [(1, "PYTHON-VERSION")], "spelling"),
+    "escaped": (
+        r'"Pyth\x6fn-Version": "3.12"',
+        "",
+        [(1, "Python-Version")],
+        "spelling",
+    ),
+    "nonstring": ("null: '3.12'\n        true: '3.11'", "", [], None),
+    "two-alternates": (
+        "Python-Version: '3.12'\n        PYTHON-VERSION: '3.13'",
+        "",
+        [(1, "Python-Version"), (1, "PYTHON-VERSION")],
+        "spelling",
+    ),
+    "other-spellings": (
+        "python_version: '3.12'\n        python-version-file: x",
+        "",
+        ["policy.yml:11 [test] python-version: python-version-file: x"],
+        None,
+    ),
+    "lowercase-below-floor": (
+        "      with:\n        python-version: '3.12'\n        Python-Version: '3.14'\n",
+        "",
+        [
+            (1, "Python-Version"),
+            "policy.yml:9 [test] python-version: python-version: '3.12'",
+        ],
+        "('policy.yml', 'test', '3.12')",
+    ),
+    "matrix": (
+        f"      with:\n        {_MATRIX_INPUT}\n        Python-Version: '3.12'\n",
+        _FLOOR_MATRIX.format("3.14"),
+        [(1, "Python-Version")],
+        "spelling",
+    ),
+    "matrix-below-floor": (
+        f"      with:\n        {_MATRIX_INPUT}\n        Python-Version: '3.14'\n",
+        _FLOOR_MATRIX.format("3.12"),
+        [
+            (1, "Python-Version"),
+            "policy.yml:8 [test] python-version: python-version: ['3.12']",
+            "policy.yml:12 [test] computed or non-3.14 matrix python-version: "
+            + _MATRIX_INPUT,
+            "policy.yml:12 [test] python-version: " + _MATRIX_INPUT,
+        ],
+        "('policy.yml', 'test', '3.12')",
+    ),
+    "after-computed": (
+        _COMPUTED_WITH + _SETUP + _WITH_FLOOR.format("Python-Version: '3.12'"),
+        "",
+        [_COMPUTED.format(1), (2, "Python-Version")],
+        "spelling",
+    ),
+    "before-order": (
+        "    - run: python -V\n"
+        + _SETUP
+        + _WITH_FLOOR.format("Python-Version: '3.14'"),
+        "",
+        [(2, "Python-Version"), _ORDER.format(1)],
+        "spelling",
+    ),
+    "other-action": (
+        _SETUP
+        + _SETUP_WITH
+        + "    - uses: owner/other@v1\n      with:\n        Python-Version: '3.12'\n",
+        "",
+        [],
+        None,
+    ),
+}
+
+
+def _setup_version_key_case(case: str) -> tuple[str, list[str], list[str]]:
+    """The workflow text, exact text findings and expected floor failure lines."""
+    steps, keys, findings, floor = SETUP_VERSION_KEY_CASES[case]
+    if not steps.startswith("    "):
+        steps = _WITH_FLOOR.format(steps)
+    if not steps.startswith("    - "):
+        steps = _SETUP + steps
+    expected = [
+        (
+            _VERSION_CASE.format("policy.yml", "test", *item)
+            if isinstance(item, tuple)
+            else item
+        )
+        for item in findings
+    ]
+    spelling = [finding for finding in expected if "non-lowercase" in finding]
+    failure = spelling if floor == "spelling" else [floor] if floor else []
+    return _one_job_workflow(steps, keys=keys), expected, failure
+
+
+def _floor_failure(docs: dict[str, dict]) -> list[str]:
+    """The stripped lines of the parsed floor check's failure, or [] on a pass."""
+    try:
+        _assert_setup_python_versions_respect_floor(docs)
+    except AssertionError as error:
+        return [line.strip() for line in str(error).splitlines()]
+    return []
+
+
+@pytest.mark.parametrize("case", sorted(SETUP_VERSION_KEY_CASES))
+def test_setup_python_version_key_is_lowercase(case):
+    """Each other letter case of python-version on a direct setup-python step is
+    reported after computed inputs and before the uv and order checks, without
+    losing other findings. The version reader keeps its lowercase key, and the
+    parsed floor check rejects the spelling after its own version checks."""
+    text, expected, failure = _setup_version_key_case(case)
+    for eol in ("\n", "\r\n"):
+        assert _text_offenders({"policy.yml": text.replace("\n", eol)}) == expected
+    found = _floor_failure({"policy.yml": yaml.safe_load(text)})
+    assert found[: len(failure)] == failure and bool(found) == bool(failure), found
+
+
+def test_setup_python_version_key_precedes_uv_findings_in_every_job():
+    """The spelling findings of all jobs come before the uv findings."""
+    uv_job = "  uv:\n    runs-on: ubuntu-latest\n    steps:\n    - run: uv sync\n"
+    text = _setup_version_key_case("issue")[0].replace("jobs:\n", "jobs:\n" + uv_job)
+    assert _text_offenders({"policy.yml": text}) == [
+        _VERSION_CASE.format("policy.yml", "test", 1, "Python-Version"),
+        _UV_UNPINNED.format(1).replace("[test]", "[uv]"),
+    ]
+
+
+@pytest.mark.parametrize("name", ["source", "wheel"])
+def test_baml_setup_python_version_key_is_not_exempt(name):
+    """The companion jobs run 3.12 but must still spell python-version in
+    lowercase, in the text scan and the parsed floor check."""
+    workflow = "baml-grammar-wheels.yml"
+    texts = _workflow_texts()
+    marker = "          python-version: '3.12'\n"
+    at = texts[workflow].index(marker, texts[workflow].index(f"\n  {name}:\n"))
+    at += len(marker)
+    for key in ("Python-Version", "PYTHON-VERSION"):
+        text = (
+            texts[workflow][:at] + f"          {key}: '3.11'\n" + texts[workflow][at:]
+        )
+        expected = _VERSION_CASE.format(workflow, name, 2, key)
+        assert _text_offenders({**texts, workflow: text}) == [expected]
+        docs = {**_workflow_docs(), workflow: yaml.safe_load(text)}
+        assert _floor_failure(docs)[:1] == [expected]
 
 
 def _selector_workflow(command: str, runner: str = "ubuntu-latest") -> str:
