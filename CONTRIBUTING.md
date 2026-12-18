@@ -171,15 +171,21 @@ Other findings in such a workflow may be missing or labelled with the loaded
 value, such as `[True]`, instead of the ID as written.
 
 Declare one top-level `jobs:` mapping and give each job within it a unique
-string ID. The scan reports every repeated top-level `jobs` key and every
-repeated direct job ID within each `jobs:` mapping with the line of its first
-declaration, even in BAML workflows (Consiliency/treesitter-chunker#964). At
-both levels, quoted, escaped, `!!str` and YAML value-tagged spellings (such as
-bare `=` and `!!value`) of the same decoded string count as one key; inline
-merge operators (`<<:`) are outside this duplicate check, while quoted `"<<"`
-remains a literal string ID. Parsed step checks see only the last loaded
-`jobs:` mapping and last loaded definition for a repeated ID, and neither a
-repeated top-level `jobs` key nor a repeated job ID can supply matrix evidence.
+string ID. At both levels the duplicate check compares the exact decoded text
+of direct scalar keys tagged as YAML strings or values. Quoted, escaped,
+`!!str` and value-tagged spellings (including bare `=` and `!!value`) can
+therefore name the same key. The scan reports each repeated top-level `jobs`
+key and each repeated ID within a single `jobs:` mapping. Each notice cites
+the first declaration, even in BAML workflows (Consiliency/treesitter-chunker#964).
+The check skips inline merge operators (`<<:`) but counts quoted `"<<"` as a
+literal string ID.
+A mapping used as a key can hide a job or raise an error even when tagged
+`!!str` (Consiliency/treesitter-chunker#985).
+
+Parsed step checks see only the last loaded `jobs:` mapping and last loaded
+definition for a repeated ID. When the scan detects repeated top-level
+`jobs` keys, no job can supply matrix evidence. Within a single mapping,
+a repeated ID cannot supply matrix evidence, but a unique sibling still can.
 In the BAML companion, decoded `run` values keep their written-name exemption,
 while physical-scan ownership follows retained job line spans: unmasked keys,
 values and comments outside a retained exempt span can report as `[<workflow>]`.

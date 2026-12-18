@@ -5713,6 +5713,10 @@ DUPLICATE_JOB_ID_CASES = {
         _dup_wf(_dup_job("build")) + "jobs:\n" + _dup_job("build"),
         [_dup_root_msg(8, 3)],
     ),
+    "root-jobs-leading-empty-section": (
+        _dup_wf() + "jobs:\n" + _dup_job("build"),
+        [_dup_root_msg(4, 3)],
+    ),
     "root-jobs-disjoint-ids": (
         _dup_wf(_dup_job("first")) + "jobs:\n" + _dup_job("second"),
         [
