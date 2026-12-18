@@ -168,15 +168,36 @@ rule makes no claim about which spelling the runner reads. Job IDs that load
 as non-strings (`yes`, `on`, `true`, `null`) produce a job-name mismatch, also
 next to an ID of another type such as `build`. Quote or rename such an ID.
 Other findings in such a workflow may be missing or labelled with the loaded
-value, such as `[True]`, instead of the ID as written. Outside the exempt BAML
-jobs, the container check tests for the presence of `container:` and
-`services:` regardless of their values. The order check reads steps as written;
-it does not follow composite actions, an action's own steps or reusable
-workflows, or check which interpreter a command resolves to or a command
-reached through a variable or another program. Version inventory, computed
-setup inputs and `uv` checks inspect only direct steps. A direct setup-python
-step whose `with:` is an expression is reported in every job, including the
-BAML companion jobs. It supplies neither order nor `uv` credit.
+value, such as `[True]`, instead of the ID as written.
+
+Declare one top-level `jobs:` mapping and give each job within it a unique
+string ID. At both levels the duplicate check compares the exact decoded text
+of direct scalar keys tagged as YAML strings or values. Quoted, escaped,
+`!!str` and value-tagged spellings (including bare `=` and `!!value`) can
+therefore name the same key. The scan reports each repeated top-level `jobs`
+key and each repeated ID within a single `jobs:` mapping. Each notice cites
+the first declaration, even in BAML workflows (Consiliency/treesitter-chunker#964).
+The check skips inline merge operators (`<<:`) but counts quoted `"<<"` as a
+literal string ID.
+A mapping used as a key can hide a job or raise an error even when tagged
+`!!str` (Consiliency/treesitter-chunker#985).
+
+Parsed step checks see only the last loaded `jobs:` mapping and last loaded
+definition for a repeated ID. When the scan detects repeated top-level
+`jobs` keys, no job can supply matrix evidence. Within a single mapping,
+a repeated ID cannot supply matrix evidence, but a unique sibling still can.
+In the BAML companion, decoded `run` values keep their written-name exemption,
+while physical-scan ownership follows retained job line spans: unmasked keys,
+values and comments outside a retained exempt span can report as `[<workflow>]`.
+
+Outside the exempt BAML jobs, the container check tests for the presence of
+`container:` and `services:` regardless of their values. The order check reads
+steps as written; it does not follow composite actions, an action's own steps
+or reusable workflows, or check which interpreter a command resolves to or a
+command reached through a variable or another program. Version inventory,
+computed setup inputs and `uv` checks inspect only direct steps. A direct
+setup-python step whose `with:` is an expression is reported in every job,
+including the BAML companion jobs. It supplies neither order nor `uv` credit.
 
 The scan of `.yml` and `.yaml` workflows decodes `run` scalars on direct entries
 in a job's `steps` list and on the first level of `parallel:` members; deeper
