@@ -691,8 +691,10 @@ def test_only_the_baml_companion_runs_below_the_floor():
 # `python= spec`, `tox/nox`, `docker/podman` and `write .python-version`.
 #
 # Workflow structure and job checks:
-# - duplicate string job IDs (_duplicate_job_id_problems): repeated direct
-#   string-tagged scalar keys within a composed `jobs:` mapping;
+# - duplicate top-level `jobs` keys and string job IDs
+#   (_duplicate_job_id_problems): repeated direct top-level `jobs` keys and
+#   repeated direct job IDs within each composed `jobs:` mapping, matching
+#   scalar keys with YAML string or value tags by exact decoded string;
 # - order rule (_python_step_problems): a run step on a direct step or one
 #   level of `parallel:` mapping members that names python, python3, pip, pip3,
 #   pipx or pytest in its run text or effective shell must follow a qualifying
@@ -710,12 +712,13 @@ def test_only_the_baml_companion_runs_below_the_floor():
 # obfuscation, which review has to catch.
 #
 # Exempt: only the whole BELOW_FLOOR_ALLOWED jobs (the BAML companion), for the
-# selectors, pin writes and container keys; the duplicate-job-ID, order, uv,
-# computed-setup and flow checks apply to every job. Since treesitter-chunker#599 no main-package
-# matrix entry is exempt. Canonical python-version: and UV_PYTHON: prefixes
-# include literal 3.14 and an inline singleton. A nonempty standard sequence of
-# literal 3.14 values can span any YAML list layout under a single-line string
-# strategy.matrix.python-version key in ordinary YAML mappings.
+# selectors, pin writes and container keys; the duplicate top-level `jobs`,
+# duplicate-job-ID, order, uv, computed-setup and flow checks apply to every
+# job. Since treesitter-chunker#599 no main-package matrix entry is exempt.
+# Canonical python-version: and UV_PYTHON: prefixes include literal 3.14 and an
+# inline singleton. A nonempty standard sequence of literal 3.14 values can span
+# any YAML list layout under a single-line string strategy.matrix.python-version
+# key in ordinary YAML mappings.
 # Only that key is exempted from physical selector matching; physical pin
 # checks keep each piece's original text. The scan checks
 # ${{ matrix.python-version }} against parsed versions, requiring
@@ -802,9 +805,11 @@ _TEXT_FIX = (
     "YAML so that every job key parses and starts its own line. "
     "Quote or rename a job ID that YAML loads as another type (yes, on, true "
     "or null). "
-    "'duplicate job ID': give every job in a jobs: mapping a unique string "
-    "ID; step checks for a repeated ID can see only the last loaded "
-    "definition. "
+    "\"duplicate top-level 'jobs' key\" and 'duplicate job ID': declare one "
+    "top-level jobs: mapping and give every job in a jobs: mapping a unique "
+    "string ID (quoted, escaped, !!str and !!value spellings that decode to "
+    "the same string count as one key); parsed step checks see only the last "
+    "loaded definition. "
     "Only a job that deliberately checks a separate distribution on its own "
     "lower minimum may be exempt: add (workflow, job, None) to "
     "BELOW_FLOOR_ALLOWED in tests/test_release_hygiene_policy.py with a "
@@ -1506,23 +1511,48 @@ def _yaml_anchor_lines(text: str) -> list[int]:
     return _yaml_token_index(text)[0]
 
 
-def _duplicate_job_id_problems(workflow: str, root: yaml.Node | None) -> list[str]:
-    """Report repeated direct string-tagged scalar keys in each jobs mapping.
+_DUPLICATE_KEY_TAGS = frozenset({_STR_TAG, "tag:yaml.org,2002:value"})
 
-    Compares exact decoded scalar values per composed mapping and reports each
-    repeat in encounter order with the 1-based line of its first declaration.
+
+def _is_duplicate_string_key(node: yaml.Node) -> bool:
+    """Return whether ``node`` is a scalar key loaded as a string by PyYAML's
+    duplicate-check scope (YAML string or value tag)."""
+    return (
+        isinstance(node, yaml.ScalarNode)
+        and node.tag in _DUPLICATE_KEY_TAGS
+        and isinstance(node.value, str)
+    )
+
+
+def _duplicate_job_id_problems(workflow: str, root: yaml.Node | None) -> list[str]:
+    """Report repeated top-level ``jobs`` keys and repeated direct job IDs
+    within each composed ``jobs:`` mapping.
+
+    Matches direct scalar keys carrying the YAML string or value tag at both
+    levels by exact decoded string. Reports each repeated top-level ``jobs``
+    key against its first 1-based declaration line before scanning its mapping
+    value with an independent first-declaration table.
     """
+    if not isinstance(root, yaml.MappingNode):
+        return []
     problems: list[str] = []
-    for jobs in _mapping_values(root, "jobs"):
+    first_jobs_line: int | None = None
+    for root_key, jobs in root.value:
+        if not (_is_duplicate_string_key(root_key) and root_key.value == "jobs"):
+            continue
+        root_line = root_key.start_mark.line + 1
+        if first_jobs_line is None:
+            first_jobs_line = root_line
+        else:
+            problems.append(
+                f"{workflow}:{root_line} duplicate top-level 'jobs' key "
+                f"(first declared on line {first_jobs_line})"
+            )
         if not isinstance(jobs, yaml.MappingNode):
             continue
         first_lines: dict[str, int] = {}
         for job_key, _job in jobs.value:
-            if (
-                not isinstance(job_key, yaml.ScalarNode)
-                or job_key.tag != _STR_TAG
-                or not isinstance(job_key.value, str)
-            ):
+            if not _is_duplicate_string_key(job_key):
                 continue
             line = job_key.start_mark.line + 1
             first = first_lines.get(job_key.value)
@@ -1682,10 +1712,19 @@ def test_workflow_text_mentions_no_interpreter_switch_outside_baml_jobs():
 
 
 def test_text_job_attribution_matches_parsed_jobs():
-    """Every parsed job, quoted keys included, owns a non-empty span of lines,
-    and no span reaches the next job's key line."""
+    """Every workflow declares one top-level jobs: mapping with unique string
+    job IDs, each parsed job owns a non-empty span of lines, and no span
+    reaches the next job's key line."""
     for workflow, text in _workflow_texts().items():
-        assert _duplicate_job_id_problems(workflow, yaml.compose(text)) == [], workflow
+        root = yaml.compose(text)
+        assert isinstance(root, yaml.MappingNode), workflow
+        jobs_keys = [
+            key
+            for key, _value in root.value
+            if _is_duplicate_string_key(key) and key.value == "jobs"
+        ]
+        assert len(jobs_keys) == 1, workflow
+        assert _duplicate_job_id_problems(workflow, root) == [], workflow
         spans = _job_spans(text)
         parsed = (yaml.safe_load(text) or {}).get("jobs") or {}
         assert set(spans) == set(parsed), workflow
@@ -4846,6 +4885,7 @@ MATRIX_JOB_OWNERSHIP_FINDINGS = {
         + _matrix_job_workflow(("build", "floor")).split("on: push\n", 1)[1],
         [
             _JOB_NAMES.format(["build", "first"], ["build"]),
+            "policy.yml:8 duplicate top-level 'jobs' key (first declared on line 3)",
             *_matrix_ref_findings(17, "build"),
         ],
     ),
@@ -5572,6 +5612,13 @@ def _dup_msg(line: int, key: str, first: int, workflow: str = "policy.yml") -> s
     )
 
 
+def _dup_root_msg(line: int, first: int, workflow: str = "policy.yml") -> str:
+    return (
+        f"{workflow}:{line} duplicate top-level 'jobs' key "
+        f"(first declared on line {first})"
+    )
+
+
 DUPLICATE_JOB_ID_CASES = {
     "issue-order": (
         _dup_wf(_dup_job("build", "python -V"), _dup_job("build", "echo ok")),
@@ -5664,6 +5711,153 @@ DUPLICATE_JOB_ID_CASES = {
     ),
     "distinct-top-level-jobs-sections": (
         _dup_wf(_dup_job("build")) + "jobs:\n" + _dup_job("build"),
+        [_dup_root_msg(8, 3)],
+    ),
+    "root-jobs-disjoint-ids": (
+        _dup_wf(_dup_job("first")) + "jobs:\n" + _dup_job("second"),
+        [
+            _JOB_NAMES.format(["first", "second"], ["second"]),
+            _dup_root_msg(8, 3),
+        ],
+    ),
+    "root-jobs-hidden-command": (
+        _dup_wf(_dup_job("build", "python -V")) + "jobs:\n" + _dup_job("build"),
+        [_dup_root_msg(8, 3)],
+    ),
+    "root-jobs-reverse-order": (
+        _dup_wf(_dup_job("build")) + "jobs:\n" + _dup_job("build", "python -V"),
+        [
+            _dup_root_msg(8, 3),
+            "policy.yml: [build] step 1 names a Python command before a "
+            "qualifying setup-python step",
+        ],
+    ),
+    "root-jobs-both-mappings-duplicate-ids": (
+        _dup_wf(_dup_job("build"), _dup_job("build"))
+        + "jobs:\n"
+        + _dup_job("build")
+        + _dup_job("build"),
+        [
+            _dup_msg(8, "build", 4),
+            _dup_root_msg(12, 3),
+            _dup_msg(17, "build", 13),
+        ],
+    ),
+    "root-jobs-triple": (
+        _dup_wf(_dup_job("build", "python -V"))
+        + "jobs:\n"
+        + _dup_job("build")
+        + "jobs:\n"
+        + _dup_job("build"),
+        [_dup_root_msg(8, 3), _dup_root_msg(13, 3)],
+    ),
+    "root-jobs-mixed-spellings": (
+        "name: test\non: push\n"
+        '"jobs":\n'
+        + _dup_job("build", "python -V")
+        + r'"jo\u0062s":'
+        + "\n"
+        + _dup_job("build")
+        + "!!str jobs:\n"
+        + _dup_job("build")
+        + "!!value jobs:\n"
+        + _dup_job("build")
+        + '!!value "jobs":\n'
+        + _dup_job("build"),
+        [
+            _dup_root_msg(8, 3),
+            _dup_root_msg(13, 3),
+            _dup_root_msg(18, 3),
+            _dup_root_msg(23, 3),
+        ],
+    ),
+    "root-jobs-value-tag-hidden-command": (
+        _dup_wf(_dup_job("build", "python -V")) + "!!value jobs:\n" + _dup_job("build"),
+        [_dup_root_msg(8, 3)],
+    ),
+    "root-jobs-value-tag-reverse-order": (
+        _dup_wf(_dup_job("build")) + "!!value jobs:\n" + _dup_job("build", "python -V"),
+        [
+            _dup_root_msg(8, 3),
+            "policy.yml: [build] step 1 names a Python command before a "
+            "qualifying setup-python step",
+        ],
+    ),
+    "value-bare-and-quoted-equals": (
+        _dup_wf(_dup_job("=", "python -V"), _dup_job('"="', "echo ok")),
+        [_dup_msg(8, "=", 4)],
+    ),
+    "value-quoted-and-bare-equals-reverse": (
+        _dup_wf(_dup_job('"="', "echo ok"), _dup_job("=", "python -V")),
+        [
+            _dup_msg(8, "=", 4),
+            "policy.yml: [=] step 1 names a Python command before a "
+            "qualifying setup-python step",
+        ],
+    ),
+    "value-bare-equals-twice": (
+        _dup_wf(_dup_job("=", "python -V"), _dup_job("=", "echo ok")),
+        [_dup_msg(8, "=", 4)],
+    ),
+    "value-explicit-build-issue-order": (
+        _dup_wf(_dup_job("!!value build", "python -V"), _dup_job("build", "echo ok")),
+        [_dup_msg(8, "build", 4)],
+    ),
+    "value-explicit-build-reverse-order": (
+        _dup_wf(_dup_job("!!value build", "echo ok"), _dup_job("build", "python -V")),
+        [
+            _dup_msg(8, "build", 4),
+            "policy.yml: [build] step 1 names a Python command before a "
+            "qualifying setup-python step",
+        ],
+    ),
+    "value-build-then-explicit-value-build": (
+        _dup_wf(_dup_job("build", "python -V"), _dup_job("!!value build", "echo ok")),
+        [_dup_msg(8, "build", 4)],
+    ),
+    "value-bare-yes-and-value-yes-mismatch-only": (
+        _dup_wf(_dup_job("yes"), _dup_job("!!value yes")),
+        [_JOB_NAMES.format(["yes"], [True, "yes"])],
+    ),
+    "value-yes-and-bare-yes-mismatch-only": (
+        _dup_wf(_dup_job("!!value yes"), _dup_job("yes")),
+        [_JOB_NAMES.format(["yes"], [True, "yes"])],
+    ),
+    "value-yes-and-quoted-yes-duplicate": (
+        _dup_wf(_dup_job("!!value yes", "python -V"), _dup_job('"yes"', "echo ok")),
+        [_dup_msg(8, "yes", 4)],
+    ),
+    "quoted-merge-literal-duplicate": (
+        _dup_wf(_dup_job('"<<"', "python -V"), _dup_job("'<<'", "echo ok")),
+        [_dup_msg(8, "<<", 4)],
+    ),
+    "merge-operator-inline-excluded": (
+        "name: test\non: push\njobs:\n"
+        "  <<:\n"
+        "    build:\n"
+        "      runs-on: ubuntu-latest\n"
+        "      steps:\n"
+        "        - run: echo ok\n" + _dup_job("build"),
+        [_JOB_NAMES.format(["<<", "build"], ["build"])],
+    ),
+    "merge-operator-and-quoted-merge-literal": (
+        "name: test\non: push\njobs:\n"
+        "  <<:\n"
+        "    extra:\n"
+        "      runs-on: ubuntu-latest\n"
+        "      steps:\n"
+        "        - run: echo ok\n" + _dup_job('"<<"'),
+        [_JOB_NAMES.format(["<<"], ["<<", "extra"])],
+    ),
+    "merge-operator-root-excluded": (
+        "name: test\non: push\n"
+        "<<:\n"
+        "  jobs:\n"
+        "    first:\n"
+        "      runs-on: ubuntu-latest\n"
+        "      steps:\n"
+        "        - run: echo ok\n"
+        "jobs:\n" + _dup_job("build"),
         [],
     ),
     "typed-yes-and-quoted-yes": (
@@ -5797,6 +5991,25 @@ def test_duplicate_job_id_continued_findings_phase_order_and_multi_file():
         "- run: echo --python 3.12 # tee x/.python-version",
         "policy.yml:20 [mid] write .python-version: "
         "- run: echo --python 3.12 # tee x/.python-version",
+        "other.yml: [solo] step 1 names a Python command before a "
+        "qualifying setup-python step",
+    ]
+
+    # Repeated top-level jobs: keys preserve mismatch-first, source-ordered
+    # structural notices, surviving job findings and independent other files.
+    two_roots = (
+        _dup_wf(_dup_job("first"), _dup_job("first"))
+        + "jobs:\n"
+        + _dup_job("build")
+        + _dup_job("build", "python -V")
+    )
+    assert _text_offenders({"policy.yml": two_roots, "other.yml": other}) == [
+        _JOB_NAMES.format(["build", "first"], ["build"]),
+        _dup_msg(8, "first", 4),
+        _dup_root_msg(12, 3),
+        _dup_msg(17, "build", 13),
+        "policy.yml: [build] step 1 names a Python command before a "
+        "qualifying setup-python step",
         "other.yml: [solo] step 1 names a Python command before a "
         "qualifying setup-python step",
     ]
@@ -5939,6 +6152,15 @@ def test_duplicate_job_id_companion_scope_and_negative_controls():
         "baml-grammar-wheels.yml:19 [test-wheel] --python: - run: echo --python 3.12",
     ]
 
+    # Repeated top-level jobs: in the BAML companion always reports the root
+    # duplicate even when both bodies use exempt job names.
+    companion_two_roots = (
+        _dup_wf(_dup_job("wheel", "echo ok")) + "jobs:\n" + _dup_job("wheel", "echo ok")
+    )
+    assert _text_offenders({"baml-grammar-wheels.yml": companion_two_roots}) == [
+        _dup_root_msg(8, 3, workflow="baml-grammar-wheels.yml"),
+    ]
+
 
 def test_duplicate_job_id_parse_error_and_anchor_early_returns():
     """Unparseable YAML and anchor/alias guards precede duplicate-job-ID checks
@@ -6004,6 +6226,31 @@ def test_duplicate_job_id_parse_error_and_anchor_early_returns():
         _dup_job("build", "echo ok"),
     )
     assert _text_offenders({"policy.yml": lookalike}) == [_dup_msg(8, "build", 4)]
+
+    # Anchor/alias early return also precedes repeated top-level jobs: keys.
+    root_anchor_dup = (
+        _dup_wf(_dup_job("build", "&cmd echo ok"))
+        + "jobs:\n"
+        + _dup_job("build", "*cmd")
+    )
+    root_anchor_expected = [
+        "policy.yml:7 YAML anchor/alias: - run: &cmd echo ok",
+        "policy.yml:12 YAML anchor/alias: - run: *cmd",
+        later_finding,
+    ]
+    assert (
+        _text_offenders({"policy.yml": root_anchor_dup, "other.yml": later})
+        == root_anchor_expected
+    )
+    assert (
+        _text_offenders(
+            {
+                "policy.yml": root_anchor_dup.replace("\n", "\r\n"),
+                "other.yml": later.replace("\n", "\r\n"),
+            }
+        )
+        == root_anchor_expected
+    )
 
 
 def test_duplicate_job_id_cache_and_parse_counts(tmp_path, monkeypatch):

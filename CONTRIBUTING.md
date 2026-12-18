@@ -170,23 +170,28 @@ next to an ID of another type such as `build`. Quote or rename such an ID.
 Other findings in such a workflow may be missing or labelled with the loaded
 value, such as `[True]`, instead of the ID as written.
 
-Give each job a unique string ID. Within each `jobs:` mapping the scan reports
-every repeated ID with the line of its first declaration, even in BAML workflows.
-Quoted, escaped and `!!str` spellings of the same decoded string count as one ID
-(Consiliency/treesitter-chunker#964). Parsed step checks see only the last
-definition. A repeated ID cannot supply matrix evidence. In the BAML
-companion, decoded `run` values keep their usual exemption by job name, but
-physical comments in an overwritten job do not.
+Declare one top-level `jobs:` mapping and give each job within it a unique
+string ID. The scan reports every repeated top-level `jobs` key and every
+repeated direct job ID within each `jobs:` mapping with the line of its first
+declaration, even in BAML workflows (Consiliency/treesitter-chunker#964). At
+both levels, quoted, escaped, `!!str` and YAML value-tagged spellings (such as
+bare `=` and `!!value`) of the same decoded string count as one key; inline
+merge operators (`<<:`) are outside this duplicate check, while quoted `"<<"`
+remains a literal string ID. Parsed step checks see only the last loaded
+`jobs:` mapping and last loaded definition for a repeated ID, and neither a
+repeated top-level `jobs` key nor a repeated job ID can supply matrix evidence.
+In the BAML companion, decoded `run` values keep their written-name exemption,
+while physical-scan ownership follows retained job line spans: unmasked keys,
+values and comments outside a retained exempt span can report as `[<workflow>]`.
 
 Outside the exempt BAML jobs, the container check tests for the presence of
-`container:` and
-`services:` regardless of their values. The order check reads steps as written;
-it does not follow composite actions, an action's own steps or reusable
-workflows, or check which interpreter a command resolves to or a command
-reached through a variable or another program. Version inventory, computed
-setup inputs and `uv` checks inspect only direct steps. A direct setup-python
-step whose `with:` is an expression is reported in every job, including the
-BAML companion jobs. It supplies neither order nor `uv` credit.
+`container:` and `services:` regardless of their values. The order check reads
+steps as written; it does not follow composite actions, an action's own steps
+or reusable workflows, or check which interpreter a command resolves to or a
+command reached through a variable or another program. Version inventory,
+computed setup inputs and `uv` checks inspect only direct steps. A direct
+setup-python step whose `with:` is an expression is reported in every job,
+including the BAML companion jobs. It supplies neither order nor `uv` credit.
 
 The scan of `.yml` and `.yaml` workflows decodes `run` scalars on direct entries
 in a job's `steps` list and on the first level of `parallel:` members; deeper
