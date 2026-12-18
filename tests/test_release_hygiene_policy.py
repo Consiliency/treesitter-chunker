@@ -332,19 +332,74 @@ def _workflow_jobs(docs: dict[str, dict] | None = None):
             yield name_, name, workflow.get("env") or {}, job
 
 
-def _matrix_values(job: dict, key: str) -> list[str]:
-    """Values of a literal matrix key; a computed matrix fails the calling test."""
-    matrix = (job.get("strategy") or {}).get("matrix") or {}
-    assert isinstance(matrix, dict), f"computed matrix is not allowed: {matrix!r}"
-    values = matrix.get(key) or []
-    include = matrix.get("include") or []
-    assert isinstance(values, list), f"computed matrix {key} is not allowed: {values!r}"
-    assert isinstance(include, list) and all(
+_MATRIX_CONTROLS = frozenset({"include", "exclude"})
+
+
+def _literal_matrix(job: dict) -> dict | str | None:
+    """Return a job's literal matrix dict, None when absent, or an error reason."""
+    if not isinstance(job, dict):
+        return f"malformed job is not allowed: {job!r}"
+    if "strategy" not in job:
+        return None
+    strategy = job["strategy"]
+    if not isinstance(strategy, dict):
+        return f"computed matrix strategy is not allowed: {strategy!r}"
+    if "matrix" not in strategy:
+        return None
+    matrix = strategy["matrix"]
+    return (
+        matrix
+        if isinstance(matrix, dict)
+        else f"computed matrix is not allowed: {matrix!r}"
+    )
+
+
+def _matrix_key_rows(
+    job: dict, key: str
+) -> tuple[list[object], list[dict], list[dict]] | str:
+    """Validate a job's literal matrix and select include rows for ``key``.
+
+    Return ``(top_values, include, selected_rows)`` or an error reason string.
+    Only non-control dimensions with nonempty literal lists count as ordinary
+    axes; any other non-control dimension is rejected. When ``include`` is
+    nonempty and no ordinary axis exists, every include row is a standalone leg
+    and is selected in written order; otherwise only rows containing ``key``
+    are selected.
+    """
+    matrix = _literal_matrix(job)
+    if matrix is None:
+        return [], [], []
+    if isinstance(matrix, str):
+        return matrix
+    has_axis = False
+    for dim, dim_values in matrix.items():
+        if dim in _MATRIX_CONTROLS:
+            continue
+        if not isinstance(dim, str) or not isinstance(dim_values, list):
+            return f"computed matrix {dim} is not allowed: {dim_values!r}"
+        if not dim_values:
+            return f"empty matrix {dim} is not allowed: {dim_values!r}"
+        has_axis = True
+    include = matrix.get("include", [])
+    if not isinstance(include, list) or not all(
         isinstance(item, dict) for item in include
-    ), f"computed matrix include is not allowed: {include!r}"
-    return [str(value) for value in values] + [
-        str(item[key]) for item in include if key in item
-    ]
+    ):
+        return f"computed matrix include is not allowed: {include!r}"
+    top = list(matrix[key]) if key in matrix and key not in _MATRIX_CONTROLS else []
+    selected = (
+        list(include)
+        if include and not has_axis
+        else [item for item in include if key in item]
+    )
+    return top, include, selected
+
+
+def _matrix_values(job: dict, key: str) -> list[str]:
+    """Values of a literal matrix key; a computed or malformed matrix fails."""
+    rows = _matrix_key_rows(job, key)
+    assert not isinstance(rows, str), rows
+    top, _include, selected = rows
+    return [str(value) for value in top] + [str(item.get(key)) for item in selected]
 
 
 def _step_inputs(step: dict) -> dict | None:
@@ -386,15 +441,13 @@ def _resolve(job: dict, value: str) -> list[str]:
     return list(choice[1:]) if choice else [value]
 
 
-def test_workflow_setup_python_versions_respect_floor():
-    """Every setup-python version, including matrix values, is at least the floor.
-
-    The only exception is a BELOW_FLOOR_ALLOWED BAML companion job, which runs
-    exactly the companion's own minimum."""
+def _assert_setup_python_versions_respect_floor(
+    docs: dict[str, dict] | None = None,
+) -> None:
     floor = _python_floor()
     companion = _baml_companion_floor()
     checked = 0
-    for workflow, name, _env, job in _workflow_jobs():
+    for workflow, name, _env, job in _workflow_jobs(docs):
         for value in _setup_python_versions(job):
             resolved = _resolve(job, value)
             assert resolved, f"{workflow}:{name} has no values for {value}"
@@ -408,11 +461,18 @@ def test_workflow_setup_python_versions_respect_floor():
     assert checked
 
 
-def test_workflow_uv_jobs_pin_uv_python_to_job_interpreter():
-    """uv jobs on matrix or non-floor Python must override the .python-version pin."""
+def test_workflow_setup_python_versions_respect_floor():
+    """Every setup-python version, including matrix values, is at least the floor.
+
+    The only exception is a BELOW_FLOOR_ALLOWED BAML companion job, which runs
+    exactly the companion's own minimum."""
+    _assert_setup_python_versions_respect_floor()
+
+
+def _assert_uv_jobs_pin_uv_python(docs: dict[str, dict] | None = None) -> None:
     floor = _floor_text()
     uv_command = re.compile(r"(^|[\s;&|(])uvx?\s+(run|sync|pip|export|build|tool)\b")
-    for workflow, name, workflow_env, job in _workflow_jobs():
+    for workflow, name, workflow_env, job in _workflow_jobs(docs):
         steps = job.get("steps") or []
         uv_steps = [s for s in steps if uv_command.search(str(s.get("run", "")))]
         if not uv_steps:
@@ -431,6 +491,11 @@ def test_workflow_uv_jobs_pin_uv_python_to_job_interpreter():
                     len(set(_resolve(job, value))) == 1
                     and _resolve(job, value) == _resolve(job, uv_python)
                 ), f"{workflow}:{name} runs uv on Python {value} without UV_PYTHON"
+
+
+def test_workflow_uv_jobs_pin_uv_python_to_job_interpreter():
+    """uv jobs on matrix or non-floor Python must override the .python-version pin."""
+    _assert_uv_jobs_pin_uv_python()
 
 
 def _old_python() -> re.Pattern[str]:
@@ -532,6 +597,14 @@ def _below_floor(value: str) -> bool:
     return not re.fullmatch(r"\d+\.\d+", value) or _version(value) < _python_floor()
 
 
+def _has_family_labels(include: list[dict]) -> bool:
+    """Whether every include row carries a usable nonempty string family."""
+    return bool(include) and all(
+        isinstance(item.get("platform-family"), str) and bool(item["platform-family"])
+        for item in include
+    )
+
+
 def _below_floor_uses(
     docs: dict[str, dict] | None = None,
 ) -> set[tuple[str, str, str | None]]:
@@ -540,26 +613,21 @@ def _below_floor_uses(
         for value in _interpreter_fields(workflow_env, job):
             if not any(_below_floor(version) for version in _resolve(job, value)):
                 continue
-            matrix = (job.get("strategy") or {}).get("matrix") or {}
-            include = matrix.get("include")
-            if (
-                value == "${{ matrix.python-version }}"
-                and include
-                and all("platform-family" in item for item in include)
-            ):
-                uses |= {
-                    (workflow, name, item["platform-family"])
-                    for item in include
-                    if "python-version" in item
-                    and _below_floor(str(item["python-version"]))
-                }
-                if any(
-                    _below_floor(str(version))
-                    for version in matrix.get("python-version") or []
-                ):
-                    uses.add((workflow, name, None))
-            else:
-                uses.add((workflow, name, None))
+            if value == "${{ matrix.python-version }}":
+                rows = _matrix_key_rows(job, "python-version")
+                assert not isinstance(rows, str), rows
+                top, include, selected = rows
+                if _has_family_labels(include):
+                    uses |= {
+                        (workflow, name, item["platform-family"])
+                        for item in selected
+                        if "python-version" not in item
+                        or _below_floor(str(item["python-version"]))
+                    }
+                    if any(_below_floor(str(version)) for version in top):
+                        uses.add((workflow, name, None))
+                    continue
+            uses.add((workflow, name, None))
     return uses
 
 
@@ -646,7 +714,9 @@ def test_only_the_baml_companion_runs_below_the_floor():
 # strategy.matrix.python-version key in ordinary YAML mappings.
 # Only that key is exempted from physical selector matching; physical pin
 # checks keep each piece's original text. The scan checks
-# ${{ matrix.python-version }} against parsed versions.
+# ${{ matrix.python-version }} against parsed versions, requiring
+# python-version on every row of an include-only matrix (when no ordinary
+# matrix axis is declared).
 # Named exclusions include `pytest -p no:`, `mkdir -p`,
 # `tar -cpf`, the cache key shape `}}-py${{ matrix.python-version }}`, and
 # `setup-python@`. The pytest exclusion needs `pytest` earlier in the same
@@ -719,7 +789,8 @@ _TEXT_FIX = (
     "backslashes. A python-version or UV_PYTHON setting must be a literal 3.14. "
     "A job matrix may declare a nonempty list of literal 3.14 values. "
     "'computed or non-3.14 matrix python-version': use a literal matrix whose "
-    "python-version values are all 3.14. "
+    "python-version values are all 3.14, with "
+    "python-version on every row of an include-only matrix. "
     "'write .python-version': remove the operation that names the pin (a "
     "redirect, tee, cp, mv, install, ln, dd of= or an in-place sed). "
     "'YAML anchor/alias': write the repeated content out. "
@@ -832,21 +903,14 @@ def _scan_text(text: str) -> list[str]:
 
 def _literal_matrix_versions(job: dict) -> list[tuple[str, str | None]] | None:
     """(python-version, platform-family) pairs from a literal matrix, else None."""
-    matrix = (job.get("strategy") or {}).get("matrix")
-    if not isinstance(matrix, dict):
+    rows = _matrix_key_rows(job, "python-version")
+    if isinstance(rows, str):
         return None
-    pairs: list[tuple[str, str | None]] = []
-    top = matrix.get("python-version", [])
-    if not isinstance(top, list):
+    top, _include, selected = rows
+    if any("python-version" not in item for item in selected):
         return None
-    pairs += [(str(value), None) for value in top]
-    include = matrix.get("include", [])
-    if not isinstance(include, list) or not all(isinstance(i, dict) for i in include):
-        return None
-    pairs += [
-        (str(item["python-version"]), item.get("platform-family"))
-        for item in include
-        if "python-version" in item
+    pairs = [(str(value), None) for value in top] + [
+        (str(item["python-version"]), item.get("platform-family")) for item in selected
     ]
     if not pairs or any("${{" in value for value, _family in pairs):
         return None
@@ -4324,6 +4388,625 @@ def test_text_scan_caches_each_yaml_outcome():
                 assert _text_offenders({workflow: text}) == expected
         info = _workflow_text_offenders.cache_info()
         assert (info.misses, info.hits) == (4, 4)
+    finally:
+        _workflow_text_offenders.cache_clear()
+
+
+# Include-only matrix completeness controls (Consiliency/treesitter-chunker#963).
+_MATRIX_PY = "${{ matrix.python-version }}"
+
+
+def _inc_row(os_name: str, py: str | None = None, family: str | None = None) -> str:
+    """Build one literal include row in os / platform-family / python-version order."""
+    lines = [f"          - os: {os_name}\n"]
+    if family is not None:
+        lines.append(f"            platform-family: {family}\n")
+    if py is not None:
+        lines.append(f"            python-version: {py}\n")
+    return "".join(lines)
+
+
+def _matrix_inc(*rows: str, top: str = "") -> str:
+    """Build a literal YAML matrix block from optional top-level lines and include rows."""
+    return f"      matrix:\n{top}        include:\n" + "".join(rows)
+
+
+def _policy_wf(
+    matrix_body: str = "",
+    *,
+    job: str = "build",
+    setup: str = _MATRIX_PY,
+    env: str = "",
+    steps: str = "",
+    jobs: str = "",
+) -> str:
+    """Build a small literal workflow for include-only matrix checks."""
+    env_block = f"    env:\n{env}" if env else ""
+    if not matrix_body:
+        strategy_block = ""
+    elif matrix_body.startswith("    strategy:"):
+        strategy_block = matrix_body
+    else:
+        strategy_block = f"    strategy:\n{matrix_body}"
+    return (
+        f"name: test\non: push\njobs:\n  {job}:\n    runs-on: ubuntu-latest\n"
+        f"{env_block}{strategy_block}    steps:\n"
+        "      - uses: actions/setup-python@v6\n"
+        f"        with:\n          python-version: {setup}\n{steps}{jobs}"
+    )
+
+
+def _parsed_job(workflow_text: str, job_name: str = "build") -> tuple[dict, dict]:
+    doc = yaml.safe_load(workflow_text)
+    return {"policy.yml": doc}, doc["jobs"][job_name]
+
+
+def _matrix_ref_hits(line: int, label: str = "python-version") -> list[str]:
+    detail = f"{label}: {_MATRIX_PY}"
+    return [
+        f"policy.yml:{line} [build] computed or non-3.14 matrix python-version: {detail}",
+        f"policy.yml:{line} [build] {label}: {detail}",
+    ]
+
+
+_LINUX_314 = _inc_row("ubuntu-latest", '"3.14"')
+_LINUX_312 = _inc_row("ubuntu-latest", '"3.12"')
+_MACOS_BARE = _inc_row("macos-latest")
+_LINUX_FAM_314 = _inc_row("ubuntu-latest", '"3.14"', "linux")
+_LINUX_FAM_312 = _inc_row("ubuntu-latest", '"3.12"', "linux")
+_MACOS_FAM = _inc_row("macos-latest", family="macos")
+_LINUX_RUNNER = "          - os: ubuntu-latest\n            runner: ubuntu-24.04\n"
+_TARGET_ROWS = (
+    "          - target: linux-x86_64\n            runner: ubuntu-24.04\n"
+    "          - target: macos-arm64\n            runner: macos-15\n"
+)
+_PARTIAL_MATRIX = _matrix_inc(_LINUX_314, _MACOS_BARE)
+_COMPLETE_MATRIX = _matrix_inc(_LINUX_314, _inc_row("macos-latest", '"3.14"'))
+_BOTH_MISSING_MATRIX = _matrix_inc(_inc_row("ubuntu-latest"), _MACOS_BARE)
+_PARTIAL_312_MATRIX = _matrix_inc(_LINUX_312, _MACOS_BARE)
+_UV_ENV = f"      UV_PYTHON: {_MATRIX_PY}\n"
+_UV_SYNC = "      - run: uv sync --locked\n"
+_LATER_PY312 = (
+    "  later:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo python3.12\n"
+)
+_CLEAN_AND_LATER = (
+    "  clean:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"
+    f"{_LATER_PY312}"
+)
+_BUILD_JOB_ONLY = {("policy.yml", "build", None)}
+_FALSEY_YAML = (
+    ("false", "false"),
+    ("null", "null"),
+    ("zero", "0"),
+    ("empty-str", '""'),
+)
+
+
+def test_include_only_matrix_issue_and_order_controls():
+    """Standalone include rows require evidence in written order across parsed,
+    inventory and text checks."""
+    for matrix_body, expected_values, ref_line in (
+        (_PARTIAL_MATRIX, ["3.14", "None"], 15),
+        (_matrix_inc(_MACOS_BARE, _LINUX_314), ["None", "3.14"], 15),
+        (_BOTH_MISSING_MATRIX, ["None", "None"], 14),
+    ):
+        wf = _policy_wf(matrix_body)
+        docs, job = _parsed_job(wf)
+        assert _matrix_values(job, "python-version") == expected_values
+        with pytest.raises(AssertionError) as failure:
+            _assert_setup_python_versions_respect_floor(docs)
+        assert "('policy.yml', 'build', 'None')" in str(failure.value)
+        assert _below_floor_uses(docs) == _BUILD_JOB_ONLY
+        assert _literal_matrix_versions(job) is None
+        assert _text_offenders({"policy.yml": wf}) == _matrix_ref_hits(ref_line)
+
+    # Complete 3.14 passes; 3.15 passes numeric floor yet fails exact-3.14 text;
+    # explicit 3.13 reports the line-12 declaration hit then both reference hits at 16.
+    complete_315 = _COMPLETE_MATRIX.replace('"3.14"', '"3.15"')
+    explicit_313 = _matrix_inc(_LINUX_314, _inc_row("macos-latest", '"3.13"'))
+    for matrix_body, values, fail_msg, uses, pairs, text in (
+        (
+            _COMPLETE_MATRIX,
+            ["3.14", "3.14"],
+            None,
+            set(),
+            [("3.14", None), ("3.14", None)],
+            [],
+        ),
+        (
+            complete_315,
+            ["3.15", "3.15"],
+            None,
+            set(),
+            [("3.15", None), ("3.15", None)],
+            [
+                'policy.yml:10 [build] python-version: python-version: "3.15"',
+                'policy.yml:12 [build] python-version: python-version: "3.15"',
+                *_matrix_ref_hits(16),
+            ],
+        ),
+        (
+            explicit_313,
+            ["3.14", "3.13"],
+            "('policy.yml', 'build', '3.13')",
+            _BUILD_JOB_ONLY,
+            [("3.14", None), ("3.13", None)],
+            [
+                'policy.yml:12 [build] python-version: python-version: "3.13"',
+                *_matrix_ref_hits(16),
+            ],
+        ),
+    ):
+        wf = _policy_wf(matrix_body)
+        docs, job = _parsed_job(wf)
+        assert _matrix_values(job, "python-version") == values
+        if fail_msg is None:
+            _assert_setup_python_versions_respect_floor(docs)
+        else:
+            with pytest.raises(AssertionError) as failure:
+                _assert_setup_python_versions_respect_floor(docs)
+            assert fail_msg in str(failure.value)
+        assert _below_floor_uses(docs) == uses
+        assert _literal_matrix_versions(job) == pairs
+        assert _text_offenders({"policy.yml": wf}) == text
+
+
+def test_include_only_matrix_gap_blank_and_noncanonical_key_controls():
+    """Gaps, blank rows and noncanonical keys keep order, whole-job fallback and
+    exact text boundaries."""
+    gap_m = _matrix_inc(_LINUX_314, _MACOS_BARE, _inc_row("windows-latest", '"3.14"'))
+    blank_m = _matrix_inc(_LINUX_314, "          - {}\n")
+    mixed_m = _matrix_inc(_inc_row("ubuntu-latest", '"3.13"'), _MACOS_BARE)
+    mixed_hits = [
+        'policy.yml:10 [build] python-version: python-version: "3.13"',
+        *_matrix_ref_hits(15),
+    ]
+    for matrix_body, values, expected_text in (
+        (gap_m, ["3.14", "None", "3.14"], _matrix_ref_hits(17)),
+        (blank_m, ["3.14", "None"], _matrix_ref_hits(15)),
+        (mixed_m, ["3.13", "None"], mixed_hits),
+    ):
+        wf = _policy_wf(matrix_body)
+        docs, job = _parsed_job(wf)
+        assert _matrix_values(job, "python-version") == values
+        with pytest.raises(AssertionError):
+            _assert_setup_python_versions_respect_floor(docs)
+        assert _below_floor_uses(docs) == _BUILD_JOB_ONLY
+        assert _literal_matrix_versions(job) is None
+        assert _text_offenders({"policy.yml": wf}) == expected_text
+
+    # Noncanonical parsed key K='py': generic parsed resolution respects K, while
+    # text scanning does not grant ${{ matrix.py }} a canonical exemption.
+    py_linux = '          - os: ubuntu-latest\n            py: "3.14"\n            platform-family: linux\n'
+    py_macos = '          - os: macos-latest\n            py: "3.14"\n            platform-family: macos\n'
+    py_hit = ["policy.yml:18 [build] python-version: python-version: ${{ matrix.py }}"]
+    for second_row, values, expect_fail, uses, expected_text in (
+        (py_macos, ["3.14", "3.14"], False, set(), py_hit),
+        (_MACOS_FAM, ["3.14", "None"], True, _BUILD_JOB_ONLY, None),
+    ):
+        wf = _policy_wf(_matrix_inc(py_linux, second_row), setup="${{ matrix.py }}")
+        docs, job = _parsed_job(wf)
+        assert _matrix_values(job, "py") == values
+        if expect_fail:
+            with pytest.raises(AssertionError):
+                _assert_setup_python_versions_respect_floor(docs)
+        else:
+            _assert_setup_python_versions_respect_floor(docs)
+        assert _below_floor_uses(docs) == uses
+        if expected_text is not None:
+            assert _text_offenders({"policy.yml": wf}) == expected_text
+
+
+def test_include_only_matrix_family_inventory_controls():
+    """All-families standalone matrices report missing and bad sibling families,
+    while unusable family metadata or noncanonical spellings fall back to job scope."""
+    linux_fam = _inc_row("ubuntu-latest", family="linux")
+    win_fam_313 = _inc_row("windows-latest", '"3.13"', "windows")
+    for matrix_body, values, families in (
+        (_matrix_inc(_LINUX_FAM_314, _MACOS_FAM), ["3.14", "None"], ("macos",)),
+        (_matrix_inc(_MACOS_FAM, _LINUX_FAM_314), ["None", "3.14"], ("macos",)),
+        (_matrix_inc(linux_fam, _MACOS_FAM), ["None", "None"], ("linux", "macos")),
+        (
+            _matrix_inc(_LINUX_FAM_314, _MACOS_FAM, win_fam_313),
+            ["3.14", "None", "3.13"],
+            ("macos", "windows"),
+        ),
+    ):
+        docs, job = _parsed_job(_policy_wf(matrix_body))
+        assert _matrix_values(job, "python-version") == values
+        assert _below_floor_uses(docs) == {("policy.yml", "build", f) for f in families}
+        assert _literal_matrix_versions(job) is None
+
+    complete_fam = _policy_wf(
+        _matrix_inc(_LINUX_FAM_314, _inc_row("macos-latest", '"3.14"', "macos"))
+    )
+    complete_docs, complete_job = _parsed_job(complete_fam)
+    assert _below_floor_uses(complete_docs) == set()
+    assert _literal_matrix_versions(complete_job) == [
+        ("3.14", "linux"),
+        ("3.14", "macos"),
+    ]
+    assert _text_offenders({"policy.yml": complete_fam}) == []
+
+    # Unhashable or invalid family values, missing family on one row, or
+    # non-exact expression spacing fall back safely to whole-job scope.
+    bad_families = ("[macos]", "{os: macos}", "null", '""', "123")
+    fallbacks = (
+        _policy_wf(_matrix_inc(_LINUX_FAM_314, _MACOS_BARE)),
+        *(
+            _policy_wf(_matrix_inc(_LINUX_FAM_314, _inc_row("macos-latest", family=f)))
+            for f in bad_families
+        ),
+        _policy_wf(
+            _matrix_inc(_LINUX_FAM_314, _MACOS_FAM),
+            setup="${{  matrix.python-version  }}",
+        ),
+    )
+    for wf in fallbacks:
+        docs, _ = _parsed_job(wf)
+        assert _below_floor_uses(docs) == _BUILD_JOB_ONLY
+
+
+def test_include_only_matrix_text_uv_joint_pin_and_continuation():
+    """Verify exact lines for UV_PYTHON-only, joint references, trailing pin
+    writes on accepted and rejected references, and continuation to later jobs."""
+    pin_ref = f"{_MATRIX_PY} # tee x/.python-version"
+    later_hit = "policy.yml:26 [later] python3.N: - run: echo python3.12"
+    uv_kw = {"env": _UV_ENV, "steps": _UV_SYNC, "jobs": _CLEAN_AND_LATER}
+    cases = (
+        (
+            _policy_wf(_PARTIAL_MATRIX, setup="'3.14'", **uv_kw),
+            [*_matrix_ref_hits(7, "UV_PYTHON"), later_hit],
+        ),
+        (
+            _policy_wf(_PARTIAL_MATRIX, **uv_kw),
+            [
+                *_matrix_ref_hits(7, "UV_PYTHON"),
+                *_matrix_ref_hits(17, "python-version"),
+                later_hit,
+            ],
+        ),
+        (
+            _policy_wf(_COMPLETE_MATRIX, setup=pin_ref),
+            [f"policy.yml:16 [build] write .python-version: python-version: {pin_ref}"],
+        ),
+        (
+            _policy_wf(_PARTIAL_MATRIX, setup=pin_ref),
+            [
+                "policy.yml:15 [build] computed or non-3.14 matrix python-version: "
+                f"python-version: {pin_ref}",
+                f"policy.yml:15 [build] python-version: python-version: {pin_ref}",
+                f"policy.yml:15 [build] write .python-version: python-version: {pin_ref}",
+            ],
+        ),
+    )
+    for wf, expected in cases:
+        assert _text_offenders({"policy.yml": wf}) == expected
+
+
+def test_include_only_matrix_uv_and_setup_routes_are_independent():
+    """Exercise setup-python and UV_PYTHON routes separately with a real uv sync
+    step; never rely on uv equality alone as proof of matrix completeness."""
+    # 1) Partial setup + uv sync without UV_PYTHON cannot use the singleton-floor shortcut.
+    # 2) Fixed 3.14 setup bypasses the uv comparison; inventory and text catch partial UV_PYTHON.
+    for setup_val, env_val, expect_fail in (
+        (_MATRIX_PY, "", True),
+        ("'3.14'", _UV_ENV, False),
+    ):
+        wf = _policy_wf(_PARTIAL_MATRIX, setup=setup_val, env=env_val, steps=_UV_SYNC)
+        docs, _ = _parsed_job(wf)
+        if expect_fail:
+            with pytest.raises(AssertionError):
+                _assert_setup_python_versions_respect_floor(docs)
+            with pytest.raises(AssertionError, match="without UV_PYTHON"):
+                _assert_uv_jobs_pin_uv_python(docs)
+        else:
+            _assert_setup_python_versions_respect_floor(docs)
+            _assert_uv_jobs_pin_uv_python(docs)
+        assert _below_floor_uses(docs) == _BUILD_JOB_ONLY
+        assert _text_offenders({"policy.yml": wf})
+
+    # Matching expressions pass uv_python == value even when legs are missing;
+    # setup, inventory and text must catch incompleteness independently.
+    for matrix_body in (_PARTIAL_MATRIX, _BOTH_MISSING_MATRIX):
+        wf = _policy_wf(matrix_body, env=_UV_ENV, steps=_UV_SYNC)
+        docs, _ = _parsed_job(wf)
+        _assert_uv_jobs_pin_uv_python(docs)
+        with pytest.raises(AssertionError):
+            _assert_setup_python_versions_respect_floor(docs)
+        assert _below_floor_uses(docs) == _BUILD_JOB_ONLY
+        assert _text_offenders({"policy.yml": wf})
+
+    # Companion literal 3.12 setup + partial 3.12 UV_PYTHON cannot pass singleton uv equality.
+    comp_wf = _policy_wf(
+        _PARTIAL_312_MATRIX, job="source", setup="'3.12'", env=_UV_ENV, steps=_UV_SYNC
+    )
+    with pytest.raises(AssertionError, match="without UV_PYTHON"):
+        _assert_uv_jobs_pin_uv_python(
+            {"baml-grammar-wheels.yml": yaml.safe_load(comp_wf)}
+        )
+
+    complete_uv = _policy_wf(_COMPLETE_MATRIX, steps=_UV_SYNC)
+    complete_docs, _ = _parsed_job(complete_uv)
+    _assert_setup_python_versions_respect_floor(complete_docs)
+    _assert_uv_jobs_pin_uv_python(complete_docs)
+    assert _below_floor_uses(complete_docs) == set()
+    assert _text_offenders({"policy.yml": complete_uv}) == []
+
+
+def test_matrix_axes_and_augmentation_positive_controls():
+    """Valid ordinary axes preserve metadata augmentation, empty include beside a
+    valid axis, repeated top lists and unreferenced target-only matrices."""
+    top_314 = '        python-version: ["3.14"]\n'
+    target_top = top_314 + "        target: [linux-x86_64, macos-arm64]\n"
+    os_axis = "        os: [ubuntu-latest, macos-latest]\n"
+    one = (["3.14"], [("3.14", None)])
+    two = (["3.14", "3.14"], [("3.14", None), ("3.14", None)])
+    block_two = '      matrix:\n        python-version:\n          - "3.14"\n          - "3.14"\n'
+    inline_two = '      matrix:\n        python-version: ["3.14", "3.14"]\n'
+    for matrix_body, values, pairs in (
+        (block_two, *two),
+        (inline_two, *two),
+        (_matrix_inc(_LINUX_RUNNER, top=top_314), *one),
+        (_matrix_inc(_TARGET_ROWS, top=target_top), *one),
+        (f"      matrix:\n{top_314}        include: []\n", *one),
+        (_matrix_inc(_LINUX_314, _LINUX_RUNNER, top=os_axis), *one),
+        (_matrix_inc(_LINUX_RUNNER, _LINUX_314, top=os_axis), *one),
+    ):
+        wf = _policy_wf(matrix_body)
+        docs, job = _parsed_job(wf)
+        assert _matrix_values(job, "python-version") == values
+        _assert_setup_python_versions_respect_floor(docs)
+        assert _below_floor_uses(docs) == set()
+        assert _literal_matrix_versions(job) == pairs
+        assert _text_offenders({"policy.yml": wf}) == []
+
+    unreferenced = _policy_wf(_matrix_inc(_TARGET_ROWS), setup="'3.14'")
+    unref_docs, _ = _parsed_job(unreferenced)
+    _assert_setup_python_versions_respect_floor(unref_docs)
+    assert _below_floor_uses(unref_docs) == set()
+    assert _text_offenders({"policy.yml": unreferenced}) == []
+
+
+def test_matrix_overrides_exclude_and_zero_evidence_negative_controls():
+    """Explicit overrides, bad top values, exclude-only controls and empty
+    matrices fail with the intended inventory and text diagnostics."""
+    # 1) Valid top 3.14 + bad override 3.13 beside an omitting metadata row (only bad override reported).
+    # 2) Bad top 3.13 + good override 3.14 reports whole-job inventory and fails.
+    # 3) Exclude is a control key: it cannot turn a partial include into augmentation.
+    bad_override = _matrix_inc(
+        "          - target: linux\n            platform-family: linux\n",
+        '          - target: macos\n            platform-family: macos\n            python-version: "3.13"\n',
+        top='        python-version: ["3.14"]\n        target: [linux, macos]\n',
+    )
+    bad_top = _matrix_inc(_LINUX_FAM_314, top='        python-version: ["3.13"]\n')
+    exclude_partial = _matrix_inc(
+        _LINUX_314, _MACOS_BARE, top="        exclude:\n          - os: macos-latest\n"
+    )
+    for matrix_body, values, family, pairs in (
+        (bad_override, ["3.14", "3.13"], "macos", [("3.14", None), ("3.13", "macos")]),
+        (bad_top, ["3.13", "3.14"], None, [("3.13", None), ("3.14", "linux")]),
+        (exclude_partial, ["3.14", "None"], None, None),
+    ):
+        wf = _policy_wf(matrix_body)
+        docs, job = _parsed_job(wf)
+        assert _matrix_values(job, "python-version") == values
+        with pytest.raises(AssertionError):
+            _assert_setup_python_versions_respect_floor(docs)
+        assert _below_floor_uses(docs) == {("policy.yml", "build", family)}
+        if pairs is None:
+            assert _literal_matrix_versions(job) is None
+        else:
+            assert _literal_matrix_versions(job) == pairs
+        assert _text_offenders({"policy.yml": wf})
+
+    # Zero-evidence matrices fail setup with 'has no values' and text without credit.
+    for matrix_body in (
+        "",
+        "      matrix: {}\n",
+        "      matrix:\n        include: []\n",
+        '      matrix:\n        exclude:\n          - python-version: "3.14"\n',
+        _matrix_inc(_LINUX_RUNNER, top="        os: [ubuntu-latest]\n"),
+    ):
+        wf = _policy_wf(matrix_body)
+        docs, job = _parsed_job(wf)
+        assert _matrix_values(job, "python-version") == []
+        with pytest.raises(AssertionError, match="has no values"):
+            _assert_setup_python_versions_respect_floor(docs)
+        assert _below_floor_uses(docs) == set()
+        assert _literal_matrix_versions(job) is None
+        assert _text_offenders({"policy.yml": wf})
+
+
+_MALFORMED_MATRIX_CASES = {
+    "empty-top-with-include": (
+        _matrix_inc(_LINUX_314, top="        python-version: []\n"),
+        "empty matrix python-version",
+    ),
+    "null-strategy": ("    strategy: null\n", "computed matrix strategy"),
+    "null-top-key": (
+        _matrix_inc(_LINUX_314, top="        python-version: null\n"),
+        "computed matrix python-version",
+    ),
+    "non-mapping-member": (
+        _matrix_inc(_LINUX_314, '          - "3.14"\n'),
+        "computed matrix include",
+    ),
+    "dummy-empty-axis": (
+        _matrix_inc(_LINUX_314, _MACOS_BARE, top="        dummy: []\n"),
+        "empty matrix dummy",
+    ),
+    "dummy-expr-axis": (
+        _matrix_inc(_LINUX_314, top="        dummy: ${{ fromJSON(vars.OS) }}\n"),
+        "computed matrix dummy",
+    ),
+    **{
+        f"{k}-matrix": (f"      matrix: {v}\n", "computed matrix is not allowed")
+        for k, v in (*_FALSEY_YAML, ("expr", "${{ fromJSON(vars.M) }}"))
+    },
+    **{
+        f"{k}-top-key": (
+            f"      matrix:\n        python-version: {v}\n",
+            "computed matrix python-version",
+        )
+        for k, v in (
+            ("false", "false"),
+            ("mapping", "{v: '3.14'}"),
+            ("expr", "${{ fromJSON(vars.PY) }}"),
+        )
+    },
+    **{
+        f"{k}-include": (
+            f"      matrix:\n        include: {v}\n",
+            "computed matrix include",
+        )
+        for k, v in (
+            *_FALSEY_YAML,
+            ("mapping", "{os: ubuntu-latest}"),
+            ("expr", "${{ fromJSON(vars.INC) }}"),
+        )
+    },
+    **{
+        f"dummy-{k}-axis": (
+            _matrix_inc(_LINUX_314, _MACOS_BARE, top=f"        dummy: {v}\n"),
+            "computed matrix dummy",
+        )
+        for k, v in (*_FALSEY_YAML, ("mapping", "{a: 1}"))
+    },
+}
+
+
+@pytest.mark.parametrize("case", sorted(_MALFORMED_MATRIX_CASES))
+def test_matrix_malformed_shapes_reject_without_text_traceback(case):
+    """Malformed/empty matrix structures raise in parsed checks with a useful
+    cause and return None without tracebacks in text scanning while continuing."""
+    matrix_body, expected_cause = _MALFORMED_MATRIX_CASES[case]
+    wf = _policy_wf(matrix_body, jobs=_LATER_PY312)
+    docs, job = _parsed_job(wf)
+    with pytest.raises(AssertionError, match=expected_cause):
+        _matrix_values(job, "python-version")
+    with pytest.raises(AssertionError, match=expected_cause):
+        _assert_setup_python_versions_respect_floor(docs)
+    with pytest.raises(AssertionError, match=expected_cause):
+        _below_floor_uses(docs)
+    assert _literal_matrix_versions(job) is None
+    findings = _text_offenders({"policy.yml": wf})
+    assert any("computed or non-3.14 matrix python-version" in f for f in findings)
+    assert any("[later] python3.N:" in f for f in findings)
+
+
+@pytest.mark.parametrize(
+    ("raw_value", "is_computed"),
+    [
+        ("null", False),
+        ("false", False),
+        ("0", False),
+        ('""', False),
+        ('["3.14"]', False),
+        ('{v: "3.14"}', False),
+        ("${{ vars.PY }}", True),
+    ],
+)
+def test_matrix_present_invalid_values_fail_parsed_and_text(raw_value, is_computed):
+    """Present null, false, zero, empty string, list, mapping and computed
+    values beside a valid row fail parsed, inventory and text checks."""
+    wf = _policy_wf(_matrix_inc(_LINUX_314, _inc_row("macos-latest", raw_value)))
+    docs, job = _parsed_job(wf)
+    values = _matrix_values(job, "python-version")
+    assert len(values) == 2
+    assert values[0] == "3.14"
+    with pytest.raises(AssertionError):
+        _assert_setup_python_versions_respect_floor(docs)
+    assert _below_floor_uses(docs) == _BUILD_JOB_ONLY
+    pairs = _literal_matrix_versions(job)
+    if is_computed:
+        assert pairs is None
+    else:
+        assert pairs is not None
+        assert not all(version == PRIMARY_PYTHON for version, _ in pairs)
+    findings = _text_offenders({"policy.yml": wf})
+    assert any("computed or non-3.14 matrix python-version" in f for f in findings)
+
+
+def test_include_only_matrix_companion_positive_and_negative_controls():
+    """Companion exempt jobs pass for literal or complete 3.12 matrices and still
+    fail parsed setup on incomplete 3.12 matrices; non-exempt jobs cannot borrow."""
+    complete_312 = _matrix_inc(
+        _LINUX_FAM_312, _inc_row("macos-latest", '"3.12"', "macos")
+    )
+    partial_312_rev = _matrix_inc(_MACOS_BARE, _LINUX_312)
+    partial_312_fam = _matrix_inc(_LINUX_FAM_312, _MACOS_FAM)
+    companion_cases = (
+        ("", "'3.12'", False, (None,)),
+        (complete_312, _MATRIX_PY, False, ("linux", "macos")),
+        (_PARTIAL_312_MATRIX, _MATRIX_PY, True, (None,)),
+        (partial_312_rev, _MATRIX_PY, True, (None,)),
+        (partial_312_fam, _MATRIX_PY, True, ("linux", "macos")),
+    )
+    for job_name in ("source", "wheel"):
+        for matrix_body, setup_val, expect_none, families in companion_cases:
+            wf = _policy_wf(matrix_body, job=job_name, setup=setup_val)
+            docs = {"baml-grammar-wheels.yml": yaml.safe_load(wf)}
+            if expect_none:
+                with pytest.raises(AssertionError) as failure:
+                    _assert_setup_python_versions_respect_floor(docs)
+                assert "'None'" in str(failure.value)
+            else:
+                _assert_setup_python_versions_respect_floor(docs)
+            assert _below_floor_uses(docs) == {
+                ("baml-grammar-wheels.yml", job_name, f) for f in families
+            }
+            assert _text_offenders({"baml-grammar-wheels.yml": wf}) == []
+
+    # Negative exemption controls: test-wheel in baml-grammar-wheels.yml and
+    # source/wheel under policy.yml cannot borrow companion exemptions.
+    for workflow_name, job_name in (
+        ("baml-grammar-wheels.yml", "test-wheel"),
+        ("policy.yml", "source"),
+        ("policy.yml", "wheel"),
+    ):
+        wf = _policy_wf(complete_312, job=job_name)
+        docs = {workflow_name: yaml.safe_load(wf)}
+        with pytest.raises(AssertionError):
+            _assert_setup_python_versions_respect_floor(docs)
+        assert _below_floor_uses(docs) == {
+            (workflow_name, job_name, "linux"),
+            (workflow_name, job_name, "macos"),
+        }
+        assert _text_offenders({workflow_name: wf})
+
+
+def test_include_only_matrix_cache_preserves_counts_and_isolation(
+    tmp_path, monkeypatch
+):
+    """Include-only matrix checks keep one _job_spans call per uncached
+    (workflow, text) and isolate callers from the cached tuple."""
+    scanned = []
+    job_spans = _job_spans
+
+    def count_scan(text):
+        scanned.append(text)
+        return job_spans(text)
+
+    monkeypatch.setattr(sys.modules[__name__], "_job_spans", count_scan)
+    marker = f"# {tmp_path.name}\n"
+    partial_marked = _policy_wf(_PARTIAL_MATRIX) + marker
+    complete_marked = _policy_wf(_COMPLETE_MATRIX) + marker
+    expected_partial = _matrix_ref_hits(15)
+    _workflow_text_offenders.cache_clear()
+    try:
+        first = _text_offenders({"policy.yml": partial_marked})
+        assert first == expected_partial
+        first.clear()
+        assert _text_offenders({"policy.yml": partial_marked}) == expected_partial
+        assert _text_offenders({"policy.yml": complete_marked}) == []
+        assert _text_offenders({"other.yml": partial_marked}) == [
+            line.replace("policy.yml:", "other.yml:", 1) for line in expected_partial
+        ]
+        assert _text_offenders({"policy.yml": partial_marked}) == expected_partial
+        assert scanned == [partial_marked, complete_marked, partial_marked]
+        info = _workflow_text_offenders.cache_info()
+        assert (info.misses, info.hits) == (3, 2)
     finally:
         _workflow_text_offenders.cache_clear()
 
