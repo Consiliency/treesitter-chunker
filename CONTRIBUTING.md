@@ -168,8 +168,18 @@ rule makes no claim about which spelling the runner reads. Job IDs that load
 as non-strings (`yes`, `on`, `true`, `null`) produce a job-name mismatch, also
 next to an ID of another type such as `build`. Quote or rename such an ID.
 Other findings in such a workflow may be missing or labelled with the loaded
-value, such as `[True]`, instead of the ID as written. Outside the exempt BAML
-jobs, the container check tests for the presence of `container:` and
+value, such as `[True]`, instead of the ID as written.
+
+Give each job a unique string ID. Within each `jobs:` mapping the scan reports
+every repeated ID with the line of its first declaration, even in BAML workflows.
+Quoted, escaped and `!!str` spellings of the same decoded string count as one ID
+(Consiliency/treesitter-chunker#964). Parsed step checks see only the last
+definition. A repeated ID cannot supply matrix evidence. In the BAML
+companion, decoded `run` values keep their usual exemption by job name, but
+physical comments in an overwritten job do not.
+
+Outside the exempt BAML jobs, the container check tests for the presence of
+`container:` and
 `services:` regardless of their values. The order check reads steps as written;
 it does not follow composite actions, an action's own steps or reusable
 workflows, or check which interpreter a command resolves to or a command
