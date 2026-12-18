@@ -7078,8 +7078,8 @@ _VERSION_CASE = (
 _WITH_FLOOR = "      with:\n        python-version: '3.14'\n        {}\n"
 _FLOOR_MATRIX = "    strategy:\n      matrix:\n        python-version: ['{}']\n"
 _MATRIX_INPUT = "python-version: ${{ matrix.python-version }}"
-# treesitter-chunker#967: (steps, job keys, text findings, first lines of the
-# parsed floor failure). A (step, key) pair is a spelling finding, and
+# treesitter-chunker#967: (steps, job keys, text findings, expected floor
+# failure). A (step, key) pair is a spelling finding, and
 # "spelling" expects the floor check to list those findings. Bare inputs follow
 # a lowercase 3.14 on setup step 1; other steps without a leading "- " follow
 # _SETUP.
@@ -7195,7 +7195,9 @@ def _floor_failure(docs: dict[str, dict]) -> list[str]:
     try:
         _assert_setup_python_versions_respect_floor(docs)
     except AssertionError as error:
-        return [line.strip() for line in str(error).splitlines()]
+        # Ignore the assertion explanation pytest adds after our message.
+        message = str(error).partition("\nassert ")[0]
+        return [line.strip() for line in message.splitlines()]
     return []
 
 
@@ -7209,7 +7211,7 @@ def test_setup_python_version_key_is_lowercase(case):
     for eol in ("\n", "\r\n"):
         assert _text_offenders({"policy.yml": text.replace("\n", eol)}) == expected
     found = _floor_failure({"policy.yml": yaml.safe_load(text)})
-    assert found[: len(failure)] == failure and bool(found) == bool(failure), found
+    assert found == failure
 
 
 def test_setup_python_version_key_precedes_uv_findings_in_every_job():
@@ -7220,6 +7222,14 @@ def test_setup_python_version_key_precedes_uv_findings_in_every_job():
         _VERSION_CASE.format("policy.yml", "test", 1, "Python-Version"),
         _UV_UNPINNED.format(1).replace("[test]", "[uv]"),
     ]
+
+
+def test_later_version_failure_precedes_earlier_spelling():
+    """A spelling in the first job must not hide a low version in the next."""
+    doc = yaml.safe_load(_setup_version_key_case("issue")[0])
+    low = _one_job_workflow(_SETUP + _SETUP_WITH.replace("3.14", "3.12"))
+    doc["jobs"]["later"] = yaml.safe_load(low)["jobs"]["test"]
+    assert _floor_failure({"policy.yml": doc}) == ["('policy.yml', 'later', '3.12')"]
 
 
 @pytest.mark.parametrize("name", ["source", "wheel"])
@@ -7238,7 +7248,7 @@ def test_baml_setup_python_version_key_is_not_exempt(name):
         expected = _VERSION_CASE.format(workflow, name, 2, key)
         assert _text_offenders({**texts, workflow: text}) == [expected]
         docs = {**_workflow_docs(), workflow: yaml.safe_load(text)}
-        assert _floor_failure(docs)[:1] == [expected]
+        assert _floor_failure(docs) == [expected]
 
 
 def _selector_workflow(command: str, runner: str = "ubuntu-latest") -> str:
