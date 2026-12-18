@@ -1,11 +1,13 @@
 """Release hygiene policy checks for warnings and tracked skip markers."""
 
+import operator
 import re
 import shlex
 import subprocess
 import sys
 import tomllib
 import zipfile
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 from textwrap import indent
@@ -789,7 +791,7 @@ _TEXT_FIX = (
     "backslashes. A python-version or UV_PYTHON setting must be a literal 3.14. "
     "A job matrix may declare a nonempty list of literal 3.14 values. "
     "'computed or non-3.14 matrix python-version': use a literal matrix whose "
-    "python-version values are all 3.14, with "
+    "python-version values are all 3.14 in a uniquely attributable job, with "
     "python-version on every row of an include-only matrix. "
     "'write .python-version': remove the operation that names the pin (a "
     "redirect, tee, cp, mv, install, ln, dd of= or an in-place sed). "
@@ -938,6 +940,75 @@ def _job_spans(text: str) -> dict[str, tuple[int, int]]:
                 max(end, job_key.start_mark.line + 1),
             )
     return spans
+
+
+_MERGE_TAG = "tag:yaml.org,2002:merge"
+
+
+def _matrix_jobs(root: yaml.Node | None, parsed_jobs: object) -> dict[str, dict]:
+    """Map uniquely attributable written job names to their loaded job dicts.
+
+    Requires a single block-style ``jobs:`` mapping in a block-style root
+    without merge keys. Each entry must have a unique written scalar name and
+    a unique safely constructed, hashable, reflexive key in ``parsed_jobs``.
+    """
+    if (
+        not isinstance(root, yaml.MappingNode)
+        or root.flow_style
+        or not isinstance(parsed_jobs, dict)
+    ):
+        return {}
+    if any(
+        isinstance(key, yaml.ScalarNode) and key.tag == _MERGE_TAG
+        for key, _value in root.value
+    ):
+        return {}
+    jobs_pairs = [
+        (key, value)
+        for key, value in root.value
+        if isinstance(key, yaml.ScalarNode) and key.value == "jobs"
+    ]
+    if (
+        len(jobs_pairs) != 1
+        or jobs_pairs[0][0].tag != _STR_TAG
+        or not isinstance(jobs_pairs[0][1], yaml.MappingNode)
+        or jobs_pairs[0][1].flow_style
+    ):
+        return {}
+    jobs_node = jobs_pairs[0][1]
+    if any(
+        isinstance(key, yaml.ScalarNode) and key.tag == _MERGE_TAG
+        for key, _value in jobs_node.value
+    ):
+        return {}
+    constructor = yaml.constructor.SafeConstructor()
+    raw_counts: Counter[str] = Counter()
+    loaded_counts: Counter[object] = Counter()
+    entries: list[tuple[str, object]] = []
+    for job_key, _job_node in jobs_node.value:
+        if not isinstance(job_key, yaml.ScalarNode) or not isinstance(
+            job_key.value, str
+        ):
+            continue
+        name = job_key.value
+        raw_counts[name] += 1
+        try:
+            loaded = constructor.construct_object(job_key, deep=True)
+            hash(loaded)
+        except (yaml.YAMLError, TypeError, ValueError, KeyError, AttributeError):
+            continue
+        if not operator.eq(loaded, loaded):
+            continue
+        loaded_counts[loaded] += 1
+        entries.append((name, loaded))
+    return {
+        name: job_dict
+        for name, loaded in entries
+        if raw_counts[name] == 1
+        and loaded_counts[loaded] == 1
+        and loaded in parsed_jobs
+        and isinstance(job_dict := parsed_jobs[loaded], dict)
+    }
 
 
 def _uv_interpreter_problems(workflow: str, text: str) -> list[str]:
@@ -1518,6 +1589,7 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
     # of a `run` value is not scanned again, and text on either side of one
     # is scanned as separate pieces.
     floor_keys = _floor_matrix_keys(root, text)
+    matrix_jobs = _matrix_jobs(root, parsed_jobs)
     for index, line in enumerate(lines):
         if exempt[index]:
             continue
@@ -1531,7 +1603,8 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
         ):
             accepted = True
             if "matrix.python-version" in canonical.group("value"):
-                pairs = _literal_matrix_versions(parsed_jobs.get(job) or {})
+                resolved = matrix_jobs.get(job) if job is not None else None
+                pairs = _literal_matrix_versions(resolved or {})
                 accepted = pairs is not None and all(
                     version == PRIMARY_PYTHON for version, _family in pairs
                 )
@@ -2122,6 +2195,42 @@ TEXT_MUTATIONS = {
         "jobs:\n",
         None,  # the whole workflow becomes _FLOW_JOBS, see _apply
     ),
+    # treesitter-chunker#962: colliding and unowned matrix references
+    "M502-text-matrix-key-collision": (
+        "docs.yml",
+        "jobs:\n",
+        "jobs:\n"
+        '  "yes":\n'
+        "    runs-on: ubuntu-latest\n"
+        "    strategy:\n"
+        "      matrix:\n"
+        '        python-version: ["3.14"]\n'
+        "    steps:\n"
+        "    - run: echo ok\n"
+        "  yes:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    strategy:\n"
+        "      matrix:\n"
+        '        python-version: ["3.13"]\n'
+        "    steps:\n"
+        "    - uses: actions/setup-python@v5\n"
+        "      with:\n"
+        "        python-version: ${{ matrix.python-version }}\n",
+    ),
+    "M502-text-unowned-null-matrix": (
+        "docs.yml",
+        "jobs:\n",
+        "env:\n"
+        "  UV_PYTHON: ${{ matrix.python-version }}\n"
+        "jobs:\n"
+        "  null:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    strategy:\n"
+        "      matrix:\n"
+        '        python-version: ["3.14"]\n'
+        "    steps:\n"
+        "    - run: echo ok\n",
+    ),
 }
 
 
@@ -2371,6 +2480,12 @@ TEXT_MUTATION_CHECK = {
     "M502-text-container-key": "docs.yml: [boxed] container:",
     "M502-text-services-key": "docs.yml: [sidecar] services:",
     "M502-text-flow-jobs": "baml-grammar-wheels.yml: the workflow root and jobs:",
+    "M502-text-matrix-key-collision": (
+        "docs.yml:30 [yes] computed or non-3.14 matrix python-version:"
+    ),
+    "M502-text-unowned-null-matrix": (
+        "docs.yml:15 [<workflow>] computed or non-3.14 matrix python-version:"
+    ),
 }
 
 
@@ -4388,6 +4503,368 @@ def test_text_scan_caches_each_yaml_outcome():
                 assert _text_offenders({workflow: text}) == expected
         info = _workflow_text_offenders.cache_info()
         assert (info.misses, info.hits) == (4, 4)
+    finally:
+        _workflow_text_offenders.cache_clear()
+
+
+def _matrix_job_workflow(
+    *jobs: tuple[str, str],
+    setting: str = "python-version",
+    suffix: str = "",
+    workflow_env: str = "",
+) -> str:
+    """Build a 1- or 2-job workflow referencing ``matrix.python-version``."""
+    prefix = f"name: test\non: push\n{workflow_env}jobs:\n"
+    blocks = []
+    for key, kind in jobs:
+        if kind == "floor":
+            matrix = '      matrix:\n        python-version: ["3.14"]\n'
+        elif kind == "nonfloor":
+            matrix = '      matrix:\n        python-version: ["3.13"]\n'
+        elif kind == "computed-item":
+            matrix = '      matrix:\n        python-version: ["${{ inputs.python }}"]\n'
+        elif kind == "computed-matrix":
+            matrix = "      matrix: ${{ fromJSON(vars.MATRIX) }}\n"
+        else:
+            raise ValueError(kind)
+        if setting == "python-version":
+            steps = (
+                "    steps:\n"
+                "      - uses: actions/setup-python@v6\n"
+                "        with:\n"
+                f"          python-version: ${{{{ matrix.python-version }}}}{suffix}\n"
+            )
+        elif setting == "UV_PYTHON":
+            steps = (
+                "    env:\n"
+                f"      UV_PYTHON: ${{{{ matrix.python-version }}}}{suffix}\n"
+                "    steps:\n"
+                "      - run: echo ok\n"
+            )
+        else:
+            raise ValueError(setting)
+        blocks.append(
+            f"  {key}:\n    runs-on: ubuntu-latest\n    strategy:\n{matrix}{steps}"
+        )
+    return prefix + "".join(blocks)
+
+
+def _matrix_ref_findings(
+    line: int,
+    owner: str,
+    setting: str = "python-version",
+    suffix: str = "",
+) -> list[str]:
+    detail = f"{setting}: ${{{{ matrix.python-version }}}}{suffix}"
+    return [
+        f"policy.yml:{line} [{owner}] computed or non-3.14 matrix python-version: {detail}",
+        f"policy.yml:{line} [{owner}] {setting}: {detail}",
+    ]
+
+
+# Exact ordered findings for matrix ownership under converted, colliding and
+# unowned YAML job keys (treesitter-chunker#962).
+MATRIX_JOB_OWNERSHIP_FINDINGS = {
+    "yes-setup-floor": (
+        _matrix_job_workflow(("yes", "floor")),
+        [_JOB_NAMES.format(["yes"], [True])],
+    ),
+    "yes-uv-floor": (
+        _matrix_job_workflow(("yes", "floor"), setting="UV_PYTHON"),
+        [_JOB_NAMES.format(["yes"], [True])],
+    ),
+    "null-setup-floor": (
+        _matrix_job_workflow(("null", "floor")),
+        [_JOB_NAMES.format(["null"], [None])],
+    ),
+    "numeric-setup-floor": (
+        _matrix_job_workflow(("1", "floor")),
+        [_JOB_NAMES.format(["1"], [1])],
+    ),
+    "quoted-yes-clean": (
+        _matrix_job_workflow(('"yes"', "floor")),
+        [],
+    ),
+    "renamed-job-clean": (
+        _matrix_job_workflow(("build_check", "floor")),
+        [],
+    ),
+    "mixed-yes-then-build": (
+        _matrix_job_workflow(("yes", "floor"), ("build", "floor")),
+        [_JOB_NAMES.format(["build", "yes"], [True, "build"])],
+    ),
+    "mixed-build-then-yes": (
+        _matrix_job_workflow(("build", "floor"), ("yes", "floor")),
+        [_JOB_NAMES.format(["build", "yes"], [True, "build"])],
+    ),
+    "mixed-yes-floor-build-nonfloor": (
+        _matrix_job_workflow(("yes", "floor"), ("build", "nonfloor")),
+        [
+            _JOB_NAMES.format(["build", "yes"], [True, "build"]),
+            'policy.yml:17 [build] python-version: python-version: ["3.13"]',
+            *_matrix_ref_findings(21, "build"),
+        ],
+    ),
+    "yes-nonfloor": (
+        _matrix_job_workflow(("yes", "nonfloor")),
+        [
+            _JOB_NAMES.format(["yes"], [True]),
+            'policy.yml:8 [yes] python-version: python-version: ["3.13"]',
+            *_matrix_ref_findings(12, "yes"),
+        ],
+    ),
+    "yes-computed-item": (
+        _matrix_job_workflow(("yes", "computed-item")),
+        [
+            _JOB_NAMES.format(["yes"], [True]),
+            'policy.yml:8 [yes] python-version: python-version: ["${{ inputs.python }}"]',
+            *_matrix_ref_findings(12, "yes"),
+        ],
+    ),
+    "yes-computed-matrix": (
+        _matrix_job_workflow(("yes", "computed-matrix")),
+        [
+            _JOB_NAMES.format(["yes"], [True]),
+            *_matrix_ref_findings(11, "yes"),
+        ],
+    ),
+    "yes-floor-trailing-pin": (
+        _matrix_job_workflow(("yes", "floor"), suffix=" # tee x/.python-version"),
+        [
+            _JOB_NAMES.format(["yes"], [True]),
+            "policy.yml:12 [yes] write .python-version: "
+            "python-version: ${{ matrix.python-version }} # tee x/.python-version",
+        ],
+    ),
+    "yes-floor-trailing-selector": (
+        _matrix_job_workflow(
+            ("yes", "floor"), setting="UV_PYTHON", suffix=" # --python 3.12"
+        ),
+        [
+            _JOB_NAMES.format(["yes"], [True]),
+            "policy.yml:10 [yes] --python: "
+            "UV_PYTHON: ${{ matrix.python-version }} # --python 3.12",
+        ],
+    ),
+    "yes-floor-keeps-independent-order-finding": (
+        _matrix_job_workflow(("yes", "floor")).replace(
+            "    steps:\n", "    steps:\n      - run: python -V\n", 1
+        ),
+        [
+            _JOB_NAMES.format(["yes"], [True]),
+            "policy.yml: [True] step 1 names a Python command before a "
+            "qualifying setup-python step",
+        ],
+    ),
+    "true-floor-vs-string-True-nonfloor": (
+        _matrix_job_workflow(("true", "floor"), ('"True"', "nonfloor")),
+        [
+            _JOB_NAMES.format(["True", "true"], [True, "True"]),
+            'policy.yml:17 [True] python-version: python-version: ["3.13"]',
+            *_matrix_ref_findings(21, "True"),
+        ],
+    ),
+    "string-True-floor-vs-true-nonfloor": (
+        _matrix_job_workflow(('"True"', "floor"), ("true", "nonfloor")),
+        [
+            _JOB_NAMES.format(["True", "true"], ["True", True]),
+            'policy.yml:17 [true] python-version: python-version: ["3.13"]',
+            *_matrix_ref_findings(21, "true"),
+        ],
+    ),
+    "yes-nonfloor-then-on-floor": (
+        _matrix_job_workflow(("yes", "nonfloor"), ("on", "floor")),
+        [
+            _JOB_NAMES.format(["on", "yes"], [True]),
+            'policy.yml:8 [yes] python-version: python-version: ["3.13"]',
+            *_matrix_ref_findings(12, "yes"),
+            *_matrix_ref_findings(21, "on"),
+        ],
+    ),
+    "on-floor-then-yes-nonfloor": (
+        _matrix_job_workflow(("on", "floor"), ("yes", "nonfloor")),
+        [
+            _JOB_NAMES.format(["on", "yes"], [True]),
+            *_matrix_ref_findings(12, "on"),
+            'policy.yml:17 [yes] python-version: python-version: ["3.13"]',
+            *_matrix_ref_findings(21, "yes"),
+        ],
+    ),
+    "true-nonfloor-then-one-floor": (
+        _matrix_job_workflow(("true", "nonfloor"), ("1", "floor")),
+        [
+            _JOB_NAMES.format(["1", "true"], [True]),
+            'policy.yml:8 [true] python-version: python-version: ["3.13"]',
+            *_matrix_ref_findings(12, "true"),
+            *_matrix_ref_findings(21, "1"),
+        ],
+    ),
+    "one-floor-then-true-nonfloor": (
+        _matrix_job_workflow(("1", "floor"), ("true", "nonfloor")),
+        [
+            _JOB_NAMES.format(["1", "true"], [1]),
+            *_matrix_ref_findings(12, "1"),
+            'policy.yml:17 [true] python-version: python-version: ["3.13"]',
+            *_matrix_ref_findings(21, "true"),
+        ],
+    ),
+    "quoted-yes-floor-then-yes-nonfloor": (
+        _matrix_job_workflow(('"yes"', "floor"), ("yes", "nonfloor")),
+        [
+            _JOB_NAMES.format(["yes"], [True, "yes"]),
+            *_matrix_ref_findings(12, "<workflow>"),
+            'policy.yml:17 [yes] python-version: python-version: ["3.13"]',
+            *_matrix_ref_findings(21, "yes"),
+        ],
+    ),
+    "yes-nonfloor-then-quoted-yes-floor": (
+        _matrix_job_workflow(("yes", "nonfloor"), ('"yes"', "floor")),
+        [
+            _JOB_NAMES.format(["yes"], [True, "yes"]),
+            'policy.yml:8 [<workflow>] python-version: python-version: ["3.13"]',
+            *_matrix_ref_findings(12, "<workflow>"),
+            *_matrix_ref_findings(21, "yes"),
+        ],
+    ),
+    "quoted-null-nonfloor-then-null-floor-uv": (
+        _matrix_job_workflow(
+            ('"null"', "nonfloor"), ("null", "floor"), setting="UV_PYTHON"
+        ),
+        [
+            _JOB_NAMES.format(["null"], [None, "null"]),
+            'policy.yml:8 [<workflow>] python-version: python-version: ["3.13"]',
+            *_matrix_ref_findings(10, "<workflow>", setting="UV_PYTHON"),
+            *_matrix_ref_findings(19, "null", setting="UV_PYTHON"),
+        ],
+    ),
+    "null-floor-then-quoted-null-nonfloor-uv": (
+        _matrix_job_workflow(
+            ("null", "floor"), ('"null"', "nonfloor"), setting="UV_PYTHON"
+        ),
+        [
+            _JOB_NAMES.format(["null"], [None, "null"]),
+            *_matrix_ref_findings(10, "<workflow>", setting="UV_PYTHON"),
+            'policy.yml:17 [null] python-version: python-version: ["3.13"]',
+            *_matrix_ref_findings(19, "null", setting="UV_PYTHON"),
+        ],
+    ),
+    "unowned-env-above-null-floor": (
+        _matrix_job_workflow(
+            ("null", "floor"),
+            workflow_env=(
+                "env:\n"
+                "  UV_PYTHON: ${{ matrix.python-version }} # tee x/.python-version\n"
+            ),
+        ),
+        [
+            _JOB_NAMES.format(["null"], [None]),
+            *_matrix_ref_findings(
+                4,
+                "<workflow>",
+                setting="UV_PYTHON",
+                suffix=" # tee x/.python-version",
+            ),
+            "policy.yml:4 [<workflow>] write .python-version: "
+            "UV_PYTHON: ${{ matrix.python-version }} # tee x/.python-version",
+        ],
+    ),
+    "nan-job-fails-closed": (
+        _matrix_job_workflow((".nan", "floor")),
+        [
+            "policy.yml: job names from the text ['.nan'] differ from "
+            "the parsed jobs [nan]",
+            *_matrix_ref_findings(12, ".nan"),
+        ],
+    ),
+    "merge-key-in-jobs-fails-closed": (
+        _matrix_job_workflow(("yes", "floor"))
+        + "  <<:\n    extra:\n      runs-on: ubuntu-latest\n"
+        "      steps:\n        - run: echo ok\n",
+        [
+            _JOB_NAMES.format(["<<", "yes"], [True, "extra"]),
+            *_matrix_ref_findings(12, "yes"),
+        ],
+    ),
+    "duplicate-jobs-mapping-fails-closed": (
+        "name: test\non: push\njobs:\n  first:\n    runs-on: ubuntu-latest\n"
+        "    steps:\n      - run: echo ok\n"
+        + _matrix_job_workflow(("build", "floor")).split("on: push\n", 1)[1],
+        [
+            _JOB_NAMES.format(["build", "first"], ["build"]),
+            *_matrix_ref_findings(17, "build"),
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(MATRIX_JOB_OWNERSHIP_FINDINGS))
+def test_matrix_job_ownership_findings(case):
+    text, expected = MATRIX_JOB_OWNERSHIP_FINDINGS[case]
+    assert _text_offenders({"policy.yml": text}) == expected
+
+
+def test_duplicate_companion_job_cannot_extend_exemption():
+    """Repeating a BELOW_FLOOR_ALLOWED job name neither extends the companion
+    exemption nor grants matrix credit to the overwritten job."""
+    text = (
+        _matrix_job_workflow(("wheel", "floor"), suffix=" # --python 3.12")
+        + "  wheel:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n"
+    )
+    detail = "python-version: ${{ matrix.python-version }} # --python 3.12"
+    assert _text_offenders({"baml-grammar-wheels.yml": text}) == [
+        f"baml-grammar-wheels.yml:12 [<workflow>] computed or non-3.14 matrix "
+        f"python-version: {detail}",
+        f"baml-grammar-wheels.yml:12 [<workflow>] --python: {detail}",
+        f"baml-grammar-wheels.yml:12 [<workflow>] python-version: {detail}",
+    ]
+
+
+def test_matrix_jobs_rejects_ambiguous_unsafe_and_non_block_nodes():
+    """_matrix_jobs fails closed on flow, merge, duplicate-jobs, unsafe,
+    non-scalar and non-reflexive keys without re-parsing."""
+    flow_root = yaml.compose("{jobs: {build: {}}}")
+    assert _matrix_jobs(flow_root, {"build": {}}) == {}
+    flow_jobs = yaml.compose("jobs: {build: {}}")
+    assert _matrix_jobs(flow_jobs, {"build": {}}) == {}
+    merge_root = yaml.compose("<<: {x: 1}\njobs:\n  build: {}\n")
+    assert _matrix_jobs(merge_root, {"build": {}}) == {}
+    unsafe_key = yaml.compose("jobs:\n  !custom bad: {}\n  ok: {}\n")
+    assert _matrix_jobs(unsafe_key, {"ok": {}}) == {"ok": {}}
+    non_scalar = yaml.compose("jobs:\n  ? [a, b]\n  : {}\n  ok: {}\n")
+    assert _matrix_jobs(non_scalar, {"ok": {}}) == {"ok": {}}
+    nan_root = yaml.compose("jobs:\n  .nan: {}\n")
+    assert _matrix_jobs(nan_root, {float("nan"): {}}) == {}
+
+
+def test_matrix_job_lookup_cache_preserves_warm_and_changed_text(tmp_path, monkeypatch):
+    """Matrix ownership changes keep one _job_spans call per uncached
+    (workflow, text) and isolate callers from the cached tuple."""
+    scanned = []
+    job_spans = _job_spans
+
+    def count_scan(text):
+        scanned.append(text)
+        return job_spans(text)
+
+    monkeypatch.setattr(sys.modules[__name__], "_job_spans", count_scan)
+    first, first_expected = MATRIX_JOB_OWNERSHIP_FINDINGS["yes-setup-floor"]
+    second, second_expected = MATRIX_JOB_OWNERSHIP_FINDINGS[
+        "quoted-yes-floor-then-yes-nonfloor"
+    ]
+    marker = f"# {tmp_path.name}\n"
+    first_marked, second_marked = first + marker, second + marker
+    _workflow_text_offenders.cache_clear()
+    try:
+        result = _text_offenders({"policy.yml": first_marked})
+        assert result == first_expected
+        result.append("poison")
+        assert _text_offenders({"policy.yml": first_marked}) == first_expected
+        assert _text_offenders({"policy.yml": second_marked}) == second_expected
+        assert _text_offenders({"policy.yml": second_marked}) == second_expected
+        assert _text_offenders({"policy.yml": first_marked}) == first_expected
+        assert scanned == [first_marked, second_marked]
+        info = _workflow_text_offenders.cache_info()
+        assert (info.misses, info.hits) == (2, 3)
     finally:
         _workflow_text_offenders.cache_clear()
 

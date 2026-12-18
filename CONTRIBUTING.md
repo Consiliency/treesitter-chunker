@@ -244,7 +244,9 @@ Outside the BAML companion jobs, these fail:
 At the start of a line, the scan accepts `python-version:` or `UV_PYTHON:`
 followed by the literal `3.14` or an inline singleton such as `["3.14"]`.
 A `${{ matrix.python-version }}` reference there requires a literal matrix with
-one or more Python versions that are all 3.14. In an include-only matrix (no
+one or more Python versions that are all 3.14 in a job whose written and loaded
+IDs are both unique within a sole block `jobs:` mapping; workflow-level or
+colliding references receive no matrix credit. In an include-only matrix (no
 ordinary non-control axis with a nonempty literal list; `exclude` is a control
 and supplies no evidence), every `include` row is a standalone leg and must
 supply the referenced version key (Consiliency/treesitter-chunker#963). When
