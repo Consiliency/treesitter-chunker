@@ -186,12 +186,12 @@ scalar token, so a split explicit YAML tag (such as `!!str` on an earlier line)
 leaves tag-line and intervening comments in the physical scan and does not
 shift decoded line numbers; a tag-only empty value lacks a scalar token and
 stays unmasked, while an explicitly empty quoted scalar masks only its quotes.
-Literal blocks map each decoded LF line from the scalar's actual header line
-(preserved Unicode line separators such as `U+2028` and `U+2029` remain within
-their decoded line rather than starting a new decoded line or shell command, so
-exact physical provenance within such a line is not established). Other scalars
-report the line where the scalar token starts. Findings show the original
-source line.
+Literal block findings point to the physical start of each decoded LF line
+from the scalar's actual header line. Preserved `U+2028` and `U+2029`
+separators count toward later source locations without starting shell commands;
+a hit after one of these separators on the same decoded line can still point to
+that line's start. Other styles report the scalar token's opening line.
+Findings show the original source line.
 Ordinary selectors use quote and backslash normalization, including mentions
 in comments and `echo` output. For example, `-"p"`, `--pyth''on` and `\-p`
 count as their plain spellings. The `Python3NN path` and `py launcher`

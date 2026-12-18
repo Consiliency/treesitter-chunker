@@ -591,8 +591,11 @@ def test_only_the_baml_companion_runs_below_the_floor():
 #    groups stay in the physical text scan). Masking and decoded line
 #    attribution start from each scalar's actual token mark, so split explicit
 #    tags (such as `!!str` on an earlier line) do not hide comments or shift
-#    line numbers; literal (`|`) decoded LF lines map from the scalar's actual
-#    header line and other styles use the scalar token's opening line. Outside
+#    line numbers; literal (`|`) findings point to the physical start of each
+#    decoded LF line (counting preserved U+2028/U+2029 toward later source
+#    locations without starting shell commands; a hit after one on the same
+#    decoded line can still point to that line's start) and other styles use
+#    the scalar token's opening line. Outside
 #    exempt jobs, the scan matches their decoded lines against _TEXT_RULES
 #    and the `-p` rule, comments, echo
 #    output and heredoc bodies included. For matching, quotes and backslashes
@@ -1401,19 +1404,33 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
         found += [hit for hit in dict.fromkeys(hits) if hit not in found]
 
     # Decoded scan: each step's `run` value is read once, as the shell gets
-    # it. A literal (`|`) decoded LF line maps from the scalar token's actual
-    # header line (preserved U+2028/U+2029 stay within their decoded line);
-    # every other style is attributed to the scalar token's opening line.
+    # it. Literal (`|`) findings point to the physical start of each decoded LF
+    # line: preserved U+2028/U+2029 count toward later source locations without
+    # starting shell commands, while a hit after one on the same decoded line
+    # can still point to that line's start. Every other style reports the
+    # scalar token's opening line.
     parts, masked = _run_parts(root, text, scalar_starts)
     for job, node, start in parts:
         if (workflow, job, None) in BELOW_FLOOR_ALLOWED:
             continue
         first = start.line
+        decoded_lines = node.value.split("\n")
+        literal_starts: list[int] = []
+        if node.style == "|":
+            physical = first + 1
+            for line in decoded_lines:
+                literal_starts.append(min(physical, len(lines) - 1))
+                physical += 1 + line.count("\u2028") + line.count("\u2029")
 
-        def source(decoded: int, first=first, literal=node.style == "|") -> int:
-            return min(first + 1 + decoded, len(lines) - 1) if literal else first
+        def source(
+            decoded: int,
+            first=first,
+            literal=node.style == "|",
+            literal_starts=literal_starts,
+        ) -> int:
+            return literal_starts[decoded] if literal else first
 
-        for decoded, line in enumerate(node.value.split("\n")):
+        for decoded, line in enumerate(decoded_lines):
             add(source(decoded), job, _scan_text(line))
         for decoded in _pin_lines(node.value):
             add(source(decoded), job, [_PIN_WRITE])
@@ -3143,6 +3160,155 @@ def test_split_tag_preserves_guards_and_exemptions(route):
     offenders = _text_offenders({"policy.yml": broken})
     assert len(offenders) == 1
     assert offenders[0].startswith("policy.yml: unparseable workflow YAML:")
+
+
+_LITERAL_SEPARATOR_CASES = {
+    "control-no-separator": (
+        "- run: |-\n"
+        "    echo a\n"
+        "    echo b\n"
+        "    echo --python\n"
+        "    cp file .python-version\n"
+        "- run: echo pyenv\n",
+        [
+            (3, "--python", "echo --python"),
+            (4, _PIN_WRITE, "cp file .python-version"),
+            (5, "pyenv", "- run: echo pyenv"),
+        ],
+    ),
+    "ls-earlier-and-later-hits": (
+        "- run: |-\n"
+        "    echo tox\n"
+        "    echo a\u2028    echo b\n"
+        "    echo --python\n"
+        "    cp file .python-version\n"
+        "- run: echo pyenv\n",
+        [
+            (1, "tox/nox", "echo tox"),
+            (4, "--python", "echo --python"),
+            (5, _PIN_WRITE, "cp file .python-version"),
+            (6, "pyenv", "- run: echo pyenv"),
+        ],
+    ),
+    "ps-earlier-and-later-hits": (
+        "- run: |-\n"
+        "    echo tox\n"
+        "    echo a\u2029    echo b\n"
+        "    echo --python\n"
+        "    cp file .python-version\n"
+        "- run: echo pyenv\n",
+        [
+            (1, "tox/nox", "echo tox"),
+            (4, "--python", "echo --python"),
+            (5, _PIN_WRITE, "cp file .python-version"),
+            (6, "pyenv", "- run: echo pyenv"),
+        ],
+    ),
+    "split-tag-ls": (
+        "- run: !!str\n"
+        "    |-\n"
+        "      echo a\u2028      echo b\n"
+        "      echo --python\n"
+        "      cp file .python-version\n"
+        "- run: echo pyenv\n",
+        [
+            (4, "--python", "echo --python"),
+            (5, _PIN_WRITE, "cp file .python-version"),
+            (6, "pyenv", "- run: echo pyenv"),
+        ],
+    ),
+    "split-tag-ps": (
+        "- run: !!str\n"
+        "    |-\n"
+        "      echo a\u2029      echo b\n"
+        "      echo --python\n"
+        "      cp file .python-version\n"
+        "- run: echo pyenv\n",
+        [
+            (4, "--python", "echo --python"),
+            (5, _PIN_WRITE, "cp file .python-version"),
+            (6, "pyenv", "- run: echo pyenv"),
+        ],
+    ),
+    "cumulative-two-separators": (
+        "- run: |-\n"
+        "    echo a\u2028    echo b\u2029    echo c\n"
+        "    echo --python\n"
+        "\n"
+        "    cp file .python-version\n"
+        "- run: echo pyenv\n",
+        [
+            (4, "--python", "echo --python"),
+            (6, _PIN_WRITE, "cp file .python-version"),
+            (7, "pyenv", "- run: echo pyenv"),
+        ],
+    ),
+    "own-line-separator": (
+        "- run: |\n"
+        "    echo --python\u2028    echo a\n"
+        "    cp file .python-version ; echo x\u2029    echo b\n"
+        "    echo pyenv\n",
+        [
+            (1, "--python", "echo --python"),
+            (3, _PIN_WRITE, "cp file .python-version ; echo x"),
+            (5, "pyenv", "echo pyenv"),
+        ],
+    ),
+    "later-literal-resets": (
+        "- run: |-\n"
+        "    echo a\u2028    echo b\u2029    echo c\n"
+        "    echo --python\n"
+        "- run: |-\n"
+        "    echo ok\n"
+        "    cp next .python-version\n",
+        [
+            (4, "--python", "echo --python"),
+            (7, _PIN_WRITE, "cp next .python-version"),
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize("route", ["direct", "parallel"])
+@pytest.mark.parametrize("case", _LITERAL_SEPARATOR_CASES)
+def test_literal_unicode_separator_attribution(route, case):
+    """Literal block findings map each decoded LF line to its physical start
+    across preserved U+2028/U+2029 separators and reset per scalar."""
+    step, hits = _LITERAL_SEPARATOR_CASES[case]
+    text = _parallel_workflow(step if route == "direct" else _parallel(step))
+    lines = text.splitlines()
+    start = next(index for index, line in enumerate(lines) if "- run:" in line)
+    for delta, _label, snippet in hits:
+        assert lines[start + delta].strip() == snippet
+    expected = [
+        _source_finding(start + delta + 1, label, snippet)
+        for delta, label, snippet in hits
+    ]
+    assert _text_offenders({"policy.yml": text}) == expected
+
+
+@pytest.mark.parametrize("route", ["direct", "parallel"])
+@pytest.mark.parametrize(
+    ("sep", "expects_hit"),
+    [("\u2028", False), ("\u2029", False), ("\n", True)],
+    ids=["ls", "ps", "lf"],
+)
+def test_literal_unicode_separator_does_not_split_shell_commands(
+    route, sep, expects_hit
+):
+    """Preserved U+2028 and U+2029 separators do not synthesize shell newlines
+    for pin write detection, unlike an ordinary LF."""
+    step = f"- run: |-\n    echo ok{sep}    cp file .python-version\n"
+    text = _parallel_workflow(step if route == "direct" else _parallel(step))
+    lines = text.splitlines()
+    start = next(index for index, line in enumerate(lines) if "- run:" in line)
+    assert lines[start + 2].strip() == "cp file .python-version"
+    expected = (
+        [_source_finding(start + 3, _PIN_WRITE, "cp file .python-version")]
+        if expects_hit
+        else []
+    )
+    assert _text_offenders({"policy.yml": text}) == expected
 
 
 @pytest.mark.parametrize(

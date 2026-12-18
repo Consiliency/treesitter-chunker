@@ -603,3 +603,23 @@ member, and document the accepted decoded-member pin narrowing (e.g., `sudo tee
 .python-version`) alongside the restored order limits and one-level boundary.
 Keep `Consiliency/treesitter-chunker#863` and `Consiliency/treesitter-chunker#857`
 independent.
+
+2026-12-17 R3 literal-block Unicode separator attribution
+(Consiliency/treesitter-chunker#868): for literal (`|`) `run` scalars on both
+direct steps and one-level `parallel` members, compute each decoded LF line's
+physical start in a single linear pass over `node.value.split("\n")` starting
+at `start.line + 1` (reset per scalar, clamped to `len(lines) - 1`), recording
+each line's physical start before advancing by `1` plus its preserved `U+2028`
+and `U+2029` count, and share that mapping across selector and `_pin_lines`
+attribution without changing lexer input, LF splitting, masks, nonliteral
+origins, cache behavior or YAML pass count. Preserve the same-decoded-line
+limitation (a hit after `U+2028`/`U+2029` on the same decoded line can still
+point to that line's start) and do not synthesize shell newlines at those
+separators. Add committed regression fixtures covering direct and member
+routes, `U+2028`/`U+2029`, untagged and split-tag literals, earlier hits,
+later selector and pin hits, cumulative multi-separator offsets, following
+siblings, zero-separator controls, own-line separators, per-scalar resets on a
+later literal in the same job, and negative/positive shell-splitting controls;
+broader multi-ending probes and fault replays remain in private executive
+checks. Keep `Consiliency/treesitter-chunker#863` and
+`Consiliency/treesitter-chunker#857` independent.
