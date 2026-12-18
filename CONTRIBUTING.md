@@ -216,6 +216,14 @@ computed setup inputs and `uv` checks inspect only direct steps. A direct
 setup-python step whose `with:` is an expression is reported in every job,
 including the BAML companion jobs. It supplies neither order nor `uv` credit.
 
+A direct setup-python step must write its version input once, as lowercase
+`python-version`. The text scan reports other ASCII letter cases such as
+`Python-Version` in every job, including the BAML companion jobs. The floor
+check reports these spellings only after version checks pass across all jobs
+and workflows. Both checks read the loaded input mapping, so repeated keys
+that decode to the same string can collapse into one. The checks make no
+assumption about which input the runner uses (Consiliency/treesitter-chunker#967).
+
 The scan of `.yml` and `.yaml` workflows decodes `run` scalars on direct entries
 in a job's `steps` list and on the first level of `parallel:` members; deeper
 nested `parallel:` groups stay in the physical text scan only. It reads
