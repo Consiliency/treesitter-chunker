@@ -586,7 +586,16 @@ def test_only_the_baml_companion_runs_below_the_floor():
 # decoded run text and physical lines, skipping that file if it finds any.
 #
 # 1. Decoded run text. _run_parts selects scalar `run` values on direct
-#    entries in a job's `steps` sequence, in block or flow mappings. Outside
+#    entries in a job's `steps` sequence and on mapping members of one level of
+#    `parallel:` sequences, in block or flow mappings (deeper nested `parallel:`
+#    groups stay in the physical text scan). Masking and decoded line
+#    attribution start from each scalar's actual token mark, so split explicit
+#    tags (such as `!!str` on an earlier line) do not hide comments or shift
+#    line numbers; literal (`|`) findings point to the physical start of each
+#    decoded LF line (counting preserved U+2028/U+2029 toward later source
+#    locations without starting shell commands; a hit after one on the same
+#    decoded line can still point to that line's start) and other styles use
+#    the scalar token's opening line. Outside
 #    exempt jobs, the scan matches their decoded lines against _TEXT_RULES
 #    and the `-p` rule, comments, echo
 #    output and heredoc bodies included. For matching, quotes and backslashes
@@ -595,11 +604,16 @@ def test_only_the_baml_companion_runs_below_the_floor():
 #    line with only its quotes removed, which keeps a Windows backslash
 #    separator. Writes to the .python-version pin are found on
 #    shell words by _pin_lines, whose docstring states what it covers and what
-#    it does not. Nothing is evaluated.
+#    it does not (decoding `parallel:` members replaces physical pin patterns
+#    inside their `run` scalars with _pin_lines, so unsupported forms such as
+#    `sudo tee .python-version` no longer trigger physical pin warnings).
+#    Nothing is evaluated.
 # 2. Physical text. Outside exempt job spans and accepted setting prefixes,
 #    the physical scan checks unmasked text against the same selectors and
 #    _PHYSICAL_PIN_RULES. A trailing comment can fall in the last exempt
-#    job's span. The source spelling of a decoded run value is skipped.
+#    job's span. The source spelling of a decoded run scalar (from its actual
+#    scalar token) is skipped; tag-only empty values lack a scalar token and
+#    remain unmasked.
 #
 # Selector names, as they appear in findings: `--python`, `-p`, `python3.N`,
 # `Python3NN path`, `python@N`, `pypy@/graalpy@`, `py launcher`,
@@ -607,15 +621,18 @@ def test_only_the_baml_companion_runs_below_the_floor():
 # `python= spec`, `tox/nox`, `docker/podman` and `write .python-version`.
 #
 # Workflow structure and job checks:
-# - order rule (_python_step_problems): a run step that names python, python3,
-#   pip, pip3, pipx or pytest in its run text or effective shell must follow a
-#   qualifying setup-python step of its job;
+# - order rule (_python_step_problems): a run step on a direct step or one
+#   level of `parallel:` mapping members that names python, python3, pip, pip3,
+#   pipx or pytest in its run text or effective shell must follow a qualifying
+#   direct setup-python step of its job in source order (deeper nested groups
+#   are not traversed);
 # - container keys (_container_problems): a job-level `container:` or
 #   `services:` key;
 # - flow style (_flow_style_problems): a flow-style workflow root or `jobs:`;
-# - computed setup inputs (_computed_setup_problems) for a setup-python step
-#   whose `with:` is a non-mapping value
-# - uv steps (_uv_interpreter_problems) and YAML anchors or aliases.
+# - computed setup inputs (_computed_setup_problems) for a direct setup-python
+#   step whose `with:` is a non-mapping value;
+# - direct-step version inventory, direct-step uv checks
+#   (_uv_interpreter_problems) and YAML anchors or aliases.
 #
 # This catches plain spellings and common quoting tricks, not arbitrary shell
 # obfuscation, which review has to catch.
@@ -679,11 +696,11 @@ _TEXT_FIX = (
     "Each line above is a finding of the workflow interpreter scan. The quoted "
     "words below appear in the findings they explain. Main-package jobs run "
     "only on the requires-python floor (treesitter-chunker#599). "
-    "'names a Python command before a qualifying setup-python step': move the "
-    "step after an actions/setup-python step of the same job that has no if:, "
-    "continue-on-error absent or a literal false and with.update-environment "
-    "absent or a literal true in every letter case spelling, or add such a "
-    "step before it. "
+    "For 'names a Python command before a qualifying setup-python step', put a "
+    "direct actions/setup-python step in the same job before the flagged step "
+    "or its parallel group. Use no if:, continue-on-error absent or a literal "
+    "false and with.update-environment absent or a literal true in every "
+    "letter case spelling. "
     "'must be block-style mappings': write the workflow root and jobs: as "
     "block mappings, one job key per line. "
     "'runs uv without': set UV_PYTHON in the env of the workflow, the job or "
@@ -916,13 +933,15 @@ def _python_step_problems(workflow: str, text: str) -> list[str]:
     (any case, with or without `.exe`) appears as a whole word in its run text
     or in its effective shell (step `shell:`, else job, else workflow
     `defaults.run.shell`), read both as written and with quotes and backslashes
-    removed. The scan of a job stops at the first actions/setup-python step
-    that has no `if`, `continue-on-error` absent or false and every
-    `with.update-environment` in any letter case absent or true (booleans or
-    their string spellings). A computed `with:` never qualifies. This checks
-    the order of steps as written. It does not check which interpreter a
-    command resolves to, a command reached through a variable or another
-    program, an action's own steps, or a reusable workflow."""
+    removed. Scan direct steps and one level of `parallel:` mapping members
+    until the first qualifying direct actions/setup-python step; deeper nested
+    groups are not traversed by the order check. Qualification requires no
+    `if`, `continue-on-error` absent or false, readable inputs (a computed
+    `with:` never qualifies), and every `with.update-environment` in any letter
+    case absent or true (booleans or their string spellings). This checks
+    source step order as written, not runtime execution; it does not check
+    which interpreter a command resolves to, a command reached through a
+    variable or another program, an action's own steps, or a reusable workflow."""
     doc = yaml.safe_load(text) or {}
     workflow_shell = _default_shell(doc, "")
     problems = []
@@ -938,18 +957,27 @@ def _python_step_problems(workflow: str, text: str) -> list[str]:
                 and _updates_environment(inputs)
             ):
                 break
-            if "run" not in step:
-                continue
-            parts = (str(step["run"]), str(step.get("shell", job_shell)))
-            if any(
-                _PYTHON_COMMAND.search(s)
-                for part in parts
-                for s in (part, _normalize(part))
-            ):
-                problems.append(
-                    f"{workflow}: [{name}] step {number} names a Python command "
-                    "before a qualifying setup-python step"
+            candidates = [(str(number), step)]
+            parallel = step.get("parallel")
+            if isinstance(parallel, list):
+                candidates.extend(
+                    (f"{number} parallel member {index}", member)
+                    for index, member in enumerate(parallel, 1)
+                    if isinstance(member, dict)
                 )
+            for location, candidate in candidates:
+                if "run" not in candidate:
+                    continue
+                parts = (str(candidate["run"]), str(candidate.get("shell", job_shell)))
+                if any(
+                    _PYTHON_COMMAND.search(s)
+                    for part in parts
+                    for s in (part, _normalize(part))
+                ):
+                    problems.append(
+                        f"{workflow}: [{name}] step {location} names a Python command "
+                        "before a qualifying setup-python step"
+                    )
     return problems
 
 
@@ -1128,16 +1156,56 @@ def _mapping_values(node: yaml.Node | None, key: str) -> list[yaml.Node]:
     ]
 
 
+def _yaml_token_index(text: str) -> tuple[list[int], dict[int, list[yaml.Mark]]]:
+    """Scan tokens once for 1-based anchor/alias lines and scalar token starts
+    indexed by exclusive end index."""
+    anchors: set[int] = set()
+    scalar_starts: dict[int, list[yaml.Mark]] = {}
+    for token in yaml.scan(text):
+        if isinstance(token, (yaml.AnchorToken, yaml.AliasToken)):
+            anchors.add(token.start_mark.line + 1)
+        elif isinstance(token, yaml.ScalarToken):
+            scalar_starts.setdefault(token.end_mark.index, []).append(token.start_mark)
+    return sorted(anchors), scalar_starts
+
+
+def _scalar_origin(
+    node: yaml.ScalarNode, scalar_starts: dict[int, list[yaml.Mark]]
+) -> yaml.Mark | None:
+    """Return the actual scalar token start mark inside ``node``, or None when
+    the node has no scalar token (such as a tag-only or implicit empty value)."""
+    matches = [
+        mark
+        for mark in scalar_starts.get(node.end_mark.index, ())
+        if node.start_mark.index <= mark.index
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _run_parts(
-    root: yaml.Node | None, lines: list[str]
-) -> tuple[list[tuple[str, yaml.ScalarNode]], dict[int, list[tuple[int, int]]]]:
-    """Every scalar at jobs -> job -> steps (a sequence) -> step -> run, in block
-    or flow mappings, as (job, node), and the source columns those scalars
-    occupy: 0-based line -> half-open column intervals. For `|` and `>` the
-    interval starts on the line after the header, so a header comment stays
-    outside it. A `run` reached any other way (for example through a `<<`
-    merge key) is not returned and stays in the physical text scan."""
-    parts: list[tuple[str, yaml.ScalarNode]] = []
+    root: yaml.Node | None,
+    text: str,
+    scalar_starts: dict[int, list[yaml.Mark]] | None = None,
+) -> tuple[
+    list[tuple[str, yaml.ScalarNode, yaml.Mark]], dict[int, list[tuple[int, int]]]
+]:
+    """Collect run scalars from direct steps and one level of parallel members.
+
+    Both block and flow sequences can hold these step mappings. Each returned
+    item pairs the job name, composed scalar node, and actual scalar token
+    start mark so split explicit tags neither shift masks nor move decoded
+    origins. Tag-only or implicit empty values lack a scalar token and stay
+    unmasked, distinct from explicitly empty quoted scalars. The masks give
+    half-open source-index intervals relative to each zero-based physical line
+    start. Block scalar masks start on the line after the scalar's actual
+    header, leaving tag-line, intervening and header comments visible. Deeper
+    nested parallel groups and run values reached by other paths stay in the
+    physical text scan."""
+    if scalar_starts is None:
+        _, scalar_starts = _yaml_token_index(text)
+    lines = text.splitlines()
+    line_starts = _line_starts(text)
+    parts: list[tuple[str, yaml.ScalarNode, yaml.Mark]] = []
     masked: dict[int, list[tuple[int, int]]] = {}
     for jobs in _mapping_values(root, "jobs"):
         if not isinstance(jobs, yaml.MappingNode):
@@ -1147,16 +1215,27 @@ def _run_parts(
                 if not isinstance(steps, yaml.SequenceNode):
                     continue
                 for step in steps.value:
-                    for run in _mapping_values(step, "run"):
+                    runs = _mapping_values(step, "run")
+                    for parallel in _mapping_values(step, "parallel"):
+                        if isinstance(parallel, yaml.SequenceNode):
+                            for member in parallel.value:
+                                runs.extend(_mapping_values(member, "run"))
+                    for run in runs:
                         if not isinstance(run, yaml.ScalarNode):
                             continue
-                        parts.append((job_key.value, run))
-                        start, end = run.start_mark, run.end_mark
+                        start = _scalar_origin(run, scalar_starts)
+                        if start is None:
+                            continue
+                        end = run.end_mark
+                        parts.append((job_key.value, run, start))
                         first = start.line + (1 if run.style in ("|", ">") else 0)
                         for index in range(first, min(end.line, len(lines) - 1) + 1):
-                            left = start.column if index == start.line else 0
+                            offset = line_starts[index]
+                            left = start.index - offset if index == start.line else 0
                             right = (
-                                end.column if index == end.line else len(lines[index])
+                                end.index - offset
+                                if index == end.line
+                                else len(lines[index])
                             )
                             if right > left:
                                 masked.setdefault(index, []).append((left, right))
@@ -1268,13 +1347,7 @@ def _unmasked_spans(
 
 def _yaml_anchor_lines(text: str) -> list[int]:
     """Return each 1-based line holding a YAML anchor or alias token once."""
-    return sorted(
-        {
-            token.start_mark.line + 1
-            for token in yaml.scan(text)
-            if isinstance(token, (yaml.AnchorToken, yaml.AliasToken))
-        }
-    )
+    return _yaml_token_index(text)[0]
 
 
 def _text_offenders(texts: dict[str, str] | None = None) -> list[str]:
@@ -1297,7 +1370,7 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
     except yaml.YAMLError as error:
         offenders.append(f"{workflow}: unparseable workflow YAML: {error}")
         return tuple(offenders)
-    anchor_lines = _yaml_anchor_lines(text)
+    anchor_lines, scalar_starts = _yaml_token_index(text)
     if anchor_lines:
         return tuple(
             f"{workflow}:{number} YAML anchor/alias: {lines[number - 1].strip()}"
@@ -1331,18 +1404,33 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
         found += [hit for hit in dict.fromkeys(hits) if hit not in found]
 
     # Decoded scan: each step's `run` value is read once, as the shell gets
-    # it. A literal (`|`) line maps to its own source line; every other
-    # style is attributed to the line where the scalar starts.
-    parts, masked = _run_parts(root, lines)
-    for job, node in parts:
+    # it. Literal (`|`) findings point to the physical start of each decoded LF
+    # line: preserved U+2028/U+2029 count toward later source locations without
+    # starting shell commands, while a hit after one on the same decoded line
+    # can still point to that line's start. Every other style reports the
+    # scalar token's opening line.
+    parts, masked = _run_parts(root, text, scalar_starts)
+    for job, node, start in parts:
         if (workflow, job, None) in BELOW_FLOOR_ALLOWED:
             continue
-        first = node.start_mark.line
+        first = start.line
+        decoded_lines = node.value.split("\n")
+        literal_starts: list[int] = []
+        if node.style == "|":
+            physical = first + 1
+            for line in decoded_lines:
+                literal_starts.append(min(physical, len(lines) - 1))
+                physical += 1 + line.count("\u2028") + line.count("\u2029")
 
-        def source(decoded: int, first=first, literal=node.style == "|") -> int:
-            return min(first + 1 + decoded, len(lines) - 1) if literal else first
+        def source(
+            decoded: int,
+            first=first,
+            literal=node.style == "|",
+            literal_starts=literal_starts,
+        ) -> int:
+            return literal_starts[decoded] if literal else first
 
-        for decoded, line in enumerate(node.value.split("\n")):
+        for decoded, line in enumerate(decoded_lines):
             add(source(decoded), job, _scan_text(line))
         for decoded in _pin_lines(node.value):
             add(source(decoded), job, [_PIN_WRITE])
@@ -1532,6 +1620,21 @@ jobs:
 
 
 TEXT_MUTATIONS = {
+    "M502-text-parallel-order": _docs_job(
+        "branches",
+        "    - parallel:\n"
+        "        - uses: actions/setup-python@v5\n"
+        "          with:\n"
+        "            python-version: '3.14'\n"
+        "        - run: python -V\n",
+    ),
+    "M502-text-parallel-escape": _docs_job(
+        "escaped",
+        "    - parallel:\n"
+        r'        - run: "echo --pyth\x6fn"'
+        "\n"
+        "        - run: echo ok\n",
+    ),
     # reviewers' shell bypasses (#591 round 3, #605 round 1)
     "M502-text-uv-python": _insert_ci("          uv run --python 3.12 -V\n"),
     "M502-text-if-prefix": _insert_ci(
@@ -2099,6 +2202,11 @@ def test_named_exclusions_do_not_hide_a_second_p():
 # The diagnostic each mutation must produce: a hand-written substring of one
 # offender, so a mutation cannot pass on an unrelated hit.
 TEXT_MUTATION_CHECK = {
+    "M502-text-parallel-order": (
+        "docs.yml: [branches] step 1 parallel member 2 names a Python command "
+        "before a qualifying setup-python step"
+    ),
+    "M502-text-parallel-escape": r'docs.yml:21 [escaped] --python: - run: "echo --pyth\x6fn"',
     "M502-text-pyenv-version": "] pyenv:",
     "M502-text-py-launcher": "] py launcher:",
     "M502-text-windows-backslash-path": "docs.yml:24 [win-path] Python3NN path:",
@@ -2366,6 +2474,923 @@ _UV_UNPINNED = (
     "workflow, job or step env, so it would fall back to the .python-version pin"
 )
 _JOB_NAMES = "policy.yml: job names from the text {} differ from the parsed jobs {}"
+
+
+_PYTHON_RUN = "- run: python -V\n"
+_ECHO_RUN = "- run: echo ok\n"
+_ESCAPED_SELECTOR_RUN = r'- run: "echo --pyth\x6fn"' + "\n"
+_UV_RUN = "- run: uv sync --locked\n"
+_SETUP_RUNNER = "- uses: actions/setup-python@v5\n"
+_FLOOR_SETUP = _SETUP_RUNNER + "  with:\n    python-version: '3.14'\n"
+_COMPUTED_SETUP = _SETUP_RUNNER + "  with: ${{ fromJSON(vars.SETUP_INPUTS) }}\n"
+
+
+def _parallel(*members: str) -> str:
+    return "- parallel:\n" + indent("".join(members), "    ")
+
+
+def _parallel_workflow(*steps: str, job: str = "test", keys: str = "") -> str:
+    return _one_job_workflow(indent("".join(steps), "      "), keys=keys).replace(
+        "  test:\n", f"  {job}:\n", 1
+    )
+
+
+_REJECTED_SETUP = {
+    "condition": _FLOOR_SETUP + "  if: ${{ false }}\n",
+    "fail-open": _FLOOR_SETUP + "  continue-on-error: true\n",
+    "computed-fail-open": _FLOOR_SETUP + "  continue-on-error: ${{ false }}\n",
+    "conflict": _FLOOR_SETUP
+    + "    update-environment: true\n    UPDATE-ENVIRONMENT: false\n",
+}
+_ACCEPTED_SETUP = {
+    "quoted-false": _FLOOR_SETUP + "  continue-on-error: 'false'\n",
+    "mixed-case-true": _FLOOR_SETUP + "    Update-Environment: 'TrUe'\n",
+}
+
+
+def _member_order(step: int, member: int) -> str:
+    return _ORDER.format(f"{step} parallel member {member}")
+
+
+_PARALLEL_ORDER_CASES = {
+    "direct": (
+        _parallel_workflow(_PYTHON_RUN, _ESCAPED_SELECTOR_RUN),
+        [_ORDER.format(1), r'policy.yml:8 [test] --python: - run: "echo --pyth\x6fn"'],
+    ),
+    "issue": (
+        _parallel_workflow(_parallel(_PYTHON_RUN, _ECHO_RUN)),
+        [_member_order(1, 1)],
+    ),
+    "conditional-run": (
+        _parallel_workflow(_parallel(_PYTHON_RUN + "  if: ${{ false }}\n", _ECHO_RUN)),
+        [_member_order(1, 1)],
+    ),
+    "first": (
+        _parallel_workflow(_parallel(_FLOOR_SETUP, _PYTHON_RUN), _PYTHON_RUN),
+        [_member_order(1, 2), _ORDER.format(2)],
+    ),
+    "last": (
+        _parallel_workflow(_parallel(_PYTHON_RUN, _FLOOR_SETUP), _PYTHON_RUN),
+        [_member_order(1, 1), _ORDER.format(2)],
+    ),
+    "prior": (
+        _parallel_workflow(
+            _FLOOR_SETUP,
+            _parallel(_PYTHON_RUN, "- shell: python\n  run: print(1)\n"),
+            _PYTHON_RUN,
+        ),
+        [],
+    ),
+    "count": (
+        _parallel_workflow(
+            _ECHO_RUN,
+            _parallel(_PYTHON_RUN, "- shell: python\n  run: print(1)\n"),
+            _PYTHON_RUN,
+        ),
+        [_member_order(2, 1), _member_order(2, 2), _ORDER.format(3)],
+    ),
+    "input": (
+        _parallel_workflow(_parallel(_COMPUTED_SETUP, _PYTHON_RUN), _PYTHON_RUN),
+        [_member_order(1, 2), _ORDER.format(2)],
+    ),
+    "independent": (
+        _parallel_workflow(_COMPUTED_SETUP, _parallel(_PYTHON_RUN, _ECHO_RUN), _UV_RUN),
+        [_COMPUTED.format(1), _UV_UNPINNED.format(3), _member_order(2, 1)],
+    ),
+    "uv-before": (
+        _parallel_workflow(_UV_RUN, _parallel(_FLOOR_SETUP, _ECHO_RUN), _UV_RUN),
+        [_UV_UNPINNED.format(1), _UV_UNPINNED.format(3)],
+    ),
+    "uv-direct": (
+        _parallel_workflow(_UV_RUN, _FLOOR_SETUP, _parallel(_PYTHON_RUN, _ECHO_RUN)),
+        [],
+    ),
+    "uv-member": (_parallel_workflow(_parallel(_UV_RUN, _ECHO_RUN)), []),
+    "late-input": (
+        _parallel_workflow(
+            _FLOOR_SETUP, _parallel(_PYTHON_RUN, _ECHO_RUN), _COMPUTED_SETUP
+        ),
+        [_COMPUTED.format(3)],
+    ),
+    "group-missing-version": (
+        _parallel_workflow(_parallel(_ECHO_RUN, _SETUP_RUNNER), _PYTHON_RUN),
+        [_ORDER.format(2)],
+    ),
+    "group-floor-version": (
+        _parallel_workflow(_parallel(_ECHO_RUN, _FLOOR_SETUP), _PYTHON_RUN),
+        [_ORDER.format(2)],
+    ),
+    "direct-after-group": (
+        _parallel_workflow(
+            _parallel(_ECHO_RUN, _FLOOR_SETUP), _FLOOR_SETUP, _PYTHON_RUN
+        ),
+        [],
+    ),
+    "other-job": (
+        _parallel_workflow(_FLOOR_SETUP)
+        + _parallel_workflow(_parallel(_PYTHON_RUN, _ECHO_RUN), job="build").split(
+            "jobs:\n", 1
+        )[1],
+        [_member_order(1, 1).replace("[test]", "[build]")],
+    ),
+    "malformed": (
+        _parallel_workflow(_parallel(_ECHO_RUN, _FLOOR_SETUP, "- bad\n"), _PYTHON_RUN),
+        [_ORDER.format(2)],
+    ),
+    "malformed-mapping": (_parallel_workflow("- parallel: {run: python -V}\n"), []),
+    "nested-group": (
+        _parallel_workflow(
+            _parallel(_parallel(_PYTHON_RUN, _ESCAPED_SELECTOR_RUN), _ECHO_RUN)
+        ),
+        [],
+    ),
+    "direct-uv-with-member-env": (
+        _parallel_workflow(
+            _parallel(_ECHO_RUN + "  env:\n    UV_PYTHON: '3.14'\n", _UV_RUN), _UV_RUN
+        ),
+        [_UV_UNPINNED.format(2)],
+    ),
+    "direct-uv-with-job-env": (
+        _parallel_workflow(
+            _parallel(_ECHO_RUN, _UV_RUN),
+            _UV_RUN,
+            keys="    env:\n      UV_PYTHON: '3.14'\n",
+        ),
+        [],
+    ),
+    "order-with-job-env": (
+        _parallel_workflow(
+            _parallel(_ECHO_RUN, "- run: uv run python -V\n"),
+            keys="    env:\n      UV_PYTHON: '3.14'\n",
+        ),
+        [_member_order(1, 2)],
+    ),
+    **{
+        case: (
+            _parallel_workflow(
+                _parallel(_ECHO_RUN, setup),
+                _parallel(_PYTHON_RUN, _ECHO_RUN),
+                _PYTHON_RUN,
+            ),
+            [_member_order(2, 1), _ORDER.format(3)],
+        )
+        for case, setup in {"joined": _FLOOR_SETUP, **_ACCEPTED_SETUP}.items()
+    },
+    **{
+        f"rejected-{case}": (
+            _parallel_workflow(_parallel(setup, _PYTHON_RUN), _PYTHON_RUN),
+            [_member_order(1, 2), _ORDER.format(2)],
+        )
+        for case, setup in _REJECTED_SETUP.items()
+    },
+    **{
+        f"recovery-{case}": (
+            _parallel_workflow(
+                _parallel(setup, _FLOOR_SETUP, _PYTHON_RUN), _PYTHON_RUN
+            ),
+            [_member_order(1, 3), _ORDER.format(2)],
+        )
+        for case, setup in _REJECTED_SETUP.items()
+    },
+    **{
+        f"direct-{case}": (
+            _parallel_workflow(setup, _parallel(_PYTHON_RUN, _ECHO_RUN), _PYTHON_RUN),
+            [_member_order(2, 1), _ORDER.format(3)],
+        )
+        for case, setup in _REJECTED_SETUP.items()
+    },
+    **{
+        f"wrapper-{case}": (
+            _parallel_workflow(
+                _parallel(_FLOOR_SETUP, _PYTHON_RUN) + f"  {modifier}\n", _PYTHON_RUN
+            ),
+            [_member_order(1, 2), _ORDER.format(2)],
+        )
+        for case, modifier in [
+            ("condition", "if: ${{ false }}"),
+            ("fail-open", "continue-on-error: true"),
+        ]
+    },
+    "member-before-direct-setup": (
+        _parallel_workflow(
+            _parallel(_PYTHON_RUN, _ECHO_RUN), _FLOOR_SETUP, _PYTHON_RUN
+        ),
+        [_member_order(1, 1)],
+    ),
+    "null-member-first": (
+        _parallel_workflow(_parallel("-\n", _PYTHON_RUN)),
+        [_member_order(1, 2)],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", _PARALLEL_ORDER_CASES)
+def test_parallel_order(case):
+    text, expected = _PARALLEL_ORDER_CASES[case]
+    assert _text_offenders({"policy.yml": text}) == expected
+
+
+@pytest.mark.parametrize(
+    ("steps", "expected"),
+    [
+        ((_parallel(_ECHO_RUN, _SETUP_RUNNER),), []),
+        ((_parallel(_ECHO_RUN, _FLOOR_SETUP),), []),
+        ((_SETUP_RUNNER,), ["None"]),
+        ((_FLOOR_SETUP,), ["3.14"]),
+    ],
+    ids=["member-missing", "member-floor", "direct-missing", "direct-floor"],
+)
+def test_parallel_setup_keeps_direct_version_inventory(steps, expected):
+    job = yaml.safe_load(_parallel_workflow(*steps))["jobs"]["test"]
+    assert _setup_python_versions(job) == expected
+
+
+_PARALLEL_LOCATIONS = """\
+- parallel:
+    - run: |- # echo --python
+        echo ok
+        cp version .python-version
+    - run: >-
+        cp version
+        .python-version
+    - run: cp version
+        .python-version
+    - run: 'sed -n ''/ -i /p'' .python-version'
+- run: echo --python
+"""
+_PARALLEL_FLOW = (
+    r'- parallel: [{run: "echo --pyth\x6fn"}, {run: "cp v .python-version"}] # echo --python pyenv'
+    "\n"
+)
+
+
+def _source_finding(line: int, label: str, source: str) -> str:
+    return f"policy.yml:{line} [test] {label}: {source}"
+
+
+_PARALLEL_SOURCE_CASES = {
+    "escape": (
+        _parallel_workflow(_parallel(_ESCAPED_SELECTOR_RUN, _ECHO_RUN)),
+        [_source_finding(8, "--python", r'- run: "echo --pyth\x6fn"')],
+    ),
+    "both": (
+        _parallel_workflow(_parallel(_PYTHON_RUN, _ESCAPED_SELECTOR_RUN)),
+        [
+            _member_order(1, 1),
+            _source_finding(9, "--python", r'- run: "echo --pyth\x6fn"'),
+        ],
+    ),
+    "after": (
+        _parallel_workflow(_FLOOR_SETUP, _parallel(_PYTHON_RUN, _ESCAPED_SELECTOR_RUN)),
+        [_source_finding(12, "--python", r'- run: "echo --pyth\x6fn"')],
+    ),
+    "locations": (
+        _parallel_workflow(_PARALLEL_LOCATIONS),
+        [
+            _source_finding(8, "--python", "- run: |- # echo --python"),
+            _source_finding(10, "write .python-version", "cp version .python-version"),
+            _source_finding(11, "write .python-version", "- run: >-"),
+            _source_finding(14, "write .python-version", "- run: cp version"),
+            _source_finding(17, "--python", "- run: echo --python"),
+        ],
+    ),
+    "flow": (
+        _parallel_workflow(_PARALLEL_FLOW),
+        [
+            _source_finding(7, label, _PARALLEL_FLOW.rstrip("\n"))
+            for label in ("--python", "write .python-version", "pyenv")
+        ],
+    ),
+    "flow-order": (
+        _parallel_workflow("- {parallel: [{run: python -V}, {run: pip -V}]}\n"),
+        [_member_order(1, 1), _member_order(1, 2)],
+    ),
+    "raw-mask": (
+        _parallel_workflow(
+            """- parallel: [{run: 'echo ">" .python-version'}, {run: echo ok}]\n"""
+        ),
+        [],
+    ),
+    "raw-mask-second": (
+        _parallel_workflow(
+            """- parallel: [{run: echo ok}, {run: 'echo ">" .python-version'}]\n"""
+        ),
+        [],
+    ),
+    "lookalike": (
+        _parallel_workflow(
+            "- uses: actions/example@v1\n"
+            "  with:\n"
+            r'    run: "echo --pyth\x6fn"'
+            "\n"
+        ),
+        [],
+    ),
+    "anchor": (
+        _parallel_workflow(
+            _parallel("- &probe {run: python -V}\n", _ESCAPED_SELECTOR_RUN)
+        ),
+        ["policy.yml:8 YAML anchor/alias: - &probe {run: python -V}"],
+    ),
+    "decoded-pin": (
+        _parallel_workflow(
+            _parallel(_ECHO_RUN, r'- run: "cp v .python-versi\x6fn"' + "\n")
+        ),
+        [
+            _source_finding(
+                9, "write .python-version", r'- run: "cp v .python-versi\x6fn"'
+            )
+        ],
+    ),
+    "decoded-command": (
+        _parallel_workflow(_parallel(_ECHO_RUN, r'- run: "pyth\x6fn -V"' + "\n")),
+        [_member_order(1, 2)],
+    ),
+    "selectors-after-setup": (
+        _parallel_workflow(
+            _FLOOR_SETUP,
+            _parallel(
+                "- run: 'pytest -p no:one && echo -p no:two'\n",
+                r"- run: 'echo C:\Python312\bin'" + "\n",
+            ),
+        ),
+        [
+            _source_finding(11, "-p", "- run: 'pytest -p no:one && echo -p no:two'"),
+            _source_finding(12, "Python3NN path", r"- run: 'echo C:\Python312\bin'"),
+        ],
+    ),
+    "duplicate-run": (
+        _parallel_workflow(
+            r'- parallel: [{run: "echo --pyth\x6fn", run: "cp v .python-versi\x6fn"}]'
+            "\n"
+        ),
+        [
+            _source_finding(
+                7,
+                label,
+                r'- parallel: [{run: "echo --pyth\x6fn", run: "cp v .python-versi\x6fn"}]',
+            )
+            for label in ("--python", "write .python-version")
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", _PARALLEL_SOURCE_CASES)
+def test_parallel_sources(case):
+    text, expected = _PARALLEL_SOURCE_CASES[case]
+    assert _text_offenders({"policy.yml": text}) == expected
+
+
+_RUN_SPAN_BOM_BEFORE = "\ufeff" * 12
+_RUN_SPAN_BOM_INSIDE = "\ufeff" * 21
+
+
+def _run_span_workflow(route: str, *step_lines: str, sep: str = "\n") -> str:
+    if route == "parallel":
+        if len(step_lines) == 1 and step_lines[0].startswith("{"):
+            body = [f"      - parallel: [{step_lines[0]}]"]
+        else:
+            body = [
+                "      - parallel:",
+                f"          - {step_lines[0]}",
+                *(f"            {line}" if line else "" for line in step_lines[1:]),
+            ]
+    else:
+        body = [
+            f"      - {step_lines[0]}",
+            *(f"        {line}" if line else "" for line in step_lines[1:]),
+        ]
+    return sep.join(
+        [
+            "name: policy",
+            "on: push",
+            "jobs:",
+            "  test:",
+            "    runs-on: ubuntu-latest",
+            "    steps:",
+            *body,
+            "",
+        ]
+    )
+
+
+def _run_span_case(
+    route: str, case: str
+) -> tuple[str, list[str], dict[int, list[str]]]:
+    """Return ``(workflow_text, expected_findings, expected_masked_slices)``."""
+    if case == "bom-before-selector":
+        item = (
+            f'{{name: "{_RUN_SPAN_BOM_BEFORE} pyenv", '
+            'run: "echo ready", shell: "--python"}'
+        )
+        text = _run_span_workflow(route, item)
+        line = text.splitlines()[6].strip()
+        return (
+            text,
+            [
+                _source_finding(7, "pyenv", line),
+                _source_finding(7, "--python", line),
+            ],
+            {6: ['"echo ready"']},
+        )
+    if case == "bom-before-pin":
+        item = (
+            f'{{name: "{_RUN_SPAN_BOM_BEFORE} tee .python-version", '
+            'run: "echo ready"}'
+        )
+        text = _run_span_workflow(route, item)
+        line = text.splitlines()[6].strip()
+        return (
+            text,
+            [_source_finding(7, "write .python-version", line)],
+            {6: ['"echo ready"']},
+        )
+    if case == "crlf-after-prior-lines":
+        item = (
+            f'{{name: "{_RUN_SPAN_BOM_BEFORE} pyenv", '
+            'run: "echo ready", shell: "tee .python-version"}'
+        )
+        text = _run_span_workflow(route, item, sep="\r\n")
+        line = text.splitlines()[6].strip()
+        return (
+            text,
+            [
+                _source_finding(7, "pyenv", line),
+                _source_finding(7, "write .python-version", line),
+            ],
+            {6: ['"echo ready"']},
+        )
+    if case == "bom-inside-run-end-span":
+        scalar = f"'echo {_RUN_SPAN_BOM_INSIDE} \">\" .python-version'"
+        item = f'{{run: {scalar}, shell: "pyenv"}}'
+        text = _run_span_workflow(route, item)
+        line = text.splitlines()[6].strip()
+        return (
+            text,
+            [_source_finding(7, "pyenv", line)],
+            {6: [scalar]},
+        )
+    if case == "block-header-and-next-line":
+        text = _run_span_workflow(
+            route,
+            f"run: |- # {_RUN_SPAN_BOM_BEFORE} --python",
+            f'  echo {_RUN_SPAN_BOM_INSIDE} ">" .python-version',
+            "",
+            "  echo ready",
+            "name: pyenv",
+            sep="\r\n",
+        )
+        lines = text.splitlines()
+        header_idx = 7 if route == "parallel" else 6
+        return (
+            text,
+            [
+                _source_finding(header_idx + 1, "--python", lines[header_idx].strip()),
+                _source_finding(header_idx + 5, "pyenv", lines[header_idx + 4].strip()),
+            ],
+            {
+                header_idx + 1: [lines[header_idx + 1]],
+                header_idx + 3: [lines[header_idx + 3]],
+            },
+        )
+    if case == "duplicate-runs-with-bom":
+        first = f"'echo {_RUN_SPAN_BOM_INSIDE} \">\" .python-version'"
+        second = r'"echo --pyth\x6fn"'
+        item = (
+            f'{{name: "{_RUN_SPAN_BOM_BEFORE} pyenv", '
+            f'run: {first}, run: {second}, shell: "echo ready"}}'
+        )
+        text = _run_span_workflow(route, item)
+        line = text.splitlines()[6].strip()
+        return (
+            text,
+            [
+                _source_finding(7, "--python", line),
+                _source_finding(7, "pyenv", line),
+            ],
+            {6: [first, second]},
+        )
+    raise KeyError(case)
+
+
+_RUN_SPAN_CASE_NAMES = (
+    "bom-before-selector",
+    "bom-before-pin",
+    "crlf-after-prior-lines",
+    "bom-inside-run-end-span",
+    "block-header-and-next-line",
+    "duplicate-runs-with-bom",
+)
+
+
+@pytest.mark.parametrize("route", ["direct", "parallel"])
+@pytest.mark.parametrize("case", _RUN_SPAN_CASE_NAMES)
+def test_run_mask_spans_preserve_siblings_and_pins(route, case):
+    text, expected, expected_slices = _run_span_case(route, case)
+    assert _text_offenders({"policy.yml": text}) == expected
+    lines = text.splitlines()
+    _parts, masked = _run_parts(yaml.compose(text), text)
+    assert set(masked) == set(expected_slices)
+    for line_index, want in expected_slices.items():
+        intervals = masked[line_index]
+        line = lines[line_index]
+        assert [line[left:right] for left, right in intervals] == want
+        assert intervals == [
+            (line.index(piece), line.index(piece) + len(piece)) for piece in want
+        ]
+
+
+_SPLIT_TAG_CASES = {
+    "quoted-selector-comment": (
+        '- run: !!str # --python\n    "echo ok"\n',
+        [(0, "--python")],
+    ),
+    "plain-pin-comment": (
+        "- run: !!str # tee .python-version\n    echo ok\n",
+        [(0, _PIN_WRITE)],
+    ),
+    "literal-header-and-write": (
+        "- run: !!str\n    |- # --python\n      echo ok\n      cp version .python-version\n",
+        [(1, "--python"), (3, _PIN_WRITE)],
+    ),
+    "folded-header-and-hit": (
+        "- run: !!str\n    >- # pyenv\n      echo --python\n",
+        [(1, "--python"), (1, "pyenv")],
+    ),
+    "gap-comment-and-write": (
+        "- run: !!str\n    # --python\n\n    |- # pyenv\n      echo ok\n      tee .python-version\n",
+        [(1, "--python"), (3, "pyenv"), (5, _PIN_WRITE)],
+    ),
+    "decoded-quoted-below-tag": (
+        '- run: !!str # pyenv\n    "echo --pyth\\x6fn"\n',
+        [(0, "pyenv"), (1, "--python")],
+    ),
+    "decoded-pin-below-tag": (
+        '- run: !!str\n    "cp src .python-versi\\x6fn"\n',
+        [(1, _PIN_WRITE)],
+    ),
+    "quoted-empty": (
+        '- run: !!str # pyenv\n    ""\n',
+        [(0, "pyenv")],
+    ),
+    "quoted-no-rescan": (
+        """- run: !!str # --python\n    'echo ">" .python-version'\n""",
+        [(0, "--python")],
+    ),
+    "same-line-literal": (
+        "- run: !!str |- # --python\n    echo ok\n    cp version .python-version\n",
+        [(0, "--python"), (2, _PIN_WRITE)],
+    ),
+    "untagged-literal": (
+        "- run: |- # --python\n    echo ok\n    cp version .python-version\n",
+        [(0, "--python"), (2, _PIN_WRITE)],
+    ),
+    "tag-only-empty": (
+        "- run: !!str # pyenv\n",
+        [(0, "pyenv")],
+    ),
+    "tag-only-before-sibling": (
+        '- run: !!str # pyenv\n- run: "echo --pyth\\x6fn"\n',
+        [(0, "pyenv"), (1, "--python")],
+    ),
+}
+
+
+@pytest.mark.parametrize("route", ["direct", "parallel"])
+@pytest.mark.parametrize("case", _SPLIT_TAG_CASES)
+def test_split_tag_run_origin_and_masking(route, case):
+    """Split explicit tags keep mask bounds and decoded origins at the actual
+    scalar token on both direct and one-level parallel member paths."""
+    step, hits = _SPLIT_TAG_CASES[case]
+    text = _parallel_workflow(step if route == "direct" else _parallel(step))
+    lines = text.splitlines()
+    start = next(index for index, line in enumerate(lines) if "- run:" in line)
+    expected = [
+        _source_finding(start + delta + 1, label, lines[start + delta].strip())
+        for delta, label in hits
+    ]
+    assert _text_offenders({"policy.yml": text}) == expected
+
+
+@pytest.mark.parametrize("route", ["direct", "parallel"])
+def test_split_tag_empty_distinction_and_single_token_pass(route, monkeypatch):
+    """Distinguish tag-only empty values from explicitly empty quoted scalars
+    and reuse the single anchor/alias token pass on an uncached workflow."""
+    tag_only_step = "- run: !!str # pyenv\n"
+    quoted_empty_step = '- run: !!str # pyenv\n    ""\n'
+    tag_only = _parallel_workflow(
+        tag_only_step if route == "direct" else _parallel(tag_only_step)
+    )
+    quoted_empty = _parallel_workflow(
+        quoted_empty_step if route == "direct" else _parallel(quoted_empty_step)
+    )
+    parts_none, masked_none = _run_parts(yaml.compose(tag_only), tag_only)
+    assert parts_none == []
+    assert masked_none == {}
+
+    parts_empty, masked_empty = _run_parts(yaml.compose(quoted_empty), quoted_empty)
+    assert len(parts_empty) == 1
+    empty_line = parts_empty[0][2].line
+    lines = quoted_empty.splitlines()
+    assert lines[empty_line].strip() == '""'
+    quote_pos = lines[empty_line].index('""')
+    assert masked_empty == {empty_line: [(quote_pos, quote_pos + 2)]}
+
+    scan_calls = 0
+    real_scan = yaml.scan
+
+    def counting_scan(stream, *args, **kwargs):
+        nonlocal scan_calls
+        scan_calls += 1
+        return real_scan(stream, *args, **kwargs)
+
+    monkeypatch.setattr(yaml, "scan", counting_scan)
+    probe_name = f"split-tag-pass-{route}.yml"
+    probe_step = '- run: !!str # pyenv\n    "echo --pyth\\x6fn"\n'
+    probe_text = _parallel_workflow(
+        probe_step if route == "direct" else _parallel(probe_step)
+    )
+    _workflow_text_offenders.cache_clear()
+    try:
+        first = _text_offenders({probe_name: probe_text})
+        assert scan_calls == 1
+        assert _text_offenders({probe_name: probe_text}) == first
+        assert scan_calls == 1
+    finally:
+        _workflow_text_offenders.cache_clear()
+
+
+@pytest.mark.parametrize("route", ["direct", "parallel"])
+def test_split_tag_preserves_guards_and_exemptions(route):
+    """Split explicit tags preserve BAML exemptions, duplicate runs, anchor
+    early return and YAML parse-error precedence on both routes."""
+    literal = "- run: !!str\n    |- # --python\n      echo ok\n      cp version .python-version\n"
+    baml = _parallel_workflow(
+        literal if route == "direct" else _parallel(literal), job="wheel"
+    )
+    assert _text_offenders({"baml-grammar-wheels.yml": baml}) == []
+
+    dup_step = (
+        '- run: !!str # pyenv\n    "echo --pyth\\x6fn"\n'
+        '  run: !!str\n    "cp src .python-versi\\x6fn"\n'
+    )
+    dup = _parallel_workflow(dup_step if route == "direct" else _parallel(dup_step))
+    dup_lines = dup.splitlines()
+    dup_start = next(index for index, line in enumerate(dup_lines) if "- run:" in line)
+    assert _text_offenders({"policy.yml": dup}) == [
+        _source_finding(dup_start + 1, "pyenv", dup_lines[dup_start].strip()),
+        _source_finding(dup_start + 2, "--python", dup_lines[dup_start + 1].strip()),
+        _source_finding(dup_start + 4, _PIN_WRITE, dup_lines[dup_start + 3].strip()),
+    ]
+
+    anchor_step = '- run: !!str\n    &probe "echo --pyth\\x6fn"\n'
+    anchored = _parallel_workflow(
+        anchor_step if route == "direct" else _parallel(anchor_step)
+    )
+    anchor_lines = anchored.splitlines()
+    anchor_idx = next(
+        index for index, line in enumerate(anchor_lines) if "&probe" in line
+    )
+    assert _text_offenders({"policy.yml": anchored}) == [
+        f"policy.yml:{anchor_idx + 1} YAML anchor/alias: {anchor_lines[anchor_idx].strip()}"
+    ]
+
+    broken = anchored + "  bad: [unterminated\n"
+    offenders = _text_offenders({"policy.yml": broken})
+    assert len(offenders) == 1
+    assert offenders[0].startswith("policy.yml: unparseable workflow YAML:")
+
+
+_LITERAL_SEPARATOR_CASES = {
+    "control-no-separator": (
+        "- run: |-\n"
+        "    echo a\n"
+        "    echo b\n"
+        "    echo --python\n"
+        "    cp file .python-version\n"
+        "- run: echo pyenv\n",
+        [
+            (3, "--python", "echo --python"),
+            (4, _PIN_WRITE, "cp file .python-version"),
+            (5, "pyenv", "- run: echo pyenv"),
+        ],
+    ),
+    "ls-earlier-and-later-hits": (
+        "- run: |-\n"
+        "    echo tox\n"
+        "    echo a\u2028    echo b\n"
+        "    echo --python\n"
+        "    cp file .python-version\n"
+        "- run: echo pyenv\n",
+        [
+            (1, "tox/nox", "echo tox"),
+            (4, "--python", "echo --python"),
+            (5, _PIN_WRITE, "cp file .python-version"),
+            (6, "pyenv", "- run: echo pyenv"),
+        ],
+    ),
+    "ps-earlier-and-later-hits": (
+        "- run: |-\n"
+        "    echo tox\n"
+        "    echo a\u2029    echo b\n"
+        "    echo --python\n"
+        "    cp file .python-version\n"
+        "- run: echo pyenv\n",
+        [
+            (1, "tox/nox", "echo tox"),
+            (4, "--python", "echo --python"),
+            (5, _PIN_WRITE, "cp file .python-version"),
+            (6, "pyenv", "- run: echo pyenv"),
+        ],
+    ),
+    "split-tag-ls": (
+        "- run: !!str\n"
+        "    |-\n"
+        "      echo a\u2028      echo b\n"
+        "      echo --python\n"
+        "      cp file .python-version\n"
+        "- run: echo pyenv\n",
+        [
+            (4, "--python", "echo --python"),
+            (5, _PIN_WRITE, "cp file .python-version"),
+            (6, "pyenv", "- run: echo pyenv"),
+        ],
+    ),
+    "split-tag-ps": (
+        "- run: !!str\n"
+        "    |-\n"
+        "      echo a\u2029      echo b\n"
+        "      echo --python\n"
+        "      cp file .python-version\n"
+        "- run: echo pyenv\n",
+        [
+            (4, "--python", "echo --python"),
+            (5, _PIN_WRITE, "cp file .python-version"),
+            (6, "pyenv", "- run: echo pyenv"),
+        ],
+    ),
+    "cumulative-two-separators": (
+        "- run: |-\n"
+        "    echo a\u2028    echo b\u2029    echo c\n"
+        "    echo --python\n"
+        "\n"
+        "    cp file .python-version\n"
+        "- run: echo pyenv\n",
+        [
+            (4, "--python", "echo --python"),
+            (6, _PIN_WRITE, "cp file .python-version"),
+            (7, "pyenv", "- run: echo pyenv"),
+        ],
+    ),
+    "own-line-separator": (
+        "- run: |\n"
+        "    echo --python\u2028    echo a\n"
+        "    cp file .python-version ; echo x\u2029    echo b\n"
+        "    echo pyenv\n",
+        [
+            (1, "--python", "echo --python"),
+            (3, _PIN_WRITE, "cp file .python-version ; echo x"),
+            (5, "pyenv", "echo pyenv"),
+        ],
+    ),
+    "later-literal-resets": (
+        "- run: |-\n"
+        "    echo a\u2028    echo b\u2029    echo c\n"
+        "    echo --python\n"
+        "- run: |-\n"
+        "    echo ok\n"
+        "    cp next .python-version\n",
+        [
+            (4, "--python", "echo --python"),
+            (7, _PIN_WRITE, "cp next .python-version"),
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize("route", ["direct", "parallel"])
+@pytest.mark.parametrize("case", _LITERAL_SEPARATOR_CASES)
+def test_literal_unicode_separator_attribution(route, case):
+    """Literal block findings map each decoded LF line to its physical start
+    across preserved U+2028/U+2029 separators and reset per scalar."""
+    step, hits = _LITERAL_SEPARATOR_CASES[case]
+    text = _parallel_workflow(step if route == "direct" else _parallel(step))
+    lines = text.splitlines()
+    start = next(index for index, line in enumerate(lines) if "- run:" in line)
+    for delta, _label, snippet in hits:
+        assert lines[start + delta].strip() == snippet
+    expected = [
+        _source_finding(start + delta + 1, label, snippet)
+        for delta, label, snippet in hits
+    ]
+    assert _text_offenders({"policy.yml": text}) == expected
+
+
+@pytest.mark.parametrize("route", ["direct", "parallel"])
+@pytest.mark.parametrize(
+    ("sep", "expects_hit"),
+    [("\u2028", False), ("\u2029", False), ("\n", True)],
+    ids=["ls", "ps", "lf"],
+)
+def test_literal_unicode_separator_does_not_split_shell_commands(
+    route, sep, expects_hit
+):
+    """Preserved U+2028 and U+2029 separators do not synthesize shell newlines
+    for pin write detection, unlike an ordinary LF."""
+    step = f"- run: |-\n    echo ok{sep}    cp file .python-version\n"
+    text = _parallel_workflow(step if route == "direct" else _parallel(step))
+    lines = text.splitlines()
+    start = next(index for index, line in enumerate(lines) if "- run:" in line)
+    assert lines[start + 2].strip() == "cp file .python-version"
+    expected = (
+        [_source_finding(start + 3, _PIN_WRITE, "cp file .python-version")]
+        if expects_hit
+        else []
+    )
+    assert _text_offenders({"policy.yml": text}) == expected
+
+
+@pytest.mark.parametrize(
+    ("workflow", "job", "expected"),
+    [
+        (
+            "baml-grammar-wheels.yml",
+            "source",
+            [
+                "baml-grammar-wheels.yml: [source] step 1 parallel member 1 names a Python command before a qualifying setup-python step"
+            ],
+        ),
+        (
+            "baml-grammar-wheels.yml",
+            "wheel",
+            [
+                "baml-grammar-wheels.yml: [wheel] step 1 parallel member 1 names a Python command before a qualifying setup-python step"
+            ],
+        ),
+        (
+            "policy.yml",
+            "wheel",
+            [
+                "policy.yml: [wheel] step 1 parallel member 1 names a Python command before a qualifying setup-python step",
+                r'policy.yml:9 [wheel] --python: - run: "echo --pyth\x6fn"',
+                "policy.yml:10 [wheel] write .python-version: - run: cp v .python-version",
+            ],
+        ),
+    ],
+    ids=["exempt-source", "exempt-wheel", "ordinary-wheel"],
+)
+def test_parallel_sources_exemptions(workflow, job, expected):
+    text = _parallel_workflow(
+        _parallel(_PYTHON_RUN, _ESCAPED_SELECTOR_RUN, "- run: cp v .python-version\n"),
+        job=job,
+    )
+    assert _text_offenders({workflow: text}) == expected
+
+
+def test_parallel_baml_keeps_uv_and_order_findings():
+    text = _parallel_workflow(
+        _UV_RUN, _parallel(_PYTHON_RUN, _ESCAPED_SELECTOR_RUN), job="wheel"
+    )
+    assert _text_offenders({"baml-grammar-wheels.yml": text}) == [
+        "baml-grammar-wheels.yml: [wheel] step 1 runs uv without setup-python or "
+        "UV_PYTHON in its workflow, job or step env, so it would fall back to the .python-version pin",
+        "baml-grammar-wheels.yml: [wheel] step 2 parallel member 1 names a Python command before a qualifying setup-python step",
+    ]
+
+
+def test_parallel_scan_cache_preserves_workflow_and_text(tmp_path, monkeypatch):
+    scanned = []
+    job_spans = _job_spans
+
+    def count_scan(text):
+        scanned.append(text)
+        return job_spans(text)
+
+    monkeypatch.setattr(sys.modules[__name__], "_job_spans", count_scan)
+    baml, probe = "baml-grammar-wheels.yml", "probe.yaml"
+    text = _parallel_workflow(
+        _parallel(_PYTHON_RUN, _ESCAPED_SELECTOR_RUN), job="wheel"
+    ).replace("name: policy", "name: parallel cache probe", 1)
+    text += f"# {tmp_path.name}\n"
+    clean = text.replace(_ESCAPED_SELECTOR_RUN, _ECHO_RUN)
+    texts = {baml: text, probe: text}
+    expected = [
+        "baml-grammar-wheels.yml: [wheel] step 1 parallel member 1 names a Python command before a qualifying setup-python step",
+        "probe.yaml: [wheel] step 1 parallel member 1 names a Python command before a qualifying setup-python step",
+        r'probe.yaml:9 [wheel] --python: - run: "echo --pyth\x6fn"',
+    ]
+    assert _text_offenders(texts) == expected
+    result = _text_offenders(texts)
+    result.clear()
+    assert _text_offenders(texts) == expected
+    texts[probe] = clean
+    assert _text_offenders(texts) == expected[:2]
+    texts[probe] = text
+    assert _text_offenders(texts) == expected
+    del texts[probe]
+    assert _text_offenders(texts) == expected[:1]
+    assert scanned == [text, text, clean]
 
 
 def _jobs_workflow(*jobs: str, run: str = "echo hi") -> str:

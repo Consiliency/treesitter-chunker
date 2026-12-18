@@ -130,13 +130,21 @@ token (`&` or `*`) once and skips its remaining checks on that file when it
 finds one.
 
 Every run step that names a Python command in its run text or effective shell
-must follow a qualifying setup-python step in that job. Check `shell:` first,
-then job and workflow `defaults.run.shell`. Command words are `python`,
+must follow a qualifying setup-python step declared directly in that job. Put
+setup before a `parallel:` group when a member needs Python. All members and subsequent
+steps rely on direct setup, even when the group contains a setup action. The
+order scan checks direct steps and one level of `parallel:` members, reporting
+members as `step N parallel member M` (both numbers start at one; deeper nested
+`parallel:` groups are not traversed by the order check and stay in the physical
+text scan only). Other direct steps keep their original
+numbers (Consiliency/treesitter-chunker#868). Check `shell:` first, then job
+and workflow `defaults.run.shell`. Command words are `python`,
 `python3`, `pip`, `pip3`, `pipx` and `pytest`, including Windows `.exe`
 spellings in any case. This includes `uv run python` and `uv run pytest`.
 Setup must have no step condition, `continue-on-error` absent or literal false,
 and `with.update-environment` absent or literal true. Boolean and quoted string
-spellings count. This checks step order. Outside the BAML companion jobs,
+spellings count. This checks source step order as written, not runtime
+execution. Outside the BAML companion jobs,
 `container:` and `services:` are prohibited. The workflow root and `jobs:`
 must be block-style mappings so each job key starts its own line.
 
@@ -162,22 +170,40 @@ Other findings in such a workflow may be missing or labelled with the loaded
 value, such as `[True]`, instead of the ID as written. Outside the exempt BAML
 jobs, the container check tests for the presence of `container:` and
 `services:` regardless of their values. The order check reads steps as written;
-it does not follow composite actions or reusable workflows, or check which
-interpreter a command resolves to. A setup-python step whose `with:` is itself
-an expression is reported in every job, including the BAML companion jobs. It
-does not count as setup for the order check or the `uv` check.
+it does not follow composite actions, an action's own steps or reusable
+workflows, or check which interpreter a command resolves to or a command
+reached through a variable or another program. Version inventory, computed
+setup inputs and `uv` checks inspect only direct steps. A direct setup-python
+step whose `with:` is an expression is reported in every job, including the
+BAML companion jobs. It supplies neither order nor `uv` credit.
 
 The scan of `.yml` and `.yaml` workflows decodes `run` scalars on direct entries
-in a job's `steps` list, including plain, literal, folded,
-single-quoted and double-quoted values in block or flow mappings.
-The order check and scalar decoding both skip steps nested in `parallel:`.
+in a job's `steps` list and on the first level of `parallel:` members; deeper
+nested `parallel:` groups stay in the physical text scan only. It reads
+plain, literal, folded, single-quoted and double-quoted values in block or flow
+mappings. Scalar masking and decoded line attribution start at the actual
+scalar token, so a split explicit YAML tag (such as `!!str` on an earlier line)
+leaves tag-line and intervening comments in the physical scan and does not
+shift decoded line numbers; a tag-only empty value lacks a scalar token and
+stays unmasked, while an explicitly empty quoted scalar masks only its quotes.
+Literal block findings point to the physical start of each decoded LF line
+from the scalar's actual header line. Preserved `U+2028` and `U+2029`
+separators count toward later source locations without starting shell commands;
+a hit after one of these separators on the same decoded line can still point to
+that line's start. Other styles report the scalar token's opening line.
+Findings show the original source line.
 Ordinary selectors use quote and backslash normalization, including mentions
 in comments and `echo` output. For example, `-"p"`, `--pyth''on` and `\-p`
 count as their plain spellings. The `Python3NN path` and `py launcher`
 selectors also read each line with only its quotes removed, so a Windows
 backslash still ends a directory name. Shell pin checks use complete words in
 direct simple commands, pipelines, lists and parenthesized groups. Other
-YAML text and comments retain the physical text scan.
+YAML text and comments retain the physical text scan. Because `parallel:`
+members now use this decoded shell pin check instead of physical pin patterns
+inside their `run` scalars, decoding members can remove earlier physical pin
+warnings for unsupported shell forms such as `sudo tee .python-version`, nested
+`bash -c` strings, path-qualified `tee`, or `tee` after `then` on the same
+line.
 Known limits of the shell pin check include `eval`, heredocs,
 variable indirection, command substitution, globbing, nested shell strings,
 shell wrappers and commands given by path, a command after `then`, `do`, `else`

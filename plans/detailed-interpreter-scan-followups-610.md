@@ -546,3 +546,80 @@ PY
 ## Owner decisions
 
 None.
+
+## 2026-12-16 addendum for Consiliency/treesitter-chunker#868
+
+The order check covers direct steps and mapping members of a one-level
+`parallel` sequence. A qualifying direct setup-python step establishes order
+for every later direct step and parallel member in its job. A setup member
+provides zero order credit to peers and later steps, including when it sets
+a literal version. Direct step numbers include group wrappers, and members
+are reported as `step N parallel member M` in source order. Both are one-based.
+The independent order survey uses qualifying direct predecessors at strictly
+earlier top-level positions. This is a source-order rule. Version inventory,
+computed setup inputs and the job-wide `uv` check cover direct steps. That
+inventory would miss a missing version in a group if a setup member could
+satisfy the order rule after the group.
+
+The source scan also decodes `run` scalars at the member path. Mapping and
+sequence guards restrict this to the steps and their immediate members. The
+composed walk visits duplicate scalar occurrences. Existing source intervals,
+literal-line attribution, original line text and finding order apply. The BAML
+companion exemptions cover selector and pin findings at the member path as
+well. Order findings apply to every workflow and job.
+
+Verify exact member locations and phase order, including multiple members on
+one line, decoded escapes, masked scalar intervals, visible comments, malformed
+groups, BAML filenames and edits to cached workflow text. Replay isolated
+mutations for peer and later setup credit, preservation of earlier direct setup,
+member count and decoded coverage. Hosted parallel behavior is a separate
+verification concern.
+
+2026-12-17 run-interval correction: compute half-open `run` mask bounds for
+both direct steps and one-level `parallel` members from PyYAML mark source
+indices relative to physical line starts (`_line_starts`), reusing the existing
+`yaml.compose` tree without extra YAML passes. This prevents `U+FEFF` column
+drift from masking sibling selectors or pins before a `run` or truncating a
+`run` containing literal `U+FEFF`, while preserving block header comments,
+following-line end marks, blank lines, duplicate `run` occurrences, cache reuse
+and `_floor_matrix_keys` behavior. Keep `Consiliency/treesitter-chunker#863`
+independent.
+
+2026-12-17 R2 split-tag, order-coverage and trade-off clarification
+(Consiliency/treesitter-chunker#868): collect `yaml.ScalarToken` start marks
+during the existing `yaml.scan` anchor/alias pass (`_yaml_token_index`) without
+adding a YAML pass, and match each `run` scalar node by exclusive end index
+within the node span to obtain its actual scalar token origin for both direct
+steps and one-level `parallel` members. Use that origin consistently for
+half-open mask bounds (starting after the actual block header for `|`/`>`) and
+decoded attribution (mapping literal decoded LF lines from the actual header
+line and other styles to the token opening line; preserved `U+2028`/`U+2029`
+separators stay within their decoded line without synthesizing shell newlines
+or claiming exact intra-line physical provenance). Tag-only empty values lack a
+scalar token and remain unmasked without borrowing the next token, distinct
+from explicitly empty quoted scalars. Add order regressions for an early Python
+member before a later direct setup and a leading null member before a Python
+member, and document the accepted decoded-member pin narrowing (e.g., `sudo tee
+.python-version`) alongside the restored order limits and one-level boundary.
+Keep `Consiliency/treesitter-chunker#863` and `Consiliency/treesitter-chunker#857`
+independent.
+
+2026-12-17 R3 literal-block Unicode separator attribution
+(Consiliency/treesitter-chunker#868): for literal (`|`) `run` scalars on both
+direct steps and one-level `parallel` members, compute each decoded LF line's
+physical start in a single linear pass over `node.value.split("\n")` starting
+at `start.line + 1` (reset per scalar, clamped to `len(lines) - 1`), recording
+each line's physical start before advancing by `1` plus its preserved `U+2028`
+and `U+2029` count, and share that mapping across selector and `_pin_lines`
+attribution without changing lexer input, LF splitting, masks, nonliteral
+origins, cache behavior or YAML pass count. Preserve the same-decoded-line
+limitation (a hit after `U+2028`/`U+2029` on the same decoded line can still
+point to that line's start) and do not synthesize shell newlines at those
+separators. Add committed regression fixtures covering direct and member
+routes, `U+2028`/`U+2029`, untagged and split-tag literals, earlier hits,
+later selector and pin hits, cumulative multi-separator offsets, following
+siblings, zero-separator controls, own-line separators, per-scalar resets on a
+later literal in the same job, and negative/positive shell-splitting controls;
+broader multi-ending probes and fault replays remain in private executive
+checks. Keep `Consiliency/treesitter-chunker#863` and
+`Consiliency/treesitter-chunker#857` independent.
