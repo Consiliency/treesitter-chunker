@@ -586,7 +586,13 @@ def test_only_the_baml_companion_runs_below_the_floor():
 # decoded run text and physical lines, skipping that file if it finds any.
 #
 # 1. Decoded run text. _run_parts selects scalar `run` values on direct
-#    entries in a job's `steps` sequence, in block or flow mappings. Outside
+#    entries in a job's `steps` sequence and on mapping members of one level of
+#    `parallel:` sequences, in block or flow mappings (deeper nested `parallel:`
+#    groups stay in the physical text scan). Masking and decoded line
+#    attribution start from each scalar's actual token mark, so split explicit
+#    tags (such as `!!str` on an earlier line) do not hide comments or shift
+#    line numbers; literal (`|`) decoded LF lines map from the scalar's actual
+#    header line and other styles use the scalar token's opening line. Outside
 #    exempt jobs, the scan matches their decoded lines against _TEXT_RULES
 #    and the `-p` rule, comments, echo
 #    output and heredoc bodies included. For matching, quotes and backslashes
@@ -595,11 +601,16 @@ def test_only_the_baml_companion_runs_below_the_floor():
 #    line with only its quotes removed, which keeps a Windows backslash
 #    separator. Writes to the .python-version pin are found on
 #    shell words by _pin_lines, whose docstring states what it covers and what
-#    it does not. Nothing is evaluated.
+#    it does not (decoding `parallel:` members replaces physical pin patterns
+#    inside their `run` scalars with _pin_lines, so unsupported forms such as
+#    `sudo tee .python-version` no longer trigger physical pin warnings).
+#    Nothing is evaluated.
 # 2. Physical text. Outside exempt job spans and accepted setting prefixes,
 #    the physical scan checks unmasked text against the same selectors and
 #    _PHYSICAL_PIN_RULES. A trailing comment can fall in the last exempt
-#    job's span. The source spelling of a decoded run value is skipped.
+#    job's span. The source spelling of a decoded run scalar (from its actual
+#    scalar token) is skipped; tag-only empty values lack a scalar token and
+#    remain unmasked.
 #
 # Selector names, as they appear in findings: `--python`, `-p`, `python3.N`,
 # `Python3NN path`, `python@N`, `pypy@/graalpy@`, `py launcher`,
@@ -607,15 +618,18 @@ def test_only_the_baml_companion_runs_below_the_floor():
 # `python= spec`, `tox/nox`, `docker/podman` and `write .python-version`.
 #
 # Workflow structure and job checks:
-# - order rule (_python_step_problems): a run step that names python, python3,
-#   pip, pip3, pipx or pytest in its run text or effective shell must follow a
-#   qualifying setup-python step of its job;
+# - order rule (_python_step_problems): a run step on a direct step or one
+#   level of `parallel:` mapping members that names python, python3, pip, pip3,
+#   pipx or pytest in its run text or effective shell must follow a qualifying
+#   direct setup-python step of its job in source order (deeper nested groups
+#   are not traversed);
 # - container keys (_container_problems): a job-level `container:` or
 #   `services:` key;
 # - flow style (_flow_style_problems): a flow-style workflow root or `jobs:`;
-# - computed setup inputs (_computed_setup_problems) for a setup-python step
-#   whose `with:` is a non-mapping value
-# - uv steps (_uv_interpreter_problems) and YAML anchors or aliases.
+# - computed setup inputs (_computed_setup_problems) for a direct setup-python
+#   step whose `with:` is a non-mapping value;
+# - direct-step version inventory, direct-step uv checks
+#   (_uv_interpreter_problems) and YAML anchors or aliases.
 #
 # This catches plain spellings and common quoting tricks, not arbitrary shell
 # obfuscation, which review has to catch.
@@ -916,11 +930,15 @@ def _python_step_problems(workflow: str, text: str) -> list[str]:
     (any case, with or without `.exe`) appears as a whole word in its run text
     or in its effective shell (step `shell:`, else job, else workflow
     `defaults.run.shell`), read both as written and with quotes and backslashes
-    removed. Scan direct steps and one level of parallel members until the
-    first qualifying direct actions/setup-python step. Qualification requires
-    no `if`, `continue-on-error` absent or false, readable inputs and every
-    `with.update-environment` in any letter case absent or true (booleans or
-    their string spellings). The result describes source order in this job."""
+    removed. Scan direct steps and one level of `parallel:` mapping members
+    until the first qualifying direct actions/setup-python step; deeper nested
+    groups are not traversed by the order check. Qualification requires no
+    `if`, `continue-on-error` absent or false, readable inputs (a computed
+    `with:` never qualifies), and every `with.update-environment` in any letter
+    case absent or true (booleans or their string spellings). This checks
+    source step order as written, not runtime execution; it does not check
+    which interpreter a command resolves to, a command reached through a
+    variable or another program, an action's own steps, or a reusable workflow."""
     doc = yaml.safe_load(text) or {}
     workflow_shell = _default_shell(doc, "")
     problems = []
@@ -1135,19 +1153,56 @@ def _mapping_values(node: yaml.Node | None, key: str) -> list[yaml.Node]:
     ]
 
 
+def _yaml_token_index(text: str) -> tuple[list[int], dict[int, list[yaml.Mark]]]:
+    """Scan tokens once for 1-based anchor/alias lines and scalar token starts
+    indexed by exclusive end index."""
+    anchors: set[int] = set()
+    scalar_starts: dict[int, list[yaml.Mark]] = {}
+    for token in yaml.scan(text):
+        if isinstance(token, (yaml.AnchorToken, yaml.AliasToken)):
+            anchors.add(token.start_mark.line + 1)
+        elif isinstance(token, yaml.ScalarToken):
+            scalar_starts.setdefault(token.end_mark.index, []).append(token.start_mark)
+    return sorted(anchors), scalar_starts
+
+
+def _scalar_origin(
+    node: yaml.ScalarNode, scalar_starts: dict[int, list[yaml.Mark]]
+) -> yaml.Mark | None:
+    """Return the actual scalar token start mark inside ``node``, or None when
+    the node has no scalar token (such as a tag-only or implicit empty value)."""
+    matches = [
+        mark
+        for mark in scalar_starts.get(node.end_mark.index, ())
+        if node.start_mark.index <= mark.index
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _run_parts(
-    root: yaml.Node | None, text: str
-) -> tuple[list[tuple[str, yaml.ScalarNode]], dict[int, list[tuple[int, int]]]]:
+    root: yaml.Node | None,
+    text: str,
+    scalar_starts: dict[int, list[yaml.Mark]] | None = None,
+) -> tuple[
+    list[tuple[str, yaml.ScalarNode, yaml.Mark]], dict[int, list[tuple[int, int]]]
+]:
     """Collect run scalars from direct steps and one level of parallel members.
 
-    Both block and flow sequences can hold these step mappings. The masks
-    give half-open source-index intervals relative to each zero-based physical
-    line start. Block scalar masks start on the line after the header, leaving
-    header comments visible. Run values reached by other paths stay in the
+    Both block and flow sequences can hold these step mappings. Each returned
+    item pairs the job name, composed scalar node, and actual scalar token
+    start mark so split explicit tags neither shift masks nor move decoded
+    origins. Tag-only or implicit empty values lack a scalar token and stay
+    unmasked, distinct from explicitly empty quoted scalars. The masks give
+    half-open source-index intervals relative to each zero-based physical line
+    start. Block scalar masks start on the line after the scalar's actual
+    header, leaving tag-line, intervening and header comments visible. Deeper
+    nested parallel groups and run values reached by other paths stay in the
     physical text scan."""
+    if scalar_starts is None:
+        _, scalar_starts = _yaml_token_index(text)
     lines = text.splitlines()
     line_starts = _line_starts(text)
-    parts: list[tuple[str, yaml.ScalarNode]] = []
+    parts: list[tuple[str, yaml.ScalarNode, yaml.Mark]] = []
     masked: dict[int, list[tuple[int, int]]] = {}
     for jobs in _mapping_values(root, "jobs"):
         if not isinstance(jobs, yaml.MappingNode):
@@ -1165,8 +1220,11 @@ def _run_parts(
                     for run in runs:
                         if not isinstance(run, yaml.ScalarNode):
                             continue
-                        parts.append((job_key.value, run))
-                        start, end = run.start_mark, run.end_mark
+                        start = _scalar_origin(run, scalar_starts)
+                        if start is None:
+                            continue
+                        end = run.end_mark
+                        parts.append((job_key.value, run, start))
                         first = start.line + (1 if run.style in ("|", ">") else 0)
                         for index in range(first, min(end.line, len(lines) - 1) + 1):
                             offset = line_starts[index]
@@ -1286,13 +1344,7 @@ def _unmasked_spans(
 
 def _yaml_anchor_lines(text: str) -> list[int]:
     """Return each 1-based line holding a YAML anchor or alias token once."""
-    return sorted(
-        {
-            token.start_mark.line + 1
-            for token in yaml.scan(text)
-            if isinstance(token, (yaml.AnchorToken, yaml.AliasToken))
-        }
-    )
+    return _yaml_token_index(text)[0]
 
 
 def _text_offenders(texts: dict[str, str] | None = None) -> list[str]:
@@ -1315,7 +1367,7 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
     except yaml.YAMLError as error:
         offenders.append(f"{workflow}: unparseable workflow YAML: {error}")
         return tuple(offenders)
-    anchor_lines = _yaml_anchor_lines(text)
+    anchor_lines, scalar_starts = _yaml_token_index(text)
     if anchor_lines:
         return tuple(
             f"{workflow}:{number} YAML anchor/alias: {lines[number - 1].strip()}"
@@ -1349,13 +1401,14 @@ def _workflow_text_offenders(workflow: str, text: str) -> tuple[str, ...]:
         found += [hit for hit in dict.fromkeys(hits) if hit not in found]
 
     # Decoded scan: each step's `run` value is read once, as the shell gets
-    # it. A literal (`|`) line maps to its own source line; every other
-    # style is attributed to the line where the scalar starts.
-    parts, masked = _run_parts(root, text)
-    for job, node in parts:
+    # it. A literal (`|`) decoded LF line maps from the scalar token's actual
+    # header line (preserved U+2028/U+2029 stay within their decoded line);
+    # every other style is attributed to the scalar token's opening line.
+    parts, masked = _run_parts(root, text, scalar_starts)
+    for job, node, start in parts:
         if (workflow, job, None) in BELOW_FLOOR_ALLOWED:
             continue
-        first = node.start_mark.line
+        first = start.line
 
         def source(decoded: int, first=first, literal=node.style == "|") -> int:
             return min(first + 1 + decoded, len(lines) - 1) if literal else first
@@ -2601,6 +2654,16 @@ _PARALLEL_ORDER_CASES = {
             ("fail-open", "continue-on-error: true"),
         ]
     },
+    "member-before-direct-setup": (
+        _parallel_workflow(
+            _parallel(_PYTHON_RUN, _ECHO_RUN), _FLOOR_SETUP, _PYTHON_RUN
+        ),
+        [_member_order(1, 1)],
+    ),
+    "null-member-first": (
+        _parallel_workflow(_parallel("-\n", _PYTHON_RUN)),
+        [_member_order(1, 2)],
+    ),
 }
 
 
@@ -2919,6 +2982,167 @@ def test_run_mask_spans_preserve_siblings_and_pins(route, case):
         assert intervals == [
             (line.index(piece), line.index(piece) + len(piece)) for piece in want
         ]
+
+
+_SPLIT_TAG_CASES = {
+    "quoted-selector-comment": (
+        '- run: !!str # --python\n    "echo ok"\n',
+        [(0, "--python")],
+    ),
+    "plain-pin-comment": (
+        "- run: !!str # tee .python-version\n    echo ok\n",
+        [(0, _PIN_WRITE)],
+    ),
+    "literal-header-and-write": (
+        "- run: !!str\n    |- # --python\n      echo ok\n      cp version .python-version\n",
+        [(1, "--python"), (3, _PIN_WRITE)],
+    ),
+    "folded-header-and-hit": (
+        "- run: !!str\n    >- # pyenv\n      echo --python\n",
+        [(1, "--python"), (1, "pyenv")],
+    ),
+    "gap-comment-and-write": (
+        "- run: !!str\n    # --python\n\n    |- # pyenv\n      echo ok\n      tee .python-version\n",
+        [(1, "--python"), (3, "pyenv"), (5, _PIN_WRITE)],
+    ),
+    "decoded-quoted-below-tag": (
+        '- run: !!str # pyenv\n    "echo --pyth\\x6fn"\n',
+        [(0, "pyenv"), (1, "--python")],
+    ),
+    "decoded-pin-below-tag": (
+        '- run: !!str\n    "cp src .python-versi\\x6fn"\n',
+        [(1, _PIN_WRITE)],
+    ),
+    "quoted-empty": (
+        '- run: !!str # pyenv\n    ""\n',
+        [(0, "pyenv")],
+    ),
+    "quoted-no-rescan": (
+        """- run: !!str # --python\n    'echo ">" .python-version'\n""",
+        [(0, "--python")],
+    ),
+    "same-line-literal": (
+        "- run: !!str |- # --python\n    echo ok\n    cp version .python-version\n",
+        [(0, "--python"), (2, _PIN_WRITE)],
+    ),
+    "untagged-literal": (
+        "- run: |- # --python\n    echo ok\n    cp version .python-version\n",
+        [(0, "--python"), (2, _PIN_WRITE)],
+    ),
+    "tag-only-empty": (
+        "- run: !!str # pyenv\n",
+        [(0, "pyenv")],
+    ),
+    "tag-only-before-sibling": (
+        '- run: !!str # pyenv\n- run: "echo --pyth\\x6fn"\n',
+        [(0, "pyenv"), (1, "--python")],
+    ),
+}
+
+
+@pytest.mark.parametrize("route", ["direct", "parallel"])
+@pytest.mark.parametrize("case", _SPLIT_TAG_CASES)
+def test_split_tag_run_origin_and_masking(route, case):
+    """Split explicit tags keep mask bounds and decoded origins at the actual
+    scalar token on both direct and one-level parallel member paths."""
+    step, hits = _SPLIT_TAG_CASES[case]
+    text = _parallel_workflow(step if route == "direct" else _parallel(step))
+    lines = text.splitlines()
+    start = next(index for index, line in enumerate(lines) if "- run:" in line)
+    expected = [
+        _source_finding(start + delta + 1, label, lines[start + delta].strip())
+        for delta, label in hits
+    ]
+    assert _text_offenders({"policy.yml": text}) == expected
+
+
+@pytest.mark.parametrize("route", ["direct", "parallel"])
+def test_split_tag_empty_distinction_and_single_token_pass(route, monkeypatch):
+    """Distinguish tag-only empty values from explicitly empty quoted scalars
+    and reuse the single anchor/alias token pass on an uncached workflow."""
+    tag_only_step = "- run: !!str # pyenv\n"
+    quoted_empty_step = '- run: !!str # pyenv\n    ""\n'
+    tag_only = _parallel_workflow(
+        tag_only_step if route == "direct" else _parallel(tag_only_step)
+    )
+    quoted_empty = _parallel_workflow(
+        quoted_empty_step if route == "direct" else _parallel(quoted_empty_step)
+    )
+    parts_none, masked_none = _run_parts(yaml.compose(tag_only), tag_only)
+    assert parts_none == []
+    assert masked_none == {}
+
+    parts_empty, masked_empty = _run_parts(yaml.compose(quoted_empty), quoted_empty)
+    assert len(parts_empty) == 1
+    empty_line = parts_empty[0][2].line
+    lines = quoted_empty.splitlines()
+    assert lines[empty_line].strip() == '""'
+    quote_pos = lines[empty_line].index('""')
+    assert masked_empty == {empty_line: [(quote_pos, quote_pos + 2)]}
+
+    scan_calls = 0
+    real_scan = yaml.scan
+
+    def counting_scan(stream, *args, **kwargs):
+        nonlocal scan_calls
+        scan_calls += 1
+        return real_scan(stream, *args, **kwargs)
+
+    monkeypatch.setattr(yaml, "scan", counting_scan)
+    probe_name = f"split-tag-pass-{route}.yml"
+    probe_step = '- run: !!str # pyenv\n    "echo --pyth\\x6fn"\n'
+    probe_text = _parallel_workflow(
+        probe_step if route == "direct" else _parallel(probe_step)
+    )
+    _workflow_text_offenders.cache_clear()
+    try:
+        first = _text_offenders({probe_name: probe_text})
+        assert scan_calls == 1
+        assert _text_offenders({probe_name: probe_text}) == first
+        assert scan_calls == 1
+    finally:
+        _workflow_text_offenders.cache_clear()
+
+
+@pytest.mark.parametrize("route", ["direct", "parallel"])
+def test_split_tag_preserves_guards_and_exemptions(route):
+    """Split explicit tags preserve BAML exemptions, duplicate runs, anchor
+    early return and YAML parse-error precedence on both routes."""
+    literal = "- run: !!str\n    |- # --python\n      echo ok\n      cp version .python-version\n"
+    baml = _parallel_workflow(
+        literal if route == "direct" else _parallel(literal), job="wheel"
+    )
+    assert _text_offenders({"baml-grammar-wheels.yml": baml}) == []
+
+    dup_step = (
+        '- run: !!str # pyenv\n    "echo --pyth\\x6fn"\n'
+        '  run: !!str\n    "cp src .python-versi\\x6fn"\n'
+    )
+    dup = _parallel_workflow(dup_step if route == "direct" else _parallel(dup_step))
+    dup_lines = dup.splitlines()
+    dup_start = next(index for index, line in enumerate(dup_lines) if "- run:" in line)
+    assert _text_offenders({"policy.yml": dup}) == [
+        _source_finding(dup_start + 1, "pyenv", dup_lines[dup_start].strip()),
+        _source_finding(dup_start + 2, "--python", dup_lines[dup_start + 1].strip()),
+        _source_finding(dup_start + 4, _PIN_WRITE, dup_lines[dup_start + 3].strip()),
+    ]
+
+    anchor_step = '- run: !!str\n    &probe "echo --pyth\\x6fn"\n'
+    anchored = _parallel_workflow(
+        anchor_step if route == "direct" else _parallel(anchor_step)
+    )
+    anchor_lines = anchored.splitlines()
+    anchor_idx = next(
+        index for index, line in enumerate(anchor_lines) if "&probe" in line
+    )
+    assert _text_offenders({"policy.yml": anchored}) == [
+        f"policy.yml:{anchor_idx + 1} YAML anchor/alias: {anchor_lines[anchor_idx].strip()}"
+    ]
+
+    broken = anchored + "  bad: [unterminated\n"
+    offenders = _text_offenders({"policy.yml": broken})
+    assert len(offenders) == 1
+    assert offenders[0].startswith("policy.yml: unparseable workflow YAML:")
 
 
 @pytest.mark.parametrize(

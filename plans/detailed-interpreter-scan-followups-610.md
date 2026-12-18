@@ -584,3 +584,22 @@ drift from masking sibling selectors or pins before a `run` or truncating a
 following-line end marks, blank lines, duplicate `run` occurrences, cache reuse
 and `_floor_matrix_keys` behavior. Keep `Consiliency/treesitter-chunker#863`
 independent.
+
+2026-12-17 R2 split-tag, order-coverage and trade-off clarification
+(Consiliency/treesitter-chunker#868): collect `yaml.ScalarToken` start marks
+during the existing `yaml.scan` anchor/alias pass (`_yaml_token_index`) without
+adding a YAML pass, and match each `run` scalar node by exclusive end index
+within the node span to obtain its actual scalar token origin for both direct
+steps and one-level `parallel` members. Use that origin consistently for
+half-open mask bounds (starting after the actual block header for `|`/`>`) and
+decoded attribution (mapping literal decoded LF lines from the actual header
+line and other styles to the token opening line; preserved `U+2028`/`U+2029`
+separators stay within their decoded line without synthesizing shell newlines
+or claiming exact intra-line physical provenance). Tag-only empty values lack a
+scalar token and remain unmasked without borrowing the next token, distinct
+from explicitly empty quoted scalars. Add order regressions for an early Python
+member before a later direct setup and a leading null member before a Python
+member, and document the accepted decoded-member pin narrowing (e.g., `sudo tee
+.python-version`) alongside the restored order limits and one-level boundary.
+Keep `Consiliency/treesitter-chunker#863` and `Consiliency/treesitter-chunker#857`
+independent.
