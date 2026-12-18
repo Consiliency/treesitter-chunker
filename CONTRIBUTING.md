@@ -244,7 +244,16 @@ Outside the BAML companion jobs, these fail:
 At the start of a line, the scan accepts `python-version:` or `UV_PYTHON:`
 followed by the literal `3.14` or an inline singleton such as `["3.14"]`.
 A `${{ matrix.python-version }}` reference there requires a literal matrix with
-one or more Python versions that are all 3.14. A list directly under a job's
+one or more Python versions that are all 3.14. In an include-only matrix (no
+ordinary non-control axis with a nonempty literal list; `exclude` is a control
+and supplies no evidence), every `include` row is a standalone leg and must
+supply the referenced version key (Consiliency/treesitter-chunker#963). When
+valid ordinary axes exist, `include` rows that omit the key remain metadata
+augmentation while explicit overrides are still checked, and malformed or empty
+axes receive no credit. This bounded check does not expand Cartesian products
+or model GitHub's include/exclude matching, so a metadata-only `include` row
+that conflicts with an existing ordinary axis is outside its guarantee. A list
+directly under a job's
 `strategy.matrix.python-version` (using ordinary YAML mappings and string keys)
 is accepted when the `python-version` key fits on one source line, the list is
 a nonempty YAML sequence that may span multiple lines, and every item is a
