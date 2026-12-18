@@ -122,6 +122,23 @@ different step does not count. A job whose setup-python version is not the
 floor must also set `UV_PYTHON` for its uv steps. Without these, uv would fall
 back to the `.python-version` pin.
 
+For that uv pin check, the nearest declaration of `UV_PYTHON` applies, in step,
+job and workflow order. A missing `env:` or one without the key defers to the
+broader scope. A null or blank value still decides, so it cannot restore an
+inherited pin. An `env:` that is not a mapping, such as an expression, `null` or
+a list, cannot be read. The uv pin check reports it as unreadable, with its
+scope, unless a nearer scope declares the key. That narrower override settles
+the uv pin check only. The event and below-floor inventory checks inspect every
+job and direct step, including non-uv and floor jobs, and list every declared
+value including overridden ones. They report the first unreadable `env:` with
+its scope even when a nearer declaration settles the uv pin. They still collect
+readable declarations across the remaining scopes, jobs and workflows, so
+independent event offenders and unexpected below-floor uses appear alongside it.
+In the full repository below-floor check, independently missing allowed tuples
+also appear when their workflow or job is absent or fully readable. A present
+job with an unreadable workflow, job or step `env:` stays uncertain and is not
+reported missing (Consiliency/treesitter-chunker#970).
+
 The interpreter checks and fixtures are in `tests/test_release_hygiene_policy.py`.
 The follow-up issues are listed in
 [treesitter-chunker#866](https://github.com/Consiliency/treesitter-chunker/pull/866).

@@ -8,6 +8,7 @@ import sys
 import tomllib
 import zipfile
 from collections import Counter
+from collections.abc import Set as AbstractSet
 from functools import lru_cache
 from pathlib import Path
 from textwrap import indent
@@ -329,9 +330,12 @@ def _workflow_texts() -> dict[str, str]:
 
 
 def _workflow_jobs(docs: dict[str, dict] | None = None):
+    """Yield (workflow, job name, workflow env, job). The workflow env is {}
+    when absent and otherwise as written, which may not be a mapping. Each
+    check that reads it decides how to report an unreadable env."""
     for name_, workflow in (docs if docs is not None else _workflow_docs()).items():
         for name, job in (workflow.get("jobs") or {}).items():
-            yield name_, name, workflow.get("env") or {}, job
+            yield name_, name, workflow.get("env", {}), job
 
 
 _MATRIX_CONTROLS = frozenset({"include", "exclude"})
@@ -471,23 +475,44 @@ def test_workflow_setup_python_versions_respect_floor():
     _assert_setup_python_versions_respect_floor()
 
 
+def _uv_python_env(workflow_env: object, job: dict, step: dict) -> tuple[str, object]:
+    """Return (scope, env) for the nearest env that decides a step's UV_PYTHON,
+    in step, job and workflow order. A missing env or a mapping without the key
+    defers to the broader scope. A mapping with the key decides, even when its
+    value is null or blank. A present env that is not a mapping, such as an
+    expression or null, also decides, because its keys cannot be read. Return
+    ("", {}) when no scope declares UV_PYTHON."""
+    for scope, env in (
+        ("step", step.get("env", {})),
+        ("job", job.get("env", {})),
+        ("workflow", workflow_env),
+    ):
+        if not isinstance(env, dict) or "UV_PYTHON" in env:
+            return scope, env
+    return "", {}
+
+
 def _assert_uv_jobs_pin_uv_python(docs: dict[str, dict] | None = None) -> None:
     floor = _floor_text()
     uv_command = re.compile(r"(^|[\s;&|(])uvx?\s+(run|sync|pip|export|build|tool)\b")
     for workflow, name, workflow_env, job in _workflow_jobs(docs):
         steps = job.get("steps") or []
-        uv_steps = [s for s in steps if uv_command.search(str(s.get("run", "")))]
+        uv_steps = [
+            (number, s)
+            for number, s in enumerate(steps, start=1)
+            if uv_command.search(str(s.get("run", "")))
+        ]
         if not uv_steps:
             continue
         for value in _setup_python_versions(job):
             if set(_resolve(job, value)) == {floor}:
                 continue
-            for step in uv_steps:
-                env = {
-                    **workflow_env,
-                    **(job.get("env") or {}),
-                    **(step.get("env") or {}),
-                }
+            for number, step in uv_steps:
+                scope, env = _uv_python_env(workflow_env, job, step)
+                assert isinstance(env, dict), (
+                    f"{workflow}:{name} step {number} runs uv under an unreadable "
+                    f"{scope} env, so UV_PYTHON is unknown: {env!r}"
+                )
                 uv_python = str(env.get("UV_PYTHON"))
                 assert uv_python == value or (
                     len(set(_resolve(job, value))) == 1
@@ -582,15 +607,33 @@ def _workflow(name: str) -> dict:
     return yaml.safe_load((ROOT / ".github/workflows" / name).read_text("utf-8"))
 
 
-def _interpreter_fields(workflow_env: dict, job: dict) -> list[str]:
-    """Every setup-python version and UV_PYTHON value that applies to a job."""
+def _interpreter_fields(
+    workflow: str,
+    name: str,
+    workflow_env: object,
+    job: dict,
+    unreadable: list[str] | None = None,
+) -> list[str]:
+    """Every setup-python version and UV_PYTHON value declared for a job, in
+    written order, including values that a nearer scope overrides. A present
+    env that is not a mapping is recorded in ``unreadable`` when provided, or
+    fails immediately, because its UV_PYTHON cannot be listed."""
     values = _setup_python_versions(job)
-    for env in (workflow_env, job.get("env") or {}):
+    scopes = [("workflow", workflow_env), ("job", job.get("env", {}))]
+    for number, step in enumerate(job.get("steps") or [], start=1):
+        scopes.append((f"step {number}", step.get("env", {})))
+    for scope, env in scopes:
+        if not isinstance(env, dict):
+            problem = (
+                f"{workflow}:{name} has an unreadable {scope} env, so its "
+                f"UV_PYTHON inventory is unknown: {env!r}"
+            )
+            if unreadable is None:
+                raise AssertionError(problem)
+            unreadable.append(problem)
+            continue
         if "UV_PYTHON" in env:
             values.append(str(env["UV_PYTHON"]))
-    for step in job.get("steps") or []:
-        if "UV_PYTHON" in (step.get("env") or {}):
-            values.append(str(step["env"]["UV_PYTHON"]))
     return values
 
 
@@ -607,12 +650,34 @@ def _has_family_labels(include: list[dict]) -> bool:
     )
 
 
+def _below_floor_sort_key(
+    item: tuple[str, object, str | None],
+) -> tuple[str, str, str, str, str, bool, str]:
+    return (
+        item[0],
+        str(item[1]),
+        type(item[1]).__module__,
+        type(item[1]).__qualname__,
+        repr(item[1]),
+        item[2] is not None,
+        item[2] or "",
+    )
+
+
 def _below_floor_uses(
     docs: dict[str, dict] | None = None,
+    *,
+    expected: AbstractSet[tuple[str, str, str | None]] | None = None,
 ) -> set[tuple[str, str, str | None]]:
-    uses = set()
+    unreadable: list[str] = []
+    uncertain_jobs: set[tuple[type, object, type, object]] = set()
+    uses: set[tuple[str, str, str | None]] = set()
     for workflow, name, workflow_env, job in _workflow_jobs(docs):
-        for value in _interpreter_fields(workflow_env, job):
+        before = len(unreadable)
+        fields = _interpreter_fields(workflow, name, workflow_env, job, unreadable)
+        if len(unreadable) > before:
+            uncertain_jobs.add((type(workflow), workflow, type(name), name))
+        for value in fields:
             if not any(_below_floor(version) for version in _resolve(job, value)):
                 continue
             if value == "${{ matrix.python-version }}":
@@ -630,24 +695,566 @@ def _below_floor_uses(
                         uses.add((workflow, name, None))
                     continue
             uses.add((workflow, name, None))
+    if unreadable:
+        unexpected = sorted(
+            uses - set(BELOW_FLOOR_ALLOWED),
+            key=_below_floor_sort_key,
+        )
+        missing = (
+            sorted(
+                (
+                    item
+                    for item in expected - uses
+                    if (type(item[0]), item[0], type(item[1]), item[1])
+                    not in uncertain_jobs
+                ),
+                key=_below_floor_sort_key,
+            )
+            if expected is not None
+            else []
+        )
+        detail = f"; unexpected below-floor uses: {unexpected!r}" if unexpected else ""
+        if missing:
+            detail += f"; missing allowed below-floor uses: {missing!r}"
+        raise AssertionError(f"{unreadable[0]}{detail}")
     return uses
 
 
 def test_no_workflow_selects_its_interpreter_by_event():
     """No event-conditional interpreter, such as 3.12-when-scheduled."""
+    unreadable: list[str] = []
     offenders = [
         (workflow, name, value)
         for workflow, name, workflow_env, job in _workflow_jobs()
-        for value in _interpreter_fields(workflow_env, job)
+        for value in _interpreter_fields(workflow, name, workflow_env, job, unreadable)
         if "github.event_name" in value or _event_choice(value)
     ]
+    if unreadable:
+        detail = f"; event offenders: {offenders!r}" if offenders else ""
+        raise AssertionError(f"{unreadable[0]}{detail}")
     assert offenders == []
 
 
 def test_only_the_baml_companion_runs_below_the_floor():
     """No main-package job uses an interpreter older than the 3.14 floor; only
     the BAML companion's own-minimum jobs do (treesitter-chunker#599)."""
-    assert _below_floor_uses() == set(BELOW_FLOOR_ALLOWED)
+    allowed = set(BELOW_FLOOR_ALLOWED)
+    assert _below_floor_uses(expected=allowed) == allowed
+
+
+# treesitter-chunker#970: env layers that cannot be read as mappings.
+_COMPANION = "baml-grammar-wheels.yml"
+_NO_ENV = object()  # The scope has no env key at all.
+_ENV_EXPR = "${{ matrix.extra }}"
+_PIN_312 = {"UV_PYTHON": "3.12"}
+_PIN_314 = {"UV_PYTHON": "3.14"}
+# Present non-mappings: explicit null, falsey scalars, lists and strings.
+_UNREADABLE_ENVS = (_ENV_EXPR, None, 0, False, "", [], 1, ["UV_PYTHON"], "UV_PYTHON")
+
+
+def _companion_uv_docs(name, workflow=_NO_ENV, job=_NO_ENV, step=_NO_ENV, **opts):
+    """An in-memory companion workflow whose `name` job ends with `uv sync`.
+    opts: setup (python-version), pinned (env of an extra step before it)."""
+    doc = _workflow(_COMPANION)
+    target = doc["jobs"][name]
+    steps = target["steps"]
+    setup = next(s for s in steps if "setup-python" in str(s.get("uses")))
+    setup["with"]["python-version"] = opts.get("setup", "3.12")
+    if "pinned" in opts:
+        steps.append({"run": "echo pinned", "env": opts["pinned"]})
+    steps.append({"run": "uv sync"})
+    for owner, env in ((doc, workflow), (target, job), (steps[-1], step)):
+        if env is not _NO_ENV:
+            owner["env"] = env
+    return {_COMPANION: doc}, len(steps)
+
+
+def _first_failure(check, *args) -> str | None:
+    """Run a check and return its assertion's first line, or None on success."""
+    try:
+        check(*args)
+    except AssertionError as error:
+        return str(error).partition("\n")[0]
+    return None
+
+
+@pytest.mark.parametrize("name", ["source", "wheel"])
+def test_uv_pin_uses_the_nearest_readable_env(name):
+    """The parsed pin comes from the nearest declaration in step, job and
+    workflow order. An unreadable env before it fails with its scope, and a
+    nearer explicit key decides even when a broader env is unreadable."""
+    mismatch = f"{_COMPANION}:{name} runs uv on Python 3.12 without UV_PYTHON"
+    cases = [
+        ("job pin", _NO_ENV, _PIN_312, _NO_ENV, None),
+        ("workflow pin", _PIN_312, {}, {"OTHER": "x"}, None),
+        ("same-step override", _NO_ENV, _PIN_314, _PIN_312, None),
+        ("step over unreadable job", _PIN_314, _ENV_EXPR, _PIN_312, None),
+        ("job over unreadable workflow", _ENV_EXPR, _PIN_312, _NO_ENV, None),
+        ("wrong step over unreadable job", _NO_ENV, _ENV_EXPR, _PIN_314, mismatch),
+        ("wrong step", _NO_ENV, _PIN_312, _PIN_314, mismatch),
+        ("null key", _NO_ENV, _PIN_312, {"UV_PYTHON": None}, mismatch),
+        ("empty key", _PIN_312, _NO_ENV, {"UV_PYTHON": ""}, mismatch),
+        ("blank key", _NO_ENV, _PIN_312, {"UV_PYTHON": "  "}, mismatch),
+        ("no pin", _NO_ENV, {}, _NO_ENV, mismatch),
+        ("unreadable job", _PIN_312, _ENV_EXPR, _NO_ENV, "job"),
+        ("null job", _PIN_312, None, _NO_ENV, "job"),
+        ("null workflow", None, _NO_ENV, {}, "workflow"),
+        *(
+            (f"step {env!r}", _NO_ENV, _PIN_312, env, "step")
+            for env in _UNREADABLE_ENVS
+        ),
+    ]
+    for label, workflow, job, step, expected in cases:
+        docs, number = _companion_uv_docs(name, workflow, job, step)
+        if expected in ("step", "job", "workflow"):
+            env = {"step": step, "job": job, "workflow": workflow}[expected]
+            expected = (
+                f"{_COMPANION}:{name} step {number} runs uv under an unreadable "
+                f"{expected} env, so UV_PYTHON is unknown: {env!r}"
+            )
+        assert _first_failure(_assert_uv_jobs_pin_uv_python, docs) == expected, label
+
+    # A pin on a different step does not apply; the floor exemption still does.
+    docs, _ = _companion_uv_docs(name, pinned=_PIN_312)
+    assert _first_failure(_assert_uv_jobs_pin_uv_python, docs) == mismatch
+    docs, _ = _companion_uv_docs(name, job=_ENV_EXPR, setup="3.14")
+    _assert_uv_jobs_pin_uv_python(docs)
+
+
+@pytest.mark.parametrize("name", ["source", "wheel"])
+def test_interpreter_inventory_reports_every_unreadable_env(name, monkeypatch):
+    """The event and below-floor inventory read every scope, including envs a
+    nearer pin overrides, and report a non-mapping env instead of dropping it."""
+    module = sys.modules[__name__]
+
+    def failures(docs):
+        monkeypatch.setattr(module, "_workflow_docs", lambda: docs)
+        return [
+            _first_failure(_below_floor_uses, docs),
+            _first_failure(test_no_workflow_selects_its_interpreter_by_event),
+        ]
+
+    for workflow, job, step, owner, scope, env in (
+        (_ENV_EXPR, _PIN_312, _NO_ENV, "source", "workflow", _ENV_EXPR),
+        (None, _NO_ENV, _NO_ENV, "source", "workflow", None),
+        (_NO_ENV, ["UV_PYTHON"], _PIN_312, name, "job", ["UV_PYTHON"]),
+        (_NO_ENV, _PIN_312, "UV_PYTHON", name, "step", "UV_PYTHON"),
+        (_NO_ENV, _PIN_312, 0, name, "step", 0),
+    ):
+        docs, number = _companion_uv_docs(name, workflow, job, step)
+        scope = f"step {number}" if scope == "step" else scope
+        message = (
+            f"{_COMPANION}:{owner} has an unreadable {scope} env, so its "
+            f"UV_PYTHON inventory is unknown: {env!r}"
+        )
+        assert failures(docs) == [message, message], (workflow, job, step)
+
+    # Readable scopes keep every declaration in written order, overridden or not.
+    docs, _ = _companion_uv_docs(
+        name, {"UV_PYTHON": "3.13"}, _PIN_312, {"UV_PYTHON": None}
+    )
+    assert failures(docs) == [None, None]
+    workflow_env, job = docs[_COMPANION]["env"], docs[_COMPANION]["jobs"][name]
+    assert _interpreter_fields(_COMPANION, name, workflow_env, job) == [
+        "3.12",
+        "3.13",
+        "3.12",
+        "None",
+    ]
+    # Direct calls without a collector fail immediately with the unreadable scope.
+    assert _first_failure(
+        _interpreter_fields, _COMPANION, name, None, {"steps": []}
+    ) == (
+        f"{_COMPANION}:{name} has an unreadable workflow env, so its "
+        "UV_PYTHON inventory is unknown: None"
+    )
+    assert _first_failure(
+        _interpreter_fields,
+        _COMPANION,
+        name,
+        {},
+        {"env": _ENV_EXPR, "steps": []},
+    ) == (
+        f"{_COMPANION}:{name} has an unreadable job env, so its "
+        f"UV_PYTHON inventory is unknown: {_ENV_EXPR!r}"
+    )
+    assert _first_failure(
+        _interpreter_fields,
+        _COMPANION,
+        name,
+        {},
+        {"steps": [{"env": False, "run": "echo hi"}]},
+    ) == (
+        f"{_COMPANION}:{name} has an unreadable step 1 env, so its "
+        "UV_PYTHON inventory is unknown: False"
+    )
+    event = "${{ github.event_name == 'schedule' && '3.12' || '3.14' }}"
+    docs, _ = _companion_uv_docs(name, {"UV_PYTHON": event}, _PIN_312)
+    below, event_failure = failures(docs)
+    assert below is None and event_failure is not None
+    floor_docs = {
+        "policy.yml": {
+            "env": {"UV_PYTHON": "3.13"},
+            "jobs": {"build": {"env": _PIN_314}},
+        }
+    }
+    assert _below_floor_uses(floor_docs) == {("policy.yml", "build", None)}
+
+    # The iterator keeps a missing workflow env distinct from an explicit null.
+    jobs = {"jobs": {"build": {}}}
+    rows = _workflow_jobs({"a.yml": jobs, "b.yml": {"env": None, **jobs}})
+    assert [env for _w, _n, env, _job in rows] == [{}, None]
+
+
+def test_interpreter_inventory_preserves_findings_alongside_unreadable_env(monkeypatch):
+    """Unreadable envs still fail both inventories with their first scope while
+    surfacing independent event, unexpected below-floor and full-comparison
+    missing-allowed findings across remaining scopes, jobs and workflows
+    (Consiliency/treesitter-chunker#970)."""
+    module = sys.modules[__name__]
+    base = _workflow_docs()
+    event = "${{ github.event_name == 'schedule' && '3.12' || '3.14' }}"
+
+    def run_both(docs):
+        monkeypatch.setattr(module, "_workflow_docs", lambda: docs)
+        return (
+            _first_failure(test_no_workflow_selects_its_interpreter_by_event),
+            _first_failure(test_only_the_baml_companion_runs_below_the_floor),
+        )
+
+    def unknown(workflow, owner, scope, env=_ENV_EXPR):
+        return (
+            f"{workflow}:{owner} has an unreadable {scope} env, so its "
+            f"UV_PYTHON inventory is unknown: {env!r}"
+        )
+
+    # Across jobs in both orders: known before opaque and opaque before known.
+    for reverse in (False, True):
+        jobs = [
+            ("known", {"env": {"UV_PYTHON": event}, "steps": [{"run": "echo known"}]}),
+            ("opaque", {"steps": [{"run": "echo other", "env": _ENV_EXPR}]}),
+        ]
+        if reverse:
+            jobs.reverse()
+        docs = {**base, "policy.yml": {"jobs": dict(jobs)}}
+        prefix = unknown("policy.yml", "opaque", "step 1")
+        assert run_both(docs) == (
+            f"{prefix}; event offenders: [('policy.yml', 'known', {event!r})]",
+            f"{prefix}; unexpected below-floor uses: [('policy.yml', 'known', None)]",
+        )
+
+    # Within one job in both step orders: readable step before and after unknown.
+    for reverse in (False, True):
+        steps = [
+            {"run": "echo known", "env": {"UV_PYTHON": event}},
+            {"run": "echo other", "env": _ENV_EXPR},
+        ]
+        if reverse:
+            steps.reverse()
+        docs = {**base, "policy.yml": {"jobs": {"mixed": {"steps": steps}}}}
+        prefix = unknown("policy.yml", "mixed", "step 1" if reverse else "step 2")
+        assert run_both(docs) == (
+            f"{prefix}; event offenders: [('policy.yml', 'mixed', {event!r})]",
+            f"{prefix}; unexpected below-floor uses: [('policy.yml', 'mixed', None)]",
+        )
+
+    # Unreadable broader env before readable narrower declarations in one job.
+    workflow_unreadable = {
+        **base,
+        "policy.yml": {
+            "env": _ENV_EXPR,
+            "jobs": {
+                "mixed": {
+                    "env": {"UV_PYTHON": event},
+                    "steps": [{"run": "echo known"}],
+                }
+            },
+        },
+    }
+    prefix = unknown("policy.yml", "mixed", "workflow")
+    assert run_both(workflow_unreadable) == (
+        f"{prefix}; event offenders: [('policy.yml', 'mixed', {event!r})]",
+        f"{prefix}; unexpected below-floor uses: [('policy.yml', 'mixed', None)]",
+    )
+
+    job_unreadable = {
+        **base,
+        "policy.yml": {
+            "jobs": {
+                "mixed": {
+                    "env": None,
+                    "steps": [{"run": "echo known", "env": {"UV_PYTHON": event}}],
+                }
+            }
+        },
+    }
+    prefix = unknown("policy.yml", "mixed", "job", None)
+    assert run_both(job_unreadable) == (
+        f"{prefix}; event offenders: [('policy.yml', 'mixed', {event!r})]",
+        f"{prefix}; unexpected below-floor uses: [('policy.yml', 'mixed', None)]",
+    )
+
+    # Across files: an unreadable floor/non-uv job first still surfaces matrix
+    # platform-family attribution and plain below-floor findings in a later file.
+    cross_file_docs = {
+        "a-opaque.yml": {
+            "jobs": {
+                "floor": {
+                    "steps": [
+                        {
+                            "uses": "actions/setup-python@v5",
+                            "with": {"python-version": "3.14"},
+                        },
+                        {"run": "echo floor", "env": _ENV_EXPR},
+                    ]
+                }
+            }
+        },
+        **base,
+        "z-known.yml": {
+            "jobs": {
+                "matrix": {
+                    "strategy": {
+                        "matrix": {
+                            "include": [
+                                {"python-version": "3.12", "platform-family": "linux"}
+                            ]
+                        }
+                    },
+                    "steps": [
+                        {
+                            "uses": "actions/setup-python@v5",
+                            "with": {"python-version": "${{ matrix.python-version }}"},
+                        }
+                    ],
+                },
+                "event": {
+                    "env": {"UV_PYTHON": event},
+                    "steps": [{"run": "echo event"}],
+                },
+            }
+        },
+    }
+    prefix = unknown("a-opaque.yml", "floor", "step 2")
+    assert run_both(cross_file_docs) == (
+        f"{prefix}; event offenders: [('z-known.yml', 'event', {event!r})]",
+        f"{prefix}; unexpected below-floor uses: "
+        "[('z-known.yml', 'event', None), ('z-known.yml', 'matrix', 'linux')]",
+    )
+
+    # Standalone uncertainty in a non-uv job keeps the original message alone
+    # while leaving the uv pin check passing.
+    plain_opaque = {
+        **base,
+        "policy.yml": {
+            "jobs": {"plain": {"steps": [{"run": "echo hi", "env": _ENV_EXPR}]}}
+        },
+    }
+    _assert_uv_jobs_pin_uv_python(plain_opaque)
+    prefix = unknown("policy.yml", "plain", "step 1")
+    assert run_both(plain_opaque) == (prefix, prefix)
+
+    # Companion job exemption stays intact alongside an unreadable env.
+    companion = _workflow(_COMPANION)
+    companion["jobs"]["source"]["env"] = {"UV_PYTHON": event}
+    companion["jobs"]["wheel"]["steps"].append({"run": "echo hi", "env": _ENV_EXPR})
+    step_num = len(companion["jobs"]["wheel"]["steps"])
+    companion_docs = {**base, _COMPANION: companion}
+    prefix = unknown(_COMPANION, "wheel", f"step {step_num}")
+    assert run_both(companion_docs) == (
+        f"{prefix}; event offenders: [({_COMPANION!r}, 'source', {event!r})]",
+        prefix,
+    )
+
+    # Heterogeneously typed YAML job IDs alongside an ordinary job and an
+    # unreadable step keep their raw tuples in a deterministic order in both
+    # job orders, without coercing keys or dropping colliding spellings.
+    opaque_block = (
+        "  opaque:\n"
+        "    steps:\n"
+        "      - run: echo hi\n"
+        f"        env: {_ENV_EXPR}\n"
+    )
+    build_block = '  build:\n    env:\n      UV_PYTHON: "3.13"\n'
+    for raw_key, loaded_key, expected_names in (
+        ("yes", True, [True, "build"]),
+        ("null", None, [None, "build"]),
+        ("0", 0, [0, "build"]),
+        ('"yes"', "yes", ["build", "yes"]),
+        ("ordinary", "ordinary", ["build", "ordinary"]),
+    ):
+        typed_block = f'  {raw_key}:\n    env:\n      UV_PYTHON: "3.12"\n'
+        for blocks in (
+            (opaque_block, typed_block, build_block),
+            (build_block, typed_block, opaque_block),
+        ):
+            doc = yaml.safe_load("jobs:\n" + "".join(blocks))
+            assert any(
+                key == loaded_key and type(key) is type(loaded_key)
+                for key in doc["jobs"]
+            )
+            docs = {**base, "policy.yml": doc}
+            prefix = unknown("policy.yml", "opaque", "step 1")
+            expected_uses = [("policy.yml", job_id, None) for job_id in expected_names]
+            assert run_both(docs) == (
+                prefix,
+                f"{prefix}; unexpected below-floor uses: {expected_uses!r}",
+            )
+
+    # Distinct raw keys with identical str() spellings stay separate and sorted
+    # deterministically in both orders, without interleaving family entries.
+    for raw_key, quoted_key, expected_names in (
+        ("yes", '"True"', [True, "True"]),
+        ("null", '"None"', [None, "None"]),
+        ("0", '"0"', [0, "0"]),
+    ):
+        typed_block = f'  {raw_key}:\n    env:\n      UV_PYTHON: "3.12"\n'
+        quoted_block = f'  {quoted_key}:\n    env:\n      UV_PYTHON: "3.13"\n'
+        for blocks in (
+            (opaque_block, typed_block, quoted_block),
+            (quoted_block, typed_block, opaque_block),
+        ):
+            doc = yaml.safe_load("jobs:\n" + "".join(blocks))
+            docs = {**base, "policy.yml": doc}
+            prefix = unknown("policy.yml", "opaque", "step 1")
+            expected_uses = [("policy.yml", job_id, None) for job_id in expected_names]
+            assert run_both(docs) == (
+                prefix,
+                f"{prefix}; unexpected below-floor uses: {expected_uses!r}",
+            )
+
+    yes_matrix_block = (
+        "  yes:\n"
+        "    strategy:\n"
+        "      matrix:\n"
+        "        include:\n"
+        '          - python-version: "3.12"\n'
+        "            platform-family: linux\n"
+        "    env:\n"
+        '      UV_PYTHON: "3.12"\n'
+        "    steps:\n"
+        "      - uses: actions/setup-python@v5\n"
+        "        with:\n"
+        '          python-version: "${{ matrix.python-version }}"\n'
+    )
+    quoted_true_block = '  "True":\n    env:\n      UV_PYTHON: "3.13"\n'
+    for blocks in (
+        (opaque_block, yes_matrix_block, quoted_true_block),
+        (quoted_true_block, yes_matrix_block, opaque_block),
+    ):
+        family_collision = yaml.safe_load("jobs:\n" + "".join(blocks))
+        prefix = unknown("policy.yml", "opaque", "step 1")
+        assert run_both({**base, "policy.yml": family_collision}) == (
+            prefix,
+            f"{prefix}; unexpected below-floor uses: "
+            "[('policy.yml', True, None), ('policy.yml', True, 'linux'), "
+            "('policy.yml', 'True', None)]",
+        )
+
+    def set_companion_floor(doc, *job_names):
+        for job_name in job_names:
+            setup = next(
+                s
+                for s in doc["jobs"][job_name]["steps"]
+                if "setup-python" in str(s.get("uses"))
+            )
+            assert setup["with"]["python-version"] == "3.12"
+            setup["with"]["python-version"] = "3.14"
+
+    # Full comparison reports independently missing allowed tuples alongside an
+    # unrelated unreadable env in both file orders, while partial helper calls
+    # (with or without explicit docs) omit global absence claims.
+    opaque_only = {
+        "policy.yml": {
+            "jobs": {"opaque": {"steps": [{"run": "echo hi", "env": _ENV_EXPR}]}}
+        }
+    }
+    both_floor = _workflow(_COMPANION)
+    set_companion_floor(both_floor, "source", "wheel")
+    prefix = unknown("policy.yml", "opaque", "step 1")
+    both_missing = [(_COMPANION, "source", None), (_COMPANION, "wheel", None)]
+    for docs in (
+        {**opaque_only, **base, _COMPANION: both_floor},
+        {**base, _COMPANION: both_floor, **opaque_only},
+    ):
+        assert run_both(docs) == (
+            prefix,
+            f"{prefix}; missing allowed below-floor uses: {both_missing!r}",
+        )
+        assert _first_failure(_below_floor_uses, docs) == prefix
+        assert _first_failure(_below_floor_uses) == prefix
+    monkeypatch.setattr(module, "_workflow_docs", lambda: opaque_only)
+    assert _first_failure(_below_floor_uses, opaque_only) == prefix
+    assert _first_failure(_below_floor_uses) == prefix
+
+    # Uncertainty is local to the affected (workflow, job) pair: a present
+    # allowed job with an unreadable job or step env is not reported missing,
+    # while an independently readable sibling on the floor still is.
+    source_unknown_job = _workflow(_COMPANION)
+    set_companion_floor(source_unknown_job, "source", "wheel")
+    source_unknown_job["jobs"]["source"]["env"] = False
+    prefix = unknown(_COMPANION, "source", "job", False)
+    assert run_both({**base, _COMPANION: source_unknown_job}) == (
+        prefix,
+        f"{prefix}; missing allowed below-floor uses: [({_COMPANION!r}, 'wheel', None)]",
+    )
+
+    wheel_unknown_step = _workflow(_COMPANION)
+    set_companion_floor(wheel_unknown_step, "source", "wheel")
+    wheel_unknown_step["jobs"]["wheel"]["steps"].append({"run": "echo hi", "env": None})
+    step_num = len(wheel_unknown_step["jobs"]["wheel"]["steps"])
+    prefix = unknown(_COMPANION, "wheel", f"step {step_num}", None)
+    assert run_both({**base, _COMPANION: wheel_unknown_step}) == (
+        prefix,
+        f"{prefix}; missing allowed below-floor uses: [({_COMPANION!r}, 'source', None)]",
+    )
+
+    # Inherited workflow uncertainty suppresses missing claims for present jobs
+    # in that workflow, but an absent job still cannot supply its tuple.
+    inherited_both_present = _workflow(_COMPANION)
+    inherited_both_present["env"] = None
+    set_companion_floor(inherited_both_present, "source", "wheel")
+    prefix = unknown(_COMPANION, "source", "workflow", None)
+    assert run_both({**base, _COMPANION: inherited_both_present}) == (prefix, prefix)
+
+    inherited_wheel_removed = _workflow(_COMPANION)
+    inherited_wheel_removed["env"] = None
+    set_companion_floor(inherited_wheel_removed, "source")
+    del inherited_wheel_removed["jobs"]["wheel"]
+    assert run_both({**base, _COMPANION: inherited_wheel_removed}) == (
+        prefix,
+        f"{prefix}; missing allowed below-floor uses: [({_COMPANION!r}, 'wheel', None)]",
+    )
+
+    # A renamed allowed job reports both unexpected and missing differences in
+    # the full comparison, including under inherited workflow uncertainty, while
+    # partial helper calls still report only the unexpected use.
+    renamed = _workflow(_COMPANION)
+    renamed["jobs"]["wheel-moved"] = renamed["jobs"].pop("wheel")
+    renamed_docs = {**opaque_only, **base, _COMPANION: renamed}
+    prefix = unknown("policy.yml", "opaque", "step 1")
+    unexpected_part = (
+        f"{prefix}; unexpected below-floor uses: "
+        f"[({_COMPANION!r}, 'wheel-moved', None)]"
+    )
+    assert run_both(renamed_docs) == (
+        prefix,
+        f"{unexpected_part}; missing allowed below-floor uses: "
+        f"[({_COMPANION!r}, 'wheel', None)]",
+    )
+    assert _first_failure(_below_floor_uses, renamed_docs) == unexpected_part
+
+    renamed_inherited = _workflow(_COMPANION)
+    renamed_inherited["env"] = None
+    set_companion_floor(renamed_inherited, "source")
+    renamed_inherited["jobs"]["wheel-moved"] = renamed_inherited["jobs"].pop("wheel")
+    prefix = unknown(_COMPANION, "source", "workflow", None)
+    assert run_both({**base, _COMPANION: renamed_inherited}) == (
+        prefix,
+        f"{prefix}; unexpected below-floor uses: "
+        f"[({_COMPANION!r}, 'wheel-moved', None)]; "
+        f"missing allowed below-floor uses: [({_COMPANION!r}, 'wheel', None)]",
+    )
 
 
 # Workflow interpreter scan (maintainer decision, 2026-11-01; extended by
