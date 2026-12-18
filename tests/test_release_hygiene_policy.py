@@ -701,6 +701,8 @@ _TEXT_FIX = (
     "or its parallel group. Use no if:, continue-on-error absent or a literal "
     "false and with.update-environment absent or a literal true in every "
     "letter case spelling. "
+    "For 'may use a computed Python shell', put qualifying direct setup before "
+    "the run or its parallel group, or give the run a concrete shell. "
     "'must be block-style mappings': write the workflow root and jobs: as "
     "block mappings, one job key per line. "
     "'runs uv without': set UV_PYTHON in the env of the workflow, the job or "
@@ -904,13 +906,18 @@ _PYTHON_COMMAND = re.compile(
 )
 
 
-def _default_shell(scope: dict, inherited: str) -> str:
-    """`defaults.run.shell` of a workflow or job mapping, else ``inherited``.
-    A computed (non-mapping) `defaults` or `defaults.run`, such as a job's
-    `run: ${{ matrix.defaults }}`, names no shell, so the outer scope applies."""
+def _default_shell(
+    scope: dict, inherited: str | None, *, job_scope: bool = False
+) -> str | None:
+    """Return the effective default shell, with None for a computed job shell."""
     defaults = scope.get("defaults")
     run = defaults.get("run") if isinstance(defaults, dict) else None
-    return run.get("shell", inherited) if isinstance(run, dict) else inherited
+    setting = run.get("shell") if isinstance(run, dict) else run
+    if job_scope and isinstance(setting, str) and "${{" in setting:
+        return None
+    if isinstance(run, dict) and "shell" in run:
+        return str(setting)
+    return inherited
 
 
 def _updates_environment(inputs: dict) -> bool:
@@ -927,26 +934,29 @@ def _updates_environment(inputs: dict) -> bool:
 
 
 def _python_step_problems(workflow: str, text: str) -> list[str]:
-    """Report a run step that names a Python command before qualifying setup.
+    """Report runs that name or may use Python before qualifying setup.
 
     A step counts when `python`, `python3`, `pip`, `pip3`, `pipx` or `pytest`
     (any case, with or without `.exe`) appears as a whole word in its run text
-    or in its effective shell (step `shell:`, else job, else workflow
-    `defaults.run.shell`), read both as written and with quotes and backslashes
-    removed. Scan direct steps and one level of `parallel:` mapping members
-    until the first qualifying direct actions/setup-python step; deeper nested
-    groups are not traversed by the order check. Qualification requires no
-    `if`, `continue-on-error` absent or false, readable inputs (a computed
-    `with:` never qualifies), and every `with.update-environment` in any letter
-    case absent or true (booleans or their string spellings). This checks
-    source step order as written, not runtime execution; it does not check
-    which interpreter a command resolves to, a command reached through a
-    variable or another program, an action's own steps, or a reusable workflow."""
+    or in its effective shell, read as written and with quotes and backslashes
+    removed. A step shell takes precedence over job and workflow defaults.
+    An unknown effective job shell (computed `defaults.run` or
+    `defaults.run.shell`) yields an uncertainty finding when the run text
+    supplies no Python command. Scan direct steps and one level of `parallel:`
+    mapping members until the first qualifying direct actions/setup-python
+    step; deeper nested groups are not traversed by the order check.
+    Qualification requires no `if`, `continue-on-error` absent or false,
+    readable inputs (a computed `with:` never qualifies), and every
+    `with.update-environment` in any letter case absent or true (booleans or
+    their string spellings). This checks source step order as written, not
+    runtime execution; it does not check which interpreter a command resolves
+    to, a command reached through a variable or another program, an action's
+    own steps, or a reusable workflow."""
     doc = yaml.safe_load(text) or {}
     workflow_shell = _default_shell(doc, "")
     problems = []
     for name, job in (doc.get("jobs") or {}).items():
-        job_shell = _default_shell(job, workflow_shell)
+        job_shell = _default_shell(job, workflow_shell, job_scope=True)
         for number, step in enumerate(job.get("steps") or [], 1):
             inputs = _step_inputs(step)
             if (
@@ -968,16 +978,22 @@ def _python_step_problems(workflow: str, text: str) -> list[str]:
             for location, candidate in candidates:
                 if "run" not in candidate:
                     continue
-                parts = (str(candidate["run"]), str(candidate.get("shell", job_shell)))
+                shell = str(candidate["shell"]) if "shell" in candidate else job_shell
+                parts = (str(candidate["run"]), shell or "")
                 if any(
                     _PYTHON_COMMAND.search(s)
                     for part in parts
                     for s in (part, _normalize(part))
                 ):
-                    problems.append(
-                        f"{workflow}: [{name}] step {location} names a Python command "
-                        "before a qualifying setup-python step"
-                    )
+                    reason = "names a Python command"
+                elif shell is None:
+                    reason = "may use a computed Python shell"
+                else:
+                    continue
+                problems.append(
+                    f"{workflow}: [{name}] step {location} {reason} "
+                    "before a qualifying setup-python step"
+                )
     return problems
 
 
@@ -1620,6 +1636,20 @@ jobs:
 
 
 TEXT_MUTATIONS = {
+    "M502-text-job-shell-expression": _docs_job(
+        "computed",
+        "    - run: print(1)\n",
+        keys="    defaults:\n      run:\n        shell: ${{ vars.PY_SHELL }}\n",
+    ),
+    "M502-text-job-run-expression": _docs_job(
+        "whole",
+        "    - run: print(1)\n",
+        keys="    strategy:\n"
+        "      matrix:\n"
+        "        defaults: [{shell: python}]\n"
+        "    defaults:\n"
+        "      run: ${{ matrix.defaults }}\n",
+    ),
     "M502-text-parallel-order": _docs_job(
         "branches",
         "    - parallel:\n"
@@ -2202,6 +2232,14 @@ def test_named_exclusions_do_not_hide_a_second_p():
 # The diagnostic each mutation must produce: a hand-written substring of one
 # offender, so a mutation cannot pass on an unrelated hit.
 TEXT_MUTATION_CHECK = {
+    "M502-text-job-shell-expression": (
+        "docs.yml: [computed] step 1 may use a computed Python shell before a "
+        "qualifying setup-python step"
+    ),
+    "M502-text-job-run-expression": (
+        "docs.yml: [whole] step 1 may use a computed Python shell before a "
+        "qualifying setup-python step"
+    ),
     "M502-text-parallel-order": (
         "docs.yml: [branches] step 1 parallel member 2 names a Python command "
         "before a qualifying setup-python step"
@@ -2489,10 +2527,12 @@ def _parallel(*members: str) -> str:
     return "- parallel:\n" + indent("".join(members), "    ")
 
 
-def _parallel_workflow(*steps: str, job: str = "test", keys: str = "") -> str:
-    return _one_job_workflow(indent("".join(steps), "      "), keys=keys).replace(
-        "  test:\n", f"  {job}:\n", 1
-    )
+def _parallel_workflow(
+    *steps: str, job: str = "test", keys: str = "", defaults: str = ""
+) -> str:
+    return _one_job_workflow(
+        indent("".join(steps), "      "), defaults=defaults, keys=keys
+    ).replace("  test:\n", f"  {job}:\n", 1)
 
 
 _REJECTED_SETUP = {
@@ -3393,6 +3433,222 @@ def test_parallel_scan_cache_preserves_workflow_and_text(tmp_path, monkeypatch):
     assert scanned == [text, text, clean]
 
 
+_UNKNOWN_ORDER = (
+    "policy.yml: [test] step {} may use a computed Python shell before a "
+    "qualifying setup-python step"
+)
+_PRINT_RUN = "- run: print(1)\n"
+_BASH_RUN = "- shell: bash\n  run: print(1)\n"
+_PYTHON_SHELL_RUN = "- shell: python\n  run: print(1)\n"
+_VARS_SHELL = "      run:\n        shell: ${{ vars.PY_SHELL }}\n"
+_WHOLE_RUN = "      run: ${{ matrix.defaults }}\n"
+_WHOLE_MATRIX = "        defaults: [{shell: python}]\n"
+
+
+def _computed_shell_workflow(
+    *steps: str,
+    outer: str = "bash",
+    setting: str = _VARS_SHELL,
+    matrix: str = "",
+    job: str = "test",
+) -> str:
+    defaults = f"defaults:\n  run:\n    shell: {outer}\n" if outer else ""
+    keys = f"    strategy:\n      matrix:\n{matrix}" if matrix else ""
+    keys += "    defaults:\n" + setting if setting else ""
+    return _parallel_workflow(*steps, job=job, keys=keys, defaults=defaults)
+
+
+def _job_shell(value: str) -> str:
+    return f"      run:\n        shell: {value}\n"
+
+
+_COMPUTED_SHELL_CASES = {
+    "dot": (
+        _computed_shell_workflow(
+            _PRINT_RUN,
+            outer="python",
+            setting=_job_shell("${{ matrix.shell }}"),
+            matrix="        shell: [python]\n",
+        ),
+        [_UNKNOWN_ORDER.format(1)],
+    ),
+    "vars": (_computed_shell_workflow(_PRINT_RUN), [_UNKNOWN_ORDER.format(1)]),
+    "bracket": (
+        _computed_shell_workflow(
+            _PRINT_RUN,
+            setting=_job_shell("${{ matrix['python'] }}"),
+            matrix="        python: [bash]\n",
+        ),
+        [_UNKNOWN_ORDER.format(1)],
+    ),
+    "whole": (
+        _computed_shell_workflow(_PRINT_RUN, setting=_WHOLE_RUN, matrix=_WHOLE_MATRIX),
+        [_UNKNOWN_ORDER.format(1)],
+    ),
+    "no-outer": (
+        _computed_shell_workflow(
+            _PRINT_RUN, outer="", setting=_WHOLE_RUN, matrix=_WHOLE_MATRIX
+        ),
+        [_UNKNOWN_ORDER.format(1)],
+    ),
+    "override": (
+        _computed_shell_workflow(_BASH_RUN, _PRINT_RUN, _BASH_RUN, _PYTHON_SHELL_RUN),
+        [_UNKNOWN_ORDER.format(2), _ORDER.format(4)],
+    ),
+    "whole-override": (
+        _computed_shell_workflow(_BASH_RUN, setting=_WHOLE_RUN, matrix=_WHOLE_MATRIX),
+        [],
+    ),
+    "concrete": (
+        _computed_shell_workflow(
+            _PRINT_RUN,
+            outer="python",
+            setting=_job_shell("bash"),
+            matrix="        shell: [python]\n",
+        ),
+        [],
+    ),
+    "directory": (
+        _computed_shell_workflow(
+            _PRINT_RUN,
+            outer="python",
+            setting="      run:\n        working-directory: ${{ matrix.shell }}\n",
+            matrix="        shell: [python]\n",
+        ),
+        [_ORDER.format(1)],
+    ),
+    "literal-bash": (
+        _computed_shell_workflow(_PRINT_RUN, setting=_job_shell("${{ 'bash' }}")),
+        [_UNKNOWN_ORDER.format(1)],
+    ),
+    "literal-python": (
+        _computed_shell_workflow(_PRINT_RUN, setting=_job_shell("${{ 'python' }}")),
+        [_UNKNOWN_ORDER.format(1)],
+    ),
+    "marker": (
+        _computed_shell_workflow(
+            _PRINT_RUN, setting=_job_shell(r'"\x24{{ vars.SH }}"')
+        ),
+        [_UNKNOWN_ORDER.format(1)],
+    ),
+    "marker-whole": (
+        _computed_shell_workflow(
+            _PRINT_RUN,
+            setting=r'      run: "\x24{{ matrix.defaults }}"' + "\n",
+            matrix=_WHOLE_MATRIX,
+        ),
+        [_UNKNOWN_ORDER.format(1)],
+    ),
+    "outer-slot": (
+        _parallel_workflow(
+            _PRINT_RUN,
+            defaults="defaults:\n  run:\n    shell: python\n",
+            keys="    defaults: ${{ matrix.defaults }}\n",
+        ),
+        [_ORDER.format(1)],
+    ),
+    "malformed-run-setting": (
+        _computed_shell_workflow(
+            _PRINT_RUN, outer="python", setting="      run: invalid\n"
+        ),
+        [_ORDER.format(1)],
+    ),
+    "mixed": (
+        _computed_shell_workflow(
+            _PRINT_RUN, setting=_job_shell("${{ vars.SH }} -e {0}")
+        ),
+        [_UNKNOWN_ORDER.format(1)],
+    ),
+    "other-scope": (
+        _computed_shell_workflow(
+            _PRINT_RUN,
+            "- shell: ${{ 'python' }}\n  run: print(1)\n",
+            outer="${{ 'bash' }}",
+            setting="",
+        ),
+        [_ORDER.format(2)],
+    ),
+    "workflow-expression": (
+        _computed_shell_workflow(_PRINT_RUN, outer="${{ 'python' }}", setting=""),
+        [_ORDER.format(1)],
+    ),
+    "step-expression-override": (
+        _computed_shell_workflow("- shell: ${{ 'python' }}\n  run: print(1)\n"),
+        [_ORDER.format(1)],
+    ),
+    "command": (
+        _computed_shell_workflow(_PYTHON_RUN, _PRINT_RUN, _FLOOR_SETUP, _PRINT_RUN),
+        [_ORDER.format(1), _UNKNOWN_ORDER.format(2)],
+    ),
+    "action": (_computed_shell_workflow(_FLOOR_SETUP, _PRINT_RUN), []),
+    "cross": (
+        _computed_shell_workflow(
+            _parallel(_FLOOR_SETUP, _PRINT_RUN, _BASH_RUN), _PRINT_RUN
+        ),
+        [_UNKNOWN_ORDER.format("1 parallel member 2"), _UNKNOWN_ORDER.format(2)],
+    ),
+    "cross-whole": (
+        _computed_shell_workflow(
+            _parallel(_BASH_RUN, _PRINT_RUN, _PYTHON_SHELL_RUN),
+            _PRINT_RUN,
+            setting=_WHOLE_RUN,
+            matrix=_WHOLE_MATRIX,
+        ),
+        [
+            _UNKNOWN_ORDER.format("1 parallel member 2"),
+            _member_order(1, 3),
+            _UNKNOWN_ORDER.format(2),
+        ],
+    ),
+    "selector-after-setup": (
+        _computed_shell_workflow(
+            _FLOOR_SETUP, _parallel(_PRINT_RUN, _ESCAPED_SELECTOR_RUN)
+        ),
+        [r'policy.yml:18 [test] --python: - run: "echo --pyth\x6fn"'],
+    ),
+    "baml": (
+        _computed_shell_workflow(_PRINT_RUN, job="wheel"),
+        [
+            "baml-grammar-wheels.yml: [wheel] step 1 may use a computed Python shell before a qualifying setup-python step"
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", _COMPUTED_SHELL_CASES)
+def test_computed_shell_order(case):
+    text, expected = _COMPUTED_SHELL_CASES[case]
+    filename = "baml-grammar-wheels.yml" if case == "baml" else "policy.yml"
+    assert _text_offenders({filename: text}) == expected
+
+
+def test_computed_shell_cache_uses_restored_text_and_step_override(
+    tmp_path, monkeypatch
+):
+    scanned = []
+    job_spans = _job_spans
+
+    def count_scan(text):
+        scanned.append(text)
+        return job_spans(text)
+
+    monkeypatch.setattr(sys.modules[__name__], "_job_spans", count_scan)
+    text = _computed_shell_workflow(_BASH_RUN, _PRINT_RUN).replace(
+        "name: policy", "name: computed job shell cache probe", 1
+    )
+    text += f"# {tmp_path.name}\n"
+    clean = text.replace("${{ vars.PY_SHELL }}", "bash")
+    expected = [_UNKNOWN_ORDER.format(2)]
+
+    assert _text_offenders({"policy.yml": text}) == expected
+    result = _text_offenders({"policy.yml": text})
+    result.clear()
+    assert _text_offenders({"policy.yml": text}) == expected
+    assert _text_offenders({"policy.yml": clean}) == []
+    assert _text_offenders({"policy.yml": text}) == expected
+    assert scanned == [text, clean]
+
+
 def _jobs_workflow(*jobs: str, run: str = "echo hi") -> str:
     return "name: policy\non: push\njobs:\n" + "".join(
         f"  {job}:\n    runs-on: ubuntu-latest\n    steps:\n    - run: {run}\n"
@@ -3401,8 +3657,7 @@ def _jobs_workflow(*jobs: str, run: str = "echo hi") -> str:
 
 
 PARSED_CHECK_FINDINGS = {
-    # A computed job `defaults.run` names no shell the scan can read, so the
-    # workflow default applies (both say python here).
+    # The whole job run mapping is computed, even with a Python workflow default.
     "computed-job-defaults": (
         _one_job_workflow(
             "    - run: echo ok\n",
@@ -3410,7 +3665,7 @@ PARSED_CHECK_FINDINGS = {
             keys="    strategy:\n      matrix:\n        defaults: [{shell: python}]\n"
             "    defaults:\n      run: ${{ matrix.defaults }}\n",
         ),
-        [_ORDER.format(1)],
+        [_UNKNOWN_ORDER.format(1)],
     ),
     # Every offending step of a job is reported, not only the first.
     "every-step": (
