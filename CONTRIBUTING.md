@@ -132,6 +132,12 @@ the `UV_PYTHON` key in any workflow, job or action-step `env:` mapping.
 A blank value counts here. An unreadable nearer environment cannot cancel
 a broader key. A pin on a sibling step counts for neither rule.
 
+The non-floor pin check accepts identical setup and pin expressions. The
+separate setup check still validates each version. When the inputs differ,
+every resolved value on both sides must be the same `X.Y` version. Repeating
+that version is fine. Missing, blank, unresolved or mixed values cannot
+establish a shared version (Consiliency/treesitter-chunker#971).
+
 For both the direct `uv` order check and the non-floor pin check, the nearest
 declaration of `UV_PYTHON` applies, in step, job and workflow order. A missing
 `env:` or one without the key defers to the broader scope. A null or blank value
