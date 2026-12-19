@@ -54,6 +54,8 @@ runpy.run_module("cli.main", run_name="__main__")
 
 
 def _launch_observed(ready_path: Path, module: str, function: str, *args: str):
+    config_path = ready_path.with_suffix(".toml")
+    config_path.write_bytes(b"")
     return subprocess.Popen(
         [
             sys.executable,
@@ -63,6 +65,8 @@ def _launch_observed(ready_path: Path, module: str, function: str, *args: str):
             module,
             function,
             *args,
+            "--config",
+            str(config_path),
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -73,8 +77,8 @@ def _launch_observed(ready_path: Path, module: str, function: str, *args: str):
 def _observed_result(process: subprocess.Popen, ready_path: Path) -> Any:
     deadline = time.monotonic() + 30
     while not ready_path.exists():
-        assert process.poll() is None, "CLI exited before parsing input"
-        assert time.monotonic() < deadline, "CLI did not finish parsing input"
+        assert process.poll() is None, "CLI exited before nonempty rows were observed"
+        assert time.monotonic() < deadline, "Timed out waiting for nonempty rows"
         time.sleep(0.01)
     return json.loads(ready_path.read_text(encoding="utf-8"))
 
@@ -349,7 +353,7 @@ class TestInteractiveMode:
             for i in range(100):
                 (source / f"file{i}.py").write_text(f"def func{i}(): pass\n" * 100)
             ready_path = tmp_path / "collected.json"
-            # Pause the batch once it has collected a parsed file's chunks.
+            # Pause when the main thread collects a parsed file's nonempty chunks.
             process = _launch_observed(
                 ready_path,
                 "concurrent.futures._base",
