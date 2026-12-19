@@ -9504,3 +9504,17 @@ def test_ordinary_matrix_exclusion_and_expression_controls(
     job = {"strategy": {"matrix": matrix}}
     assert _matrix_values(job, "python-version") == expected
     assert _literal_matrix_versions(job) == literal_pairs
+
+
+def test_ordinary_matrix_empty_include_after_total_exclusion():
+    """An empty include adds an unversioned leg after all originals are excluded."""
+    includes = (_ORDINARY_PY314, "{}")
+    for ordered_includes in (includes, includes[::-1]):
+        matrix_body = _ordinary_matrix_yaml(("os: [a]",), ordered_includes, ("os: a",))
+        docs, job = _parsed_job(_policy_wf(matrix_body))
+
+        assert _matrix_values(job, "python-version") == ["3.14", "None"]
+        assert _literal_matrix_versions(job) is None
+        failure = _first_failure(_assert_setup_python_versions_respect_floor, docs)
+        assert failure == "('policy.yml', 'build', 'None')"
+        assert _below_floor_uses(docs) == _BUILD_JOB_ONLY
