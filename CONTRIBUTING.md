@@ -126,6 +126,13 @@ Boolean and quoted forms count. Neither a parallel setup nor
 from the floor must also set `UV_PYTHON` for its direct uv steps. These
 checks guard against falling back to the `.python-version` pin.
 
+For a non-floor setup, identical setup-python and effective `UV_PYTHON` input
+strings satisfy the pin comparison. Setup versions are checked independently.
+For differing inputs, both resolved lists must contain the same single
+distinct valid `X.Y` version and match in length. Matrix references must
+establish coverage under the rules below. Different counts of the same
+version still produce a mismatch (Consiliency/treesitter-chunker#971).
+
 The `astral-sh/setup-uv` action itself accepts readable direct setup-python
 anywhere in the job, even after the action. It also accepts the presence of
 the `UV_PYTHON` key in any workflow, job or action-step `env:` mapping.
@@ -307,12 +314,32 @@ colliding references receive no matrix credit. In an include-only matrix (no
 ordinary non-control axis with a nonempty literal list; `exclude` is a control
 and supplies no evidence), every `include` row is a standalone leg and must
 supply the referenced version key (Consiliency/treesitter-chunker#963). When
-valid ordinary axes exist, `include` rows that omit the key remain metadata
-augmentation while explicit overrides are still checked, and malformed or empty
-axes receive no credit. This bounded check does not expand Cartesian products
-or model GitHub's include/exclude matching, so a metadata-only `include` row
-that conflicts with an existing ordinary axis is outside its guarantee. A list
-directly under a job's
+valid ordinary axes exist, the referenced key must cover every surviving
+original combination and every added `include` leg
+(Consiliency/treesitter-chunker#981). For ordinary matrices, `exclude` runs
+before `include` against nonempty subsets of original axes. An empty list
+`exclude: []` removes nothing. Coverage fails for a malformed `exclude`, an
+empty row in `exclude: [{}]`, or any exclusion with a key outside the original
+axes, including a key supplied only by `include`. A valid exclusion on a
+declared axis with an unmatched value removes nothing. Matched metadata
+`include` rows may omit the key. Any `include` row matching no surviving
+original combination creates an independent
+standalone leg and must supply the key itself without inheriting from top axes
+or other `include` rows. Empty final coverage fails. Declared top values and
+explicit overrides are still checked, and malformed or empty axes receive no
+credit. The ordinary proof requires exact non-computed string names and
+rejects distinct names that collide under casefold across axes, controls,
+rows, and the referenced key. Without `include` or `exclude` rows, coverage
+uses direct axis membership. With controls, the local proof caps the original
+axis product at 256, combined `exclude` and `include` rows at 256, product
+times control rows at 16,384, and matched dimensions at 32. Matches compare
+PyYAML-loaded values by exact type and value, with case-sensitive strings.
+Each matched dimension must use uniform non-expression strings or strict
+integers across its axis and the constraints that match on it. Unmatched axes
+may hold values such as booleans or objects. Quote spelling-sensitive labels
+consistently because PyYAML can load different unquoted spellings as the same
+integer. Version values are checked separately. Budget excess or ambiguous
+matches fail coverage. A list directly under a job's
 `strategy.matrix.python-version` (using ordinary YAML mappings and string keys)
 is accepted when the `python-version` key fits on one source line, the list is
 a nonempty YAML sequence that may span multiple lines, and every item is a

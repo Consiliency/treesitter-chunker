@@ -1,5 +1,6 @@
 """Release hygiene policy checks for warnings and tracked skip markers."""
 
+import itertools
 import operator
 import re
 import shlex
@@ -339,6 +340,151 @@ def _workflow_jobs(docs: dict[str, dict] | None = None):
 
 
 _MATRIX_CONTROLS = frozenset({"include", "exclude"})
+_MATRIX_MAX_PRODUCT = 256
+_MATRIX_MAX_CONTROLS = 256
+_MATRIX_MAX_WORK = 16_384
+_MATRIX_MAX_MATCHED_DIMS = 32
+
+
+def _matrix_scalar_kind(value: object) -> type | None:
+    """Classify a loaded value as a non-expression string or a strict integer."""
+    if type(value) is str:
+        return str if "${{" not in value else None
+    if type(value) is int:
+        return int
+    return None
+
+
+def _ordinary_matrix_key_covered(
+    matrix: dict,
+    axes: dict[str, list[object]],
+    include: list[dict],
+    key: str,
+) -> bool:
+    """Conservatively prove ``key`` covers every surviving or added leg.
+
+    The local proof applies exclusions before includes
+    (Consiliency/treesitter-chunker#981). An empty exclusion list removes
+    nothing. A malformed exclusion, an empty exclusion row, or a row with
+    any key outside the original axes prevents proof.
+
+    Matched dimensions require uniform non-expression strings or strict
+    integers. Comparisons use exact PyYAML-loaded types and values, with
+    case-sensitive strings. Unmatched axes may contain values such as
+    booleans or objects. Version values are checked separately.
+
+    Computed names, distinct names that collide under casefold, budget excess,
+    empty final coverage, and any uncovered leg also prevent proof.
+    """
+    exclude = matrix.get("exclude", [])
+    if not isinstance(exclude, list) or not all(
+        isinstance(item, dict) for item in exclude
+    ):
+        return False
+
+    seen_names: dict[str, str] = {}
+    for name in ("include", "exclude", key):
+        if type(name) is not str or not name or "${{" in name:
+            return False
+        folded = name.casefold()
+        if seen_names.setdefault(folded, name) != name:
+            return False
+    for name in matrix:
+        if type(name) is not str or not name or "${{" in name:
+            return False
+        folded = name.casefold()
+        if seen_names.setdefault(folded, name) != name:
+            return False
+    for row in (*exclude, *include):
+        for name in row:
+            if type(name) is not str or not name or "${{" in name:
+                return False
+            folded = name.casefold()
+            if seen_names.setdefault(folded, name) != name:
+                return False
+
+    if not exclude and not include:
+        return key in axes
+
+    control_count = len(exclude) + len(include)
+    if control_count > _MATRIX_MAX_CONTROLS:
+        return False
+
+    product = 1
+    for dim_values in axes.values():
+        product *= len(dim_values)
+        if product > _MATRIX_MAX_PRODUCT or product * control_count > _MATRIX_MAX_WORK:
+            return False
+
+    matched_set: set[str] = set()
+    for row in exclude:
+        if not row or any(dim not in axes for dim in row):
+            return False
+        matched_set.update(row)
+
+    include_constraints: list[tuple[list[tuple[str, object]], bool]] = []
+    for row in include:
+        constraints = [(dim, row[dim]) for dim in row if dim in axes]
+        for dim, _val in constraints:
+            matched_set.add(dim)
+        include_constraints.append((constraints, key in row))
+
+    matched_dims = tuple(dim for dim in axes if dim in matched_set)
+    if len(matched_dims) > _MATRIX_MAX_MATCHED_DIMS:
+        return False
+
+    expected_kinds: dict[str, type] = {}
+    for dim in matched_dims:
+        expected_kind: type | None = None
+        for value in axes[dim]:
+            kind = _matrix_scalar_kind(value)
+            if kind is None:
+                return False
+            if expected_kind is None:
+                expected_kind = kind
+            elif kind is not expected_kind:
+                return False
+        assert expected_kind is not None
+        expected_kinds[dim] = expected_kind
+    for row in exclude:
+        for dim, value in row.items():
+            if _matrix_scalar_kind(value) is not expected_kinds[dim]:
+                return False
+    for constraints, _has_key in include_constraints:
+        for dim, value in constraints:
+            if _matrix_scalar_kind(value) is not expected_kinds[dim]:
+                return False
+
+    dim_index = {dim: index for index, dim in enumerate(matched_dims)}
+    exclude_matchers = [
+        tuple((dim_index[dim], row[dim]) for dim in row) for row in exclude
+    ]
+    survivors = [
+        combo
+        for combo in itertools.product(*(axes[dim] for dim in matched_dims))
+        if not any(
+            all(combo[index] == expected for index, expected in matcher)
+            for matcher in exclude_matchers
+        )
+    ]
+
+    has_top_key = key in axes
+    covered = [has_top_key] * len(survivors)
+    added = 0
+    for constraints, has_key in include_constraints:
+        matcher = tuple((dim_index[dim], val) for dim, val in constraints)
+        matched_any = False
+        for idx, combo in enumerate(survivors):
+            if all(combo[index] == expected for index, expected in matcher):
+                matched_any = True
+                if has_key:
+                    covered[idx] = True
+        if not matched_any:
+            if not has_key:
+                return False
+            added += 1
+
+    return bool(survivors or added) and all(covered)
 
 
 def _literal_matrix(job: dict) -> dict | str | None:
@@ -369,15 +515,17 @@ def _matrix_key_rows(
     Only non-control dimensions with nonempty literal lists count as ordinary
     axes; any other non-control dimension is rejected. When ``include`` is
     nonempty and no ordinary axis exists, every include row is a standalone leg
-    and is selected in written order; otherwise only rows containing ``key``
-    are selected.
+    and is selected in written order. When ordinary axes exist, explicit rows
+    containing ``key`` are selected in written order. If coverage of ``key``
+    across surviving and added combinations cannot be proved, the top values
+    and explicit rows are retained and one missing-key row ``{}`` is appended.
     """
     matrix = _literal_matrix(job)
     if matrix is None:
         return [], [], []
     if isinstance(matrix, str):
         return matrix
-    has_axis = False
+    axes: dict[str, list[object]] = {}
     for dim, dim_values in matrix.items():
         if dim in _MATRIX_CONTROLS:
             continue
@@ -385,18 +533,19 @@ def _matrix_key_rows(
             return f"computed matrix {dim} is not allowed: {dim_values!r}"
         if not dim_values:
             return f"empty matrix {dim} is not allowed: {dim_values!r}"
-        has_axis = True
+        axes[dim] = dim_values
     include = matrix.get("include", [])
     if not isinstance(include, list) or not all(
         isinstance(item, dict) for item in include
     ):
         return f"computed matrix include is not allowed: {include!r}"
-    top = list(matrix[key]) if key in matrix and key not in _MATRIX_CONTROLS else []
-    selected = (
-        list(include)
-        if include and not has_axis
-        else [item for item in include if key in item]
-    )
+    top = list(matrix[key]) if key in axes else []
+    if include and not axes:
+        selected = list(include)
+    else:
+        selected = [item for item in include if key in item]
+        if axes and not _ordinary_matrix_key_covered(matrix, axes, include, key):
+            selected.append({})
     return top, include, selected
 
 
@@ -495,6 +644,20 @@ def _uv_python_env(workflow_env: object, job: dict, step: dict) -> tuple[str, ob
     return "", {}
 
 
+def _shared_version(values: list[str]) -> str | None:
+    """Return the one plain ``X.Y`` version shared by all resolved observations.
+
+    Empty, mixed or invalid observations give None. Matrix coverage is checked
+    during resolution. The pin check separately requires equal resolved lists
+    for differing inputs (Consiliency/treesitter-chunker#981).
+    """
+    distinct = set(values)
+    if len(distinct) != 1:
+        return None
+    version = distinct.pop()
+    return version if re.fullmatch(r"\d+\.\d+", version) else None
+
+
 def _assert_uv_jobs_pin_uv_python(docs: dict[str, dict] | None = None) -> None:
     floor = _floor_text()
     for workflow, name, workflow_env, job in _workflow_jobs(docs):
@@ -517,8 +680,8 @@ def _assert_uv_jobs_pin_uv_python(docs: dict[str, dict] | None = None) -> None:
                 )
                 uv_python = str(env.get("UV_PYTHON"))
                 assert uv_python == value or (
-                    len(set(_resolve(job, value))) == 1
-                    and _resolve(job, value) == _resolve(job, uv_python)
+                    _shared_version(resolved := _resolve(job, value)) is not None
+                    and resolved == _resolve(job, uv_python)
                 ), f"{workflow}:{name} runs uv on Python {value} without UV_PYTHON"
 
 
@@ -688,7 +851,7 @@ def _below_floor_uses(
                 top, include, selected = rows
                 if _has_family_labels(include):
                     uses |= {
-                        (workflow, name, item["platform-family"])
+                        (workflow, name, item.get("platform-family"))
                         for item in selected
                         if "python-version" not in item
                         or _below_floor(str(item["python-version"]))
@@ -1396,7 +1559,8 @@ def test_interpreter_inventory_preserves_findings_alongside_unreadable_env(monke
 # checks keep each piece's original text. The scan checks
 # ${{ matrix.python-version }} against parsed versions, requiring
 # python-version on every row of an include-only matrix (when no ordinary
-# matrix axis is declared).
+# matrix axis is declared) and on every surviving or added combination of an
+# ordinary matrix within local proof bounds.
 # Named exclusions include `pytest -p no:`, `mkdir -p`,
 # `tar -cpf`, the cache key shape `}}-py${{ matrix.python-version }}`, and
 # `setup-python@`. The pytest exclusion needs `pytest` earlier in the same
@@ -1481,7 +1645,8 @@ _TEXT_FIX = (
     "A job matrix may declare a nonempty list of literal 3.14 values. "
     "'computed or non-3.14 matrix python-version': use a literal matrix whose "
     "python-version values are all 3.14 in a uniquely attributable job, with "
-    "python-version on every row of an include-only matrix. "
+    "python-version covering every row of an include-only matrix and every "
+    "surviving or added combination of an ordinary matrix. "
     "'write .python-version': remove the operation that names the pin (a "
     "redirect, tee, cp, mv, install, ln, dd of= or an in-place sed). "
     "'YAML anchor/alias': write the repeated content out. "
@@ -6091,11 +6256,14 @@ def test_include_only_matrix_uv_and_setup_routes_are_independent():
 
 
 def test_matrix_axes_and_augmentation_positive_controls():
-    """Valid ordinary axes preserve metadata augmentation, empty include beside a
-    valid axis, repeated top lists and unreferenced target-only matrices."""
+    """Valid ordinary axes preserve explicit coverage, global augmentation,
+    metadata, empty include beside a valid axis, repeated top lists and
+    unreferenced target-only matrices."""
     top_314 = '        python-version: ["3.14"]\n'
     target_top = top_314 + "        target: [linux-x86_64, macos-arm64]\n"
     os_axis = "        os: [ubuntu-latest, macos-latest]\n"
+    macos_314 = _inc_row("macos-latest", '"3.14"')
+    global_314 = '          - python-version: "3.14"\n'
     one = (["3.14"], [("3.14", None)])
     two = (["3.14", "3.14"], [("3.14", None), ("3.14", None)])
     block_two = '      matrix:\n        python-version:\n          - "3.14"\n          - "3.14"\n'
@@ -6106,8 +6274,8 @@ def test_matrix_axes_and_augmentation_positive_controls():
         (_matrix_inc(_LINUX_RUNNER, top=top_314), *one),
         (_matrix_inc(_TARGET_ROWS, top=target_top), *one),
         (f"      matrix:\n{top_314}        include: []\n", *one),
-        (_matrix_inc(_LINUX_314, _LINUX_RUNNER, top=os_axis), *one),
-        (_matrix_inc(_LINUX_RUNNER, _LINUX_314, top=os_axis), *one),
+        (_matrix_inc(_LINUX_314, macos_314, _LINUX_RUNNER, top=os_axis), *two),
+        (_matrix_inc(global_314, _LINUX_RUNNER, top=os_axis), *one),
     ):
         wf = _policy_wf(matrix_body)
         docs, job = _parsed_job(wf)
@@ -6136,13 +6304,20 @@ def test_matrix_overrides_exclude_and_zero_evidence_negative_controls():
         top='        python-version: ["3.14"]\n        target: [linux, macos]\n',
     )
     bad_top = _matrix_inc(_LINUX_FAM_314, top='        python-version: ["3.13"]\n')
+    os_axis = "        os: [ubuntu-latest, macos-latest]\n"
     exclude_partial = _matrix_inc(
         _LINUX_314, _MACOS_BARE, top="        exclude:\n          - os: macos-latest\n"
     )
+    ubuntu_only = _matrix_inc(_LINUX_314, _LINUX_RUNNER, top=os_axis)
+    ubuntu_only_rev = _matrix_inc(_LINUX_RUNNER, _LINUX_314, top=os_axis)
+    unversioned_axis = _matrix_inc(_LINUX_RUNNER, top="        os: [ubuntu-latest]\n")
     for matrix_body, values, family, pairs in (
         (bad_override, ["3.14", "3.13"], "macos", [("3.14", None), ("3.13", "macos")]),
         (bad_top, ["3.13", "3.14"], None, [("3.13", None), ("3.14", "linux")]),
         (exclude_partial, ["3.14", "None"], None, None),
+        (ubuntu_only, ["3.14", "None"], None, None),
+        (ubuntu_only_rev, ["3.14", "None"], None, None),
+        (unversioned_axis, ["None"], None, None),
     ):
         wf = _policy_wf(matrix_body)
         docs, job = _parsed_job(wf)
@@ -6162,7 +6337,6 @@ def test_matrix_overrides_exclude_and_zero_evidence_negative_controls():
         "      matrix: {}\n",
         "      matrix:\n        include: []\n",
         '      matrix:\n        exclude:\n          - python-version: "3.14"\n',
-        _matrix_inc(_LINUX_RUNNER, top="        os: [ubuntu-latest]\n"),
     ):
         wf = _policy_wf(matrix_body)
         docs, job = _parsed_job(wf)
@@ -8303,3 +8477,1044 @@ def test_pre_commit_black_and_isort_fixture_exclude_rejects_mutations(
         item[key] = value
     with pytest.raises(AssertionError):
         _assert_pre_commit_fixture_exclude(config)
+
+
+# Ordinary matrix coverage controls (Consiliency/treesitter-chunker#981).
+def _ordinary_matrix_yaml(
+    axes: tuple[str, ...],
+    includes: tuple[str, ...] = (),
+    excludes: tuple[str, ...] = (),
+) -> str:
+    """Build a literal YAML matrix block from top-level axes and control rows."""
+    lines = ["      matrix:\n"]
+    lines.extend(f"        {axis}\n" for axis in axes)
+    for control, rows in (("exclude", excludes), ("include", includes)):
+        if not rows:
+            continue
+        lines.append(f"        {control}:\n")
+        for row in rows:
+            row_lines = row.splitlines()
+            lines.append(f"          - {row_lines[0]}\n")
+            lines.extend(f"            {item}\n" for item in row_lines[1:])
+    return "".join(lines)
+
+
+_ORDINARY_PY314 = 'python-version: "3.14"'
+_ORDINARY_PY_AXIS = 'python-version: ["3.14"]'
+_ORDINARY_OS_AXIS = "os: [ubuntu-latest, macos-latest]"
+_ORDINARY_ARCH_AXIS = "arch: [x64, arm64]"
+_ORDINARY_U = "os: ubuntu-latest"
+_ORDINARY_M = "os: macos-latest"
+_ORDINARY_META = f"{_ORDINARY_U}\nrunner: ubuntu-24.04"
+_ORDINARY_U_314 = f"{_ORDINARY_U}\n{_ORDINARY_PY314}"
+_ORDINARY_M_314 = f"{_ORDINARY_M}\n{_ORDINARY_PY314}"
+_ORDINARY_DIAG_L = f"{_ORDINARY_U}\narch: x64\n{_ORDINARY_PY314}"
+_ORDINARY_DIAG_R = f"{_ORDINARY_M}\narch: arm64\n{_ORDINARY_PY314}"
+_ORDINARY_OFF_U = f"{_ORDINARY_U}\narch: arm64"
+_ORDINARY_OFF_M = f"{_ORDINARY_M}\narch: x64"
+_ORDINARY_V314 = {"python-version": "3.14"}
+_ORDINARY_A314 = {"python-version": ["3.14"]}
+
+
+def _isolated_baml_test_wheel() -> tuple[str, str]:
+    baml_text = _workflow_texts()[_COMPANION]
+    test_wheel_body = baml_text.split("\n  test-wheel:\n", 1)[1].split(
+        "\n  publish:\n", 1
+    )[0]
+    isolated = f"name: test\non: push\njobs:\n  test-wheel:\n{test_wheel_body}"
+    target_line = "          - target: windows-amd64"
+    assert isolated.count(target_line) == 1
+    return isolated, target_line
+
+
+@pytest.mark.parametrize(
+    ("axes", "inc", "exc", "expected_values"),
+    [
+        pytest.param(
+            (_ORDINARY_OS_AXIS,),
+            (_ORDINARY_U_314, _ORDINARY_M_314),
+            (),
+            ["3.14", "3.14"],
+            id="explicit",
+        ),
+        pytest.param(
+            (_ORDINARY_OS_AXIS,),
+            (_ORDINARY_PY314, _ORDINARY_META),
+            (),
+            ["3.14"],
+            id="unconditional",
+        ),
+        pytest.param(
+            (_ORDINARY_OS_AXIS, _ORDINARY_ARCH_AXIS),
+            (_ORDINARY_U_314, _ORDINARY_M_314),
+            (),
+            ["3.14", "3.14"],
+            id="covered-by-os",
+        ),
+        pytest.param(
+            (_ORDINARY_OS_AXIS, _ORDINARY_ARCH_AXIS),
+            (_ORDINARY_DIAG_L, _ORDINARY_DIAG_R),
+            (_ORDINARY_OFF_U, _ORDINARY_OFF_M),
+            ["3.14", "3.14"],
+            id="diagonal-only",
+        ),
+        pytest.param(
+            (_ORDINARY_PY_AXIS, _ORDINARY_OS_AXIS),
+            (_ORDINARY_META, _ORDINARY_M),
+            (),
+            ["3.14"],
+            id="metadata",
+        ),
+        pytest.param(
+            (_ORDINARY_PY_AXIS, _ORDINARY_OS_AXIS),
+            (_ORDINARY_META, _ORDINARY_M_314),
+            (_ORDINARY_M,),
+            ["3.14", "3.14"],
+            id="restored-version",
+        ),
+    ],
+)
+def test_ordinary_matrix_complete_coverage(
+    axes: tuple[str, ...],
+    inc: tuple[str, ...],
+    exc: tuple[str, ...],
+    expected_values: list[str],
+):
+    """Complete ordinary matrix coverage passes in both include orders."""
+    for ordered_inc in (inc, inc[::-1]):
+        matrix_body = _ordinary_matrix_yaml(axes, ordered_inc, exc)
+        wf = _policy_wf(matrix_body)
+        docs, job = _parsed_job(wf)
+        assert _matrix_values(job, "python-version") == expected_values
+        _assert_setup_python_versions_respect_floor(docs)
+        assert _below_floor_uses(docs) == set()
+        assert _literal_matrix_versions(job) == [(v, None) for v in expected_values]
+        assert _text_offenders({"policy.yml": wf}) == []
+
+
+@pytest.mark.parametrize(
+    ("axes", "inc", "exc", "expected_values"),
+    [
+        pytest.param(
+            (_ORDINARY_OS_AXIS,),
+            (_ORDINARY_U_314, _ORDINARY_META),
+            (),
+            ["3.14", "None"],
+            id="partial",
+        ),
+        pytest.param(
+            (_ORDINARY_OS_AXIS, _ORDINARY_ARCH_AXIS),
+            (_ORDINARY_DIAG_L, _ORDINARY_DIAG_R),
+            (),
+            ["3.14", "3.14", "None"],
+            id="diagonal",
+        ),
+        pytest.param(
+            (_ORDINARY_OS_AXIS, _ORDINARY_ARCH_AXIS),
+            (_ORDINARY_DIAG_L, _ORDINARY_DIAG_R),
+            (_ORDINARY_OFF_U,),
+            ["3.14", "3.14", "None"],
+            id="one-hole",
+        ),
+        pytest.param(
+            (_ORDINARY_PY_AXIS, _ORDINARY_OS_AXIS),
+            (_ORDINARY_META, "os: windows-latest"),
+            (),
+            ["3.14", "None"],
+            id="extra-leg",
+        ),
+        pytest.param(
+            (_ORDINARY_PY_AXIS, _ORDINARY_OS_AXIS),
+            (_ORDINARY_META, _ORDINARY_M),
+            (_ORDINARY_M,),
+            ["3.14", "None"],
+            id="reintroduced",
+        ),
+        pytest.param(
+            (_ORDINARY_OS_AXIS,),
+            (_ORDINARY_PY314, "os: windows-latest"),
+            (),
+            ["3.14", "None"],
+            id="extra-after-global",
+        ),
+    ],
+)
+def test_ordinary_matrix_incomplete_coverage(
+    axes: tuple[str, ...],
+    inc: tuple[str, ...],
+    exc: tuple[str, ...],
+    expected_values: list[str],
+):
+    """Incomplete ordinary coverage fails setup-python and UV_PYTHON routes,
+    while unreferenced matrices stay clean, in both include orders."""
+    for ordered_inc in (inc, inc[::-1]):
+        matrix_body = _ordinary_matrix_yaml(axes, ordered_inc, exc)
+        wf = _policy_wf(matrix_body)
+        docs, job = _parsed_job(wf)
+        assert _matrix_values(job, "python-version") == expected_values
+        ref_line = next(
+            ln for ln, line in enumerate(wf.splitlines(), 1) if _MATRIX_PY in line
+        )
+        with pytest.raises(AssertionError, match="'None'"):
+            _assert_setup_python_versions_respect_floor(docs)
+        assert _below_floor_uses(docs) == _BUILD_JOB_ONLY
+        assert _literal_matrix_versions(job) is None
+        assert _text_offenders({"policy.yml": wf}) == _matrix_ref_hits(ref_line)
+
+        # Separate UV_PYTHON-only route with literal 3.14 setup.
+        uv_wf = _policy_wf(matrix_body, setup='"3.14"', env=_UV_ENV)
+        uv_docs, _ = _parsed_job(uv_wf)
+        _assert_setup_python_versions_respect_floor(uv_docs)
+        assert _below_floor_uses(uv_docs) == _BUILD_JOB_ONLY
+        uv_line = next(
+            ln for ln, line in enumerate(uv_wf.splitlines(), 1) if _MATRIX_PY in line
+        )
+        assert _text_offenders({"policy.yml": uv_wf}) == _matrix_ref_hits(
+            uv_line, "UV_PYTHON"
+        )
+
+        # Unreferenced ordinary axis with literal 3.14 setup stays clean.
+        unused_wf = _policy_wf(matrix_body, setup='"3.14"')
+        unused_docs, _ = _parsed_job(unused_wf)
+        _assert_setup_python_versions_respect_floor(unused_docs)
+        assert _below_floor_uses(unused_docs) == set()
+        assert _text_offenders({"policy.yml": unused_wf}) == []
+
+
+@pytest.mark.parametrize(
+    ("inc", "is_missing", "eol"),
+    [
+        pytest.param((_ORDINARY_U_314, _ORDINARY_META), True, "\n", id="incomplete-lf"),
+        pytest.param(
+            (_ORDINARY_U_314, _ORDINARY_META), True, "\r\n", id="incomplete-crlf"
+        ),
+        pytest.param((_ORDINARY_U_314, _ORDINARY_M_314), False, "\n", id="complete-lf"),
+        pytest.param(
+            (_ORDINARY_U_314, _ORDINARY_M_314), False, "\r\n", id="complete-crlf"
+        ),
+    ],
+)
+def test_ordinary_matrix_converted_job_id(
+    inc: tuple[str, ...], is_missing: bool, eol: str
+):
+    """Converted job ID (`yes`): missing emits mismatch + 2 hits; complete emits mismatch only."""
+    matrix_body = _ordinary_matrix_yaml((_ORDINARY_OS_AXIS,), inc)
+    wf = _policy_wf(matrix_body, job="yes").replace("\n", eol)
+    docs = {"policy.yml": yaml.safe_load(wf)}
+    findings = _text_offenders({"policy.yml": wf})
+    mismatch = [h for h in findings if "job names from the text" in h]
+    ref_hits = [h for h in findings if "job names from the text" not in h]
+    assert len(mismatch) == 1
+    if is_missing:
+        assert _below_floor_uses(docs) == {("policy.yml", True, None)}
+        ref_line = next(
+            ln for ln, line in enumerate(wf.splitlines(), 1) if _MATRIX_PY in line
+        )
+        assert ref_hits == [
+            hit.replace("[build]", "[yes]") for hit in _matrix_ref_hits(ref_line)
+        ]
+    else:
+        assert _below_floor_uses(docs) == set()
+        assert ref_hits == []
+
+
+def test_ordinary_matrix_baml_test_wheel_positive_control():
+    """Real BAML test-wheel isolated positive control passes all routes."""
+    isolated_baml, _ = _isolated_baml_test_wheel()
+    baml_ok_docs = {_COMPANION: yaml.safe_load(isolated_baml)}
+    _assert_setup_python_versions_respect_floor(baml_ok_docs)
+    assert _below_floor_uses(baml_ok_docs) == set()
+    assert _text_offenders({_COMPANION: isolated_baml}) == []
+
+
+def test_ordinary_matrix_baml_test_wheel_unmatched_addition_fails():
+    """Mutating BAML test-wheel to add an unmatched leg without version fails."""
+    isolated_baml, target_line = _isolated_baml_test_wheel()
+    mutated_baml = isolated_baml.replace(target_line, f"{target_line}-additional", 1)
+    baml_bad_docs = {_COMPANION: yaml.safe_load(mutated_baml)}
+    with pytest.raises(AssertionError, match="'None'"):
+        _assert_setup_python_versions_respect_floor(baml_bad_docs)
+    assert _below_floor_uses(baml_bad_docs) == {(_COMPANION, "test-wheel", None)}
+    baml_hits = _text_offenders({_COMPANION: mutated_baml})
+    assert any(
+        "[test-wheel] computed or non-3.14 matrix python-version:" in hit
+        for hit in baml_hits
+    )
+
+
+@pytest.mark.parametrize(
+    ("matrix", "expected"),
+    [
+        pytest.param(
+            {**_ORDINARY_A314, "os": ["a"], "exclude": [{"os": "a"}]},
+            ["3.14", "None"],
+            id="total-exclusion-fails",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "os": ["a"],
+                "exclude": [{"os": "a"}],
+                "include": [{"os": "a"}],
+            },
+            ["3.14", "None"],
+            id="unversioned-restoration-fails",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "os": ["a"],
+                "exclude": [{"os": "a"}],
+                "include": [_ORDINARY_V314],
+            },
+            ["3.14", "3.14"],
+            id="versioned-restoration-passes",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "os": ["a"],
+                "exclude": [{"os": "a"}],
+                "include": [{"os": "a", **_ORDINARY_V314}, {"os": "a", "tag": "x"}],
+            },
+            ["3.14", "3.14", "None"],
+            id="standalone-leg-cannot-borrow-prior-include",
+        ),
+    ],
+)
+def test_ordinary_matrix_total_exclusion_and_restoration(
+    matrix: dict[str, object], expected: list[str]
+):
+    """Total exclusion fails; versioned restoration passes; unversioned or extra unversioned fails."""
+    job = {"strategy": {"matrix": matrix}}
+    assert _matrix_values(job, "python-version") == expected
+
+
+def test_ordinary_matrix_empty_exclude_list_valid_and_empty_row_fails():
+    """An empty list `exclude: []` is valid; an empty row in `exclude: [{}]` fails closed."""
+    empty_list_job = {
+        "strategy": {"matrix": {**_ORDINARY_A314, "os": ["a"], "exclude": []}}
+    }
+    assert _matrix_values(empty_list_job, "python-version") == ["3.14"]
+    assert _literal_matrix_versions(empty_list_job) == [("3.14", None)]
+
+    empty_row_job = {
+        "strategy": {"matrix": {**_ORDINARY_A314, "os": ["a"], "exclude": [{}]}}
+    }
+    assert _matrix_values(empty_row_job, "python-version") == ["3.14", "None"]
+    assert _literal_matrix_versions(empty_row_job) is None
+
+    empty_row_with_include_job = {
+        "strategy": {
+            "matrix": {
+                **_ORDINARY_A314,
+                "os": ["a"],
+                "exclude": [{}],
+                "include": [_ORDINARY_V314],
+            }
+        }
+    }
+    assert _matrix_values(empty_row_with_include_job, "python-version") == [
+        "3.14",
+        "3.14",
+        "None",
+    ]
+    assert _literal_matrix_versions(empty_row_with_include_job) is None
+
+
+@pytest.mark.parametrize(
+    ("matrix", "expected", "literal_pairs"),
+    [
+        pytest.param(
+            {
+                "os": ["a", "b"],
+                "include": [{"os": "a", **_ORDINARY_V314}],
+                "exclude": [{"os": "b", "arch": "x"}],
+            },
+            ["3.14", "None"],
+            None,
+            id="unknown-dim-cannot-mask-hole",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "os": ["a"],
+                "include": [{"tag": "x"}],
+                "exclude": [{"flavor": "no-match"}],
+            },
+            ["3.14", "None"],
+            None,
+            id="unknown-dim-denies-coverage",
+        ),
+        pytest.param(
+            {
+                "python-version": ["3.13", "3.14"],
+                "os": ["a"],
+                "exclude": [{"python-version": "3.13"}],
+            },
+            ["3.13", "3.14"],
+            [("3.13", None), ("3.14", None)],
+            id="excluded-bad-top-value-still-checked",
+        ),
+    ],
+)
+def test_ordinary_matrix_unknown_exclude_dimension_and_bad_top_value(
+    matrix: dict[str, object],
+    expected: list[str],
+    literal_pairs: list[tuple[str, str | None]] | None,
+):
+    """Non-axis exclusions deny coverage and excluded top values stay visible."""
+    job = {"strategy": {"matrix": matrix}}
+    assert _matrix_values(job, "python-version") == expected
+    assert _literal_matrix_versions(job) == literal_pairs
+
+
+@pytest.mark.parametrize(
+    "raw_exclude",
+    [
+        pytest.param("null", id="null"),
+        pytest.param("false", id="false"),
+        pytest.param("0", id="zero"),
+        pytest.param('""', id="empty-string"),
+        pytest.param('"bad"', id="string"),
+        pytest.param("{os: a}", id="mapping"),
+        pytest.param("${{ vars.EXCL }}", id="expression"),
+        pytest.param('["bad"]', id="non-mapping-item"),
+    ],
+)
+def test_ordinary_matrix_malformed_exclude_fails_closed(raw_exclude: str):
+    """Malformed exclude shapes fail closed while preserving earlier observations."""
+    for top_ver, exp_vals in (
+        ('["3.14"]', ["3.14", "None"]),
+        ('["3.13"]', ["3.13", "None"]),
+    ):
+        matrix_body = (
+            f"      matrix:\n        python-version: {top_ver}\n"
+            f"        exclude: {raw_exclude}\n"
+        )
+        wf = _policy_wf(matrix_body, jobs=_LATER_PY312)
+        docs, job = _parsed_job(wf)
+        assert _matrix_values(job, "python-version") == exp_vals
+        with pytest.raises(AssertionError):
+            _assert_setup_python_versions_respect_floor(docs)
+        assert _below_floor_uses(docs) == _BUILD_JOB_ONLY
+        assert _literal_matrix_versions(job) is None
+        findings = _text_offenders({"policy.yml": wf})
+        assert any("computed or non-3.14 matrix python-version" in f for f in findings)
+        assert any("[later] python3.N:" in f for f in findings)
+
+
+@pytest.mark.parametrize(
+    ("matrix", "bad"),
+    [
+        pytest.param(
+            {**_ORDINARY_A314, "os": ["a"], "OS": ["b"]},
+            True,
+            id="axis-casefold-collision",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "Python-Version": ["3.14"]},
+            True,
+            id="python-version-casefold-collision",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "os": ["a"], "Include": ["x"]},
+            True,
+            id="include-control-casefold",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "os": ["a"], "Exclude": ["x"]},
+            True,
+            id="exclude-control-casefold",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "os": ["a"], "${{ vars.K }}": ["x"]},
+            True,
+            id="computed-axis-name",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "os": ["a"], "include": [{"OS": "a"}]},
+            True,
+            id="include-axis-casefold",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "os": ["a"],
+                "include": [{"tag": "x"}, {"TAG": "y"}],
+            },
+            True,
+            id="include-row-casefold-collision",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "os": ["a"],
+                "include": [{"tag": "x"}, {"tag": "y"}],
+            },
+            False,
+            id="include-repeated-exact-key-valid",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "os": ["a"], "include": [{"${{ vars.K }}": "x"}]},
+            True,
+            id="include-computed-key",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "os": ["a"], "include": [{1: "x"}]},
+            True,
+            id="include-non-string-key",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "os": ["a"], "exclude": [{"OS": "a"}]},
+            True,
+            id="exclude-axis-casefold",
+        ),
+    ],
+)
+def test_ordinary_matrix_key_name_validation(matrix: dict[str, object], bad: bool):
+    """Casefold collisions, computed names and non-string row keys fail closed."""
+    job = {"strategy": {"matrix": matrix}}
+    values = _matrix_values(job, "python-version")
+    assert ("None" in values) == bad, (matrix, values)
+    assert (_literal_matrix_versions(job) is None) == bad, (matrix, values)
+
+
+@pytest.mark.parametrize(
+    ("matrix", "bad"),
+    [
+        pytest.param(
+            {**_ORDINARY_A314, "n": list(range(300))},
+            False,
+            id="no-controls-300-covered",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "n": list(range(300)), "include": [], "exclude": []},
+            False,
+            id="empty-controls-300-covered",
+        ),
+        pytest.param(
+            {"n": list(range(300))},
+            True,
+            id="no-controls-300-missing-key",
+        ),
+    ],
+)
+def test_ordinary_matrix_no_controls_fast_path(matrix: dict[str, object], bad: bool):
+    """No-controls fast path applies no size cap when include/exclude are absent or empty."""
+    job = {"strategy": {"matrix": matrix}}
+    values = _matrix_values(job, "python-version")
+    assert ("None" in values) == bad, (matrix, values)
+    assert (_literal_matrix_versions(job) is None) == bad, (matrix, values)
+
+
+@pytest.mark.parametrize(
+    ("matrix", "bad"),
+    [
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "n": list(range(256)),
+                "include": [{"tag": i} for i in range(64)],
+            },
+            False,
+            id="work-limit-16384-ok",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "n": list(range(256)),
+                "include": [{"tag": i} for i in range(65)],
+            },
+            True,
+            id="work-limit-16385-fails",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "n": list(range(257)), "include": [{"tag": 0}]},
+            True,
+            id="product-limit-257-fails",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "n": [0], "include": [{"tag": i} for i in range(256)]},
+            False,
+            id="control-limit-256-ok",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "n": [0], "include": [{"tag": i} for i in range(257)]},
+            True,
+            id="control-limit-257-fails",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                **{f"d{i}": ["x"] for i in range(32)},
+                "include": [{f"d{i}": "x" for i in range(32)}],
+            },
+            False,
+            id="matched-dims-32-ok",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                **{f"d{i}": ["x"] for i in range(33)},
+                "include": [{f"d{i}": "x" for i in range(33)}],
+            },
+            True,
+            id="matched-dims-33-fails",
+        ),
+    ],
+)
+def test_ordinary_matrix_control_bounds(matrix: dict[str, object], bad: bool):
+    """With-controls proof enforces 256 product, 256 controls, 16384 work and 32 matched dims."""
+    job = {"strategy": {"matrix": matrix}}
+    values = _matrix_values(job, "python-version")
+    assert ("None" in values) == bad, (matrix, values)
+    assert (_literal_matrix_versions(job) is None) == bad, (matrix, values)
+
+
+def test_ordinary_matrix_unreferenced_budget_excess_clean():
+    """Budget excess on an unreferenced matrix produces no failure."""
+    unused_big = {
+        "policy.yml": {
+            "jobs": {
+                "build": {
+                    "strategy": {
+                        "matrix": {
+                            "n": list(range(257)),
+                            "include": [{"tag": 0}],
+                        }
+                    },
+                    "steps": [
+                        {
+                            "uses": "actions/setup-python@v6",
+                            "with": {"python-version": "3.14"},
+                        }
+                    ],
+                }
+            }
+        }
+    }
+    _assert_setup_python_versions_respect_floor(unused_big)
+    assert _below_floor_uses(unused_big) == set()
+
+
+@pytest.mark.parametrize(
+    ("matrix", "bad"),
+    [
+        pytest.param(
+            {**_ORDINARY_A314, "shard": [1, 2], "include": [{"shard": 1}]},
+            False,
+            id="matched-int-ok",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "shard": [1, 2], "include": [{"shard": True}]},
+            True,
+            id="matched-bool-fails",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "shard": [1, 2], "include": [{"shard": 1.0}]},
+            True,
+            id="matched-float-fails",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "shard": [1, 2],
+                "include": [{"shard": "1", **_ORDINARY_V314}],
+            },
+            True,
+            id="matched-str-against-int-fails",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "shard": [1, 2],
+                "include": [{"shard": "${{ vars.x }}", **_ORDINARY_V314}],
+            },
+            True,
+            id="matched-expr-against-int-fails",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "shard": [1, "2"], "include": [{"shard": 1}]},
+            True,
+            id="mixed-int-str-axis-fails",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "shard": [True, False], "include": [{"tag": "ok"}]},
+            False,
+            id="unmatched-bool-axis-preserved",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "cfg": [{"k": "v"}], "include": [{"tag": "ok"}]},
+            False,
+            id="unmatched-object-axis-preserved",
+        ),
+    ],
+)
+def test_ordinary_matrix_matched_scalar_types(matrix: dict[str, object], bad: bool):
+    """Matched dimensions require uniform literal strings or strict ints; unmatched bool/object axes survive."""
+    job = {"strategy": {"matrix": matrix}}
+    values = _matrix_values(job, "python-version")
+    assert ("None" in values) == bad, (matrix, values)
+    assert (_literal_matrix_versions(job) is None) == bad, (matrix, values)
+
+
+def test_ordinary_matrix_missing_arbitrary_key():
+    """Missing arbitrary interpreter key (`${{ matrix.py }}`) fails closed."""
+    arb_job = {
+        "strategy": {
+            "matrix": {
+                "os": ["a", "b"],
+                "include": [{"os": "a", "py": "3.14"}],
+            }
+        },
+        "steps": [
+            {
+                "uses": "actions/setup-python@v6",
+                "with": {"python-version": "${{ matrix.py }}"},
+            }
+        ],
+    }
+    arb_docs = {"policy.yml": {"jobs": {"build": arb_job}}}
+    assert _matrix_values(arb_job, "py") == ["3.14", "None"]
+    assert _shared_version(_resolve(arb_job, "${{ matrix.py }}")) is None
+    with pytest.raises(AssertionError, match="'None'"):
+        _assert_setup_python_versions_respect_floor(arb_docs)
+    assert _below_floor_uses(arb_docs) == _BUILD_JOB_ONLY
+
+
+@pytest.mark.parametrize(
+    ("missing", "mode"),
+    [
+        pytest.param(False, "setup", id="complete-setup"),
+        pytest.param(False, "pin", id="complete-pin"),
+        pytest.param(False, "same", id="complete-same"),
+        pytest.param(True, "setup", id="incomplete-setup"),
+        pytest.param(True, "pin", id="incomplete-pin"),
+        pytest.param(True, "same", id="incomplete-same"),
+    ],
+)
+def test_ordinary_matrix_companion_pin_controls(missing: bool, mode: str):
+    """Companion pins (source & wheel) enforce ordinary matrix coverage on setup and UV_PYTHON."""
+    for role in ("source", "wheel"):
+        setup = "3.12" if mode == "pin" else _MATRIX_PY
+        pin = "3.12" if mode == "setup" else _MATRIX_PY
+        inputs, _ = _companion_uv_docs(role, setup=setup, step={"UV_PYTHON": pin})
+        job = inputs[_COMPANION]["jobs"][role]
+        job["strategy"] = {
+            "matrix": {
+                "os": ["a", "b"],
+                "include": [
+                    {"os": item, "python-version": "3.12"}
+                    for item in ("a" if missing else "ab")
+                ],
+            }
+        }
+        matrix_values = ["3.12", "None" if missing else "3.12"]
+        assert _resolve(job, setup) == (["3.12"] if mode == "pin" else matrix_values)
+        assert _resolve(job, pin) == (["3.12"] if mode == "setup" else matrix_values)
+        if missing and mode != "pin":
+            with pytest.raises(AssertionError, match="'None'"):
+                _assert_setup_python_versions_respect_floor(inputs)
+        else:
+            _assert_setup_python_versions_respect_floor(inputs)
+        if mode != "same":
+            # Consiliency/treesitter-chunker#971 tracks matching complete
+            # constants whose resolved lists have different lengths.
+            assert _first_failure(_assert_uv_jobs_pin_uv_python, inputs) == (
+                f"{_COMPANION}:{role} runs uv on Python {setup} without UV_PYTHON"
+            )
+        else:
+            _assert_uv_jobs_pin_uv_python(inputs)
+
+
+def test_ordinary_matrix_non_exempt_source_job_denied():
+    """Non-exempt workflow job named `source` cannot use 3.12 ordinary matrix."""
+    non_exempt_docs = {
+        "policy.yml": {
+            "jobs": {
+                "source": {
+                    "strategy": {
+                        "matrix": {
+                            "os": ["a", "b"],
+                            "include": [
+                                {"os": "a", "python-version": "3.12"},
+                                {"os": "b", "python-version": "3.12"},
+                            ],
+                        }
+                    },
+                    "steps": [
+                        {
+                            "uses": "actions/setup-python@v6",
+                            "with": {"python-version": _MATRIX_PY},
+                        }
+                    ],
+                }
+            }
+        }
+    }
+    with pytest.raises(AssertionError):
+        _assert_setup_python_versions_respect_floor(non_exempt_docs)
+
+
+@pytest.mark.parametrize(
+    ("val", "extra_row", "expected_inv"),
+    [
+        pytest.param("3.14", None, {("policy.yml", "build", None)}, id="hole-only-314"),
+        pytest.param(
+            "3.13",
+            None,
+            {("policy.yml", "build", "linux"), ("policy.yml", "build", None)},
+            id="labeled-313-plus-hole",
+        ),
+        pytest.param(
+            "3.13",
+            {"os": "a", "runner": "ubuntu-24.04"},
+            {("policy.yml", "build", None)},
+            id="mixed-label-fallback",
+        ),
+    ],
+)
+def test_ordinary_matrix_family_inventory(
+    val: str,
+    extra_row: dict[str, str] | None,
+    expected_inv: set[tuple[str, str, str | None]],
+):
+    """Independent family inventory preserves labeled rows, synthetic holes and mixed-label fallback."""
+    inc_rows = [{"os": "a", "python-version": val, "platform-family": "linux"}]
+    if extra_row is not None:
+        inc_rows.append(extra_row)
+    fam_docs = {
+        "policy.yml": {
+            "jobs": {
+                "build": {
+                    "strategy": {"matrix": {"os": ["a", "b"], "include": inc_rows}},
+                    "steps": [
+                        {
+                            "uses": "actions/setup-python@v6",
+                            "with": {"python-version": _MATRIX_PY},
+                        }
+                    ],
+                }
+            }
+        }
+    }
+    assert _below_floor_uses(fam_docs) == expected_inv
+
+
+def test_ordinary_matrix_text_cache_isolation(tmp_path, monkeypatch):
+    """Text cache isolates return lists and scans each uncached ordinary workflow once."""
+    scanned: list[str] = []
+    real_job_spans = _job_spans
+
+    def count_spans(text: str) -> dict[str, tuple[int, int]]:
+        scanned.append(text)
+        return real_job_spans(text)
+
+    monkeypatch.setattr(sys.modules[__name__], "_job_spans", count_spans)
+    marker = f"# {tmp_path.name}\n"
+    partial_wf = (
+        _policy_wf(
+            _ordinary_matrix_yaml(
+                (_ORDINARY_OS_AXIS,), (_ORDINARY_U_314, _ORDINARY_META)
+            )
+        )
+        + marker
+    )
+    complete_wf = (
+        _policy_wf(
+            _ordinary_matrix_yaml(
+                (_ORDINARY_OS_AXIS,), (_ORDINARY_U_314, _ORDINARY_M_314)
+            )
+        )
+        + marker
+    )
+    ref_line = next(
+        ln for ln, line in enumerate(partial_wf.splitlines(), 1) if _MATRIX_PY in line
+    )
+    expected_hits = _matrix_ref_hits(ref_line)
+    _workflow_text_offenders.cache_clear()
+    try:
+        first = _text_offenders({"policy.yml": partial_wf})
+        assert first == expected_hits
+        first.clear()
+        assert _text_offenders({"policy.yml": partial_wf}) == expected_hits
+        assert _text_offenders({"policy.yml": complete_wf}) == []
+        assert _text_offenders({"other.yml": partial_wf}) == [
+            line.replace("policy.yml:", "other.yml:", 1) for line in expected_hits
+        ]
+        assert _text_offenders({"policy.yml": partial_wf}) == expected_hits
+        assert scanned == [partial_wf, complete_wf, partial_wf]
+        info = _workflow_text_offenders.cache_info()
+        assert (info.misses, info.hits) == (3, 2)
+    finally:
+        _workflow_text_offenders.cache_clear()
+
+
+@pytest.mark.parametrize("role", ["source", "wheel"])
+@pytest.mark.parametrize("reverse", [False, True], ids=["setup-first", "pin-first"])
+@pytest.mark.parametrize(
+    ("matrix", "other", "values", "valid"),
+    [
+        pytest.param({"os": ["a"]}, "${{ matrix.pin }}", ["None"], False, id="absent"),
+        pytest.param(
+            {"os": ["a"], "exclude": [{"os": "a"}]},
+            "${{ matrix.pin }}",
+            ["None"],
+            False,
+            id="absent-after-exclusion",
+        ),
+        pytest.param(
+            {
+                "os": ["a"],
+                "python-version": ["3.12"],
+                "pin": ["3.12"],
+                "exclude": [{"os": "a"}],
+            },
+            "${{ matrix.pin }}",
+            ["3.12", "None"],
+            False,
+            id="all-versioned-legs-excluded",
+        ),
+        pytest.param(
+            {"os": ["a"], "include": [{"python-version": "3.12.0", "pin": "3.12.0"}]},
+            "${{ matrix.pin }}",
+            ["3.12.0"],
+            False,
+            id="invalid-singletons",
+        ),
+        pytest.param(
+            {"os": ["a"], "include": [{"python-version": "3.12", "pin": "3.12"}]},
+            "${{ matrix.pin }}",
+            ["3.12"],
+            True,
+            id="valid-singletons",
+        ),
+        pytest.param(
+            {"os": ["a"], "include": [{"python-version": "3.12"}]},
+            "3.12",
+            ["3.12"],
+            True,
+            id="valid-literal-and-matrix",
+        ),
+    ],
+)
+def test_ordinary_matrix_companion_equal_resolutions(
+    role: str,
+    reverse: bool,
+    matrix: dict[str, object],
+    other: str,
+    values: list[str],
+    valid: bool,
+):
+    """Differing inputs with equal resolved lists must still prove a valid pin."""
+    setup, pin = (other, _MATRIX_PY) if reverse else (_MATRIX_PY, other)
+    docs, _ = _companion_uv_docs(role, setup=setup, step={"UV_PYTHON": pin})
+    job = docs[_COMPANION]["jobs"][role]
+    job["strategy"] = {"matrix": matrix}
+
+    assert _resolve(job, setup) == values
+    assert _resolve(job, pin) == values
+    setup_failure = None if valid else repr((_COMPANION, role, values[-1]))
+    pin_failure = (
+        None
+        if valid
+        else f"{_COMPANION}:{role} runs uv on Python {setup} without UV_PYTHON"
+    )
+    assert _first_failure(_assert_setup_python_versions_respect_floor, docs) == (
+        setup_failure
+    )
+    assert _first_failure(_assert_uv_jobs_pin_uv_python, docs) == pin_failure
+    assert _below_floor_uses(docs) == set(BELOW_FLOOR_ALLOWED)
+
+
+@pytest.mark.parametrize(
+    ("matrix", "expected", "literal_pairs"),
+    [
+        pytest.param(
+            {**_ORDINARY_A314, "shard": [1, 2], "exclude": [{"shard": True}]},
+            ["3.14", "None"],
+            None,
+            id="bool-v-int",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "shard": [1, 2], "exclude": [{"shard": "1"}]},
+            ["3.14", "None"],
+            None,
+            id="str-v-int",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "os": ["a", "b"],
+                "exclude": [{"os": "${{ vars.OS }}"}],
+            },
+            ["3.14", "None"],
+            None,
+            id="exclude-expr",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "os": ["a", "${{ vars.OS }}"],
+                "include": [{"os": "a", "tag": "ok"}],
+            },
+            ["3.14", "None"],
+            None,
+            id="axis-expr",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "os": ["a", "b"],
+                "include": [{"os": "${{ vars.OS }}", **_ORDINARY_V314}],
+            },
+            ["3.14", "3.14", "None"],
+            None,
+            id="include-expr",
+        ),
+        pytest.param(
+            {
+                "os": ["a", "b"],
+                "include": [{**_ORDINARY_V314, "tag": "x"}],
+                "exclude": [{"os": "a", "tag": "x"}],
+            },
+            ["3.14", "None"],
+            None,
+            id="mixed-unknown",
+        ),
+        pytest.param(
+            {
+                "os": ["a", "b"],
+                "include": [{**_ORDINARY_V314, "tag": "x"}],
+                "exclude": [{"os": "c"}],
+            },
+            ["3.14"],
+            [("3.14", None)],
+            id="declared-unmatched",
+        ),
+    ],
+)
+def test_ordinary_matrix_exclusion_and_expression_controls(
+    matrix: dict[str, object],
+    expected: list[str],
+    literal_pairs: list[tuple[str, str | None]] | None,
+):
+    """Keep explicit observations and require valid literal matrix matches."""
+    job = {"strategy": {"matrix": matrix}}
+    assert _matrix_values(job, "python-version") == expected
+    assert _literal_matrix_versions(job) == literal_pairs
+
+
+def test_ordinary_matrix_empty_include_after_total_exclusion():
+    """An empty include adds an unversioned leg after all originals are excluded."""
+    includes = (_ORDINARY_PY314, "{}")
+    for ordered_includes in (includes, includes[::-1]):
+        matrix_body = _ordinary_matrix_yaml(("os: [a]",), ordered_includes, ("os: a",))
+        docs, job = _parsed_job(_policy_wf(matrix_body))
+
+        assert _matrix_values(job, "python-version") == ["3.14", "None"]
+        assert _literal_matrix_versions(job) is None
+        failure = _first_failure(_assert_setup_python_versions_respect_floor, docs)
+        assert failure == "('policy.yml', 'build', 'None')"
+        assert _below_floor_uses(docs) == _BUILD_JOB_ONLY
