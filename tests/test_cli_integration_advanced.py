@@ -19,6 +19,65 @@ from typer.testing import CliRunner
 from cli.main import app
 from chunker import get_parser
 
+# Runs the real CLI and pauses it in the first nonempty return of argv[3] in
+# module argv[2], after writing that return to argv[1]. A POSIX child keeps an
+# inherited ignored SIGINT, and Python then installs no KeyboardInterrupt
+# handler (treesitter-chunker#590). The observer installs the handler of a
+# default launch, so how pytest was started cannot decide these tests.
+SIGINT_OBSERVER = """
+import json
+import runpy
+import signal
+import sys
+import time
+from pathlib import Path
+
+signal.signal(signal.SIGINT, signal.default_int_handler)
+ready, module, function = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+sys.argv = ["cli.main", *sys.argv[4:]]
+
+def observe(frame, event, result):
+    if (event == "return" and frame.f_code.co_name == function
+            and frame.f_globals.get("__name__") == module and result):
+        sys.setprofile(None)
+        temporary = ready.with_suffix(".tmp")
+        temporary.write_text(json.dumps(result), encoding="utf-8")
+        temporary.replace(ready)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            time.sleep(0.01)
+        raise SystemExit("Signal observer pause exceeded its cleanup deadline")
+
+sys.setprofile(observe)
+runpy.run_module("cli.main", run_name="__main__")
+"""
+
+
+def _launch_observed(ready_path: Path, module: str, function: str, *args: str):
+    return subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            SIGINT_OBSERVER,
+            str(ready_path),
+            module,
+            function,
+            *args,
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def _observed_result(process: subprocess.Popen, ready_path: Path) -> Any:
+    deadline = time.monotonic() + 30
+    while not ready_path.exists():
+        assert process.poll() is None, "CLI exited before parsing input"
+        assert time.monotonic() < deadline, "CLI did not finish parsing input"
+        time.sleep(0.01)
+    return json.loads(ready_path.read_text(encoding="utf-8"))
+
 
 def parse_jsonl_output(output: str) -> list[dict[str, Any]]:
     """Parse JSONL output, filtering out non-JSON lines."""
@@ -285,35 +344,42 @@ class TestInteractiveMode:
         """Test graceful cancellation."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
+            source = tmp_path / "src"
+            source.mkdir()
             for i in range(100):
-                (tmp_path / f"file{i}.py").write_text(f"def func{i}(): pass\n" * 100)
-            process = subprocess.Popen(
-                [
-                    sys.executable,
-                    "-m",
-                    "cli.main",
-                    "batch",
-                    "--parallel",
-                    "2",
-                    str(tmp_path),
-                    "--pattern",
-                    "*.py",
-                    "--jsonl",
-                ],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
+                (source / f"file{i}.py").write_text(f"def func{i}(): pass\n" * 100)
+            ready_path = tmp_path / "collected.json"
+            # Pause the batch once it has collected a parsed file's chunks.
+            process = _launch_observed(
+                ready_path,
+                "concurrent.futures._base",
+                "result",
+                "batch",
+                "--parallel",
+                "2",
+                str(source),
+                "--pattern",
+                "*.py",
+                "--jsonl",
             )
-            time.sleep(0.2)
-            if process.poll() is not None:
-                pytest.skip("Process completed before signal could be sent")
-            process.send_signal(signal.SIGINT)
             try:
-                _stdout, _stderr = process.communicate(timeout=5)
-                assert process.returncode in {0, -2, 130, 1}
-            except subprocess.TimeoutExpired:
-                process.kill()
-                pytest.fail("Process did not handle SIGINT gracefully")
+                rows = _observed_result(process, ready_path)
+                assert rows
+                assert all(Path(row["file_path"]).parent == source for row in rows)
+                assert all(row["language"] == "python" for row in rows)
+                assert all(row["content"].startswith("def func") for row in rows)
+                process.send_signal(signal.SIGINT)
+                try:
+                    stdout, stderr = process.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pytest.fail("Process did not handle SIGINT gracefully")
+                assert process.returncode in {-signal.SIGINT, 130}, (stdout, stderr)
+                # A batch that ran to completion prints every chunk.
+                assert stdout == "", stdout[:500]
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate(timeout=15)
 
 
 class TestSignalHandling:
@@ -331,54 +397,18 @@ class TestSignalHandling:
         input_path = tmp_path / "test.py"
         input_path.write_bytes(source)
         ready_path = tmp_path / "parsed.json"
-        observer = """
-import json
-import runpy
-import sys
-import time
-from pathlib import Path
-
-ready = Path(sys.argv[1])
-sys.argv = ["cli.main", *sys.argv[2:]]
-
-def observe(frame, event, result):
-    if (event == "return" and frame.f_code.co_name == "process_file"
-            and frame.f_globals.get("__name__") == "__main__" and result):
-        sys.setprofile(None)
-        temporary = ready.with_suffix(".tmp")
-        temporary.write_text(json.dumps(result), encoding="utf-8")
-        temporary.replace(ready)
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            time.sleep(0.01)
-        raise SystemExit("Signal observer pause exceeded its cleanup deadline")
-
-sys.setprofile(observe)
-runpy.run_module("cli.main", run_name="__main__")
-"""
-        process = subprocess.Popen(
-            [
-                sys.executable,
-                "-c",
-                observer,
-                str(ready_path),
-                "chunk",
-                str(input_path),
-                "-l",
-                "python",
-                "--json",
-            ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
+        process = _launch_observed(
+            ready_path,
+            "__main__",
+            "process_file",
+            "chunk",
+            str(input_path),
+            "-l",
+            "python",
+            "--json",
         )
         try:
-            deadline = time.monotonic() + 30
-            while not ready_path.exists():
-                assert process.poll() is None, "CLI exited before parsing input"
-                assert time.monotonic() < deadline, "CLI did not finish parsing input"
-                time.sleep(0.01)
-            rows = json.loads(ready_path.read_text(encoding="utf-8"))
+            rows = _observed_result(process, ready_path)
             assert rows
             assert all(row["file_path"] == str(input_path) for row in rows)
             assert all(row["language"] == "python" for row in rows)
