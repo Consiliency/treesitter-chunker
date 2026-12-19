@@ -115,29 +115,40 @@ full validation and the release installed-wheel check also run on 3.14, the
 supported minimum. No main-package job uses an older interpreter
 (treesitter-chunker#599). Only the separate BAML companion workflow's `source`
 and `wheel` jobs run on 3.12, the companion's own minimum. No interpreter is
-chosen by event. Each step that
-runs `uv` must have `UV_PYTHON` in its own effective env (the workflow, job or
-that step's `env:`), unless its job uses setup-python. A `UV_PYTHON` on a
-different step does not count. A job whose setup-python version is not the
-floor must also set `UV_PYTHON` for its uv steps. Without these, uv would fall
-back to the `.python-version` pin.
+chosen by event. Each direct run step that matches a `uv` or `uvx` command must
+have an effective nonblank `UV_PYTHON` in the workflow, job or that step's
+`env:`, or follow an earlier qualifying direct setup-python step in that job
+(Consiliency/treesitter-chunker#969). Setup must have readable inputs and no
+`if:`. Omit `continue-on-error` or set it to literal false. Omit
+`with.update-environment` or set every spelling of it to literal true.
+Boolean and quoted forms count. Neither a parallel setup nor
+`astral-sh/setup-uv` qualifies. A job whose setup-python version differs
+from the floor must also set `UV_PYTHON` for its direct uv steps. These
+checks guard against falling back to the `.python-version` pin.
 
-For that uv pin check, the nearest declaration of `UV_PYTHON` applies, in step,
-job and workflow order. A missing `env:` or one without the key defers to the
-broader scope. A null or blank value still decides, so it cannot restore an
-inherited pin. An `env:` that is not a mapping, such as an expression, `null` or
-a list, cannot be read. The uv pin check reports it as unreadable, with its
-scope, unless a nearer scope declares the key. That narrower override settles
-the uv pin check only. The event and below-floor inventory checks inspect every
-job and direct step, including non-uv and floor jobs, and list every declared
-value including overridden ones. They report the first unreadable `env:` with
-its scope even when a nearer declaration settles the uv pin. They still collect
-readable declarations across the remaining scopes, jobs and workflows, so
-independent event offenders and unexpected below-floor uses appear alongside it.
-In the full repository below-floor check, independently missing allowed tuples
-also appear when their workflow or job is absent or fully readable. A present
-job with an unreadable workflow, job or step `env:` stays uncertain and is not
-reported missing (Consiliency/treesitter-chunker#970).
+The `astral-sh/setup-uv` action itself accepts readable direct setup-python
+anywhere in the job, even after the action. It also accepts the presence of
+the `UV_PYTHON` key in any workflow, job or action-step `env:` mapping.
+A blank value counts here. An unreadable nearer environment cannot cancel
+a broader key. A pin on a sibling step counts for neither rule.
+
+For both the direct `uv` order check and the non-floor pin check, the nearest
+declaration of `UV_PYTHON` applies, in step, job and workflow order. A missing
+`env:` or one without the key defers to the broader scope. A null or blank value
+still decides, so it cannot establish or inherit a pin. An `env:` that is not a
+mapping, such as an expression, `null` or a list, cannot be read; it cannot
+establish a pin for direct `uv` commands and the non-floor check reports it as
+unreadable, with its scope, unless a nearer scope declares the key. That
+narrower override settles those checks only. The event and below-floor inventory
+checks inspect every job and direct step, including non-uv and floor jobs, and
+list every declared value including overridden ones. They report the first
+unreadable `env:` with its scope even when a nearer declaration settles the uv
+pin. They still collect readable declarations across the remaining scopes, jobs
+and workflows, so independent event offenders and unexpected below-floor uses
+appear alongside it. In the full repository below-floor check, independently
+missing allowed tuples also appear when their workflow or job is absent or fully
+readable. A present job with an unreadable workflow, job or step `env:` stays
+uncertain and is not reported missing (Consiliency/treesitter-chunker#970).
 
 The interpreter checks and fixtures are in `tests/test_release_hygiene_policy.py`.
 The follow-up issues are listed in
