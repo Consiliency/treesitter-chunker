@@ -316,25 +316,30 @@ and supplies no evidence), every `include` row is a standalone leg and must
 supply the referenced version key (Consiliency/treesitter-chunker#963). When
 valid ordinary axes exist, the referenced key must cover every surviving
 original combination and every added `include` leg
-(Consiliency/treesitter-chunker#981). `exclude` runs before `include` against
-nonempty subsets of original axes. An empty list `exclude: []` is valid and
-removes nothing. A malformed `exclude` or an empty row in `exclude: [{}]`
-cannot establish coverage and fails closed. An exclusion naming a non-axis key
-matches nothing. Matched metadata `include` rows may omit the key. Any
-`include` row matching no surviving original combination creates an independent
+(Consiliency/treesitter-chunker#981). For ordinary matrices, `exclude` runs
+before `include` against nonempty subsets of original axes. An empty list
+`exclude: []` removes nothing. Coverage fails for a malformed `exclude`, an
+empty row in `exclude: [{}]`, or any exclusion with a key outside the original
+axes, including a key supplied only by `include`. A valid exclusion on a
+declared axis with an unmatched value removes nothing. Matched metadata
+`include` rows may omit the key. Any `include` row matching no surviving
+original combination creates an independent
 standalone leg and must supply the key itself without inheriting from top axes
 or other `include` rows. Empty final coverage fails. Declared top values and
 explicit overrides are still checked, and malformed or empty axes receive no
-credit. Without `include` or `exclude` rows, coverage uses direct axis
-membership after checking exact non-computed string names with no casefold
-collisions across axes, controls, rows, and the referenced key. With controls,
-the local conservative proof caps the original axis product at 256, combined
-`exclude` and `include` rows at 256, product times control rows at 16,384, and
-matched dimensions at 32. Matched dimensions compare only uniform literal
-non-expression strings or strict integers (no booleans or floats), while
-unmatched boolean or object axes remain preserved. Budget excess or ambiguous
-matches fail closed rather than approximating hosted Actions expansion. A list
-directly under a job's
+credit. The ordinary proof requires exact non-computed string names and
+rejects distinct names that collide under casefold across axes, controls,
+rows, and the referenced key. Without `include` or `exclude` rows, coverage
+uses direct axis membership. With controls, the local proof caps the original
+axis product at 256, combined `exclude` and `include` rows at 256, product
+times control rows at 16,384, and matched dimensions at 32. Matches compare
+PyYAML-loaded values by exact type and value, with case-sensitive strings.
+Each matched dimension must use uniform non-expression strings or strict
+integers across its axis and the constraints that match on it. Unmatched axes
+may hold values such as booleans or objects. Quote spelling-sensitive labels
+consistently because PyYAML can load different unquoted spellings as the same
+integer. Version values are checked separately. Budget excess or ambiguous
+matches fail coverage. A list directly under a job's
 `strategy.matrix.python-version` (using ordinary YAML mappings and string keys)
 is accepted when the `python-version` key fits on one source line, the list is
 a nonempty YAML sequence that may span multiple lines, and every item is a

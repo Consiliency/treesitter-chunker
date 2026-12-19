@@ -347,7 +347,7 @@ _MATRIX_MAX_MATCHED_DIMS = 32
 
 
 def _matrix_scalar_kind(value: object) -> type | None:
-    """Return strict str (non-expression) or int (non-bool) kind, else None."""
+    """Classify a loaded value as a non-expression string or a strict integer."""
     if type(value) is str:
         return str if "${{" not in value else None
     if type(value) is int:
@@ -363,11 +363,18 @@ def _ordinary_matrix_key_covered(
 ) -> bool:
     """Conservatively prove ``key`` covers every surviving or added leg.
 
-    Follows GitHub Actions' exclude-before-include rules for supported literal
-    matrices within local proof bounds (Consiliency/treesitter-chunker#981).
-    Returns False on any uncovered leg, empty final coverage, malformed or
-    empty exclude, name collision, computed name, unsupported or mixed matched
-    scalar type, or budget excess.
+    The local proof applies exclusions before includes
+    (Consiliency/treesitter-chunker#981). An empty exclusion list removes
+    nothing. A malformed exclusion, an empty exclusion row, or a row with
+    any key outside the original axes prevents proof.
+
+    Matched dimensions require uniform non-expression strings or strict
+    integers. Comparisons use exact PyYAML-loaded types and values, with
+    case-sensitive strings. Unmatched axes may contain values such as
+    booleans or objects. Version values are checked separately.
+
+    Computed names, distinct names that collide under casefold, budget excess,
+    empty final coverage, and any uncovered leg also prevent proof.
     """
     exclude = matrix.get("exclude", [])
     if not isinstance(exclude, list) or not all(
@@ -409,14 +416,11 @@ def _ordinary_matrix_key_covered(
         if product > _MATRIX_MAX_PRODUCT or product * control_count > _MATRIX_MAX_WORK:
             return False
 
-    active_exclude: list[dict] = []
     matched_set: set[str] = set()
     for row in exclude:
-        if not row:
+        if not row or any(dim not in axes for dim in row):
             return False
-        if all(dim in axes for dim in row):
-            active_exclude.append(row)
-            matched_set.update(row)
+        matched_set.update(row)
 
     include_constraints: list[tuple[list[tuple[str, object]], bool]] = []
     for row in include:
@@ -442,7 +446,7 @@ def _ordinary_matrix_key_covered(
                 return False
         assert expected_kind is not None
         expected_kinds[dim] = expected_kind
-    for row in active_exclude:
+    for row in exclude:
         for dim, value in row.items():
             if _matrix_scalar_kind(value) is not expected_kinds[dim]:
                 return False
@@ -453,7 +457,7 @@ def _ordinary_matrix_key_covered(
 
     dim_index = {dim: index for index, dim in enumerate(matched_dims)}
     exclude_matchers = [
-        tuple((dim_index[dim], row[dim]) for dim in row) for row in active_exclude
+        tuple((dim_index[dim], row[dim]) for dim in row) for row in exclude
     ]
     survivors = [
         combo
@@ -512,9 +516,9 @@ def _matrix_key_rows(
     axes; any other non-control dimension is rejected. When ``include`` is
     nonempty and no ordinary axis exists, every include row is a standalone leg
     and is selected in written order. When ordinary axes exist, explicit rows
-    containing ``key`` are selected in written order, and one missing-key row
-    ``{}`` is appended whenever coverage of ``key`` across surviving and added
-    combinations cannot be proved within the local bounds.
+    containing ``key`` are selected in written order. If coverage of ``key``
+    across surviving and added combinations cannot be proved, the top values
+    and explicit rows are retained and one missing-key row ``{}`` is appended.
     """
     matrix = _literal_matrix(job)
     if matrix is None:
@@ -8819,7 +8823,7 @@ def test_ordinary_matrix_empty_exclude_list_valid_and_empty_row_fails():
 
 
 @pytest.mark.parametrize(
-    ("matrix", "expected"),
+    ("matrix", "expected", "literal_pairs"),
     [
         pytest.param(
             {
@@ -8828,6 +8832,7 @@ def test_ordinary_matrix_empty_exclude_list_valid_and_empty_row_fails():
                 "exclude": [{"os": "b", "arch": "x"}],
             },
             ["3.14", "None"],
+            None,
             id="unknown-dim-cannot-mask-hole",
         ),
         pytest.param(
@@ -8837,8 +8842,9 @@ def test_ordinary_matrix_empty_exclude_list_valid_and_empty_row_fails():
                 "include": [{"tag": "x"}],
                 "exclude": [{"flavor": "no-match"}],
             },
-            ["3.14"],
-            id="unknown-dim-matches-nothing",
+            ["3.14", "None"],
+            None,
+            id="unknown-dim-denies-coverage",
         ),
         pytest.param(
             {
@@ -8847,16 +8853,20 @@ def test_ordinary_matrix_empty_exclude_list_valid_and_empty_row_fails():
                 "exclude": [{"python-version": "3.13"}],
             },
             ["3.13", "3.14"],
+            [("3.13", None), ("3.14", None)],
             id="excluded-bad-top-value-still-checked",
         ),
     ],
 )
 def test_ordinary_matrix_unknown_exclude_dimension_and_bad_top_value(
-    matrix: dict[str, object], expected: list[str]
+    matrix: dict[str, object],
+    expected: list[str],
+    literal_pairs: list[tuple[str, str | None]] | None,
 ):
-    """Unknown exclude dimensions match nothing, and excluded bad top values stay checked."""
+    """Non-axis exclusions deny coverage and excluded top values stay visible."""
     job = {"strategy": {"matrix": matrix}}
     assert _matrix_values(job, "python-version") == expected
+    assert _literal_matrix_versions(job) == literal_pairs
 
 
 @pytest.mark.parametrize(
@@ -9416,3 +9426,81 @@ def test_ordinary_matrix_companion_equal_resolutions(
     )
     assert _first_failure(_assert_uv_jobs_pin_uv_python, docs) == pin_failure
     assert _below_floor_uses(docs) == set(BELOW_FLOOR_ALLOWED)
+
+
+@pytest.mark.parametrize(
+    ("matrix", "expected", "literal_pairs"),
+    [
+        pytest.param(
+            {**_ORDINARY_A314, "shard": [1, 2], "exclude": [{"shard": True}]},
+            ["3.14", "None"],
+            None,
+            id="bool-v-int",
+        ),
+        pytest.param(
+            {**_ORDINARY_A314, "shard": [1, 2], "exclude": [{"shard": "1"}]},
+            ["3.14", "None"],
+            None,
+            id="str-v-int",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "os": ["a", "b"],
+                "exclude": [{"os": "${{ vars.OS }}"}],
+            },
+            ["3.14", "None"],
+            None,
+            id="exclude-expr",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "os": ["a", "${{ vars.OS }}"],
+                "include": [{"os": "a", "tag": "ok"}],
+            },
+            ["3.14", "None"],
+            None,
+            id="axis-expr",
+        ),
+        pytest.param(
+            {
+                **_ORDINARY_A314,
+                "os": ["a", "b"],
+                "include": [{"os": "${{ vars.OS }}", **_ORDINARY_V314}],
+            },
+            ["3.14", "3.14", "None"],
+            None,
+            id="include-expr",
+        ),
+        pytest.param(
+            {
+                "os": ["a", "b"],
+                "include": [{**_ORDINARY_V314, "tag": "x"}],
+                "exclude": [{"os": "a", "tag": "x"}],
+            },
+            ["3.14", "None"],
+            None,
+            id="mixed-unknown",
+        ),
+        pytest.param(
+            {
+                "os": ["a", "b"],
+                "include": [{**_ORDINARY_V314, "tag": "x"}],
+                "exclude": [{"os": "c"}],
+            },
+            ["3.14"],
+            [("3.14", None)],
+            id="declared-unmatched",
+        ),
+    ],
+)
+def test_ordinary_matrix_exclusion_and_expression_controls(
+    matrix: dict[str, object],
+    expected: list[str],
+    literal_pairs: list[tuple[str, str | None]] | None,
+):
+    """Keep explicit observations and require valid literal matrix matches."""
+    job = {"strategy": {"matrix": matrix}}
+    assert _matrix_values(job, "python-version") == expected
+    assert _literal_matrix_versions(job) == literal_pairs
