@@ -648,8 +648,7 @@ def _shared_version(values: list[str]) -> str | None:
     """Return the one plain ``X.Y`` version shared by all resolved observations.
 
     Empty, mixed or invalid observations give None. Matrix coverage is checked
-    during resolution. The pin check separately requires equal resolved lists
-    for differing inputs (Consiliency/treesitter-chunker#981).
+    during resolution (Consiliency/treesitter-chunker#981).
     """
     distinct = set(values)
     if len(distinct) != 1:
@@ -680,8 +679,8 @@ def _assert_uv_jobs_pin_uv_python(docs: dict[str, dict] | None = None) -> None:
                 )
                 uv_python = str(env.get("UV_PYTHON"))
                 assert uv_python == value or (
-                    _shared_version(resolved := _resolve(job, value)) is not None
-                    and resolved == _resolve(job, uv_python)
+                    (shared := _shared_version(_resolve(job, value))) is not None
+                    and shared == _shared_version(_resolve(job, uv_python))
                 ), f"{workflow}:{name} runs uv on Python {value} without UV_PYTHON"
 
 
@@ -1116,14 +1115,14 @@ def test_uv_pin_covers_every_direct_uv_command(name, command):
     docs[_COMPANION]["jobs"][name]["steps"][-1] = {"uses": "astral-sh/setup-uv@v6"}
     _assert_uv_jobs_pin_uv_python(docs)
 
-    # Matrix pins keep exact equality, including repeated constants.
+    # A repeated constant matches its literal; mixed values need the expression.
     expr = "${{ matrix.python-version }}"
     matrix_mismatch = f"{_COMPANION}:{name} runs uv on Python {expr} without UV_PYTHON"
     for axis, pin, expected in (
         (["3.12"], "3.12", None),
         (["3.12", "3.14"], expr, None),
         (["3.12", "3.14"], "3.12", matrix_mismatch),
-        (["3.12", "3.12"], "3.12", matrix_mismatch),
+        (["3.12", "3.12"], "3.12", None),
         (["3.14"], "3.12", None),
     ):
         docs, _ = _companion_uv_docs(
@@ -1133,6 +1132,84 @@ def test_uv_pin_covers_every_direct_uv_command(name, command):
             "matrix": {"python-version": axis}
         }
         assert _first_failure(_assert_uv_jobs_pin_uv_python, docs) == expected, axis
+
+
+@pytest.mark.parametrize("name", ["source", "wheel"])
+def test_uv_pin_matches_one_shared_matrix_constant(name):
+    """Consiliency/treesitter-chunker#971: a pin written differently from the
+    setup version matches only when every leg of both resolves to one shared
+    X.Y constant, however often it repeats. Missing, blank, unresolved, mixed
+    or crossed legs never match. Pin and floor results are checked separately."""
+    k, v = "python-version", "3.12"
+    py, col = "${{ matrix.python-version }}", "${{ matrix.pin }}"
+
+    def pin(value):
+        return {"step": {"UV_PYTHON": value}}
+
+    def rows(*values):  # Include rows; None omits python-version from a row.
+        return [
+            {"target": str(i), **({} if a is None else {k: a})}
+            for i, a in enumerate(values)
+        ]
+
+    lit, ref, job_ref = pin(v), pin(py), {"job": {"UV_PYTHON": py}}
+    # (label, setup, matrix, env scopes, pin result, floor passes); a pin result
+    # is True for a match, False for the mismatch or "job" for an unreadable env.
+    cases = []
+    for count in (1, 2, 5):
+        axis = {k: [v] * count}
+        for matrix in ({"include": rows(*[v] * count)}, axis):
+            cases += [
+                ("literal pin", py, matrix, lit, True, True),
+                ("literal setup", v, matrix, ref, True, True),
+                ("job pin", v, matrix, job_ref, True, True),
+                ("restored", v, matrix, {"job": _PIN_314, **ref}, True, True),
+                ("recovered", v, matrix, {"job": _ENV_EXPR, **ref}, True, True),
+                ("cleared", v, matrix, {**job_ref, **pin(None)}, False, True),
+                ("sibling", v, matrix, {"pinned": {"UV_PYTHON": py}}, False, True),
+                ("unknown job", v, matrix, {"job": _ENV_EXPR}, "job", True),
+            ]
+        cases += [
+            ("columns", py, {**axis, "pin": [v]}, pin(col), True, True),
+            ("other constant", py, {**axis, "pin": ["3.14"]}, pin(col), False, True),
+            ("metadata", v, {**axis, "include": [{"arch": "x64"}]}, ref, True, True),
+            ("override", v, {**axis, "include": [{k: "3.14"}]}, ref, False, True),
+        ]
+    crossed = [{k: v, "pin": "3.14"}, {k: "3.14", "pin": v}]
+    varying = [v, "3.14"]
+    cases += [
+        ("mixed", v, {k: [v, "3.14"]}, ref, False, True),
+        ("aligned axes", py, {k: varying, "pin": varying}, pin(col), False, False),
+        ("crossed", py, {"include": crossed}, pin(col), False, False),
+        ("counts", py, {k: [v] * 2, "pin": [v] * 5}, pin(col), True, True),
+        ("empty column", py, {k: [v] * 2}, pin(col), False, True),
+        ("same unknown", py, {"include": [{"os": "linux"}]}, pin(col), False, False),
+        ("all floor", py, {k: ["3.14"] * 2}, pin(col), True, False),
+        ("same expression", py, {"include": rows(v, None)}, ref, True, False),
+    ]
+    for values in ((v, None), (None, v), (v, "")):
+        cases += [
+            ("partial pin", v, {"include": rows(*values)}, ref, False, True),
+            ("partial setup", py, {"include": rows(*values)}, lit, False, False),
+        ]
+    for half in ([{k: v}, {"pin": v}], [{"pin": v}, {k: v}]):
+        cases.append(("half rows", py, {"include": half}, pin(col), False, False))
+    for bad in (None, "", "3.12rc", "${{ matrix.other }}"):
+        cases.append(("invalid", py, {k: [bad], "pin": [bad]}, pin(col), False, False))
+
+    for label, setup, matrix, scopes, result, floor_ok in cases:
+        docs, number = _companion_uv_docs(name, setup=setup, **scopes)
+        docs[_COMPANION]["jobs"][name]["strategy"] = {"matrix": matrix}
+        expected = {
+            True: None,
+            False: f"{_COMPANION}:{name} runs uv on Python {setup} without UV_PYTHON",
+            "job": f"{_COMPANION}:{name} step {number} runs uv under an unreadable "
+            f"job env, so UV_PYTHON is unknown: {_ENV_EXPR!r}",
+        }[result]
+        got = _first_failure(_assert_uv_jobs_pin_uv_python, docs)
+        assert got == expected, (label, matrix, scopes)
+        floor = _first_failure(_assert_setup_python_versions_respect_floor, docs)
+        assert (floor is None) == floor_ok, (label, matrix, floor)
 
 
 def test_interpreter_inventory_preserves_findings_alongside_unreadable_env(monkeypatch):
@@ -9218,9 +9295,7 @@ def test_ordinary_matrix_companion_pin_controls(missing: bool, mode: str):
                 _assert_setup_python_versions_respect_floor(inputs)
         else:
             _assert_setup_python_versions_respect_floor(inputs)
-        if mode != "same":
-            # Consiliency/treesitter-chunker#971 tracks matching complete
-            # constants whose resolved lists have different lengths.
+        if missing and mode != "same":
             assert _first_failure(_assert_uv_jobs_pin_uv_python, inputs) == (
                 f"{_COMPANION}:{role} runs uv on Python {setup} without UV_PYTHON"
             )
@@ -9518,3 +9593,85 @@ def test_ordinary_matrix_empty_include_after_total_exclusion():
         failure = _first_failure(_assert_setup_python_versions_respect_floor, docs)
         assert failure == "('policy.yml', 'build', 'None')"
         assert _below_floor_uses(docs) == _BUILD_JOB_ONLY
+
+
+@pytest.mark.parametrize("role", ["source", "wheel"])
+@pytest.mark.parametrize(
+    ("matrix", "versions"),
+    [
+        pytest.param(
+            {
+                "target": ["a", "b", "c"],
+                "include": [
+                    {"target": "a", "python-version": "3.12"},
+                    {"target": "b", "python-version": "3.12"},
+                ],
+            },
+            ["3.12", "3.12", "None"],
+            id="sparse-two-of-three",
+        ),
+        pytest.param(
+            {
+                "target": ["a", "b"],
+                "python-version": ["3.12", "3.12"],
+                "include": [{"target": "c", "arch": "x64"}],
+            },
+            ["3.12", "3.12", "None"],
+            id="conflicting-addition",
+        ),
+        pytest.param(
+            {
+                "target": ["a", "b"],
+                "python-version": ["3.12", "3.12"],
+                "include": [{"target": "b", "arch": "x64"}],
+            },
+            ["3.12", "3.12"],
+            id="matched-metadata",
+        ),
+        pytest.param(
+            {
+                "target": ["a"],
+                "python-version": ["3.12", "3.12"],
+                "exclude": [{"target": "a"}],
+            },
+            ["3.12", "3.12", "None"],
+            id="total-exclusion",
+        ),
+        pytest.param(
+            {
+                "target": ["a"],
+                "python-version": ["3.12", "3.12"],
+                "exclude": [{"target": "a"}],
+                "include": [{"target": "a", "python-version": "3.12"}],
+            },
+            ["3.12", "3.12", "3.12"],
+            id="versioned-restoration",
+        ),
+    ],
+)
+def test_ordinary_matrix_companion_repeated_pin_coverage(
+    role: str, matrix: dict[str, object], versions: list[str]
+):
+    """Repeated constants match only with coverage on the matrix side."""
+    missing = "None" in versions
+    for setup, pin in ((_MATRIX_PY, "3.12"), ("3.12", _MATRIX_PY)):
+        docs, _ = _companion_uv_docs(role, setup=setup, step={"UV_PYTHON": pin})
+        job = docs[_COMPANION]["jobs"][role]
+        job["strategy"] = {"matrix": matrix}
+
+        assert _resolve(job, _MATRIX_PY) == versions
+        pin_failure = (
+            f"{_COMPANION}:{role} runs uv on Python {setup} without UV_PYTHON"
+            if missing
+            else None
+        )
+        setup_failure = (
+            repr((_COMPANION, role, "None"))
+            if missing and setup == _MATRIX_PY
+            else None
+        )
+        assert _first_failure(_assert_uv_jobs_pin_uv_python, docs) == pin_failure
+        assert _first_failure(_assert_setup_python_versions_respect_floor, docs) == (
+            setup_failure
+        )
+        assert _below_floor_uses(docs) == set(BELOW_FLOOR_ALLOWED)

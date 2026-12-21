@@ -128,10 +128,11 @@ checks guard against falling back to the `.python-version` pin.
 
 For a non-floor setup, identical setup-python and effective `UV_PYTHON` input
 strings satisfy the pin comparison. Setup versions are checked independently.
-For differing inputs, both resolved lists must contain the same single
-distinct valid `X.Y` version and match in length. Matrix references must
-establish coverage under the rules below. Different counts of the same
-version still produce a mismatch (Consiliency/treesitter-chunker#971).
+For differing inputs, both must resolve to the same single valid `X.Y`
+version, regardless of repetition count. Matrix references must prove
+nonempty coverage under the matrix rules and limits below
+(Consiliency/treesitter-chunker#981). Missing, blank, unresolved or mixed
+values prevent a match (Consiliency/treesitter-chunker#971).
 
 The `astral-sh/setup-uv` action itself accepts readable direct setup-python
 anywhere in the job, even after the action. It also accepts the presence of
