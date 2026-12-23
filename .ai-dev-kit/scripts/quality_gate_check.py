@@ -38,7 +38,7 @@ TAIL_BYTES = 8000
 KILLED_CODES = (130, 137, 143)  # 128 + SIGINT, SIGKILL, SIGTERM from a wrapper
 TEST_RUNNERS = re.compile(r"(?:pytest|py\.test|unittest)(?:\.exe)?")
 NO_TESTS = re.compile(
-    r"\b(?:no tests ran|ran 0 tests|no tests (?:were )?found|collected 0 items)\b",
+    r"\b(?:no tests ran|ran 0 tests|no tests (?:were )?found|collected 0 items|no tests to run)\b",
     re.IGNORECASE,
 )
 
@@ -215,6 +215,10 @@ def judge_test(argv, code, output):
         return UNKNOWN, "exited 0 without output, so nothing shows that tests ran"
     if NO_TESTS.search(output):
         return UNKNOWN, "exited 0 but reported that no tests ran"
+    if re.search(r"(?m)^running 0 tests\b", output) and not re.search(
+        r"(?m)^running [1-9]\d* tests?\b", output
+    ):
+        return UNKNOWN, "only empty test suites were reported"
     return OK, "exited 0"
 
 

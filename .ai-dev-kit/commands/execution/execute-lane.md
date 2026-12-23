@@ -231,10 +231,13 @@ For parallel agents:
 | Killed by the host, a harness time limit or the user | Unverified, not a model failure. Save a checkpoint and stop. Do not relaunch automatically |
 
 **Escalate once:**
-1. Confirm that the first agent has ended.
+1. Confirm that the first agent has ended. Read the lane's `retry_attempt` record before dispatch.
+   If retries are disabled, the task ID is already in `escalated_tasks` or the record is ambiguous, block and report.
 2. Log `model_escalation` with status `error` and the reason in the notes. Write a `retry_attempt` checkpoint with
    `retry_attempt: 1`, `max_retries: 1` and the `failure_context` (see `protocols/recovery.md`).
    The lane has one such record, so list the ID of every task that has used its escalation in `notes`.
+   Append this task ID to `escalated_tasks`, preserve `lead_escalated` and retain all prior failure history.
+   For a new record start with an empty task list and `lead_escalated` false. Serialize updates per lane.
 3. Spawn the same agent type with `model: opus` in the same worktree. Send the original context plus
    `FAILURE_CONTEXT`: the error, the failing command and its exit code.
 4. If it fails again, set the checkpoint to `status=failed`, report both attempts and stop.

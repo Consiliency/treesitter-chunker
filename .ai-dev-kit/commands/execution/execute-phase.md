@@ -131,27 +131,35 @@ Constraints:
 - Do not merge to base branch; report when lane branch is ready for merge
 ```
 
-Handle each lane-lead response:
+Before dispatch or resume, read the lane's shared `retry_attempt` record, even if a later stage exists.
+Its `notes` track the task IDs in `escalated_tasks` and the lead's own retry in `lead_escalated`.
+Check both markers on `--resume` instead of inferring either from the shared counter. If the record
+is ambiguous, stop for reconciliation. Send every replacement lead the used task IDs and their outcomes.
+
+If a worker exhausts its retry, keep the lane blocked and report both attempts, even if the lead
+returns `LANE_FAILED`. Do not escalate the lane or let a replacement lead repeat the task.
+Keep blocked or interrupted workers blocked as well. Otherwise handle the lead's response as follows.
 
 | Response | Action |
 |----------|--------|
-| `LANE_TASK_REQUEST` | Check scope, gates and prior attempts. Dispatch the requested worker using step 5 of `execute-lane`, including its model and retry rules. Resume the lead with the result and checkpoint in the same lane after the worker exits. This handoff consumes no retry. |
+| `LANE_TASK_REQUEST` | Check scope, gates and prior attempts. Dispatch the requested worker using step 5 of `execute-lane`, including its model and retry rules. On success, resume the lead with the result and checkpoint in the same lane. If the harness cannot resume the lead, save the handoff and block. This handoff consumes no retry. |
 | `LANE_READY_TO_MERGE` | Check that the worktree is clean and the lane's tests passed, then queue the merge |
 | `LANE_FAILED`, a crash, no recognizable result, or a ready claim without evidence | Escalate once |
 | `LANE_BLOCKED` | Keep the lane blocked and report what is needed. Do not escalate |
 | Killed by the host, a harness time limit or the user | Unverified, not a model failure. Save a checkpoint and stop the lane. Do not relaunch automatically |
 
 **Escalate once:**
-1. Confirm that the first lane-lead has ended.
+1. Confirm that the first lane-lead has ended and that the failure belongs to the lead. If `lead_escalated` is already true or retries are disabled, block and report the failure.
 2. Log `model_escalation` with status `error` and the reason in the notes. Write a `retry_attempt` checkpoint with
    `retry_attempt: 1`, `max_retries: 1` and the `failure_context` (see `protocols/recovery.md`).
+   Set `lead_escalated` to true in `notes`, preserve `escalated_tasks` (empty for a new record) and append the failure to the existing history before launching the lead. Serialize updates per lane.
 3. Spawn lane-lead with `model: opus` in the same worktree. Send the original context plus `FAILURE_CONTEXT`:
    the error, the failing command and its exit code.
 4. If it fails again, set the checkpoint to `status=failed`, mark the lane blocked, report both attempts and stop it.
 
 This is the lane's only automatic retry. It counts toward the retries in `protocols/recovery.md` and is not
 added to them; `retries: 0` turns it off. A lane that started on Opus gets the same single retry. On `--resume`,
-read `retry_attempt` first and do not grant another. The original gates and tests must still pass.
+read `lead_escalated` first and do not grant another lead retry if set. The original gates and tests must still pass.
 
 Track lane progress:
 - completed (lane branch ready to merge)

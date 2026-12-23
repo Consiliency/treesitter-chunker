@@ -189,8 +189,8 @@ Generate report at `<REPO_ROOT>/.claude/run-reports/<RUN_ID>-quality.md`:
 
 ## Rollback Decision
 
-- [ ] **ROLLBACK RECOMMENDED** - Critical failures found
-- [x] **PROCEED** - Minor issues can be addressed in follow-up
+- [x] **ROLLBACK RECOMMENDED** - Security criterion failed
+- [ ] **HOLD** - Resolve minor issues and verify again
 ```
 
 ## Failure Handling
@@ -202,7 +202,7 @@ Generate report at `<REPO_ROOT>/.claude/run-reports/<RUN_ID>-quality.md`:
 - Security-related acceptance criteria fail
 - Data integrity issues detected
 
-### Non-Critical Failures (Proceed with Follow-up)
+### Non-Critical Failures (Hold for Follow-up)
 
 - Minor acceptance criteria fail (cosmetic, non-functional)
 - Performance below target but functional
@@ -288,7 +288,7 @@ Verify:
 2. Validate all interface contracts exist and match
 3. Check all acceptance criteria in the phase doc
 4. Generate quality report
-5. Recommend proceed or rollback
+5. Recommend proceeding only on a pass, rollback for critical failures, or a hold otherwise
 ```
 
 ## Completion
@@ -342,7 +342,7 @@ Critical Failures:
 - Session service not implemented
 - Auth flow broken without sessions
 Report: .claude/run-reports/<RUN_ID>-quality.md
-Recommendation: ROLLBACK REQUIRED
+Recommendation: ROLLBACK RECOMMENDED for critical failures only. Otherwise hold for correction and verification.
 ```
 
 ### Blocked

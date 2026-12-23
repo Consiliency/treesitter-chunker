@@ -133,6 +133,21 @@ def test_lane_checkpoint_tracks_which_tasks_used_their_escalation():
     assert "read those task IDs first" in text
 
 
+def test_worker_exhaustion_cannot_trigger_a_lane_retry():
+    phase = kit_text(EXECUTE_PHASE)
+    lane = kit_text(EXECUTE_LANE)
+
+    for text in (lane, phase):
+        assert "`escalated_tasks`" in text
+        assert "`lead_escalated`" in text
+    assert "preserve `lead_escalated`" in lane
+    assert "preserve `escalated_tasks`" in phase
+    assert "If a worker exhausts its retry" in phase
+    assert "Do not escalate the lane" in phase
+    assert "Send every replacement lead the used task IDs" in phase
+    assert "Check both markers on `--resume`" in phase
+
+
 def test_phase_requires_guardian_pass_and_approved_commands():
     phase = kit_text(EXECUTE_PHASE)
 
@@ -245,6 +260,21 @@ def test_clear_result_leaves_acceptance_to_a_reviewer(repo):
     assert not re.search(r"\b(PASS|PROCEED|APPROVED)\b", json.dumps(report))
 
 
+def test_previous_quality_report_does_not_dirty_the_next_run(repo):
+    (repo / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
+    git(repo, "commit", "-qam", "use project ignore rules")
+    directory = repo / ".claude/run-reports"
+    directory.mkdir(parents=True)
+    (directory / "prior-quality.md").write_text("BLOCKED", encoding="utf-8")
+
+    code, report = run_gate(repo, make_spec(repo))
+
+    assert (code, report["status"]) == (0, "clear")
+    assert statuses(report)["test:1"] == "ok"
+    (directory / "unexpected.py").touch()
+    assert git(repo, "status", "--short")
+
+
 def test_dirty_tree_and_wrong_branch_fail_without_running_tests(repo, tmp_path):
     marker = tmp_path / "ran"
     touch = [sys.executable, "-c", f"open({str(marker)!r}, 'w').close()"]
@@ -334,6 +364,13 @@ def test_failing_test_outranks_missing_proof_and_keeps_its_evidence(repo):
             [[sys.executable, "-c", "raise SystemExit(5)", "pytest"]],
             id="pytest-none-collected",
         ),
+        pytest.param(
+            [[sys.executable, "-c", "print('ok  package  0.001s [no tests to run]')"]],
+            id="go-empty",
+        ),
+        pytest.param(
+            [[sys.executable, "-c", "print('running 0 tests')"]], id="cargo-empty"
+        ),
         pytest.param([[sys.executable, "-c", "raise SystemExit(137)"]], id="killed"),
     ],
 )
@@ -341,6 +378,14 @@ def test_no_proof_that_tests_ran_is_unknown(repo, commands):
     code, report = run_gate(repo, make_spec(repo, test_commands=commands))
 
     assert (code, report["status"]) == (2, "unknown")
+
+
+def test_empty_cargo_doctests_do_not_hide_a_nonempty_suite(repo):
+    command = [sys.executable, "-c", "print('running 1 test\\nrunning 0 tests')"]
+
+    code, report = run_gate(repo, make_spec(repo, test_commands=[command]))
+
+    assert (code, report["status"]) == (0, "clear")
 
 
 def test_tests_that_change_the_repository_fail(repo):
