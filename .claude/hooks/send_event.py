@@ -1,10 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires = { python = ">=3.8" }
-# dependencies = [
-#     "anthropic",
-#     "python-dotenv",
-# ]
+# dependencies = []
 # ///
 
 """
@@ -111,7 +108,7 @@ def main():
     parser.add_argument(
         "--summarize",
         action="store_true",
-        help="Generate AI summary of the event",
+        help="Add a local one-line summary built from fixed templates",
     )
 
     args = parser.parse_args()
