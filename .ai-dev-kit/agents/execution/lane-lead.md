@@ -24,7 +24,7 @@ for merge.
 
 ## Task Routing Before Spawn
 
-Before spawning task executors, determine which provider to use based on task characteristics.
+Before requesting task execution, determine which provider to use based on task characteristics.
 
 ### Route Decision
 
@@ -39,11 +39,10 @@ TASK_TYPE_DETECTED=$(echo "$ROUTING" | jq -r '.task_type // "default"')
 
 ### Provider Dispatch
 
-Based on `$PROVIDER`, spawn the appropriate executor:
+Use the selected provider as follows:
 
 **If `claude` (default)**:
-- Spawn Claude subagent (existing behavior)
-- Use `test-engineer` or `lane-executor` as normal
+- Return `LANE_TASK_REQUEST` to the caller as described in Running tasks. Only the caller has the Agent tool.
 
 **If external provider (`codex`, `gemini`, `cursor`, `ollama`)**:
 - Use Bash to invoke the provider script directly
@@ -64,7 +63,7 @@ fi
 If external provider fails or is unavailable:
 1. Check `fallbacks` array from routing result
 2. Try next provider in list
-3. If all fail, fall back to Claude subagent
+3. If all fail, return a Claude task request to the caller
 
 ```bash
 FALLBACKS=$(echo "$ROUTING" | jq -r '.fallbacks[]?' 2>/dev/null)
@@ -129,7 +128,7 @@ After setup, append a `lane_start` event to the run log.
 
 ## Test Scaffold Generation (Pre-Task)
 
-Before invoking the `test-engineer` for any `test` task, ensure test scaffold files exist.
+Before requesting the `test-engineer` for any `test` task, ensure test scaffold files exist.
 
 ### Check for Missing Scaffolds
 
@@ -204,7 +203,7 @@ Before executing ANY `impl` task, verify that corresponding test tasks exist and
    - This is acceptable IF the plan explicitly marks the impl as "test-exempt"
    - Otherwise, log a warning and continue (the impl should include its own tests)
 
-Pre-flight check (run before spawning any impl agent):
+Pre-flight check (run before requesting implementation):
 ```bash
 # Verify test file diffs exist for the lane
 git -C "<LANE_WORKTREE>" diff --name-only "<BASE_BRANCH>" | grep -E '(\.test|\.spec|_test)\.(ts|js|py|go|rs|c|cc|cpp|cxx|dart)$'
@@ -265,11 +264,20 @@ ROUTING=$(python3 "$REPO_ROOT/dev-tools/orchestration/routing/route-task.py" \
 PROVIDER=$(echo "$ROUTING" | jq -r '.provider // "claude"')
 ```
 
-**Step 2: Spawn appropriate executor**
+**Step 2: Dispatch through the appropriate caller**
 
-If `$PROVIDER == "claude"`:
-- Spawn `test-engineer` for `Task Type: test|verify` tasks.
-- Spawn `lane-executor` for `Task Type: impl` tasks.
+If `$PROVIDER == "claude"`, return this request and stop working in the lane until the caller returns the result:
+
+```
+LANE_TASK_REQUEST
+Lane: <LANE_ID>
+Task: <TASK_ID>
+Worker: <test-engineer for test|verify, lane-executor for impl>
+Context: <step 3 fields, interface gates and prior attempts>
+```
+
+On resume, use the returned evidence to update task status before choosing the next task.
+Do not request a fresh attempt for a blocked task or one that exhausted its retry.
 
 If `$PROVIDER` is external (`codex`, `gemini`, `cursor`, `ollama`):
 - Construct task prompt with full context

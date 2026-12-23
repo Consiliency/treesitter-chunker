@@ -93,6 +93,7 @@ def test_execution_callers_escalate_to_opus_exactly_once(path):
         (EXECUTE_LANE, "`TASK_BLOCKED`", "Do not escalate"),
         (EXECUTE_LANE, "New tests failing only", "Expected"),
         (EXECUTE_LANE, "Killed by the host", "Do not relaunch automatically"),
+        (EXECUTE_PHASE, "`LANE_TASK_REQUEST`", "step 5 of `execute-lane`"),
         (EXECUTE_PHASE, "`LANE_FAILED`", "Escalate once"),
         (EXECUTE_PHASE, "`LANE_BLOCKED`", "Do not escalate"),
         (EXECUTE_PHASE, "Killed by the host", "Do not relaunch automatically"),
@@ -111,7 +112,10 @@ def test_caller_maps_each_agent_response_to_an_action(path, response, action):
     [
         ("agents/execution/lane-executor.md", ["TASK_FAILED", "TASK_BLOCKED"]),
         ("agents/execution/test-engineer.md", ["TASK_FAILED", "VERIFY_FAILED"]),
-        ("agents/execution/lane-lead.md", ["LANE_FAILED", "LANE_BLOCKED"]),
+        (
+            "agents/execution/lane-lead.md",
+            ["LANE_TASK_REQUEST", "LANE_FAILED", "LANE_BLOCKED"],
+        ),
     ],
 )
 def test_agents_define_the_responses_their_callers_handle(path, responses):

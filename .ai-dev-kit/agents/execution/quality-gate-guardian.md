@@ -103,7 +103,7 @@ in the background and wait for it to finish.
 
 4. For each `test:N` check, log `integration_test_done` with the command, its `exit_code`, and status `ok`
    only if the check is `ok`, otherwise `error`. Leave the exit code empty if it is null or absent. Then log
-   `contract_validation_done`. In log commands, put values in single quotes.
+   `contract_validation_done`. Pass log values as separate arguments without evaluating them as shell code.
 5. Act on the result:
 
 | Script result | Meaning | What you may report |
@@ -312,7 +312,7 @@ Recommendation: PROCEED TO PRODUCTION
 
 ### Partial Success
 
-Only when the script returned `clear`, every criterion was checked, and the unmet ones are minor. The user, not you, accepts the follow-ups:
+Only when the script returned `clear`, every criterion was checked, and the unmet ones are minor. List the follow-ups for the caller. A partial result cannot count as a pass.
 
 ```
 QUALITY_GATE_PARTIAL
@@ -325,7 +325,7 @@ Failed Criteria:
 - Password cost factor (minor)
 - API response time target (minor)
 Report: .claude/run-reports/<RUN_ID>-quality.md
-Recommendation: PROCEED WITH FOLLOW-UP TASKS IF THE USER ACCEPTS THEM
+Recommendation: REVIEW FOLLOW-UP TASKS
 ```
 
 ### Failure

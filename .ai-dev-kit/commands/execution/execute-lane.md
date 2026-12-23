@@ -340,13 +340,8 @@ git -C "<WORKTREE_PATH>" status --short
 git -C "<WORKTREE_PATH>" log --oneline -5
 ```
 
-3. Recovery options:
-   - If work was committed: continue with next task
-   - If work is uncommitted but valid: commit it and continue
-   - If work is broken: reset to last commit and retry
-   ```bash
-   git -C "<WORKTREE_PATH>" reset --hard HEAD
-   ```
+3. Preserve partial changes and record the last commit, test results and unfinished steps.
+   A commit alone does not establish task completion.
 
 4. Follow "Handle Each Response" in step 5: escalate once on Opus after a model failure; do not relaunch after a kill or a time limit
 

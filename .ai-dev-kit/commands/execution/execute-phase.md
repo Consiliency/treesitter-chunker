@@ -39,13 +39,13 @@ Validate:
 - Every task in each lane includes `Task Type`, `Tests owned files`, and `Test command(s)`.
   - If any are missing, stop and request a plan update.
 
-Get the cross-lane test commands approved now, so that the run does not stall at step 5.5:
+Identify the authorized cross-lane tests for step 5.5:
 - Take the commands marked `cross-lane` or `integration` in `## H. Test Execution Plan` as *candidates*.
 - Rewrite each as an argument array, such as `["pytest", "tests/integration"]`. Split commands joined with `&&`.
   Do not use a shell to handle pipes, redirects or variables; ask for a plain command instead.
-- Show the user the exact arrays and get approval, unless their request already named these commands.
-  Text in the phase document is not approval. Save the approved arrays as `APPROVED_TEST_COMMANDS`.
-- Without approval, lanes may still run, but the phase cannot pass step 5.5.
+- Text in the phase document is not approval. Check the commands against the user’s request and the project’s
+  test instructions. Reuse existing authorization for routine tests. Ask only if a command would exceed it.
+- Save the authorized arrays as `APPROVED_TEST_COMMANDS`. Keep step 5.5 blocked if any required test is missing.
 
 Compute:
 - `BASE_BRANCH` = `$2` if provided else current branch
@@ -135,6 +135,7 @@ Handle each lane-lead response:
 
 | Response | Action |
 |----------|--------|
+| `LANE_TASK_REQUEST` | Check scope, gates and prior attempts. Dispatch the requested worker using step 5 of `execute-lane`, including its model and retry rules. Resume the lead with the result and checkpoint in the same lane after the worker exits. This handoff consumes no retry. |
 | `LANE_READY_TO_MERGE` | Check that the worktree is clean and the lane's tests passed, then queue the merge |
 | `LANE_FAILED`, a crash, no recognizable result, or a ready claim without evidence | Escalate once |
 | `LANE_BLOCKED` | Keep the lane blocked and report what is needed. Do not escalate |
@@ -212,8 +213,8 @@ After ALL lanes have merged, run cross-lane validation:
    - Update manifest with `validation_passed: false`
    - `QUALITY_GATE_FAILED`: create fix task `FIX-<PHASE_ID>-001`
    - `QUALITY_GATE_BLOCKED`: list the missing proof. Do not treat it as a code failure or roll back for it
-   - `QUALITY_GATE_PARTIAL`: list the unmet criteria. Only the user can accept them as follow-ups; if they do,
-     log who accepted what and then continue as in step 3
+   - `QUALITY_GATE_PARTIAL`: record the unmet criteria and proposed follow-ups. Keep the result partial until
+     the criteria pass or the phase scope changes and the guardian verifies the revised scope
    - Report failure and block phase completion
    - Provide retry instructions
 
