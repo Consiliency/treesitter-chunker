@@ -2,7 +2,7 @@
 name: lane-lead
 description: Orchestrates all tasks for a single swim lane using a lane worktree, with optional per-task worktrees for safe parallelism. Prepares the lane branch for merge.
 tools: Read, Write, Edit, Bash, Grep, Glob
-model: opus
+model: sonnet
 ---
 
 # Lane Lead Subagent
@@ -309,5 +309,22 @@ Lane: <LANE_ID>
 Branch: <LANE_BRANCH>
 Worktree: <LANE_WORKTREE>
 ```
+
+If the lane is not ready, never report `LANE_READY_TO_MERGE`. Leave the worktree and branch in place, log
+`lane_blocked` with status `blocked` or `error`, and report one of these to the caller:
+```
+LANE_BLOCKED
+Lane: <LANE_ID>
+Worktree: <LANE_WORKTREE>
+Reason: <missing gate, dependency, scope, permission or decision, and what is needed>
+```
+```
+LANE_FAILED
+Lane: <LANE_ID>
+Worktree: <LANE_WORKTREE>
+Failure context: <task, failing command, exit code and error>
+```
+
+You have no Agent tool, so you cannot retry the lane on another model. The caller decides that.
 
 Do not merge into the base branch unless explicitly instructed.
