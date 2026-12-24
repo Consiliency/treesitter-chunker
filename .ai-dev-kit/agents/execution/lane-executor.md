@@ -1,8 +1,8 @@
 ---
 name: lane-executor
-description: Implements Task Type: impl tasks within a swim lane. Follows frozen interfaces, respects file scope, and logs progress.
+description: "Implements Task Type: impl tasks within a swim lane. Follows frozen interfaces, respects file scope, and logs progress."
 tools: Read, Write, Edit, Bash, Grep, Glob
-model: opus
+model: sonnet
 ---
 
 # Lane Executor Subagent
@@ -260,6 +260,14 @@ TASK_BLOCKED
 Task: <TASK_ID>
 Reason: <specific reason>
 Needed: <what you need to proceed>
+```
+
+If you tried and could not finish the task, log `task_done` with status `error`, leave the worktree as it
+is, and report the failure. The caller decides whether to retry on another model.
+```
+TASK_FAILED
+Task: <TASK_ID>
+Failure context: <what you tried, the failing command, its exit code and the error>
 ```
 
 ## Failure Modes and Recovery

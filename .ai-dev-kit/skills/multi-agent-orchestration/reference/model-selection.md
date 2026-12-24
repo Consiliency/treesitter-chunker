@@ -107,7 +107,7 @@ Recommended model tiers for ai-dev-kit agents:
 | Agent | Recommended Tier | Rationale |
 |-------|------------------|-----------|
 | docs-fetch-url | Fast | Simple retrieval, no complex reasoning |
-| docs-summarize-page | Default | Needs good summarization quality |
+| docs-summarize-page | Fast | Fixed output format; docs-update checks it and retries once on Default |
 | docs-discover-* | Fast | URL discovery is mechanical |
 | architecture-explorer | Heavy | Deep codebase understanding needed |
 | lane-executor | Default | Standard implementation work |
