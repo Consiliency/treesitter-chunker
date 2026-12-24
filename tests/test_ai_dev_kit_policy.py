@@ -576,6 +576,8 @@ def test_all_empty_go_or_cargo_runs_stay_unknown(repo, monkeypatch, output):
     [
         (["go", "test", "./..."], "unknown"),
         (["/usr/local/go/bin/go", "-C", "lib", "test"], "unknown"),
+        (["go", "--C", "lib", "test"], "unknown"),
+        (["go", "--C=lib", "test"], "unknown"),
         (["cargo", "+nightly", "--locked", "test"], "unknown"),
         (["cargo", "--config", "net.offline=true", "t"], "unknown"),
         (["pytest", "-qs", "-k", "test", "tests/go"], "ok"),

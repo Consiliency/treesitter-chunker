@@ -42,7 +42,7 @@ NO_TESTS = re.compile(
     re.IGNORECASE,
 )
 SUITE_RUNNERS = re.compile(r"(?:go|cargo)(?:\.exe)?", re.IGNORECASE)
-VALUE_OPTIONS = {"-C", "-Z", "--color", "--config"}  # before the subcommand
+VALUE_OPTIONS = {"-C", "--C", "-Z", "--color", "--config"}  # before the subcommand
 # Go and Cargo report each package or target on its own line, so one run can hold
 # both kinds. These match from the start of a line.
 GO_PACKAGE = rb"ok[ \t]+\S+[ \t]+(?:[\d.]+s|\(cached\))"
