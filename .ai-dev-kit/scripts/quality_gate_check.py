@@ -35,7 +35,6 @@ EXIT_CODES = {"clear": 0, "fail": 1, "unknown": 2}
 GIT_TIMEOUT = 60
 MAX_TIMEOUT = 7200
 TAIL_BYTES = 8000
-LINE_BYTES = 65536
 KILLED_CODES = (130, 137, 143)  # 128 + SIGINT, SIGKILL, SIGTERM from a wrapper
 TEST_RUNNERS = re.compile(r"(?:pytest|py\.test|unittest)(?:\.exe)?", re.IGNORECASE)
 NO_TESTS = re.compile(
@@ -43,6 +42,7 @@ NO_TESTS = re.compile(
     re.IGNORECASE,
 )
 SUITE_RUNNERS = re.compile(r"(?:go|cargo)(?:\.exe)?", re.IGNORECASE)
+VALUE_OPTIONS = {"-C", "-Z", "--color", "--config"}  # before the subcommand
 # Go and Cargo report each package or target on its own line, so one run can hold
 # both kinds. These match from the start of a line.
 GO_PACKAGE = rb"ok[ \t]+\S+[ \t]+(?:[\d.]+s|\(cached\))"
@@ -222,52 +222,67 @@ def tail(stream):
     return f"[first {cut} bytes cut]{text}" if cut > 0 else text
 
 
-def go_event(line):
-    """Return (package, output) of a go test -json event, or None."""
-    try:
-        event = json.loads(line)
-    except (ValueError, RecursionError):
-        return None
-    if not isinstance(event, dict) or not isinstance(event.get("Output"), str):
-        return None
-    output = event["Output"].encode("utf-8", "surrogatepass")
-    return str(event.get("Package")), output
+def output_lines(stream):
+    """Yield (package, line) for each whole line; package is None without -json.
+
+    go test -json can split one line over several events and mix packages.
+    A cut-off last line is dropped, because it may have lost a marker.
+    """
+    partial = {}
+    remaining = stream.seek(0, os.SEEK_END)  # a surviving process may still write
+    stream.seek(0)
+    while line := stream.readline(remaining):
+        remaining -= len(line)
+        event = None
+        if line.startswith(b"{"):
+            try:
+                event = json.loads(line)
+            except (ValueError, RecursionError):
+                pass
+        if isinstance(event, dict) and isinstance(event.get("Output"), str):
+            package = str(event.get("Package"))
+            parts = partial.setdefault((package, str(event.get("Test"))), [])
+            parts.append(event["Output"].encode("utf-8", "surrogatepass"))
+            if parts[-1].endswith(b"\n"):
+                yield package, b"".join(parts)
+                parts.clear()
+        elif line.endswith(b"\n"):
+            yield None, line
 
 
 def scan_suites(stream):
     """Return whether Go or Cargo reported (a suite that ran, an empty suite).
 
-    Reads the whole stream, because the tail can lose either kind of line. A line
-    that is cut off may have lost its "no tests to run" marker, so it is no proof.
-    Nor is the plain "ok" line of a package that warned it had no tests to run.
+    Reads past the tail, which can lose either kind of line. The plain "ok" line
+    of a package that warned it had no tests to run is no proof that any ran.
     """
-    ran = empty = False
-    warned = set()  # -json can interleave packages; plain output uses one key
-    remaining = stream.seek(0, os.SEEK_END)  # a surviving process may still write
-    stream.seek(0)
-    at_line_start = True
-    while remaining > 0 and not ran:
-        line = stream.readline(min(LINE_BYTES, remaining))
-        if not line:
-            break
-        remaining -= len(line)
-        ends = line.endswith(b"\n")
-        whole = ends or not remaining
-        package = None
-        if at_line_start and line.startswith(b"{") and (event := go_event(line)):
-            package, line = event
-            whole = line.endswith(b"\n")  # a long line is split over several events
+    empty = False
+    warned = set()
+    for package, line in output_lines(stream):
         if GO_WARNING in line:  # may follow text that lacked a newline
             warned.add(package)
             empty = True
-        elif at_line_start:
-            looks_run = bool(SUITE_RAN.match(line))
-            ran = looks_run and whole and package not in warned
-            if looks_run or SUITE_EMPTY.match(line):
-                empty = True
-                warned.discard(package)
-        at_line_start = ends
-    return ran, empty
+        elif SUITE_RAN.match(line):
+            if package not in warned:
+                return True, empty
+            warned.discard(package)
+        elif SUITE_EMPTY.match(line):
+            warned.discard(package)
+            empty = True
+    return False, empty
+
+
+def runs_suites(argv):
+    """Return whether argv is a go test or cargo test command."""
+    if not SUITE_RUNNERS.fullmatch(os.path.basename(argv[0])):
+        return False
+    options = iter(argv[1:])
+    for option in options:
+        if option in VALUE_OPTIONS:
+            next(options, None)
+        elif not option.startswith(("-", "+")):  # +toolchain
+            return option in {"test", "t"}
+    return False
 
 
 def judge_test(argv, code, output, suites):
@@ -285,12 +300,9 @@ def judge_test(argv, code, output, suites):
     if NO_TESTS.search(output):
         return UNKNOWN, "exited 0 but reported that no tests ran"
     ran, empty = suites
-    # Another runner may print the output of an inner go or cargo command.
-    direct = {"test", "t"} & set(argv) and any(
-        SUITE_RUNNERS.fullmatch(os.path.basename(arg)) for arg in argv
-    )
     in_tail = re.search(r"(?m)^running 0 tests\b|(?i:no tests to run)", output)
-    if not ran and (in_tail or (direct and empty)):
+    # Another runner may print the output of an inner go or cargo command.
+    if not ran and (in_tail or (empty and runs_suites(argv))):
         return UNKNOWN, "only empty test suites were reported"
     return OK, "exited 0"
 
