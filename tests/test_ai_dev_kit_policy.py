@@ -445,6 +445,103 @@ def test_no_proof_that_tests_ran_is_unknown(repo, commands):
     assert (code, report["status"]) == (2, "unknown")
 
 
+def printing(repo: Path, output: str, code: int = 0) -> list[str]:
+    """Return a command that prints output, read from a file outside the repo."""
+    path = repo.parent / "output.txt"
+    path.write_bytes(output.encode("utf-8"))
+    script = (
+        "import sys, pathlib; "
+        "sys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes()); "
+        "sys.stdout.flush(); sys.exit(int(sys.argv[2]))"
+    )
+    return [sys.executable, "-c", script, str(path), str(code)]
+
+
+# Line formats captured from go 1.26 and cargo test.
+GO_RAN = "ok  \tlib/p\t0.204s\n"
+GO_EMPTY = "ok  \tlib/q\t0.104s [no tests to run]\n"
+GO_COVER = "\tcoverage: 0.0% of statements"
+GO_NO_FILES = "?   \tlib/r\t[no test files]\n"
+GO_JSON_RAN, GO_JSON_EMPTY = (
+    json.dumps(
+        {"Action": "output", "Package": "lib", "Output": line}, separators=(",", ":")
+    )
+    + "\n"
+    for line in (GO_RAN, GO_EMPTY)
+)
+CARGO_LINES = "".join(f"test tests::case_{n} ... ok\n" for n in range(400))
+CARGO_RESULT = "\ntest result: ok. {} passed; 0 failed; 0 ignored\n"
+CARGO_EMPTY = "\nrunning 0 tests\n" + CARGO_RESULT.format(0)
+CARGO_LONG = "\nrunning 400 tests\n" + CARGO_LINES + CARGO_RESULT.format(400)
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        pytest.param(GO_RAN + GO_EMPTY + GO_NO_FILES, id="go"),
+        pytest.param("\tlib/r\t" + GO_COVER + "\n" + GO_RAN, id="go-coverage"),
+        pytest.param(GO_EMPTY + GO_RAN, id="go-empty-first"),
+        pytest.param(GO_JSON_EMPTY + GO_JSON_RAN, id="go-json"),
+        pytest.param(
+            GO_RAN.replace("0.204s", "(cached)")
+            + GO_EMPTY.replace("0.104s", "(cached)"),
+            id="go-cached",
+        ),
+        pytest.param(GO_RAN + GO_EMPTY * 300, id="go-over-tail"),
+        pytest.param(CARGO_LONG + CARGO_EMPTY, id="cargo-over-tail"),
+        pytest.param((CARGO_LONG + CARGO_EMPTY).replace("\n", "\r\n"), id="cargo-crlf"),
+    ],
+)
+def test_empty_go_or_cargo_suites_do_not_hide_tests_that_ran(repo, output):
+    code, report = run_gate(
+        repo, make_spec(repo, test_commands=[printing(repo, output)])
+    )
+    check = next(c for c in report["checks"] if c["check"] == "test:1")
+
+    assert (code, report["status"], check["status"]) == (0, "clear", "ok")
+    assert len(check["stdout_tail"]) < 8100
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        pytest.param(GO_EMPTY * 2, id="go"),
+        pytest.param(GO_JSON_EMPTY * 2, id="go-json"),
+        pytest.param(GO_EMPTY.replace(" [", GO_COVER + " ["), id="go-coverage"),
+        pytest.param(GO_NO_FILES, id="go-no-test-files"),
+        pytest.param("\tlib/r\t" + GO_COVER + "\n", id="go-coverage-no-test-files"),
+        pytest.param("testing: warning: no tests to run\nPASS\n", id="go-binary"),
+        pytest.param("log: ok  \tlib/p\t0.204s\n" + GO_EMPTY, id="go-quoted-line"),
+        pytest.param("x" * 65536 + GO_RAN + GO_EMPTY, id="go-inside-long-line"),
+        pytest.param(CARGO_EMPTY * 2, id="cargo"),
+        pytest.param(CARGO_EMPTY + "note\n" * 2000, id="cargo-over-tail"),
+    ],
+)
+def test_all_empty_go_or_cargo_runs_stay_unknown(repo, output):
+    code, report = run_gate(
+        repo, make_spec(repo, test_commands=[printing(repo, output)])
+    )
+
+    assert (code, report["status"]) == (2, "unknown")
+    assert statuses(report)["test:1"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        pytest.param(GO_RAN + GO_EMPTY, id="go"),
+        pytest.param(CARGO_LONG + CARGO_EMPTY, id="cargo"),
+    ],
+)
+def test_suites_that_ran_do_not_excuse_a_failed_or_killed_run(repo, output):
+    commands = [printing(repo, output, 1), printing(repo, output, 137)]
+    code, report = run_gate(repo, make_spec(repo, test_commands=commands))
+
+    assert (code, report["status"]) == (1, "fail")
+    assert statuses(report)["test:1"] == "fail"
+    assert statuses(report)["test:2"] == "unknown"
+
+
 def test_empty_cargo_doctests_do_not_hide_a_nonempty_suite(repo):
     command = [sys.executable, "-c", "print('running 1 test\\nrunning 0 tests')"]
 

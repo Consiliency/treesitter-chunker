@@ -35,11 +35,24 @@ EXIT_CODES = {"clear": 0, "fail": 1, "unknown": 2}
 GIT_TIMEOUT = 60
 MAX_TIMEOUT = 7200
 TAIL_BYTES = 8000
+LINE_BYTES = 65536
 KILLED_CODES = (130, 137, 143)  # 128 + SIGINT, SIGKILL, SIGTERM from a wrapper
 TEST_RUNNERS = re.compile(r"(?:pytest|py\.test|unittest)(?:\.exe)?", re.IGNORECASE)
 NO_TESTS = re.compile(
-    r"\b(?:no tests ran|ran 0 tests|no tests (?:were )?found|collected 0 items|no tests to run)\b",
+    r"\b(?:no tests ran|ran 0 tests|no tests (?:were )?found|collected 0 items)\b",
     re.IGNORECASE,
+)
+# Go and Cargo report each package or target on its own line, so one run can hold
+# both kinds. These match from the start of a line.
+GO_PACKAGE = rb"ok[ \t]+\S+[ \t]+(?:[\d.]+s|\(cached\))"
+SUITE_RAN = re.compile(
+    rb"running [1-9]\d* tests?\b|" + GO_PACKAGE + rb"(?!.*\[no tests to run\])"
+)
+SUITE_EMPTY = re.compile(
+    rb"running 0 tests\b|testing: warning: no tests to run|"
+    + GO_PACKAGE
+    + rb".*\[no tests to run\]|\?[ \t]+\S+[ \t]+\[no test files\]"
+    + rb"|\t\S+\t+coverage: 0\.0% of statements"  # -cover, no test files
 )
 
 
@@ -207,7 +220,31 @@ def tail(stream):
     return f"[first {cut} bytes cut]{text}" if cut > 0 else text
 
 
-def judge_test(argv, code, output):
+def scan_suites(stream):
+    """Return whether Go or Cargo reported (a suite that ran, an empty suite).
+
+    Reads the whole stream, because the tail can lose either kind of line.
+    """
+    ran = empty = False
+    remaining = stream.seek(0, os.SEEK_END)  # a surviving process may still write
+    stream.seek(0)
+    at_line_start = True
+    while remaining > 0 and not ran:
+        line = stream.readline(min(LINE_BYTES, remaining))
+        if not line:
+            break
+        remaining -= len(line)
+        ends = line.endswith(b"\n")
+        if at_line_start:
+            if line.startswith(b"{"):  # go test -json wraps each line in an event
+                line = line.partition(b'"Output":"')[2].replace(b"\\t", b"\t")
+            ran = bool(SUITE_RAN.match(line))
+            empty = empty or bool(SUITE_EMPTY.match(line))
+        at_line_start = ends
+    return ran, empty
+
+
+def judge_test(argv, code, output, suites):
     """Map an exit code to (status, detail); a None code means it timed out."""
     if code is None:
         return UNKNOWN, "timed out and was killed"
@@ -221,9 +258,8 @@ def judge_test(argv, code, output):
         return UNKNOWN, "exited 0 without output, so nothing shows that tests ran"
     if NO_TESTS.search(output):
         return UNKNOWN, "exited 0 but reported that no tests ran"
-    if re.search(r"(?m)^running 0 tests\b", output) and not re.search(
-        r"(?m)^running [1-9]\d* tests?\b", output
-    ):
+    ran, empty = suites
+    if not ran and (empty or "no tests to run" in output.lower()):
         return UNKNOWN, "only empty test suites were reported"
     return OK, "exited 0"
 
@@ -260,8 +296,9 @@ def run_test(name, argv, repo, timeout):
             "stdout_tail": tail(stdout),
             "stderr_tail": tail(stderr),
         }
+        ran, empty = zip(scan_suites(stdout), scan_suites(stderr))
     output = f"{evidence['stdout_tail']}\n{evidence['stderr_tail']}"
-    status, detail = judge_test(argv, code, output)
+    status, detail = judge_test(argv, code, output, (any(ran), any(empty)))
     return result(name, status, detail, **evidence)
 
 
