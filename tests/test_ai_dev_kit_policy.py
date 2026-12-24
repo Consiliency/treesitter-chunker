@@ -468,13 +468,20 @@ GO_NO_FILES = "?   \tlib/r\t[no test files]\n"
 GO_LONG_EMPTY = GO_EMPTY.replace(
     " [", f"{GO_COVER} in {'example.com/some/package, ' * 3000}[", 1
 )
-GO_JSON_RAN, GO_JSON_EMPTY = (
-    json.dumps(
-        {"Action": "output", "Package": "lib", "Output": line}, separators=(",", ":")
+# Without a package path, go test streams: a warning, then a plain "ok" line.
+GO_WARNING = "testing: warning: no tests to run\n"
+GO_STREAMED_EMPTY = GO_WARNING + "PASS\n" + GO_RAN
+
+
+def go_json(output: str, package: str = "lib/p") -> str:
+    """Return go test -json events for output, one event per line of it."""
+    event = {"Action": "output", "Package": package}
+    return "".join(
+        json.dumps({**event, "Output": line}, separators=(",", ":")) + "\n"
+        for line in output.splitlines(keepends=True)
     )
-    + "\n"
-    for line in (GO_RAN, GO_EMPTY)
-)
+
+
 CARGO_LINES = "".join(f"test tests::case_{n} ... ok\n" for n in range(400))
 CARGO_RESULT = "\ntest result: ok. {} passed; 0 failed; 0 ignored\n"
 CARGO_EMPTY = "\nrunning 0 tests\n" + CARGO_RESULT.format(0)
@@ -487,13 +494,18 @@ CARGO_LONG = "\nrunning 400 tests\n" + CARGO_LINES + CARGO_RESULT.format(400)
         pytest.param(GO_RAN + GO_EMPTY + GO_NO_FILES, id="go"),
         pytest.param("\tlib/r\t" + GO_COVER + "\n" + GO_RAN, id="go-coverage"),
         pytest.param(GO_EMPTY + GO_RAN, id="go-empty-first"),
-        pytest.param(GO_JSON_EMPTY + GO_JSON_RAN, id="go-json"),
+        pytest.param(go_json(GO_EMPTY, "lib/q") + go_json(GO_RAN), id="go-json"),
         pytest.param(
             GO_RAN.replace("0.204s", "(cached)")
             + GO_EMPTY.replace("0.104s", "(cached)"),
             id="go-cached",
         ),
         pytest.param(GO_RAN + GO_EMPTY * 300, id="go-over-tail"),
+        pytest.param(GO_STREAMED_EMPTY + "PASS\n" + GO_RAN, id="go-streamed"),
+        pytest.param(
+            go_json(GO_WARNING, "lib/q") + go_json(GO_RAN) + go_json(GO_EMPTY, "lib/q"),
+            id="go-json-interleaved",
+        ),
         pytest.param(CARGO_LONG + CARGO_EMPTY, id="cargo-over-tail"),
         pytest.param((CARGO_LONG + CARGO_EMPTY).replace("\n", "\r\n"), id="cargo-crlf"),
     ],
@@ -512,18 +524,21 @@ def test_empty_go_or_cargo_suites_do_not_hide_tests_that_ran(repo, output):
     "output",
     [
         pytest.param(GO_EMPTY * 2, id="go"),
-        pytest.param(GO_JSON_EMPTY * 2, id="go-json"),
+        pytest.param(go_json(GO_EMPTY) * 2, id="go-json"),
         pytest.param(GO_EMPTY.replace(" [", GO_COVER + " ["), id="go-coverage"),
         pytest.param(GO_NO_FILES, id="go-no-test-files"),
         pytest.param("\tlib/r\t" + GO_COVER + "\n", id="go-coverage-no-test-files"),
-        pytest.param("testing: warning: no tests to run\nPASS\n", id="go-binary"),
+        pytest.param(GO_WARNING + "PASS\n", id="go-binary"),
+        pytest.param(GO_STREAMED_EMPTY, id="go-streamed"),
+        pytest.param("setup" + GO_STREAMED_EMPTY, id="go-streamed-after-text"),
+        pytest.param(GO_WARNING + "ok, done\n" + GO_RAN, id="go-streamed-ok-text"),
+        pytest.param(GO_WARNING + "note\n" * 2000 + GO_RAN, id="go-streamed-over-tail"),
+        pytest.param(go_json(GO_STREAMED_EMPTY), id="go-json-streamed"),
         pytest.param("log: ok  \tlib/p\t0.204s\n" + GO_EMPTY, id="go-quoted-line"),
         pytest.param("x" * 65536 + GO_RAN + GO_EMPTY, id="go-inside-long-line"),
         pytest.param(GO_LONG_EMPTY, id="go-marker-after-long-line"),
         pytest.param(
-            json.dumps({"Output": GO_LONG_EMPTY[:4000]}, separators=(",", ":"))
-            + "\n"
-            + json.dumps({"Output": GO_LONG_EMPTY[4000:]}, separators=(",", ":")),
+            go_json(GO_LONG_EMPTY[:4000]) + go_json(GO_LONG_EMPTY[4000:]),
             id="go-json-marker-in-next-event",
         ),
         pytest.param(CARGO_EMPTY * 2, id="cargo"),
@@ -531,7 +546,7 @@ def test_empty_go_or_cargo_suites_do_not_hide_tests_that_ran(repo, output):
     ],
 )
 def test_all_empty_go_or_cargo_runs_stay_unknown(repo, output):
-    runner = "cargo" if "running" in output else "go"
+    runner = "cargo" if output.startswith(CARGO_EMPTY) else "go"
     command = printing(repo, output, 0, runner, "test")
     code, report = run_gate(repo, make_spec(repo, test_commands=[command]))
 

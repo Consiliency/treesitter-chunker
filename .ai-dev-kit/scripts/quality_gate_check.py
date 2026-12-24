@@ -49,8 +49,9 @@ GO_PACKAGE = rb"ok[ \t]+\S+[ \t]+(?:[\d.]+s|\(cached\))"
 SUITE_RAN = re.compile(
     rb"running [1-9]\d* tests?\b|" + GO_PACKAGE + rb"(?!.*\[no tests to run\])"
 )
+GO_WARNING = b"testing: warning: no tests to run"
 SUITE_EMPTY = re.compile(
-    rb"running 0 tests\b|testing: warning: no tests to run|"
+    rb"running 0 tests\b|"
     + GO_PACKAGE
     + rb".*\[no tests to run\]|\?[ \t]+\S+[ \t]+\[no test files\]"
     + rb"|\t\S+\t+coverage: 0\.0% of statements"  # -cover, no test files
@@ -221,13 +222,27 @@ def tail(stream):
     return f"[first {cut} bytes cut]{text}" if cut > 0 else text
 
 
+def go_event(line):
+    """Return (package, output) of a go test -json event, or None."""
+    try:
+        event = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(event, dict) or not isinstance(event.get("Output"), str):
+        return None
+    output = event["Output"].encode("utf-8", "surrogatepass")
+    return str(event.get("Package")), output
+
+
 def scan_suites(stream):
     """Return whether Go or Cargo reported (a suite that ran, an empty suite).
 
     Reads the whole stream, because the tail can lose either kind of line. A line
     that is cut off may have lost its "no tests to run" marker, so it is no proof.
+    Nor is the plain "ok" line of a package that warned it had no tests to run.
     """
     ran = empty = False
+    warned = set()  # -json can interleave packages; plain output uses one key
     remaining = stream.seek(0, os.SEEK_END)  # a surviving process may still write
     stream.seek(0)
     at_line_start = True
@@ -237,14 +252,20 @@ def scan_suites(stream):
             break
         remaining -= len(line)
         ends = line.endswith(b"\n")
-        if at_line_start:
-            whole = ends or not remaining
-            if line.startswith(b"{"):  # go test -json wraps each line in an event
-                line = line.partition(b'"Output":"')[2].replace(b"\\t", b"\t")
-                whole = b"\\n" in line  # a long line is split over several events
+        whole = ends or not remaining
+        package = None
+        if at_line_start and line.startswith(b"{") and (event := go_event(line)):
+            package, line = event
+            whole = line.endswith(b"\n")  # a long line is split over several events
+        if GO_WARNING in line:  # may follow text that lacked a newline
+            warned.add(package)
+            empty = True
+        elif at_line_start:
             looks_run = bool(SUITE_RAN.match(line))
-            ran = looks_run and whole
-            empty = empty or looks_run or bool(SUITE_EMPTY.match(line))
+            ran = looks_run and whole and package not in warned
+            if looks_run or SUITE_EMPTY.match(line):
+                empty = True
+                warned.discard(package)
         at_line_start = ends
     return ran, empty
 
