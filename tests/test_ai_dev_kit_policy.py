@@ -534,7 +534,7 @@ def test_empty_go_or_cargo_suites_do_not_hide_tests_that_ran(repo, monkeypatch, 
     assert (code, report["status"], check["status"]) == (0, "clear", "ok")
     assert len(check["stdout_tail"]) < 8100
 
-    runner = "cargo" if output.startswith(CARGO_LONG[:9]) else "go"
+    runner = "cargo" if "running " in output else "go"
     assert run_as(monkeypatch, repo, [runner, "test"], output) == "ok"
 
 
@@ -578,6 +578,7 @@ def test_all_empty_go_or_cargo_runs_stay_unknown(repo, monkeypatch, output):
         (["/usr/local/go/bin/go", "-C", "lib", "test"], "unknown"),
         (["go", "--C", "lib", "test"], "unknown"),
         (["go", "--C=lib", "test"], "unknown"),
+        (["go1.26.8", "test"], "unknown"),
         (["cargo", "+nightly", "--locked", "test"], "unknown"),
         (["cargo", "--config", "net.offline=true", "t"], "unknown"),
         (["pytest", "-qs", "-k", "test", "tests/go"], "ok"),

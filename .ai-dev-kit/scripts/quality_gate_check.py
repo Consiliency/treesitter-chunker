@@ -41,7 +41,8 @@ NO_TESTS = re.compile(
     r"\b(?:no tests ran|ran 0 tests|no tests (?:were )?found|collected 0 items)\b",
     re.IGNORECASE,
 )
-SUITE_RUNNERS = re.compile(r"(?:go|cargo)(?:\.exe)?", re.IGNORECASE)
+# Go installs extra versions as go1.26.8 and so on.
+SUITE_RUNNERS = re.compile(r"(?:go(?:\d[\w.]*)?|cargo)(?:\.exe)?", re.IGNORECASE)
 VALUE_OPTIONS = {"-C", "--C", "-Z", "--color", "--config"}  # before the subcommand
 # Go and Cargo report each package or target on its own line, so one run can hold
 # both kinds. These match from the start of a line.
@@ -241,11 +242,12 @@ def output_lines(stream):
                 pass
         if isinstance(event, dict) and isinstance(event.get("Output"), str):
             package = str(event.get("Package"))
-            parts = partial.setdefault((package, str(event.get("Test"))), [])
+            key = (package, str(event.get("Test")))
+            parts = partial.setdefault(key, [])
             parts.append(event["Output"].encode("utf-8", "surrogatepass"))
             if parts[-1].endswith(b"\n"):
                 yield package, b"".join(parts)
-                parts.clear()
+                del partial[key]
         elif line.endswith(b"\n"):
             yield None, line
 
@@ -300,7 +302,7 @@ def judge_test(argv, code, output, suites):
     if NO_TESTS.search(output):
         return UNKNOWN, "exited 0 but reported that no tests ran"
     ran, empty = suites
-    in_tail = re.search(r"(?m)^running 0 tests\b|(?i:no tests to run)", output)
+    in_tail = re.search(r"(?m)^running 0 tests\b|(?i:\bno tests to run\b)", output)
     # Another runner may print the output of an inner go or cargo command.
     if not ran and (in_tail or (empty and runs_suites(argv))):
         return UNKNOWN, "only empty test suites were reported"
