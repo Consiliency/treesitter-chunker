@@ -445,8 +445,11 @@ def test_no_proof_that_tests_ran_is_unknown(repo, commands):
     assert (code, report["status"]) == (2, "unknown")
 
 
-def printing(repo: Path, output: str, code: int = 0) -> list[str]:
-    """Return a command that prints output, read from a file outside the repo."""
+def printing(repo: Path, output: str, code: int = 0, *runner: str) -> list[str]:
+    """Return a command that prints output, read from a file outside the repo.
+
+    The gate looks for a test runner in the arguments, so runner names one.
+    """
     path = repo.parent / "output.txt"
     path.write_bytes(output.encode("utf-8"))
     script = (
@@ -454,7 +457,7 @@ def printing(repo: Path, output: str, code: int = 0) -> list[str]:
         "sys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes()); "
         "sys.stdout.flush(); sys.exit(int(sys.argv[2]))"
     )
-    return [sys.executable, "-c", script, str(path), str(code)]
+    return [sys.executable, "-c", script, str(path), str(code), *runner]
 
 
 # Line formats captured from go 1.26 and cargo test.
@@ -462,6 +465,9 @@ GO_RAN = "ok  \tlib/p\t0.204s\n"
 GO_EMPTY = "ok  \tlib/q\t0.104s [no tests to run]\n"
 GO_COVER = "\tcoverage: 0.0% of statements"
 GO_NO_FILES = "?   \tlib/r\t[no test files]\n"
+GO_LONG_EMPTY = GO_EMPTY.replace(
+    " [", f"{GO_COVER} in {'example.com/some/package, ' * 3000}[", 1
+)
 GO_JSON_RAN, GO_JSON_EMPTY = (
     json.dumps(
         {"Action": "output", "Package": "lib", "Output": line}, separators=(",", ":")
@@ -513,17 +519,39 @@ def test_empty_go_or_cargo_suites_do_not_hide_tests_that_ran(repo, output):
         pytest.param("testing: warning: no tests to run\nPASS\n", id="go-binary"),
         pytest.param("log: ok  \tlib/p\t0.204s\n" + GO_EMPTY, id="go-quoted-line"),
         pytest.param("x" * 65536 + GO_RAN + GO_EMPTY, id="go-inside-long-line"),
+        pytest.param(GO_LONG_EMPTY, id="go-marker-after-long-line"),
+        pytest.param(
+            json.dumps({"Output": GO_LONG_EMPTY[:4000]}, separators=(",", ":"))
+            + "\n"
+            + json.dumps({"Output": GO_LONG_EMPTY[4000:]}, separators=(",", ":")),
+            id="go-json-marker-in-next-event",
+        ),
         pytest.param(CARGO_EMPTY * 2, id="cargo"),
         pytest.param(CARGO_EMPTY + "note\n" * 2000, id="cargo-over-tail"),
     ],
 )
 def test_all_empty_go_or_cargo_runs_stay_unknown(repo, output):
-    code, report = run_gate(
-        repo, make_spec(repo, test_commands=[printing(repo, output)])
-    )
+    runner = "cargo" if "running" in output else "go"
+    command = printing(repo, output, 0, runner, "test")
+    code, report = run_gate(repo, make_spec(repo, test_commands=[command]))
 
     assert (code, report["status"]) == (2, "unknown")
     assert statuses(report)["test:1"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "inner",
+    [
+        pytest.param(GO_NO_FILES, id="go-no-test-files"),
+        pytest.param("\tlib/r\t" + GO_COVER + "\n", id="go-coverage-no-test-files"),
+        pytest.param(CARGO_EMPTY + "note\n" * 2000, id="cargo-over-tail"),
+    ],
+)
+def test_inner_go_or_cargo_output_does_not_hold_another_runner(repo, inner):
+    command = printing(repo, f"{inner}.\n1 passed in 0.12s\n", 0, "pytest", "tests/go")
+    code, report = run_gate(repo, make_spec(repo, test_commands=[command]))
+
+    assert (code, report["status"]) == (0, "clear")
 
 
 @pytest.mark.parametrize(

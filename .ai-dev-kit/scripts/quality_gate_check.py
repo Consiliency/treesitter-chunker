@@ -42,6 +42,7 @@ NO_TESTS = re.compile(
     r"\b(?:no tests ran|ran 0 tests|no tests (?:were )?found|collected 0 items)\b",
     re.IGNORECASE,
 )
+SUITE_RUNNERS = re.compile(r"(?:go|cargo)(?:\.exe)?", re.IGNORECASE)
 # Go and Cargo report each package or target on its own line, so one run can hold
 # both kinds. These match from the start of a line.
 GO_PACKAGE = rb"ok[ \t]+\S+[ \t]+(?:[\d.]+s|\(cached\))"
@@ -223,7 +224,8 @@ def tail(stream):
 def scan_suites(stream):
     """Return whether Go or Cargo reported (a suite that ran, an empty suite).
 
-    Reads the whole stream, because the tail can lose either kind of line.
+    Reads the whole stream, because the tail can lose either kind of line. A line
+    that is cut off may have lost its "no tests to run" marker, so it is no proof.
     """
     ran = empty = False
     remaining = stream.seek(0, os.SEEK_END)  # a surviving process may still write
@@ -236,10 +238,13 @@ def scan_suites(stream):
         remaining -= len(line)
         ends = line.endswith(b"\n")
         if at_line_start:
+            whole = ends or not remaining
             if line.startswith(b"{"):  # go test -json wraps each line in an event
                 line = line.partition(b'"Output":"')[2].replace(b"\\t", b"\t")
-            ran = bool(SUITE_RAN.match(line))
-            empty = empty or bool(SUITE_EMPTY.match(line))
+                whole = b"\\n" in line  # a long line is split over several events
+            looks_run = bool(SUITE_RAN.match(line))
+            ran = looks_run and whole
+            empty = empty or looks_run or bool(SUITE_EMPTY.match(line))
         at_line_start = ends
     return ran, empty
 
@@ -259,7 +264,12 @@ def judge_test(argv, code, output, suites):
     if NO_TESTS.search(output):
         return UNKNOWN, "exited 0 but reported that no tests ran"
     ran, empty = suites
-    if not ran and (empty or "no tests to run" in output.lower()):
+    # Another runner may print the output of an inner go or cargo command.
+    direct = {"test", "t"} & set(argv) and any(
+        SUITE_RUNNERS.fullmatch(os.path.basename(arg)) for arg in argv
+    )
+    in_tail = re.search(r"(?m)^running 0 tests\b|(?i:no tests to run)", output)
+    if not ran and (in_tail or (direct and empty)):
         return UNKNOWN, "only empty test suites were reported"
     return OK, "exited 0"
 
@@ -296,9 +306,10 @@ def run_test(name, argv, repo, timeout):
             "stdout_tail": tail(stdout),
             "stderr_tail": tail(stderr),
         }
-        ran, empty = zip(scan_suites(stdout), scan_suites(stderr))
+        streams = (stdout, stderr) if code == 0 else ()
+        suites = [any(seen) for seen in zip(*map(scan_suites, streams))]
     output = f"{evidence['stdout_tail']}\n{evidence['stderr_tail']}"
-    status, detail = judge_test(argv, code, output, (any(ran), any(empty)))
+    status, detail = judge_test(argv, code, output, suites or (False, False))
     return result(name, status, detail, **evidence)
 
 
