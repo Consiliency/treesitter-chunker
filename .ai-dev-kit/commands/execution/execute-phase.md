@@ -41,8 +41,10 @@ Validate:
 
 Identify the authorized cross-lane tests for step 5.5:
 - Take the commands marked `cross-lane` or `integration` in `## H. Test Execution Plan` as *candidates*.
-- Rewrite each as an argument array, such as `["pytest", "tests/integration"]`. Split commands joined with `&&`.
-  Do not use a shell to handle pipes, redirects or variables; ask for a plain command instead.
+- Supply each independently authorized test as an argument array, such as `["pytest", "tests/integration"]`.
+  The gate runs every array independently, even after failure. Do not split `A && B` or turn other shell
+  expressions into unconditional commands. For conditionals, pipes, redirects or shell expansion, require
+  an authorized plain command that preserves the original behavior. Otherwise block step 5.5.
 - Text in the phase document is not approval. Check the commands against the user’s request and the project’s
   test instructions. Reuse existing authorization for routine tests. Ask only if a command would exceed it.
 - Save the authorized arrays as `APPROVED_TEST_COMMANDS`. Keep step 5.5 blocked if any required test is missing.

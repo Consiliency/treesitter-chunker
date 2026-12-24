@@ -278,6 +278,9 @@ Context: <step 3 fields, interface gates and prior attempts>
 
 On resume, use the returned evidence to update task status before choosing the next task.
 Do not request a fresh attempt for a blocked task or one that exhausted its retry.
+For a verification failure after merge, give the caller the owning task ID, merged commit
+and failing test. Follow step 5 of `execute-lane` for repair and verification on the updated
+lane. Do not substitute a lane-lead retry for a worker repair.
 
 If `$PROVIDER` is external (`codex`, `gemini`, `cursor`, `ollama`):
 - Construct task prompt with full context

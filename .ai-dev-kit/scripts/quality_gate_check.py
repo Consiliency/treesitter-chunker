@@ -36,7 +36,7 @@ GIT_TIMEOUT = 60
 MAX_TIMEOUT = 7200
 TAIL_BYTES = 8000
 KILLED_CODES = (130, 137, 143)  # 128 + SIGINT, SIGKILL, SIGTERM from a wrapper
-TEST_RUNNERS = re.compile(r"(?:pytest|py\.test|unittest)(?:\.exe)?")
+TEST_RUNNERS = re.compile(r"(?:pytest|py\.test|unittest)(?:\.exe)?", re.IGNORECASE)
 NO_TESTS = re.compile(
     r"\b(?:no tests ran|ran 0 tests|no tests (?:were )?found|collected 0 items|no tests to run)\b",
     re.IGNORECASE,
@@ -117,9 +117,9 @@ def git(repo, *args):
 
 
 def git_text(repo, *args):
-    """Return stripped stdout, or None if git failed."""
+    """Remove trailing line endings, preserving porcelain status columns."""
     code, output = git(repo, *args)
-    return output.decode("utf-8", "replace").strip() if code == 0 else None
+    return output.decode("utf-8", "replace").rstrip("\r\n") if code == 0 else None
 
 
 def result(name, status, detail, **evidence):
@@ -164,11 +164,17 @@ def check_lane(repo, head, lane):
 def check_contract(repo, head, contract):
     # Read the committed blob, so ignored or out-of-repo files never count.
     name, path = f"contract:{contract['id']}", contract["file"]
-    code, blob = git(repo, "cat-file", "blob", f"{head}:{path}")
-    if code is None:
-        return result(name, UNKNOWN, f"could not read {path}")
+    if any(part in ("", ".", "..") for part in path.split("/")):
+        return result(name, FAIL, f"invalid repository path: {path}")
+    code, entry = git(repo, "--literal-pathspecs", "ls-tree", "-z", head, "--", path)
     if code != 0:
+        return result(name, UNKNOWN, f"could not inspect {path}")
+    if not entry.startswith((b"100644 blob ", b"100755 blob ")):
         return result(name, FAIL, f"{path} is not a file in the commit")
+    oid = entry.partition(b"\t")[0].split()[-1].decode("ascii")
+    code, blob = git(repo, "cat-file", "blob", oid)
+    if code != 0:
+        return result(name, UNKNOWN, f"could not read {path}")
     text = blob.decode("utf-8", "replace").replace("\r\n", "\n")
     if contract["signature"].replace("\r\n", "\n") not in text:
         return result(name, FAIL, f"signature not found in {path}")

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import runpy
 import signal
 import socket
 import subprocess
@@ -159,6 +160,56 @@ def test_phase_requires_guardian_pass_and_approved_commands():
     ) in phase
 
 
+def test_phase_does_not_turn_conditional_commands_into_independent_tests():
+    phase = kit_text(EXECUTE_PHASE)
+    assert "Do not split `A && B`" in phase
+    assert "Split commands joined" not in phase
+    assert "independently authorized" in phase
+
+
+def test_recovery_keeps_separate_worker_and_lead_limits():
+    recovery = kit_text("protocols/recovery.md")
+    assert "one retry per task ID" in recovery
+    assert "one separate retry for the lane lead" in recovery
+    assert "Do not increment a lane-wide counter" in recovery
+    assert "auto-retry with failure context" not in recovery
+    example = json.loads(recovery.split("```json ")[1].split(" ```")[0])
+    assert example["retry_attempt"] == example["max_retries"] == 1
+    assert example["notes"] == {
+        "escalated_tasks": ["T1", "T2"],
+        "lead_escalated": False,
+    }
+
+
+def test_verification_after_task_merge_uses_the_corrected_lane():
+    lane = kit_text(EXECUTE_LANE)
+    assert "from the current lane tip" in lane
+    assert "original task ID" in lane
+    assert "verify the updated lane commit" in lane
+    assert "stale verifier" in lane
+
+
+@pytest.mark.parametrize("command", ["ls-tree", "cat-file"])
+@pytest.mark.parametrize("exit_code", [-9, 137, 128, None])
+def test_contract_read_error_is_not_a_missing_file(
+    repo, monkeypatch, command, exit_code
+):
+    gate = runpy.run_path(str(GATE))
+    check = gate["check_contract"]
+    real_git = gate["git"]
+
+    def interrupted_git(root, *args):
+        if command in args:
+            return exit_code, b""
+        return real_git(root, *args)
+
+    monkeypatch.setitem(check.__globals__, "git", interrupted_git)
+    result = check(
+        repo, git(repo, "rev-parse", "HEAD"), make_spec(repo)["contracts"][0]
+    )
+    assert result["status"] == "unknown"
+
+
 def test_guardian_documents_a_spec_that_the_script_accepts(repo):
     """The heredoc example must stay in step with the script's input format."""
     text = (KIT / GUARDIAN).read_text(encoding="utf-8")
@@ -265,6 +316,7 @@ def test_previous_quality_report_does_not_dirty_the_next_run(repo):
     git(repo, "commit", "-qam", "use project ignore rules")
     directory = repo / ".claude/run-reports"
     directory.mkdir(parents=True)
+    (directory / "prior.md").write_text("Phase report", encoding="utf-8")
     (directory / "prior-quality.md").write_text("BLOCKED", encoding="utf-8")
 
     code, report = run_gate(repo, make_spec(repo))
@@ -291,6 +343,14 @@ def test_dirty_tree_and_wrong_branch_fail_without_running_tests(repo, tmp_path):
     assert not marker.exists()
 
 
+def test_unstaged_change_preserves_both_git_status_columns(repo):
+    (repo / "auth.py").write_text("changed\n", encoding="utf-8")
+    code, report = run_gate(repo, make_spec(repo))
+    checks = {check["check"]: check for check in report["checks"]}
+    assert code == 1
+    assert checks["tree_before_tests"]["entries"] == [" M auth.py"]
+
+
 def test_unmerged_lane_fails_and_unresolvable_lane_is_unknown(repo):
     git(repo, "checkout", "-q", "-b", "lane")
     git(repo, "commit", "-q", "--allow-empty", "-m", "unmerged")
@@ -312,6 +372,7 @@ def test_unmerged_lane_fails_and_unresolvable_lane_is_unknown(repo):
     ("file", "signature"),
     [
         ("missing.py", SIGNATURE),
+        ("*.py", SIGNATURE),
         ("ignored.py", SIGNATURE),
         ("../outside.py", SIGNATURE),
         ("auth.py", "def login(name: str) -> int:"),
@@ -363,6 +424,10 @@ def test_failing_test_outranks_missing_proof_and_keeps_its_evidence(repo):
         pytest.param(
             [[sys.executable, "-c", "raise SystemExit(5)", "pytest"]],
             id="pytest-none-collected",
+        ),
+        pytest.param(
+            [[sys.executable, "-c", "raise SystemExit(5)", "PYTEST.EXE"]],
+            id="pytest-windows-none-collected",
         ),
         pytest.param(
             [[sys.executable, "-c", "print('ok  package  0.001s [no tests to run]')"]],

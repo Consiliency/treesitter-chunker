@@ -164,7 +164,8 @@ Create a task worktree:
 git worktree add -b "<TASK_BRANCH>" "<TASK_WORKTREE>" "<LANE_BRANCH>"
 ```
 
-After task completion (in the lane worktree = `<WORKTREE_PATH>`):
+After verified task completion (in the lane worktree = `<WORKTREE_PATH>`), record the task ID and
+commit. Stop on merge failure. Remove only a clean task worktree whose work is in the lane:
 ```
 git -C "<WORKTREE_PATH>" merge --no-ff "<TASK_BRANCH>"
 git worktree remove "<TASK_WORKTREE>"
@@ -238,9 +239,21 @@ For parallel agents:
    The lane has one such record, so list the ID of every task that has used its escalation in `notes`.
    Append this task ID to `escalated_tasks`, preserve `lead_escalated` and retain all prior failure history.
    For a new record start with an empty task list and `lead_escalated` false. Serialize updates per lane.
-3. Spawn the same agent type with `model: opus` in the same worktree. Send the original context plus
-   `FAILURE_CONTEXT`: the error, the failing command and its exit code.
+3. Spawn the same agent type with `model: opus` in the same worktree for unfinished work. For an
+   already merged task, use the recovery procedure below. Send the original scope and task ID,
+   the actual branch and worktree, and `FAILURE_CONTEXT` with the error, command and exit code.
 4. If it fails again, set the checkpoint to `status=failed`, report both attempts and stop.
+
+**Recovery after a task has merged** (including `VERIFY_FAILED` and lane verification in step 7):
+- Confirm the owning commit is in the lane. Keep the original task ID and its retry history.
+  Never reopen a deleted checkout or treat the fix as a new task. If ownership is unclear, block.
+- With task worktrees, use step 4b to create a fresh repair worktree from the current lane tip.
+  Merge the checked repair into the lane before verification. Without task worktrees, serialize
+  the repair in the clean lane worktree. Preserve existing work and block on any conflict.
+- Re-run the original verification against the corrected code. With task worktrees, create a fresh
+  verification worktree from the corrected tip or fast-forward the clean, idle verifier to that tip.
+  Never reuse a stale verifier result. In all modes verify the updated lane commit, record its SHA
+  and test results, and keep the lane blocked if the same implementation fails again.
 
 This is the task's only automatic retry. It counts toward the retries in `protocols/recovery.md` and is not
 added to them; `retries: 0` turns it off. A task that started on Opus gets the same single retry. On `--resume`,

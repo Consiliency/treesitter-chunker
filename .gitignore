@@ -86,7 +86,7 @@ Thumbs.db
 # Phase execution artifacts
 .worktrees/
 .claude/run-logs/
-/.claude/run-reports/*-quality.md
+/.claude/run-reports/*.md
 .claude/ai-dev-kit/
 logs/
 .pubenv/
