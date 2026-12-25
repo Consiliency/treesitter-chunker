@@ -16,7 +16,7 @@ REPOSITORIES = {
 }
 FETCH_MAX_ATTEMPTS = 3
 FETCH_BACKOFF_DELAYS = (1.0, 2.0)
-# Lowercase Git messages for failures that another attempt cannot fix.
+# Recognised Git messages, in lowercase, for failures not worth retrying.
 PERMANENT_GIT_ERRORS = (
     "repository not found",
     "could not read username",

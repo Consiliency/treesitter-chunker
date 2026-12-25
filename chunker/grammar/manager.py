@@ -4,6 +4,7 @@ import json
 import logging
 import shutil
 import subprocess
+import tempfile
 from chunker.grammar_management import _build_tools
 from pathlib import Path
 
@@ -234,29 +235,37 @@ class TreeSitterGrammarManager(GrammarManager):
 
     @staticmethod
     def _clone_grammar(git: str, repository_url: str, grammar_path: Path) -> None:
-        """Clone a grammar, leaving no directory behind when the clone fails."""
-        result = subprocess.run(
-            [git, "clone", repository_url, "--", str(grammar_path)],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode == 0:
-            return
-        # Git keeps the directory when only the checkout fails. A later pull
-        # would report that directory as up to date despite its missing files.
-        if grammar_path.exists():
-            # Imported here because that module imports this package.
-            from chunker._internal.user_grammar_tools import _retry_readonly_removal
+        """Clone beside ``grammar_path`` and publish it there by rename.
 
+        Git keeps the directory when only the checkout fails, and a later pull
+        would report it as up to date. Staging keeps such a clone away from
+        ``grammar_path``, so cleanup never touches another caller's checkout.
+        """
+        staging = tempfile.TemporaryDirectory(
+            dir=grammar_path.parent,
+            prefix=".grammar-clone-",
+            ignore_cleanup_errors=True,
+        )
+        try:
+            clone = Path(staging.name) / "clone"
+            result = subprocess.run(
+                [git, "clone", repository_url, "--", str(clone)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            if result.returncode != 0:
+                raise GrammarManagementError(f"Git clone failed: {result.stderr}")
             try:
-                shutil.rmtree(grammar_path, onexc=_retry_readonly_removal)
+                clone.rename(grammar_path)  # Refuses a directory with content.
             except OSError as error:
                 raise GrammarManagementError(
-                    f"Cannot remove partial clone: {error}; "
-                    f"git clone failed: {result.stderr}"
+                    f"Cannot publish grammar clone: {error}"
                 ) from error
-        raise GrammarManagementError(f"Git clone failed: {result.stderr}")
+        finally:
+            staging.cleanup()
+            if Path(staging.name).exists():
+                logger.warning("Could not remove staging directory %s", staging.name)
 
     def build_grammar(self, name: str) -> bool:
         """Build grammar from source.

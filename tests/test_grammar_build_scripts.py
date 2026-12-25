@@ -157,7 +157,7 @@ def test_failed_pull_of_existing_checkout_fails(
         (["Git clone failed: remote: Repository not found."], [], 1),
         (["Git clone failed: fatal: No space left on device"], [], 1),
         (["Executable not found: git"], [], 1),
-        (["Cannot remove partial clone: busy; git clone failed: timeout"], [], 1),
+        (["Cannot publish grammar clone: Directory not empty"], [], 1),
     ],
 )
 def test_only_transient_fetch_failures_are_retried(
@@ -221,27 +221,80 @@ def test_injected_backoff_never_exceeds_three_attempts(monkeypatch, sleeps):
     assert sleeps == []
 
 
-def test_retry_replaces_partial_clone_and_clears_error(tmp_path, monkeypatch, sleeps):
-    grammars, build = tmp_path / "grammars", tmp_path / "build"
-    actual = manager.TreeSitterGrammarManager(grammars, build)
+def _manager_with_fake_git(tmp_path, monkeypatch, clone):
     monkeypatch.setattr(
         manager._build_tools.ToolSelection, "require", lambda _, name: name
     )
 
-    def clone(args, **kwargs):
+    def run(args, **kwargs):
         assert args[:2] == ["git", "clone"]
-        checkout = Path(args[-1])
-        checkout.mkdir()  # Fails if the first attempt left its directory.
-        (checkout / ".git").mkdir()
-        if not sleeps:
-            return subprocess.CompletedProcess(args, 128, stderr="checkout failed")
-        (checkout / "grammar.js").write_text("module.exports = {};")
-        return subprocess.CompletedProcess(args, 0)
+        code = clone(Path(args[-1]))
+        return subprocess.CompletedProcess(args, code, stderr="checkout failed")
 
-    monkeypatch.setattr(subprocess, "run", clone)
+    monkeypatch.setattr(subprocess, "run", run)
+    return manager.TreeSitterGrammarManager(tmp_path / "grammars", tmp_path / "build")
+
+
+def test_retry_discards_partial_clone_and_clears_error(tmp_path, monkeypatch, sleeps):
+    def clone(target):
+        (target / ".git").mkdir(parents=True)
+        if not sleeps:
+            return 128
+        (target / "grammar.js").write_text("module.exports = {};")
+        return 0
+
+    actual = _manager_with_fake_git(tmp_path, monkeypatch, clone)
     fetch = _import_fetch_grammars(monkeypatch).fetch_grammars
     assert fetch(actual, ["rust"]) == ["rust"]
     assert sleeps == [1.0]
-    info = manager.TreeSitterGrammarManager(grammars, build).get_grammar_info("rust")
+    grammars = tmp_path / "grammars"
+    assert {p.name for p in grammars.iterdir()} == {"grammars.json", "tree-sitter-rust"}
+    assert (grammars / "tree-sitter-rust" / "grammar.js").is_file()
+    restored = manager.TreeSitterGrammarManager(grammars, tmp_path / "build")
+    info = restored.get_grammar_info("rust")
     assert info.status == manager.GrammarStatus.NOT_BUILT
     assert info.error is None
+
+
+@pytest.mark.parametrize("git_status", [0, 128])
+def test_failed_clone_keeps_competing_checkout(git_status, tmp_path, monkeypatch):
+    destination = tmp_path / "grammars" / "tree-sitter-rust"
+
+    def clone(target):
+        # Another caller creates the destination before this Git returns.
+        destination.mkdir()
+        (destination / "grammar.js").write_text("other caller")
+        if target == destination:
+            return 128  # Git refuses a destination with content.
+        target.mkdir()
+        (target / "grammar.js").write_text("this caller")
+        return git_status
+
+    actual = _manager_with_fake_git(tmp_path, monkeypatch, clone)
+    actual.add_grammar("rust", "https://github.com/tree-sitter/tree-sitter-rust")
+    fetched = actual.fetch_grammar("rust", strict_pull=True)
+    assert destination.is_dir(), "the other caller's checkout was deleted"
+    assert (destination / "grammar.js").read_text() == "other caller"
+    assert fetched is False
+    assert {p.name for p in destination.parent.iterdir()} == {
+        "grammars.json",
+        "tree-sitter-rust",
+    }
+
+
+def test_staging_cleanup_failure_is_reported(tmp_path, monkeypatch, caplog):
+    staging = tmp_path / "grammars" / "staging"
+
+    def clone(target):
+        target.mkdir(parents=True)
+        return 0
+
+    actual = _manager_with_fake_git(tmp_path, monkeypatch, clone)
+    actual.add_grammar("rust", "https://github.com/tree-sitter/tree-sitter-rust")
+    monkeypatch.setattr(
+        manager.tempfile,
+        "TemporaryDirectory",
+        lambda **kwargs: SimpleNamespace(name=str(staging), cleanup=lambda: None),
+    )
+    assert actual.fetch_grammar("rust") is True
+    assert f"Could not remove staging directory {staging}" in caplog.text

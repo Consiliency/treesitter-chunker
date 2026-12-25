@@ -42,10 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unknown language, a failed fetch or build, or a build that produces no
   library (treesitter-chunker#896).
 
-- The source grammar fetch and build scripts now try a failed download up to
-  three times, waiting 1 and then 2 seconds. They stop at once for problems a
-  retry cannot fix, such as a missing repository or a full disk. A failed
-  clone no longer leaves a partial grammar directory behind
+- The source grammar fetch and build scripts now make up to three attempts per
+  requested download, waiting 1 and then 2 seconds. They stop early for
+  recognised permanent errors. The grammar manager clones into a temporary
+  staging directory and moves it into place only after the clone succeeds. It
+  attempts to remove the staging directory and logs a warning if it cannot
   (treesitter-chunker#904).
 
 - Python call resolution withholds method targets when reflective access, a
