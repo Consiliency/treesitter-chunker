@@ -19,9 +19,10 @@ validation on 2026-09-11.
 
 Strict mypy carries **1241 pre-existing error signatures** (~2244 raw errors across ~214
 files) surfaced when GATES removed the CI `::warning::` downgrade. CI runs
-`scripts/mypy_gate.py`, a **baseline-relative** gate: it fails only on error signatures
-NOT in `docs/development/mypy-baseline.txt`, so new type errors are blocked immediately
-while the tracked debt is paid down by shrinking the baseline.
+`scripts/mypy_gate.py`, a **baseline-relative** gate. It fails when a signature
+has more error instances than `docs/development/mypy-baseline.txt` holds lines
+for it (one line per accepted instance). Shrinking the baseline records cleared
+debt.
 
 - Clearing owner: a dedicated type-debt phase (post-remediation), which reduces the
   baseline in bounded batches and re-runs `scripts/mypy_gate.py --update`.

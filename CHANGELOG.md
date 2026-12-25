@@ -112,6 +112,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reports the available HTTP status and rate-limit information before running
   the full suite (Consiliency/treesitter-chunker#825).
 
+### Changed
+
+- For contributors: `scripts/mypy_gate.py` now fails when a file has more
+  instances of a type error than the baseline accepts. The baseline holds one
+  line per accepted error, and `--update` still only removes lines
+  (treesitter-chunker#594).
+
 ### Removed
 
 - Retired the stale Homebrew and conda source templates
