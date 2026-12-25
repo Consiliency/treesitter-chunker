@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from chunker.contracts.language_plugin_contract import ExtendedLanguagePluginContract
 
 from .base import ChunkRule, LanguageConfig
-from .plugin_base import LanguagePlugin, name_source
+from .plugin_base import LanguagePlugin, node_bytes
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -121,7 +121,6 @@ class JuliaPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
     @staticmethod
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract the name from a Julia node."""
-        source = name_source(source)
         # Map node types to their name extraction logic
         node_name_extractors = {
             "function_definition": JuliaPlugin._extract_function_name,
@@ -144,11 +143,11 @@ class JuliaPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
         """Extract name from function definitions."""
         for child in node.children:
             if child.type == "identifier":
-                return source[child.start_byte : child.end_byte].decode("utf-8")
+                return node_bytes(source, child).decode("utf-8")
             if child.type == "call_expression":
                 for subchild in child.children:
                     if subchild.type == "identifier":
-                        return source[subchild.start_byte : subchild.end_byte].decode(
+                        return node_bytes(source, subchild).decode(
                             "utf-8",
                         )
         return None
@@ -161,7 +160,7 @@ class JuliaPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
                 # This is a function assignment like f(x) = x + 1
                 for subchild in child.children:
                     if subchild.type == "identifier":
-                        return source[subchild.start_byte : subchild.end_byte].decode(
+                        return node_bytes(source, subchild).decode(
                             "utf-8",
                         )
         return None
@@ -171,7 +170,7 @@ class JuliaPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
         """Extract name from macro definitions."""
         for child in node.children:
             if child.type == "identifier":
-                return "@" + source[child.start_byte : child.end_byte].decode("utf-8")
+                return "@" + node_bytes(source, child).decode("utf-8")
         return None
 
     @staticmethod
@@ -190,11 +189,11 @@ class JuliaPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
         """Extract name from type definitions."""
         for child in node.children:
             if child.type == "identifier":
-                return source[child.start_byte : child.end_byte].decode("utf-8")
+                return node_bytes(source, child).decode("utf-8")
             if child.type == "parameterized_identifier":
                 for subchild in child.children:
                     if subchild.type == "identifier":
-                        return source[subchild.start_byte : subchild.end_byte].decode(
+                        return node_bytes(source, subchild).decode(
                             "utf-8",
                         )
         return None
@@ -204,7 +203,7 @@ class JuliaPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
         """Extract name from module definitions."""
         for child in node.children:
             if child.type == "identifier":
-                return source[child.start_byte : child.end_byte].decode("utf-8")
+                return node_bytes(source, child).decode("utf-8")
         return None
 
     @staticmethod
@@ -214,7 +213,7 @@ class JuliaPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
             if child.type == "assignment":
                 for subchild in child.children:
                     if subchild.type == "identifier":
-                        return source[subchild.start_byte : subchild.end_byte].decode(
+                        return node_bytes(source, subchild).decode(
                             "utf-8",
                         )
                     break
@@ -338,11 +337,11 @@ class JuliaPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
         if node.type == "module_definition":
-            name = self.get_node_name(node, self._node_source(node, chunk))
+            name = self.get_node_name(node, self._chunk_source(node, chunk))
             if name:
                 return f"module:{name}"
         if node.type in {"struct_definition", "mutable_struct_definition"}:
-            name = self.get_node_name(node, self._node_source(node, chunk))
+            name = self.get_node_name(node, self._chunk_source(node, chunk))
             if name:
                 return f"struct:{name}"
         return chunk.node_type

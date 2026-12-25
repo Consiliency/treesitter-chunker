@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from .base import language_config_registry
 from .c import CConfig, CPlugin
-from .plugin_base import name_source
+from .plugin_base import node_bytes
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -71,15 +71,14 @@ class CppPlugin(CPlugin):
 
     def get_node_name(self, node: Node, source: bytes) -> str | None:
         """Extract the name from a C++ node."""
-        source = name_source(source)
         if node.type == "class_specifier":
             for child in node.children:
                 if child.type == "type_identifier":
-                    return source[child.start_byte : child.end_byte].decode("utf-8")
+                    return node_bytes(source, child).decode("utf-8")
         elif node.type == "namespace_definition":
             for child in node.children:
                 if child.type == "identifier":
-                    return source[child.start_byte : child.end_byte].decode("utf-8")
+                    return node_bytes(source, child).decode("utf-8")
         elif node.type == "template_declaration":
             for child in node.children:
                 if child.type in {
@@ -94,15 +93,11 @@ class CppPlugin(CPlugin):
                     for subchild in child.children:
                         if subchild.type == "qualified_identifier":
                             parts = (
-                                source[subchild.start_byte : subchild.end_byte]
-                                .decode("utf-8")
-                                .split("::")
+                                node_bytes(source, subchild).decode("utf-8").split("::")
                             )
                             return parts[-1]
                         if subchild.type == "destructor_name":
-                            return source[
-                                subchild.start_byte : subchild.end_byte
-                            ].decode("utf-8")
+                            return node_bytes(source, subchild).decode("utf-8")
         return super().get_node_name(node, source)
 
     def process_node(
@@ -145,7 +140,7 @@ class CppPlugin(CPlugin):
 
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
-        name = self.get_node_name(node, self._node_source(node, chunk))
+        name = self.get_node_name(node, self._chunk_source(node, chunk))
         if not name:
             return chunk.parent_context
         if node.type in {"class_specifier", "namespace_definition"}:

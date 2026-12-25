@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from chunker.utils.text import safe_decode_bytes
 
 from .base import ChunkRule, LanguageConfig
-from .plugin_base import LanguagePlugin, name_source
+from .plugin_base import LanguagePlugin, node_bytes
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -75,15 +75,14 @@ class PythonPlugin(LanguagePlugin):
     @staticmethod
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract the name from a Python node."""
-        source = name_source(source)
         for child in node.children:
             if child.type == "identifier":
-                return safe_decode_bytes(source[child.start_byte : child.end_byte])
+                return safe_decode_bytes(node_bytes(source, child))
         return None
 
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
-        name = self.get_node_name(node, self._node_source(node, chunk))
+        name = self.get_node_name(node, self._chunk_source(node, chunk))
         if not name:
             return chunk.parent_context
         if chunk.parent_context:

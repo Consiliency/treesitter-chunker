@@ -1,5 +1,7 @@
 """Nested chunks get the same parent context wherever the parent starts."""
 
+import copy
+import pickle
 from types import SimpleNamespace
 
 import pytest
@@ -209,6 +211,7 @@ def test_custom_name_override_reads_ordinary_chunk_bytes(header, tmp_path):
         @staticmethod
         def get_node_name(node, source):
             if node.type == "class_definition":
+                source = copy.deepcopy(pickle.loads(pickle.dumps(source)))
                 return source[: source.index(b":")].split()[1].decode()
             return None
 
@@ -220,12 +223,29 @@ def test_custom_name_override_reads_ordinary_chunk_bytes(header, tmp_path):
     assert contexts == ["", "Foo"]
 
 
+@pytest.mark.parametrize("header", ["", "// header\n" * 9], ids=["none", "comment"])
+def test_custom_cpp_name_override_reads_ordinary_bytes_in_templates(header, tmp_path):
+    class CustomPlugin(CppPlugin):
+        def get_node_name(self, node, source):
+            if node.type == "class_specifier" and b"{" in source:
+                return source[: source.index(b"{")].split()[-1].decode()
+            return super().get_node_name(node, source)
+
+    path = tmp_path / "example.cpp"
+    path.write_text(f"{header}template <typename T> class Box {{ T get() {{ return v; }} }};\n")
+
+    contexts = [c.parent_context for c in CustomPlugin().chunk_file(path)]
+
+    assert contexts == ["", "Box", "Box::Box"]
+
+
+@pytest.mark.parametrize("suffix", ["", "\n"], ids=["same-length", "longer"])
 @pytest.mark.parametrize("header", ["", "# header\n"], ids=["none", "comment"])
-def test_context_uses_the_name_in_replaced_chunk_text(header, tmp_path):
+def test_context_uses_the_name_in_replaced_chunk_text(header, suffix, tmp_path):
     class CustomPlugin(PythonPlugin):
         def create_chunk(self, *args, **kwargs):
             chunk = super().create_chunk(*args, **kwargs)
-            chunk.content = chunk.content.replace("Foo", "XXX")
+            chunk.content = chunk.content.replace("Foo", "XXX") + suffix
             return chunk
 
     path = tmp_path / "example.py"

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from chunker.utils.text import safe_decode_bytes
 
 from .base import LanguageConfig, language_config_registry
-from .plugin_base import LanguagePlugin, name_source
+from .plugin_base import LanguagePlugin, node_bytes
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -139,7 +139,6 @@ class TypeScriptPlugin(LanguagePlugin):
     @staticmethod
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract name from TypeScript nodes."""
-        source = name_source(source)
         # Handle TypeScript-specific nodes
         if (
             node.type == "interface_declaration"
@@ -147,45 +146,45 @@ class TypeScriptPlugin(LanguagePlugin):
         ):
             for child in node.children:
                 if child.type == "type_identifier":
-                    return safe_decode_bytes(source[child.start_byte : child.end_byte])
+                    return safe_decode_bytes(node_bytes(source, child))
         elif node.type == "enum_declaration":
             for child in node.children:
                 if child.type == "identifier":
-                    return safe_decode_bytes(source[child.start_byte : child.end_byte])
+                    return safe_decode_bytes(node_bytes(source, child))
         elif node.type in {"internal_module", "module"}:
             # Namespace or module declaration
             for child in node.children:
                 if child.type in {"identifier", "string"}:
-                    name = safe_decode_bytes(source[child.start_byte : child.end_byte])
+                    name = safe_decode_bytes(node_bytes(source, child))
                     # Remove quotes from string module names
                     return name.strip("\"'")
         elif node.type == "abstract_class_declaration":
             for child in node.children:
                 if child.type == "type_identifier":
-                    return safe_decode_bytes(source[child.start_byte : child.end_byte])
+                    return safe_decode_bytes(node_bytes(source, child))
 
         # Handle standard JavaScript/TypeScript nodes
         for child in node.children:
             if child.type == "identifier" or child.type == "type_identifier":
-                return safe_decode_bytes(source[child.start_byte : child.end_byte])
+                return safe_decode_bytes(node_bytes(source, child))
 
         # Method definitions
         if node.type == "method_definition":
             for child in node.children:
                 if child.type == "property_identifier":
-                    return safe_decode_bytes(source[child.start_byte : child.end_byte])
+                    return safe_decode_bytes(node_bytes(source, child))
 
         # Variable declarator with function
         if node.type == "variable_declarator":
             for child in node.children:
                 if child.type == "identifier":
-                    return safe_decode_bytes(source[child.start_byte : child.end_byte])
+                    return safe_decode_bytes(node_bytes(source, child))
 
         return None
 
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
-        name = self.get_node_name(node, self._node_source(node, chunk))
+        name = self.get_node_name(node, self._chunk_source(node, chunk))
         if name:
             if node.type == "class_declaration":
                 return f"class {name}"

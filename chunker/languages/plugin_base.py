@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import subprocess
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, SupportsIndex, cast, overload
+from typing import TYPE_CHECKING, Any, cast
 
 from chunker._internal.chunk_parse import parse_chunk_source
 from chunker.types import CodeChunk
@@ -27,45 +27,24 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class _FileOffsetBytes(bytes):
-    """One node's bytes, sliced with offsets into the whole file."""
-
-    _file_offset: int
-
-    def __new__(cls, text: bytes, file_offset: int) -> _FileOffsetBytes:
-        self = super().__new__(cls, text)
-        self._file_offset = file_offset
-        return self
-
-    @overload
-    def __getitem__(self, key: SupportsIndex, /) -> int: ...
-
-    @overload
-    def __getitem__(self, key: slice, /) -> bytes: ...
-
-    def __getitem__(self, key: SupportsIndex | slice, /) -> int | bytes:
-        if not isinstance(key, slice):
-            return super().__getitem__(key)
-        start, stop = (
-            bound if bound is None else max(bound - self._file_offset, 0)
-            for bound in (key.start, key.stop)
-        )
-        return super().__getitem__(slice(start, stop, key.step))
-
-
 class _ChunkSource(bytes):
-    """A chunk's text as ordinary bytes, plus a view that takes file offsets."""
+    """A chunk's text as ordinary bytes that also knows where its node starts."""
 
-    by_file_offset: _FileOffsetBytes
+    node_text: bytes
+    node_start: int
 
 
-def name_source(source: bytes) -> bytes:
-    """Return the source that `get_node_name` can slice with node offsets.
+def node_bytes(source: bytes, node: Node) -> bytes:
+    """Return the bytes of `node`, whose offsets count from the file's start.
 
-    `source` is usually the whole file and is returned unchanged. When it comes
-    from `get_context_for_children` it holds only the chunk's text.
+    `source` is the whole file, or one chunk's text when the name is read for
+    `get_context_for_children`.
     """
-    return source.by_file_offset if isinstance(source, _ChunkSource) else source
+    if not isinstance(source, _ChunkSource):
+        return source[node.start_byte : node.end_byte]
+    start = max(node.start_byte - source.node_start, 0)
+    end = max(node.end_byte - source.node_start, 0)
+    return source.node_text[start:end]
 
 
 class LanguagePlugin(ABC):
@@ -260,19 +239,20 @@ class LanguagePlugin(ABC):
         return chunk.node_type
 
     @staticmethod
-    def _node_source(node: Node, chunk: CodeChunk) -> bytes:
+    def _chunk_source(node: Node, chunk: CodeChunk) -> bytes:
         """Return the chunk's text for looking up the name of `node`.
 
-        Custom `get_node_name` methods see ordinary bytes. Built-in ones slice
-        with file offsets, so they go through `name_source`.
+        `node_bytes` reads it as if `node` were at the start of the file.
         """
-        source = _ChunkSource(chunk.content.encode("utf-8"))
-        text: bytes = source
-        # Offsets only fit the chunk's text if it is as long as the node's.
-        # Replaced invalid UTF-8 or a widened chunk makes it longer.
-        if node.text is not None and len(node.text) != len(text):
-            text = node.text
-        source.by_file_offset = _FileOffsetBytes(text, node.start_byte)
+        content = chunk.content.encode("utf-8")
+        source = _ChunkSource(content)
+        source.node_start = node.start_byte
+        source.node_text = content
+        # Invalid UTF-8 changes length when decoded, so prefer the original bytes
+        # unless a custom plugin has edited the text.
+        text = node.text
+        if text is not None and text.decode("utf-8", errors="replace") == chunk.content:
+            source.node_text = text
         return source
 
     def chunk_file(self, file_path: Path) -> list[CodeChunk]:

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from chunker.contracts.language_plugin_contract import ExtendedLanguagePluginContract
 
 from .base import ChunkRule, LanguageConfig
-from .plugin_base import LanguagePlugin, name_source
+from .plugin_base import LanguagePlugin, node_bytes
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -106,12 +106,11 @@ class RPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
     @staticmethod
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract the name from an R node."""
-        source = name_source(source)
         if node.type in {"assignment", "left_assignment", "right_assignment"}:
             # For assignment operations, find the left-hand identifier (name <- function...)
             for child in node.children:
                 if child.type == "identifier":
-                    return source[child.start_byte : child.end_byte].decode("utf-8")
+                    return node_bytes(source, child).decode("utf-8")
                 break
         elif node.type == "function_definition":
             parent = node.parent
@@ -122,7 +121,7 @@ class RPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
             }:
                 for child in parent.children:
                     if child.type == "identifier":
-                        return source[child.start_byte : child.end_byte].decode("utf-8")
+                        return node_bytes(source, child).decode("utf-8")
                     break
         elif node.type in {"if_statement", "for_statement", "while_statement"}:
             return node.type.replace("_statement", "")
@@ -131,7 +130,7 @@ class RPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
             if node.children:
                 callee = node.children[0]
                 if callee.type == "identifier":
-                    return source[callee.start_byte : callee.end_byte].decode("utf-8")
+                    return node_bytes(source, callee).decode("utf-8")
         return None
 
     def get_semantic_chunks(self, node: Node, source: bytes) -> list[dict[str, any]]:
@@ -307,7 +306,7 @@ class RPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
         }:
             return node.type
         if hasattr(chunk, "node_type") and chunk.node_type == "function_assignment":
-            name = self.get_node_name(node, self._node_source(node, chunk))
+            name = self.get_node_name(node, self._chunk_source(node, chunk))
             if name:
                 return f"function:{name}"
         return chunk.node_type

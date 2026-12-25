@@ -3,7 +3,7 @@ from __future__ import annotations
 from chunker.utils.text import safe_decode_bytes
 
 from .base import LanguageConfig
-from .plugin_base import LanguagePlugin, name_source
+from .plugin_base import LanguagePlugin, node_bytes
 
 
 class JavaScriptConfig(LanguageConfig):
@@ -81,23 +81,22 @@ class JavaScriptPlugin(LanguagePlugin):
     @staticmethod
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract name from JavaScript nodes."""
-        source = name_source(source)
         for child in node.children:
             if child.type in {"identifier", "type_identifier"}:
-                return safe_decode_bytes(source[child.start_byte : child.end_byte])
+                return safe_decode_bytes(node_bytes(source, child))
         if node.type == "method_definition":
             for child in node.children:
                 if child.type == "property_identifier":
-                    return safe_decode_bytes(source[child.start_byte : child.end_byte])
+                    return safe_decode_bytes(node_bytes(source, child))
         if node.type == "variable_declarator":
             for child in node.children:
                 if child.type == "identifier":
-                    return safe_decode_bytes(source[child.start_byte : child.end_byte])
+                    return safe_decode_bytes(node_bytes(source, child))
         return None
 
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
-        name = self.get_node_name(node, self._node_source(node, chunk))
+        name = self.get_node_name(node, self._chunk_source(node, chunk))
         if name:
             if node.type == "class_declaration":
                 return f"class {name}"

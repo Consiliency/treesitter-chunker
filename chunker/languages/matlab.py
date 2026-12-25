@@ -10,7 +10,7 @@ from chunker.contracts.language_plugin_contract import ExtendedLanguagePluginCon
 from chunker.types import CodeChunk
 
 from .base import ChunkRule, LanguageConfig
-from .plugin_base import LanguagePlugin, name_source
+from .plugin_base import LanguagePlugin, node_bytes
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -103,29 +103,26 @@ class MATLABPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
     @staticmethod
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract the name from a MATLAB node."""
-        source = name_source(source)
         if node.type in {"function_definition", "function_declaration"}:
             for child in node.children:
                 if child.type == "identifier":
-                    return source[child.start_byte : child.end_byte].decode("utf-8")
+                    return node_bytes(source, child).decode("utf-8")
                 if child.type == "function_output":
                     for subchild in (
                         child.next_sibling.children if child.next_sibling else []
                     ):
                         if subchild.type == "identifier":
-                            return source[
-                                subchild.start_byte : subchild.end_byte
-                            ].decode("utf-8")
+                            return node_bytes(source, subchild).decode("utf-8")
         elif (
             node.type in {"classdef", "class_definition"}
             or node.type == "method_definition"
         ):
             for child in node.children:
                 if child.type == "identifier":
-                    return source[child.start_byte : child.end_byte].decode("utf-8")
+                    return node_bytes(source, child).decode("utf-8")
         elif node.type == "lambda":
             # For anonymous functions, return a descriptive name
-            content = source[node.start_byte : node.end_byte].decode("utf-8")
+            content = node_bytes(source, node).decode("utf-8")
             # Extract the parameter part if possible
             if "@(" in content:
                 param_end = content.find(")")
@@ -271,7 +268,7 @@ class MATLABPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
         if node.type in {"classdef", "class_definition"}:
-            name = self.get_node_name(node, self._node_source(node, chunk))
+            name = self.get_node_name(node, self._chunk_source(node, chunk))
             if name:
                 return f"class:{name}"
         if node.type in {"methods"} and chunk.parent_context:
