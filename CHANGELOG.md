@@ -30,8 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (treesitter-chunker#916).
 
 - JavaScript and TypeScript plugins emit directly exported declarations once,
-  preserving the existing chunk ID, span, and enclosing parent context
-  (treesitter-chunker#931).
+  preserving their chunk IDs and spans and deriving parent context from the
+  enclosing chunk (treesitter-chunker#931).
 
 - The source grammar fetch and build scripts now exit unsuccessfully for an
   unknown language, a failed fetch or build, or a build that produces no
