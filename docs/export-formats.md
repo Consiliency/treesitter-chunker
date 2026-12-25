@@ -483,8 +483,8 @@ when it yields zero rows.
 
 ### Advanced Parquet Features
 
-Parquet export requires PyArrow 21.0.0 or newer. This is the tested minimum for
-formatting and validating partition directory names before writes.
+Parquet export requires PyArrow 22.0.0 or newer. The project's lock file pins
+23.0.1, which is the version the locked test suite runs with.
 
 Partitioned exports save their complete schema in `_common_metadata`. Read with
 that schema explicitly, as shown below. PyArrow's default Hive discovery does not
