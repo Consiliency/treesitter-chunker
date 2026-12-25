@@ -1101,6 +1101,33 @@ def test_optional_namespace_call_fails_closed(tmp_path: Path) -> None:
     assert on["relationships"] == off["relationships"]
 
 
+@pytest.mark.parametrize(
+    "use",
+    [
+        "import svc from './svc';\nexport function u() { return svc.t(); }\n",
+        "import { svc } from './svc';\nexport function u() { return svc.t(); }\n",
+    ],
+    ids=["default", "named"],
+)
+def test_member_of_a_non_namespace_import_is_not_qualified(
+    tmp_path: Path, use: str
+) -> None:
+    """Only a namespace import qualifies ``x.t()`` (9.1). Another import
+    form gets no qualified proof attempt, so it reports no outcome
+    (treesitter-chunker#935, ``namespace-form-only``)."""
+    root = _write(
+        tmp_path,
+        {
+            **OTHERS,
+            "svc.ts": SVC + "export const svc = { t };\nexport default svc;\n",
+            "use.ts": use,
+        },
+    )
+    off, structural, on, label = _run(root, "use.ts", "svc.t")
+    assert structural == off and on == off
+    assert label is None
+
+
 # ---------------------------------------------------------------------------
 # Units
 

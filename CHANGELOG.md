@@ -17,13 +17,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- JavaScript and TypeScript plugins emit directly exported declarations once,
-  preserving the existing chunk ID, span, and enclosing parent context
-  (treesitter-chunker#931).
+- Parser leases now clear unfinished parses before reuse and disable DOT graph
+  tracing on every lease return, including configured, invalidated, mutated
+  and exceptional exits. Disabling an active trace closes its descriptor.
+  Pass a dedicated duplicate of a writable file to keep your file open.
+  The factory discards parsers with changed ranges, language or logging
+  callbacks and leases held across `clear_cache()`
+  (treesitter-chunker#900, treesitter-chunker#972).
 
 - `tsc boundary --incremental` reports invalid cache placement in one line on
   stderr and exits before writing Boundary IR or cache files
   (treesitter-chunker#916).
+
+- JavaScript and TypeScript plugins emit directly exported declarations once,
+  preserving the existing chunk ID, span, and enclosing parent context
+  (treesitter-chunker#931).
 
 - The source grammar fetch and build scripts now exit unsuccessfully for an
   unknown language, a failed fetch or build, or a build that produces no
