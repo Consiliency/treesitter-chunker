@@ -65,10 +65,11 @@ class TypeScriptMetadataExtractor(JavaScriptMetadataExtractor):
         )
 
         return_type: str | None = None
-        type_annotation_node = self._find_child_by_type(node, "type_annotation")
-        if type_annotation_node:
+        # The field also covers ``x is T`` and ``asserts x`` annotations.
+        return_type_node = node.child_by_field_name("return_type")
+        if return_type_node:
             return_type = (
-                self._get_node_text(type_annotation_node, source).strip(":").strip()
+                self._get_node_text(return_type_node, source).strip(":").strip()
             )
 
         decorators: list[str] = []
@@ -147,15 +148,33 @@ class TypeScriptMetadataExtractor(JavaScriptMetadataExtractor):
                     return True
         return False
 
-    def _is_overload_signature(self, node: Node, _source: bytes) -> bool:
+    def _is_overload_signature(self, node: Node, source: bytes) -> bool:
         """Check if this is a function or class method overload signature."""
-        return node.type == "function_signature" or (
-            node.type == "method_signature"
-            and not self._is_interface_method(node)
-            and node.parent is not None
-            and node.parent.type == "class_body"
-            and not self._find_child_by_type(node, "statement_block")
+        if node.type == "function_signature":
+            return True
+        if (
+            node.type != "method_signature"
+            or node.parent is None
+            or node.parent.type != "class_body"
+        ):
+            return False
+        # An ambient class declares every method without a body, so only another
+        # declaration of the same name makes this one an overload.
+        name = self._overload_name(node, source)
+        return name is not None and any(
+            sibling != node and self._overload_name(sibling, source) == name
+            for sibling in node.parent.named_children
         )
+
+    def _overload_name(self, node: Node, source: bytes) -> tuple[str, bool] | None:
+        """Return the name and static flag of a method that can be overloaded."""
+        if node.type not in {"method_signature", "method_definition"}:
+            return None
+        child_types = {child.type for child in node.children}
+        name_node = node.child_by_field_name("name")
+        if name_node is None or child_types & {"get", "set"}:
+            return None
+        return self._get_node_text(name_node, source), "static" in child_types
 
     def _extract_type_imports(self, node: Node, source: bytes) -> set[str]:
         """Extract type-only imports."""

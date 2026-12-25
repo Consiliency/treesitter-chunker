@@ -17,11 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- TypeScript and TSX interface methods now include their signature in chunk
-  metadata: the method name, typed parameters and return type, plus an
-  `interface_method` modifier. The same details now appear for method
-  declarations in object types and for class method declarations without a
-  body, without that modifier. Chunk IDs do not change
+- `TypeScriptMetadataExtractor.extract_signature` now returns the name, typed
+  parameters and return type of interface methods instead of `None`, and marks
+  them with the `interface_method` modifier. It also reads method declarations
+  without a body in classes and object types, without that modifier. Chunk
+  output, chunk IDs and Boundary IR do not change
   (Consiliency/treesitter-chunker#936).
 
 - `GrammarDownloadManager` now requires compiled version and digest proof before

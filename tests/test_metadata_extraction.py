@@ -573,6 +573,69 @@ interface HasValue {
         assert js_extractor.extract_signature(object_method_sig, source) is None
 
     @staticmethod
+    @pytest.mark.parametrize(
+        ("member", "name", "return_type"),
+        [
+            ("isText(x: unknown): x is string;", "isText", "x is string"),
+            ("check(x: unknown): asserts x;", "check", "asserts x"),
+            ("[Symbol.iterator](): Iterator<T>;", "[Symbol.iterator]", "Iterator<T>"),
+            ("close?();", "close", None),
+        ],
+    )
+    def test_interface_method_name_and_return_forms(
+        extractor, member, name, return_type
+    ):
+        """Less common names and return annotations are read in full."""
+        source = f"interface Box<T> {{ {member} }}".encode()
+        tree = get_parser("typescript").parse(source)
+        assert not tree.root_node.has_error
+        body = tree.root_node.named_children[0].child_by_field_name("body")
+        signature = extractor.extract_signature(body.named_children[0], source)
+        assert signature is not None
+        assert (signature.name, signature.return_type) == (name, return_type)
+
+    @staticmethod
+    def test_ambient_class_methods_are_overloads_only_when_repeated(extractor):
+        """A bodiless method is an overload only if its name is declared again."""
+        source = b"""
+declare class Store {
+    load(id: string): string;
+    get size(): number;
+    set size(value: number);
+    find(id: string): string;
+    find(id: number): string;
+    static find(id: number): Store;
+}
+"""
+        tree = get_parser("typescript").parse(source)
+        assert not tree.root_node.has_error
+        class_node = tree.root_node.named_children[0].named_children[0]
+        methods = [
+            child
+            for child in class_node.child_by_field_name("body").named_children
+            if child.type == "method_signature"
+        ]
+        signatures = [extractor.extract_signature(node, source) for node in methods]
+        assert [(sig.name, sig.modifiers) for sig in signatures] == [
+            ("load", []),
+            ("size", []),
+            ("size", []),
+            ("find", ["overload"]),
+            ("find", ["overload"]),
+            ("find", ["static"]),
+        ]
+
+    @staticmethod
+    @pytest.mark.parametrize("language", ["typescript", "tsx"])
+    def test_interface_method_chunk_output_is_unchanged(language):
+        """Extractor support does not alter chunk metadata or the symbol ID."""
+        code = "interface Calculator {\n    add(a: number, b: number): number;\n}\n"
+        chunks = chunk_text(code, language, "calculator.ts")
+        (method,) = [c for c in chunks if c.node_type == "method_signature"]
+        assert "signature" not in method.metadata
+        assert method.symbol_id is None
+
+    @staticmethod
     def test_extract_optional_parameter_type(extractor):
         """Optional parameters (``x?: type``) must keep their type annotation.
 
