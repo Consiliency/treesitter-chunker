@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from .base import language_config_registry
 from .c import CConfig, CPlugin
+from .plugin_base import name_source
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -70,6 +71,7 @@ class CppPlugin(CPlugin):
 
     def get_node_name(self, node: Node, source: bytes) -> str | None:
         """Extract the name from a C++ node."""
+        source = name_source(source)
         if node.type == "class_specifier":
             for child in node.children:
                 if child.type == "type_identifier":

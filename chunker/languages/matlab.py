@@ -10,7 +10,7 @@ from chunker.contracts.language_plugin_contract import ExtendedLanguagePluginCon
 from chunker.types import CodeChunk
 
 from .base import ChunkRule, LanguageConfig
-from .plugin_base import LanguagePlugin
+from .plugin_base import LanguagePlugin, name_source
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -103,6 +103,7 @@ class MATLABPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
     @staticmethod
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract the name from a MATLAB node."""
+        source = name_source(source)
         if node.type in {"function_definition", "function_declaration"}:
             for child in node.children:
                 if child.type == "identifier":

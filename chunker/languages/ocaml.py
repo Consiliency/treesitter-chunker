@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from chunker.contracts.language_plugin_contract import ExtendedLanguagePluginContract
 
 from .base import ChunkRule, LanguageConfig
-from .plugin_base import LanguagePlugin
+from .plugin_base import LanguagePlugin, name_source
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -97,6 +97,7 @@ class OCamlPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
     @staticmethod
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract the name from an OCaml node."""
+        source = name_source(source)
         # Map node types to their name extraction logic
         node_name_extractors = {
             "value_definition": OCamlPlugin._extract_value_name,

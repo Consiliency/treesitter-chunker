@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from chunker.utils.text import safe_decode_bytes
 
 from .base import LanguageConfig, language_config_registry
-from .plugin_base import LanguagePlugin
+from .plugin_base import LanguagePlugin, name_source
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -139,6 +139,7 @@ class TypeScriptPlugin(LanguagePlugin):
     @staticmethod
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract name from TypeScript nodes."""
+        source = name_source(source)
         # Handle TypeScript-specific nodes
         if (
             node.type == "interface_declaration"

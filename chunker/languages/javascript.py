@@ -3,7 +3,7 @@ from __future__ import annotations
 from chunker.utils.text import safe_decode_bytes
 
 from .base import LanguageConfig
-from .plugin_base import LanguagePlugin
+from .plugin_base import LanguagePlugin, name_source
 
 
 class JavaScriptConfig(LanguageConfig):
@@ -81,6 +81,7 @@ class JavaScriptPlugin(LanguagePlugin):
     @staticmethod
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract name from JavaScript nodes."""
+        source = name_source(source)
         for child in node.children:
             if child.type in {"identifier", "type_identifier"}:
                 return safe_decode_bytes(source[child.start_byte : child.end_byte])

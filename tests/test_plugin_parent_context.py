@@ -203,6 +203,39 @@ def test_r_function_assignment_reads_its_name_by_file_offset(has_text):
     assert RPlugin().get_context_for_children(node, chunk) == "function:foo"
 
 
+@pytest.mark.parametrize("header", ["", "# header\n"], ids=["none", "comment"])
+def test_custom_name_override_reads_ordinary_chunk_bytes(header, tmp_path):
+    class CustomPlugin(PythonPlugin):
+        @staticmethod
+        def get_node_name(node, source):
+            if node.type == "class_definition":
+                return source[: source.index(b":")].split()[1].decode()
+            return None
+
+    path = tmp_path / "example.py"
+    path.write_text(f"{header}class Foo:\n    def bar(self): pass\n")
+
+    contexts = [c.parent_context for c in CustomPlugin().chunk_file(path)]
+
+    assert contexts == ["", "Foo"]
+
+
+@pytest.mark.parametrize("header", ["", "# header\n"], ids=["none", "comment"])
+def test_context_uses_the_name_in_replaced_chunk_text(header, tmp_path):
+    class CustomPlugin(PythonPlugin):
+        def create_chunk(self, *args, **kwargs):
+            chunk = super().create_chunk(*args, **kwargs)
+            chunk.content = chunk.content.replace("Foo", "XXX")
+            return chunk
+
+    path = tmp_path / "example.py"
+    path.write_text(f"{header}class Foo:\n    def bar(self): pass\n")
+
+    contexts = [c.parent_context for c in CustomPlugin().chunk_file(path)]
+
+    assert contexts == ["", "XXX"]
+
+
 def test_two_argument_context_override_still_works(tmp_path):
     class CustomPlugin(PythonPlugin):
         def get_context_for_children(self, node, chunk):

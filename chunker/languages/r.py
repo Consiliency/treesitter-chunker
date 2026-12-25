@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from chunker.contracts.language_plugin_contract import ExtendedLanguagePluginContract
 
 from .base import ChunkRule, LanguageConfig
-from .plugin_base import LanguagePlugin
+from .plugin_base import LanguagePlugin, name_source
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -106,6 +106,7 @@ class RPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
     @staticmethod
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract the name from an R node."""
+        source = name_source(source)
         if node.type in {"assignment", "left_assignment", "right_assignment"}:
             # For assignment operations, find the left-hand identifier (name <- function...)
             for child in node.children:

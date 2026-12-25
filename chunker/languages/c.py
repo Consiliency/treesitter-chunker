@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from .base import LanguageConfig
-from .plugin_base import LanguagePlugin
+from .plugin_base import LanguagePlugin, name_source
 
 
 class CConfig(LanguageConfig):
@@ -64,6 +64,7 @@ class CPlugin(LanguagePlugin):
     @staticmethod
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract name from C nodes."""
+        source = name_source(source)
         if node.type == "function_definition":
             for child in node.children:
                 if child.type == "function_declarator":

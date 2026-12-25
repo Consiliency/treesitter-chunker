@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from chunker.utils.text import safe_decode_bytes
 
 from .base import ChunkRule, LanguageConfig
-from .plugin_base import LanguagePlugin
+from .plugin_base import LanguagePlugin, name_source
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -75,6 +75,7 @@ class PythonPlugin(LanguagePlugin):
     @staticmethod
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract the name from a Python node."""
+        source = name_source(source)
         for child in node.children:
             if child.type == "identifier":
                 return safe_decode_bytes(source[child.start_byte : child.end_byte])

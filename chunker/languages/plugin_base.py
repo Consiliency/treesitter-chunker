@@ -27,12 +27,12 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class _NodeSource(bytes):
+class _FileOffsetBytes(bytes):
     """One node's bytes, sliced with offsets into the whole file."""
 
     _file_offset: int
 
-    def __new__(cls, text: bytes, file_offset: int) -> _NodeSource:
+    def __new__(cls, text: bytes, file_offset: int) -> _FileOffsetBytes:
         self = super().__new__(cls, text)
         self._file_offset = file_offset
         return self
@@ -51,6 +51,21 @@ class _NodeSource(bytes):
             for bound in (key.start, key.stop)
         )
         return super().__getitem__(slice(start, stop, key.step))
+
+
+class _ChunkSource(bytes):
+    """A chunk's text as ordinary bytes, plus a view that takes file offsets."""
+
+    by_file_offset: _FileOffsetBytes
+
+
+def name_source(source: bytes) -> bytes:
+    """Return the source that `get_node_name` can slice with node offsets.
+
+    `source` is usually the whole file and is returned unchanged. When it comes
+    from `get_context_for_children` it holds only the chunk's text.
+    """
+    return source.by_file_offset if isinstance(source, _ChunkSource) else source
 
 
 class LanguagePlugin(ABC):
@@ -246,15 +261,19 @@ class LanguagePlugin(ABC):
 
     @staticmethod
     def _node_source(node: Node, chunk: CodeChunk) -> bytes:
-        """Return a source for reading names inside `node` by file offset.
+        """Return the chunk's text for looking up the name of `node`.
 
-        `get_context_for_children` receives a chunk, not the file. Node offsets
-        are relative to the file, so they must not index `chunk.content`.
+        Custom `get_node_name` methods see ordinary bytes. Built-in ones slice
+        with file offsets, so they go through `name_source`.
         """
-        text = node.text
-        if text is None:
-            text = chunk.content.encode("utf-8")
-        return _NodeSource(text, node.start_byte)
+        source = _ChunkSource(chunk.content.encode("utf-8"))
+        text: bytes = source
+        # Offsets only fit the chunk's text if it is as long as the node's.
+        # Replaced invalid UTF-8 or a widened chunk makes it longer.
+        if node.text is not None and len(node.text) != len(text):
+            text = node.text
+        source.by_file_offset = _FileOffsetBytes(text, node.start_byte)
+        return source
 
     def chunk_file(self, file_path: Path) -> list[CodeChunk]:
         """Parse a file and return chunks."""
