@@ -2,7 +2,7 @@
 
 Files owned: `pyproject.toml` (pytest markers), `scripts/pytest_pack_gate.py` (new), `scripts/pytest_skip_report.py`, `scripts/run_platform_core.py` (denial helper and one `COMMON_TESTS` entry), `tests/test_platform_core_pack_partition.py` (new).
 
-Depends on: treesitter-chunker#654 lands first. The helpers can land during its five-job observation window.
+Depends on: treesitter-chunker#654 lands first. The helpers can land during its follow-up timing window.
 
 Conflicts with: treesitter-chunker#644 slice a and treesitter-chunker#69 in the selector list, treesitter-chunker#654 in the runner file, and other marker-table edits. Preserve the measured invocation in `main()`.
 
@@ -72,7 +72,7 @@ The contributor contract and the network audit move with the production runner i
 
 1. Land treesitter-chunker#654. Slices a and b and treesitter-chunker#644 slice a share the preparatory landing window. Slice b's denied audit uses this helper, brought into a dependent verification checkout if its marker edits are prepared concurrently.
 2. Implement the helpers and append mode, exercise the real children, then enrol the test file. This adds selectors to the measurement window. Record counts for each checkout.
-3. After mirror publication and treesitter-chunker#644 slice b, slice c integrates these helpers following the five-job disposition.
+3. Slice c integrates these helpers after mirror publication and treesitter-chunker#644 slice b. Record the follow-up timing disposition on treesitter-chunker#654 before merging slice c, even if inconclusive.
 
 ## Verification
 

@@ -126,6 +126,32 @@ Add one sentence to the runner-output paragraph in `CONTRIBUTING.md` (lines 155�
 4. [executive] Report the number of comparable full workloads out of five. If fewer than five qualify for the comparison, leave treesitter-chunker#654 open as inconclusive and identify what is missing. With five, report the median core seconds, maximum/median and matched slow/fast ratios. Flag a core step at least 1.6 times the median or a matched slow/fast pair at least 1.6 times apart (a majority of slow runs can move the median). The November pair was 1.82× and the recent eleven-job maximum/minimum was 1.41×. Also inspect any job reaching 56 minutes and attribute its time by step, including any later full-suite work. Close as historical only if neither a comparable 56-minute platform workload nor a relative slowdown recurs. If the threshold is reached, report the localized or broad shifts, retain the budgets and keep unresolved causes open. The thresholds guide this investigation only.
 5. A runtime fix requires a reproducible expensive operation. If one phase's matched increase or conservative lower bound explains more than half of a comparable core-step gap, isolate it under the same Linux coverage command and instrument the suspected operation with a counter. For example, if setup repeatedly compiles identical immutable input, build that input once per compatible test scope and keep per-case writable state separate. Preserve the original behavior assertions and add a count oracle plus a changed-input invalidation case. Reverting reuse must fail the count test. Scope any such code edit to a follow-up with the measured file, node, operation and before/after evidence.
 
+### Follow-up cohort
+
+Only [two of the first five attempts](https://github.com/Consiliency/treesitter-chunker/issues/654#issuecomment-7473083667) were comparable. Preserve that inconclusive result and all five records. Evaluate the following sample separately.
+
+1. **Freeze the window.** Use the merge of this amendment to `main` as the anchor if the platform runner still launches one pytest child. Record the SHA and merge time on treesitter-chunker#654 before inspecting any follow-up jobs. Use ordinary CI traffic only. Never request a dispatch or rerun for this investigation.
+
+    Record the follow-up disposition on treesitter-chunker#654 before merging [treesitter-chunker#643 slice c](detailed-platform-core-cold-cache-643-c.md), even if the result is inconclusive. The original five attempts alone do not clear this timing dependency. All other split prerequisites still apply. This rule supersedes the restart instruction in slice c, step 3. If the split has already landed at the anchor, collect nothing. If it lands before the disposition, stop at the split and preserve the earlier slots. In either case record the interruption, leave treesitter-chunker#654 open and require a reviewed amendment before any new sample.
+
+2. **Select from metadata.** Take the first 15 non-skipped Linux platform job attempts (`test (3.14, ubuntu-latest, linux)` in `ci.yml`) strictly after the anchor and strictly before the earlier of 14 elapsed days or a split merge. For both eligibility and ordering use the job start time in UTC. Use the job creation time only for a terminal job confirmed never to have started. Break ties by ascending numeric job ID. Include PR, merge group, scheduled and manual runs, including repeat attempts. A reused nightly with no platform job contributes nothing. Neither success nor a CPU line is required for selection.
+
+    Follow every run and job page, including older runs with delayed jobs or reruns. [List jobs for each attempt](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt) from 1 through the latest. A run-wide job query needs `filter=all` and verified attempt membership. Count each job ID once under its original attempt. Freeze the slots only when coverage is complete through the cutoff, including ties, and no pending job could change membership. Report unresolved gaps as incomplete evidence.
+
+3. **Keep every slot.** Once the window closes and those jobs finish, read the logs once. Record each attempt and its original conclusion, even if it never reached pytest. Verify ancestry on the actual checkout, including the test merge for a PR. A checkout missing the anchor or using a different runner shape stays in the table as unmatched. Never replace a slot or extend the window to reach five matches.
+
+4. **Compare like workloads.** Before choosing a reference, exclude repeat attempts, unmatched workloads and superseded PR cancellations from the comparison. Record each reason. A superseded PR cancellation requires evidence that a newer run in the same PR concurrency group caused the cancellation. Timing alone is insufficient. Treat uncertain timing or cause as adverse.
+
+    Use the earliest remaining complete first attempt (run attempt 1) containing the anchor, with a single child, the anchor's ordered Linux selectors and exact hits on both caches. Match other eligible first attempts on those conditions, CPython version, runner image revision, terminal pass and skip counts and both cache keys. Report CPU model, usable logical count and region without matching on them.
+
+5. **Preserve adverse outcomes.** Any job or core failure or timeout blocks historical closure. So does every cancellation except a proven PR supersession. That exception applies only to the cancellation itself. Preserve a completed core observation and any later failure separately, including failures in changed tests. Missing, truncated or contradictory evidence needed for selection or classification also blocks closure. Preserve both sides of any discrepancy. Attribute every job reaching 56 minutes by step, including later full-suite work, and keep the issue open. Also flag any excluded attempt whose elapsed core step alone reached 1.6× the comparable core-step median.
+
+6. **Report the result.** Report the comparable count over all selected attempts, exclusions and adverse outcomes. Apply steps 3 and 4 under Dependencies & order to all comparable workloads, including those after the fifth match, with the secondary comparison described below. With no reference, report zero matches and leave the median and ratios undefined. With fewer than five matches, identify the missing evidence and leave the issue open as inconclusive. With at least five matches and no interruption under step 1, close as historical only if there are no adverse outcomes or threshold flags. Limit that conclusion to this window. Another sample requires a reviewed amendment.
+
+    After Consiliency/treesitter-chunker#942, the Linux platform job intentionally skips `Check controlled grammar recipes`. Record that planned skip as an unavailable secondary signal. Leave elapsed time blank and exclude the skip from timing calculations. Use recipe timings only from the same platform job. The planned skip does not block classification. Unexpected gaps in required evidence still block historical closure under step 5.
+
+   Keep the node ID and phase comparisons and check for shifts outside both shared files (`test_reproducible_grammar_build.py` and `test_remaining_builder_contract.py`). Keep any attribution to runner throughput tentative and record the remaining confounders.
+
 ## Verification
 
 `automation.suite_command`: `.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_pytest_skip_report.py` (serial, one file). Run in the locked environment after the shared-host headroom check. For implementation closeout also use:
@@ -137,22 +163,22 @@ Add one sentence to the runner-output paragraph in `CONTRIBUTING.md` (lines 155�
 git diff --check
 ```
 
-Verify the workflow, parser pins and ordered selector lists against the clean implementation base. Set `base` to its SHA before editing (the reviewed base is `6d169ec5`). Both commands must exit zero.
+Verify the workflows, parser pins and ordered selector lists against the clean base for the change under review. Set `base` to that commit's SHA before editing. The original implementation used `6d169ec5`. For a later amendment, use its own base. Both commands must exit zero.
 
 ```bash
-base=6d169ec5
-git diff --exit-code "$base" -- .github/workflows/ci.yml .github/workflows/release.yml pyproject.toml uv.lock
+git diff --exit-code "${base:?Set base to the pre-edit commit SHA}" -- .github/workflows/ci.yml .github/workflows/release.yml pyproject.toml uv.lock &&
 .venv/bin/python -B - "$base" <<'PY'
 import runpy
 import subprocess
 import sys
+from types import ModuleType
 
 path = "scripts/run_platform_core.py"
-prior = {"__name__": "prior_runner"}
-exec(subprocess.check_output(["git", "show", f"{sys.argv[1]}:{path}"]), prior)
+prior = sys.modules["prior_runner"] = ModuleType("prior_runner")
+exec(subprocess.check_output(["git", "show", f"{sys.argv[1]}:{path}"]), vars(prior))
 current = runpy.run_path(path)
 for platform in ("linux", "macos", "windows"):
-    assert current["tests_for_platform"](platform) == prior["tests_for_platform"](platform), platform
+    assert current["tests_for_platform"](platform) == prior.tests_for_platform(platform), platform
 PY
 ```
 
@@ -187,7 +213,7 @@ If the evidence singles out one node, set `nodeid` to that exact pytest ID and `
 - [ ] The historical reproduction command yields the four rows above. The release remains identified as a full-suite control. A claim of recurring 56–59 minute jobs on 8.0.0 requires new evidence.
 - [ ] The suite command passes on the real pytest fixture and the three-platform argv cases. Each named mutation fails its stated oracle.
 - [ ] All four log checks pass on a successful full Linux core step and the amendment identifies an actual node and phase. The workflow/pin diff and all three ordered selector comparisons exit zero. The suite command verifies the invocation and failure handling. The contributor note describes both Linux observations.
-- [ ] The disposition preserves the first five attempts and their conclusions, reports comparable full workloads out of five, and applies the 56-minute and 1.6× rules in step 4. Partial or unmatched workloads cannot establish closure. A later failure retains its own outcome. Any proposed speed fix has a named culprit, independent correctness check, counterfactual mutation and comparable before/after timings. An insufficient sample or unexplained recurring slowdown stays open.
+- [ ] The disposition preserves the first five attempts and their conclusions, reports comparable full workloads out of five, and applies the 56-minute and 1.6× rules in step 4. Partial or unmatched workloads cannot establish closure. Report the [follow-up cohort](#follow-up-cohort) separately with every selected attempt, exclusion and adverse outcome. A later failure retains its own outcome. Any proposed speed fix has a named culprit, independent correctness check, counterfactual mutation and comparable before/after timings. An insufficient sample or unexplained recurring slowdown stays open.
 
 ## Owner decisions
 

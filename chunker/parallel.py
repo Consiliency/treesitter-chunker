@@ -8,6 +8,7 @@ import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FutureTimeout
+from concurrent.futures.process import BrokenProcessPool
 from multiprocessing import util as mp_util
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -166,11 +167,22 @@ class ParallelChunker:
         executor = ProcessPoolExecutor(max_workers=self.num_workers, mp_context=context)
         completed = False
         try:
-            # Submit all tasks
-            future_to_path = {
-                executor.submit(self._process_single_file, path): path
-                for path in file_paths
-            }
+            # Submit incrementally so a worker exiting mid-submission still
+            # collects already-accepted futures and reports remaining paths.
+            future_to_path: dict[Future[tuple[Path, list[CodeChunk]]], Path] = {}
+            rejected_path: Path | None = None
+            unsubmitted_paths: list[Path] = []
+            submission_error: BrokenProcessPool | None = None
+            path_iter = iter(file_paths)
+            for path in path_iter:
+                try:
+                    future = executor.submit(self._process_single_file, path)
+                except BrokenProcessPool as exc:
+                    submission_error = exc
+                    rejected_path = path
+                    unsubmitted_paths = list(path_iter)
+                    break
+                future_to_path[future] = path
             unconsumed = set(future_to_path)
 
             def collect_result(future: Future[tuple[Path, list[CodeChunk]]]) -> None:
@@ -181,13 +193,13 @@ class ParallelChunker:
                 except FutureTimeout:
                     future.cancel()
                     _report(f"Timeout processing {path}: exceeded {timeout_seconds}s")
-                    results[path] = []
+                    results.setdefault(path, [])
                 except (FileNotFoundError, IndexError, KeyError, PermissionError) as e:
                     _report(f"Error processing {path}: {e}")
-                    results[path] = []
+                    results.setdefault(path, [])
                 except Exception as e:
                     _report(f"Unexpected error processing {path}: {e}")
-                    results[path] = []
+                    results.setdefault(path, [])
 
             try:
                 remaining = (
@@ -217,6 +229,21 @@ class ParallelChunker:
                     path = future_to_path[future]
                     results.setdefault(path, [])
                     _report(f"Timeout processing {path}: exceeded {timeout_seconds}s")
+
+            if submission_error is not None:
+                detail = str(submission_error) or type(submission_error).__name__
+                if rejected_path is not None:
+                    results.setdefault(rejected_path, [])
+                    _report(
+                        f"Unexpected error processing {rejected_path}: "
+                        f"submission failed ({detail})"
+                    )
+                for path in unsubmitted_paths:
+                    results.setdefault(path, [])
+                    _report(
+                        f"Unexpected error processing {path}: "
+                        f"not submitted ({detail})"
+                    )
         finally:
             executor.shutdown(
                 wait=completed and timeout_seconds is None, cancel_futures=True
