@@ -94,8 +94,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The mypy gate counts errors per signature. The baseline holds one line per
-  accepted instance, and `--update` only removes lines (treesitter-chunker#594).
+- For contributors: `scripts/mypy_gate.py` now fails when a file gains another
+  copy of a type error it already had. The baseline holds one line per accepted
+  error, and `--update` still only removes lines (treesitter-chunker#594).
 
 ### Removed
 
