@@ -42,12 +42,15 @@ def grammar_request() -> tuple[grammar_manager.TreeSitterGrammarManager, list[st
     return manager, languages
 
 
-def _may_recover(
+def _last_error(
     manager: grammar_manager.TreeSitterGrammarManager, language: str
-) -> bool:
-    """Return whether the last fetch failed in a way worth retrying."""
+) -> str:
     info = manager.get_grammar_info(language)
-    error = (info.error if info else None) or ""
+    return (info.error if info else None) or ""
+
+
+def _may_recover(error: str) -> bool:
+    """Return whether a fetch failed in a way worth retrying."""
     return error.startswith(("Git clone failed:", "Git pull failed:")) and not any(
         message in error.lower() for message in PERMANENT_GIT_ERRORS
     )
@@ -71,7 +74,8 @@ def fetch_grammars(
         manager.add_grammar(language, url)
         attempt = 1
         while not (success := manager.fetch_grammar(language, strict_pull=True)):
-            if attempt > len(delays) or not _may_recover(manager, language):
+            error = _last_error(manager, language)
+            if attempt > len(delays) or not _may_recover(error):
                 break
             delay = delays[attempt - 1]
             print(
@@ -80,6 +84,13 @@ def fetch_grammars(
                 file=sys.stderr,
             )
             (sleep or time.sleep)(delay)
+            # A failed clone leaves nothing here, so a checkout that appeared since
+            # belongs to another process. Another attempt would update it.
+            if (
+                error.startswith("Git clone failed:")
+                and (manager.grammars_dir / f"tree-sitter-{language}").exists()
+            ):
+                break
             attempt += 1
         if success:
             fetched.append(language)

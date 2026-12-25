@@ -282,6 +282,20 @@ def test_failed_clone_keeps_competing_checkout(git_status, tmp_path, monkeypatch
     }
 
 
+def test_retry_leaves_a_checkout_created_during_backoff(tmp_path, monkeypatch):
+    destination = tmp_path / "grammars" / "tree-sitter-rust"
+
+    def other_process(delay):
+        destination.mkdir()
+        (destination / "grammar.js").write_text("other caller")
+
+    # Any Git command except clone fails the fake's assertion.
+    actual = _manager_with_fake_git(tmp_path, monkeypatch, lambda target: 128)
+    fetch = _import_fetch_grammars(monkeypatch).fetch_grammars
+    assert fetch(actual, ["rust"], sleep=other_process) == []
+    assert (destination / "grammar.js").read_text() == "other caller"
+
+
 def test_staging_cleanup_failure_is_reported(tmp_path, monkeypatch, caplog):
     staging = tmp_path / "grammars" / "staging"
 
