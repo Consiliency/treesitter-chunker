@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stderr and exits before writing Boundary IR or cache files
   (treesitter-chunker#916).
 
+- JavaScript and TypeScript plugins emit directly exported declarations once,
+  preserving their chunk IDs and spans and deriving parent context from the
+  enclosing chunk (treesitter-chunker#931).
+
 - The source grammar fetch and build scripts now exit unsuccessfully for an
   unknown language, a failed fetch or build, or a build that produces no
   library (treesitter-chunker#896).

@@ -232,11 +232,11 @@ class TypeScriptPlugin(LanguagePlugin):
             if not has_function:
                 return None
 
-        # Handle export statements - delegate to the exported construct
         if node.type == "export_statement":
+            # Traversal emits selected children with the enclosing context.
             for child in node.children:
                 if child.type in self.chunk_node_types:
-                    return self.process_node(child, source, file_path, parent_context)
+                    return None
 
         # Process the node normally
         return super().process_node(node, source, file_path, parent_context)
