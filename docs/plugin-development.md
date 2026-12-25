@@ -30,7 +30,8 @@ class ExamplePythonPlugin(LanguagePlugin):
     @staticmethod
     def get_node_name(node, source):
         name = node.child_by_field_name("name")
-        return source[name.start_byte:name.end_byte].decode("utf-8") if name else None
+        # `source` can be the whole file or one chunk, so don't slice it.
+        return name.text.decode("utf-8") if name else None
 
     def process_node(self, node, source, file_path, parent_context=None):
         chunk = super().process_node(node, source, file_path, parent_context)

@@ -51,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   generic or a source fragment. `parent_context` values from these plugins
   change; chunk IDs and spans do not (treesitter-chunker#1002).
 
+- Plugins generated from `templates/language_plugin.py.j2` now read recognized
+  parent names at the correct byte offsets when building `parent_context`.
+  Previously generated plugins need to be regenerated or updated manually
+  (treesitter-chunker#1008).
+
 - The source grammar fetch and build scripts now exit unsuccessfully for an
   unknown language, a failed fetch or build, or a build that produces no
   library (treesitter-chunker#896).
