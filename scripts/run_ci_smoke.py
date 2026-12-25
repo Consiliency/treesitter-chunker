@@ -107,6 +107,8 @@ CI_SMOKE_TESTS = [
     "tests/test_lock_advisory_floors.py",
     "tests/test_api_rest_contract.py",
     "tests/test_vscode_extension_manifest.py",
+    "tests/test_claude_hook_summaries.py",
+    "tests/test_ai_dev_kit_policy.py",
     # Workflow and release policy assertions; previously full-tier only.
     "tests/test_release_hygiene_policy.py",
     "tests/test_scratch_root_policy.py",
@@ -131,6 +133,9 @@ CI_SMOKE_TESTS = [
     # Tier 2 TS/JS import resolution (treesitter-chunker#682, PR 5).
     "tests/test_call_resolution_tier2_js.py",
     "tests/test_call_resolution_tier2_py.py",
+    # Catch stale Tier 2 edits without running mutation campaigns (treesitter-chunker#935).
+    "tests/test_call_resolution_tier2_mutation_reporting.py::test_every_mutation_applies_to_this_checkout",
+    "tests/test_call_resolution_tier2_mutation_reporting.py::test_edit_check_names_each_bad_edit",
     # Resolution families missed by the PR gate and the qualified-change ledger
     # (treesitter-chunker#896, treesitter-chunker#886).
     "tests/test_boundary_ir_resolution_modes.py",
