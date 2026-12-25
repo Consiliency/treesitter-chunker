@@ -98,13 +98,17 @@ class TreeSitterGrammarManager(GrammarManager):
         logger.info("Added grammar '%s' from %s", name, repository_url)
         return grammar
 
-    def fetch_grammar(self, name: str, *, strict_pull: bool = False) -> bool:
+    def fetch_grammar(
+        self, name: str, *, strict_pull: bool = False, allow_existing: bool = True
+    ) -> bool:
         """Fetch grammar source from repository.
 
         Args:
             name: Language name
             strict_pull: Fail instead of keeping the existing checkout when
                 ``git pull`` cannot update it
+            allow_existing: If false, fail instead of updating or replacing
+                anything already at the grammar's path
 
         Returns:
             True if successful
@@ -120,6 +124,10 @@ class TreeSitterGrammarManager(GrammarManager):
             if grammar.commit_hash and grammar.commit_hash.startswith("-"):
                 raise ValueError("Grammar commit must not start with '-'")
             if grammar_path.exists():
+                if not allow_existing:
+                    raise GrammarManagementError(
+                        f"Grammar path already exists: {grammar_path}"
+                    )
                 # Check whether the directory has actual grammar source content.
                 # Git submodule placeholder dirs (created by checkout without
                 # --recurse-submodules) and uninitialized submodule dirs are

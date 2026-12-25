@@ -73,7 +73,12 @@ def fetch_grammars(
             continue
         manager.add_grammar(language, url)
         attempt = 1
-        while not (success := manager.fetch_grammar(language, strict_pull=True)):
+        allow_existing = True
+        while not (
+            success := manager.fetch_grammar(
+                language, strict_pull=True, allow_existing=allow_existing
+            )
+        ):
             error = _last_error(manager, language)
             if attempt > len(delays) or not _may_recover(error):
                 break
@@ -84,13 +89,9 @@ def fetch_grammars(
                 file=sys.stderr,
             )
             (sleep or time.sleep)(delay)
-            # A failed clone leaves nothing here, so a checkout that appeared since
-            # belongs to another process. Another attempt would update it.
-            if (
-                error.startswith("Git clone failed:")
-                and (manager.grammars_dir / f"tree-sitter-{language}").exists()
-            ):
-                break
+            # A failed clone leaves nothing behind, so a checkout that appears
+            # before the next attempt belongs to another process.
+            allow_existing = not error.startswith("Git clone failed:")
             attempt += 1
         if success:
             fetched.append(language)

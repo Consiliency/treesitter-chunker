@@ -59,7 +59,7 @@ def test_grammar_script_exit_status(
         def add_grammar(self, name, url):
             assert name in {"python", "rust"}
 
-        def fetch_grammar(self, name, *, strict_pull=False):
+        def fetch_grammar(self, name, *, strict_pull=False, allow_existing=True):
             assert strict_pull is True
             return name != language or failure != "fetch"
 
@@ -175,7 +175,7 @@ def test_only_transient_fetch_failures_are_retried(
         def add_grammar(self, name, url):
             pass
 
-        def fetch_grammar(self, name, *, strict_pull=False):
+        def fetch_grammar(self, name, *, strict_pull=False, allow_existing=True):
             attempts.append(name)
             self.error = pending.pop(0) if pending else None
             return self.error is None
@@ -205,7 +205,7 @@ def test_only_transient_fetch_failures_are_retried(
 def test_injected_backoff_never_exceeds_three_attempts(monkeypatch, sleeps):
     attempts, waits = [], []
 
-    def fail(name, *, strict_pull):
+    def fail(name, *, strict_pull, allow_existing):
         attempts.append(name)
         return False
 
