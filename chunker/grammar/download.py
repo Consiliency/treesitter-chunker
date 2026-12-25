@@ -252,7 +252,6 @@ class GrammarDownloadManager(GrammarDownloadContract):
         provenance = self.ARTIFACT_MANIFEST.get(f"{language}@{version}")
         grammar_dir = self._cache_dir / f"{language}-{version}"
         if grammar_dir.exists() and self._is_valid_grammar_dir(grammar_dir):
-            self._update_source_metadata(language, version, grammar_dir, repo)
             return grammar_dir
         url = f"https://github.com/{repo}/archive/{version}.tar.gz"
         with tempfile.NamedTemporaryFile(

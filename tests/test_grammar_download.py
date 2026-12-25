@@ -432,6 +432,21 @@ def test_source_only_download_does_not_serve_stale_compiled_bytes(
     assert len(events["compiles"]) == compiles_before
 
 
+def test_downloaded_source_is_reused_without_writing_metadata(tmp_path, monkeypatch):
+    """A cached source folder must stay usable when the cache cannot be written."""
+    manager = GrammarDownloadManager(cache_dir=tmp_path)
+    events = _install_fake_toolchain(monkeypatch, manager)
+    source_a = manager.download_grammar("python", "revA")
+    manager.download_grammar("python", "revB")
+
+    def read_only():
+        raise PermissionError("read-only cache")
+
+    monkeypatch.setattr(manager, "_save_metadata", read_only)
+    assert manager.download_grammar("python", "revA") == source_a
+    assert len(events["downloads"]) == 2
+
+
 def test_version_switch_a_b_a_b_never_returns_wrong_compiled_bytes(
     tmp_path, monkeypatch
 ):
