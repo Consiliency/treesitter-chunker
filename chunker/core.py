@@ -856,8 +856,16 @@ def _walk(
             metadata = {}
 
             if extractor:
-                # Extract signature
-                signature = extractor.extract_signature(node, source)
+                # Extract signature. TypeScript method declarations without a body
+                # keep their existing chunk output: adding the signature here would
+                # change Boundary IR, symbol IDs and graph edges
+                # (Consiliency/treesitter-chunker#936).
+                signature = None
+                if (
+                    language not in {"typescript", "tsx"}
+                    or node.type != "method_signature"
+                ):
+                    signature = extractor.extract_signature(node, source)
                 if signature:
                     metadata["signature"] = {
                         "name": signature.name,
