@@ -7,7 +7,7 @@ fresh extraction, including for aliases and already-loaded languages.
 
 Files owned: now — `tests/test_parallel_cache_identity.py`. Adoption also uses `chunker/_internal/language_pack.py`, `chunker/_internal/registry.py`, `tests/test_verified_prewarm.py` (native error injections), `docs/performance-guide.md`, `CHANGELOG.md`.
 
-Depends on: ADMIT SL-reg (treesitter-chunker#558) and treesitter-chunker#814 have landed. Publishing pack identities requires an admitted release for xberg-io/tree-sitter-language-pack#234. The BAML companion comes from this repository's `packages/baml-grammar` and releases separately (0.1.0 on PyPI). Local library cases have separate platform requirements in step 7.
+Depends on: ADMIT SL-reg (treesitter-chunker#558) and treesitter-chunker#814 have landed. Publishing pack identities requires an admitted release that binds the selected image to the returned language handle. The BAML companion comes from this repository's `packages/baml-grammar` and releases separately (0.1.0 on PyPI). Local library cases have separate platform requirements in step 7.
 
 Conflicts with: treesitter-chunker#357 shares the pack adapter, timeout injections in `tests/test_verified_prewarm.py`, performance guide and changelog. Serialize those edits. Use one writer for the loader/registry. Coordinate cold-pack tests with treesitter-chunker#643. treesitter-chunker#536 affects a possible companion wheel release and treesitter-chunker#623 affects native Windows validation.
 
@@ -23,9 +23,20 @@ The native pack binding returns a bare language, and a BAML 0.1.0 capsule also c
 (`chunker/_internal/registry.py:930`, `chunker/_internal/registry.py:975`, `packages/baml-grammar/src/binding.c`).
 `chunk_cache_identity` already uses the metadata's source and bypasses unidentified grammars
 (`chunker/_internal/cache.py:182`).
-On 2026-12-01 the supplier issue was **open**. The maintainer asked for the request to follow the issue guidelines and gave no
-target API or release. [Supplier
-response](https://github.com/xberg-io/tree-sitter-language-pack/issues/234#issuecomment-7303180372)
+As of 2026-12-16, [xberg-io/tree-sitter-language-pack#234](https://github.com/xberg-io/tree-sitter-language-pack/issues/234)
+is closed as completed through [xberg-io/tree-sitter-language-pack#250](https://github.com/xberg-io/tree-sitter-language-pack/pull/250).
+The feature-form details were supplied on 2026-12-02. The
+[PyPI 2.2.0 wheel](https://pypi.org/project/tree-sitter-language-pack/2.2.0/#files) declares
+`language_source(name: str) -> GrammarSource` and `Pack.language_source(self, name: str) -> GrammarSource`.
+The embedded metadata records patched grammar sources and queries through `source_hash` and `queries_hash`.
+A name-based source record can be shared by different binary builds and supplies no digest bound to the image behind
+a retained language handle. Keep the bypass for unproven selections and require the two-image control before publishing
+selected-image identities.
+
+The supported pair is Tree-sitter `>=0.26,<0.27` and language-pack `>=1.20,<1.21`. The locked
+[PyPI 1.20.0 wheel](https://pypi.org/project/tree-sitter-language-pack/1.20.0/#files) lacks the source interface.
+The 2.2.0 release falls outside the supported pack range. The observations cover static wrapper and stub inspection
+of one published Linux x86-64 wheel per release. Runtime semantics and other platforms remain unverified.
 
 **Reproduction.** The saved probe reads the installed Rust image, prepares two private mode-0700 pack caches, forbids remote
 downloads with a local manifest URI, and starts one locked interpreter per build. It prints the ABI, node count, parsed node
@@ -186,10 +197,12 @@ whole-bundle identities would mislead users of a shared chunk cache.
 
 1. Land the local held-handle test on the current lock. Preserve the compiled positive, private-digest ownership/dependency
    checks and the BAML negative case. There is no safe pack identity to publish on 1.20.0.
-2. **[owner] Now:** amend the existing supplier request using its feature-request form. Confirm what entity is hashed,
-   when the digest is tied to the returned language, and what happens on alias,
-   reuse, cache eviction and unknown origin. Retain the two-image example. Link the dated revision on treesitter-chunker#543.
-   [Upstream form](https://github.com/xberg-io/tree-sitter-language-pack/blob/main/.github/ISSUE_TEMPLATE/feature_request.yml)
+2. **[executive]** Record the [2026-12-02 form details](https://github.com/xberg-io/tree-sitter-language-pack/issues/234#issuecomment-7351564467)
+   and the upstream decision on treesitter-chunker#543. The issue body retains the two-image example.
+   Step 4 applies to the inspected 2.2.0 interface. The closed request covers source identity and leaves selected-image
+   identity unresolved. Keep the pack bypass and leave treesitter-chunker#543 open. A future provider must bind the
+   image digest to the returned language and cover alias, reuse, cache eviction and unknown origin. Only the owner
+   can narrow the guarantee under D-543-1 or authorize a new upstream request.
 3. **Accepted:** [executive] record the reply, tagged wheel, actual function signature, digest format and guarantee for
    retained handles. A proposed or merged API awaits publication. If the wheel needs another parser pairing, admit it in a
    separate compatibility change through the existing pin, prewarm-integrity and Boundary IR review. On the admitted lock, run
@@ -203,9 +216,8 @@ whole-bundle identities would mislead users of a shared chunk cache.
 5. **Rejected:** [executive] record the rationale, current admitted version, two-build evidence and continued
    zero-read/zero-write policy on treesitter-chunker#543. Keep the pack portion open as blocked unless the owner explicitly
    changes scope. No alternative path/hash heuristic or vendored fork is required.
-6. **No technical answer by 2027-01-05 17:00 UTC:** [executive] check the issue and tagged Python API once, record whether the
-   form was amended and the last usable release, then park the pack change until a substantive reply/release. Keep the
-   real-parser bypass and the same downstream disposition as before the checkpoint.
+6. The December 2026 technical response retired the no-answer checkpoint for 2027-01-05 17:00 UTC.
+   Record the actual response. No January check is due under this contingency.
 7. **Local providers independent of that date:** [executive] retain explicit residuals on treesitter-chunker#543 or link
    separately owned work. A companion change can be designed here: a future wheel needs a build identity bound to the actual
    loaded capsule, demonstrated with two same-version/different-parser builds and old-handle reuse. Coordinate companion

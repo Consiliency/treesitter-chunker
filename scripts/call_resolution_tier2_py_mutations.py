@@ -4,9 +4,10 @@ Each mutation disables one rule by a single textual edit. The script copies
 the checkout to a temporary directory, checks that the unmutated copy passes,
 then applies each mutation alone and runs the Tier 2 Python tests, the
 ``imports`` expected-table test, the shared K-3 main-string regressions
-and the Tier 1 half of the shared S2 string-code classifier serially. A mutation is *killed* when a test fails. The script prints one
-tab-separated line per mutation and exits non-zero if any mutation survives
-or does not apply.
+and the Tier 1 half of the shared S2 string-code classifier serially.
+A mutation is *killed* when pytest exits with status 1 and identifies a
+failing test. The script prints one tab-separated line per mutation and
+exits non-zero unless all selected mutations are killed.
 
 Usage (Python 3.14, from the repository root)::
 
@@ -20,6 +21,8 @@ mutation, serially.
 
 from __future__ import annotations
 
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -740,11 +743,13 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     ),
     # Engine.
     (
+        # Since treesitter-chunker#879 ``resolve_import`` checks the caller
+        # in ``PyModuleRun.resolve_binding``; the own-binding check stays.
         "caller-shutoff",
         PYM,
-        "    shutoff = run.caller_shutoff(importer)\n    if shutoff is not None:\n"
-        "        return _none(shutoff)\n    value = _resolve_binding(",
-        "    value = _resolve_binding(",
+        "        reason = own_binding_reason(self, file, local_name)"
+        " or self.caller_shutoff(file)\n",
+        "        reason = own_binding_reason(self, file, local_name)\n",
     ),
     (
         "import-groups",
@@ -1063,10 +1068,13 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
         '        "__spec__",',
     ),
     (
-        "e6-8-tier2-only-in-imports",
+        # Formerly ``e6-8-tier2-only-in-imports``. Since treesitter-chunker#879
+        # every mode shares the Python module facts; the edit restores the
+        # old ``imports``-only restriction.
+        "e6-8-module-facts-in-every-mode",
         CR + "facts.py",
-        '                tier2=mode in (None, "imports"),',
         "                tier2=True,",
+        '                tier2=mode in (None, "imports"),',
     ),
     (
         "e6-8-missing-module-facts-fail-closed",
@@ -2288,27 +2296,58 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
 )
 
 
+# Keep the whole failure detail. A parameter ID can itself contain "] - ",
+# so stripping the assertion message can truncate the test ID.
+_FAILED_NODE = re.compile(
+    r"^FAILED ([^:\s]+\.py(?:::[^\W\d]\w*)+(?:\[[^\r\n]*?\])?(?: - [^\r\n]*)?)\r?\n",
+    re.MULTILINE,
+)
+
+
 def _pytest(root: Path) -> subprocess.CompletedProcess[str]:
+    # Inherited plugins and options can turn a timeout or captured text
+    # into a named failure. Only the outer deadline should stop the run.
+    env = os.environ.copy()
+    env.pop("PYTEST_ADDOPTS", None)
+    env.pop("PYTEST_TIMEOUT", None)
+    env["PYTHONIOENCODING"] = "utf-8"
     return subprocess.run(
         [
             sys.executable,
+            "-B",
             "-m",
             "pytest",
             "-p",
             "no:cacheprovider",
+            "-p",
+            "no:timeout",
             "-q",
             "-x",
             "-rf",
+            "--color=no",
             "-o",
             "addopts=--tb=no",
             *TESTS,
         ],
         cwd=root,
         capture_output=True,
-        text=True,
+        env=env,
+        encoding="utf-8",
+        errors="replace",
         timeout=300,
         check=False,
     )
+
+
+def _mutation_result(result: subprocess.CompletedProcess[str]) -> tuple[str, str]:
+    if result.returncode == 0:
+        return "SURVIVED", ""
+    if result.returncode != 1:
+        return "BROKEN", f"exit {result.returncode}"
+    failed = _FAILED_NODE.search(result.stdout)
+    if failed is None:
+        return "UNVERIFIED", "exit 1 without a failing test ID"
+    return "KILLED", failed[1]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2322,7 +2361,10 @@ def main(argv: list[str] | None = None) -> int:
         copy = Path(tmp) / "repo"
         copy.mkdir()
         for name in ("chunker", "tests", "scripts"):
-            shutil.copytree(ROOT / name, copy / name)
+            # -B still reads cached bytecode, which can mask equal-size edits.
+            shutil.copytree(
+                ROOT / name, copy / name, ignore=shutil.ignore_patterns("__pycache__")
+            )
         shutil.copy2(ROOT / "pyproject.toml", copy / "pyproject.toml")
         baseline = _pytest(copy)
         if baseline.returncode != 0:
@@ -2340,35 +2382,19 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             path.write_text(original.replace(old, new, 1), encoding="utf-8")
             try:
-                result = _pytest(copy)
+                status, detail = _mutation_result(_pytest(copy))
             except subprocess.TimeoutExpired:
-                # A hang (for example a lexer that stops advancing) is a
-                # failing test run: the mutation is killed.
-                print(f"KILLED\t{ident}\ttimeout (hang)")
-                continue
+                status, detail = "TIMEOUT", "timeout (hang)"
             finally:
                 path.write_text(original, encoding="utf-8")
-            failed = next(
-                (
-                    line.removeprefix("FAILED ")
-                    for line in result.stdout.splitlines()
-                    if line.startswith("FAILED ")
-                ),
-                "",
-            )
-            if result.returncode not in (0, 1):
-                # A collection or import error is not a kill: the edit broke
-                # the copy instead of disabling a rule.
-                print(f"BROKEN\t{ident}\texit {result.returncode}")
-                bad += 1
-                continue
-            killed = result.returncode == 1
-            bad += not killed
-            print(f"{'KILLED' if killed else 'SURVIVED'}\t{ident}\t{failed}")
+            bad += status != "KILLED"
+            print(f"{status}\t{ident}\t{detail}")
         total = len(selected)
         print(f"{total - bad}/{total} killed")
         return 1 if bad else 0
 
 
 if __name__ == "__main__":
+    # A failure detail from the UTF-8 child may not fit redirected stdout.
+    sys.stdout.reconfigure(errors="backslashreplace")
     raise SystemExit(main())

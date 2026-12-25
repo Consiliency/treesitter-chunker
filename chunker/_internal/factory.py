@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from queue import Empty, Full, Queue
 from typing import TYPE_CHECKING, Any, cast
 
-from tree_sitter import Parser, Range
+from tree_sitter import Language, Parser, Range
 
 from chunker.exceptions import (
     BamlExtraRequiredError,
@@ -23,6 +23,9 @@ from chunker._internal.registry import baml_companion_version
 if TYPE_CHECKING:
     from chunker._internal.registry import LanguageRegistry
 logger = logging.getLogger(__name__)
+
+# Included ranges of a freshly created parser: the whole document.
+_WHOLE_DOCUMENT_RANGES = Parser().included_ranges
 
 
 @dataclass
@@ -150,24 +153,34 @@ class ParserLease:
         self._language = language
         self._parser: Parser | None = parser
         self._reusable = reusable
+        self._generation = factory._cache_generation
+        self._parser_language = parser.language
+        self._lock = threading.Lock()
 
     def __enter__(self) -> Parser:
-        if self._parser is None:
+        with self._lock:
+            parser = self._parser
+        if parser is None:
             raise RuntimeError("Parser lease has already been released")
-        return self._parser
+        return parser
 
     def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
         self.release()
 
     def release(self) -> None:
         """Return this parser to the factory once, if it is reusable."""
-        if self._parser is not None:
-            self._factory._release_parser(
-                self._language,
-                self._parser,
-                reusable=self._reusable,
-            )
+        with self._lock:
+            parser = self._parser
+            if parser is None:
+                return
             self._parser = None
+        self._factory._release_parser(
+            self._language,
+            parser,
+            reusable=self._reusable,
+            generation=self._generation,
+            parser_language=self._parser_language,
+        )
 
 
 class ParserFactory:
@@ -370,13 +383,35 @@ class ParserFactory:
         parser: Parser,
         *,
         reusable: bool,
+        generation: int,
+        parser_language: Language | None,
     ) -> None:
+        # Flush and close any DOT debug stream outside the factory lock before
+        # any discard decision so discarded parsers do not leak native streams.
+        parser.print_dot_graphs(None)
         with self._lock:
             if not reusable:
                 logger.debug(
                     "Discarded configured parser for '%s' after lease", language
                 )
                 return
+            if generation != self._cache_generation:
+                logger.debug(
+                    "Discarded parser for '%s' leased before clear_cache", language
+                )
+                return
+            if (
+                parser.logger is not None
+                or parser.language != parser_language
+                or parser.included_ranges != _WHOLE_DOCUMENT_RANGES
+            ):
+                logger.debug(
+                    "Discarded parser for '%s' whose lease changed its state",
+                    language,
+                )
+                return
+            # A cancelled parse otherwise resumes against the next caller's input.
+            parser.reset()
             if self._cache.get(language) is None:
                 self._cache.put(language, parser)
                 logger.debug("Returned parser for '%s' to cache", language)

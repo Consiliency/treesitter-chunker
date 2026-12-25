@@ -780,7 +780,15 @@ def test_isolated_worker_policy_failure_uses_real_protocol(tmp_path, monkeypatch
 
 @pytest.mark.parametrize(
     "fault",
-    [None, "generic_exit", "generic_code", "duplicate", "text_only", "malformed"],
+    [
+        None,
+        "generic_exit",
+        "generic_code",
+        "float_code",
+        "duplicate",
+        "text_only",
+        "malformed",
+    ],
 )
 def test_isolated_positive_control_requires_typed_policy_record(fault):
     from tests.native_policy import skip_policy_subprocess
@@ -791,6 +799,9 @@ def test_isolated_positive_control_requires_typed_policy_record(fault):
         status = 1
     if fault == "generic_code":
         stdout = b'{"schema":"native_test.policy.v1","winerror":5}'
+    # Mutation accept_non_int_winerror (drop the exact-int guard) fails this case.
+    if fault == "float_code":
+        stdout = b'{"schema":"native_test.policy.v1","winerror":4551.0}'
     if fault == "duplicate":
         stdout = stdout[:-1] + b',"winerror":4551}'
     if fault == "text_only":

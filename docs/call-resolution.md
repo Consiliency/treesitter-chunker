@@ -18,17 +18,25 @@ computed members and unsupported chains yield empty candidates.
 Python also recognizes a direct method of a preceding local, module-level or
 imported class. This requires a unique class binding, implicit bases, a simple
 class body and a direct plain method or unshadowed builtin class/static method.
-Rebinding, escape and possible writes to the member withhold the proof.
+Rebinding, visible escape of the class object and possible writes to the
+member withhold the proof.
 The local class escape check includes reflective access such as
 `C.__mro__`, `type(instance)` or `instance.__class__` for instances traced to
 the class, and handoffs through a classmethod or `__new__` receiver, a bound
 classmethod, `__class__` or zero-argument `super()`. Instances are traced
 through direct construction (including `cls()` and `__class__()`), simple
-assignment and a method's receiver. An instance passed to other code, a
-computed `getattr` name, and aliases of `type` or `super` are not traced.
-A computed name passed to an attribute writer can affect any method. Private
-methods can resolve by their explicit runtime spelling, such as `C._C__f`.
-Qualified private names that require mangling at the use site are unresolved.
+assignment and a method's receiver. The check does not trace computed
+`getattr` names or aliases of `type` or `super`.
+A computed name passed to an attribute writer can affect any method.
+
+Passing an instance alone to other code leaves an otherwise eligible method
+target in place. For example, after `external(C())`, `C.f()` can still resolve
+to the declaration of a static method `f` on `C`. Outside code can reach the
+class through the instance and replace `f` at runtime.
+
+Private methods can resolve by their explicit runtime spelling, such as
+`C._C__f`. Qualified private names that require mangling at the use site are
+unresolved.
 `self.f()`, `cls.f()`, inferred instances and inherited methods can lose
 plausible targets. In languages without a qualifier resolver, including Go,
 Rust and C++, a call or dependency qualified with `.`, `::` or `->` keeps
