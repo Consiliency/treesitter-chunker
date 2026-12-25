@@ -17,11 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `TypeScriptMetadataExtractor.extract_signature` now returns the name, typed
-  parameters and return type of interface methods instead of `None`, and marks
-  them with the `interface_method` modifier. It also reads method declarations
-  without a body in classes and object types, without that modifier. Chunk
-  output, chunk IDs and Boundary IR do not change
+- `TypeScriptMetadataExtractor.extract_signature` now reads `method_signature`
+  nodes in interfaces, classes and object types. Only interface methods receive
+  the `interface_method` modifier. Abstract method signatures remain
+  unsupported. Chunk output, chunk IDs and Boundary IR do not change
   (Consiliency/treesitter-chunker#936).
 
 - `GrammarDownloadManager` now requires compiled version and digest proof before
