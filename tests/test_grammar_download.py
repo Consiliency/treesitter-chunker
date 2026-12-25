@@ -634,6 +634,29 @@ def test_metadata_saves_keep_the_existing_file(tmp_path, monkeypatch):
     ]
 
 
+def test_saves_are_seen_when_file_timestamps_do_not_change(tmp_path, monkeypatch):
+    """A same-size save within one timestamp tick must reach other managers."""
+    writer = GrammarDownloadManager(cache_dir=tmp_path)
+    _install_fake_toolchain(monkeypatch, writer)
+    metadata = tmp_path / "metadata.json"
+    assert writer.download_and_compile("python", "revA")[0]
+    frozen = metadata.stat()
+    reader = GrammarDownloadManager(cache_dir=tmp_path)
+    assert reader.is_grammar_cached("python", "revA")
+
+    assert writer.download_and_compile("python", "revB")[0]
+    assert metadata.stat().st_size == frozen.st_size
+    real_stat = Path.stat
+    monkeypatch.setattr(
+        Path,
+        "stat",
+        lambda path, **kw: frozen if path == metadata else real_stat(path, **kw),
+    )
+    assert reader.is_grammar_cached("python", "revB")
+    ok, path = reader.download_and_compile("python")
+    assert ok and Path(path).read_bytes() == b"compiled:revB"
+
+
 def test_process_local_multi_manager_and_standalone_compile_invalidation(
     tmp_path, monkeypatch
 ):

@@ -70,7 +70,6 @@ class GrammarDownloadManager(GrammarDownloadContract):
         self._cache_dir.mkdir(parents=True, exist_ok=True)
         self._metadata_file = self._cache_dir / "metadata.json"
         self._metadata: dict[str, Any] = {"grammars": {}, "version": "1.0"}
-        self._metadata_stat: tuple[int, int, int, int] | None = None
         self._load_metadata()
 
     @classmethod
@@ -82,19 +81,10 @@ class GrammarDownloadManager(GrammarDownloadContract):
             base = Path("~/.cache").expanduser()
         return base / "treesitter-chunker" / "grammars"
 
-    def _stat_metadata_file(self) -> tuple[int, int, int, int] | None:
-        """Return a change-detection token for metadata.json, or None if absent."""
-        try:
-            st = self._metadata_file.stat()
-        except OSError:
-            return None
-        return (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
-
     def _load_metadata(self) -> None:
         """Load cache metadata"""
         default_metadata: dict[str, Any] = {"grammars": {}, "version": "1.0"}
-        stat_token = self._stat_metadata_file()
-        if stat_token is not None:
+        if self._metadata_file.exists():
             try:
                 content = self._metadata_file.read_text(encoding="utf-8")
                 loaded = safe_json_loads(content, default_metadata)
@@ -110,11 +100,13 @@ class GrammarDownloadManager(GrammarDownloadContract):
                 self._metadata = default_metadata
         else:
             self._metadata = default_metadata
-        self._metadata_stat = stat_token
 
     def _sync_metadata_from_disk(self) -> None:
-        """Reload metadata.json if it changed on disk since our last load/save."""
-        if self._stat_metadata_file() != self._metadata_stat:
+        """Reload metadata.json, which another manager may have saved.
+
+        File timestamps are too coarse to show every change.
+        """
+        if self._metadata_file.exists():
             self._load_metadata()
 
     def _save_metadata(self) -> None:
@@ -124,7 +116,6 @@ class GrammarDownloadManager(GrammarDownloadContract):
         # Write in place: replacing the file would drop its group and ACLs, which
         # a shared cache relies on. A partial write is a miss, never a wrong hit.
         self._metadata_file.write_text(content, encoding="utf-8")
-        self._metadata_stat = self._stat_metadata_file()
 
     @staticmethod
     def _file_sha256(path: Path) -> str | None:
