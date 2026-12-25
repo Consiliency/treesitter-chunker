@@ -111,9 +111,10 @@ and [environment variables](environment_variables.md).
 In the JavaScript and TypeScript plugins, an export with an immediate child
 selected by `chunk_types` emits that child once, subject to the usual size
 filters. The child's ID and span are preserved. Its `parent_context` comes from
-the enclosing chunk and is empty for top-level exports. With the default chunk
-types, `export const f = () => 42` still produces three distinct chunks for
-the export statement, the variable declarator, and the arrow function.
+the enclosing chunk, as determined by the tree walk. With the default chunk
+types, top-level exports have an empty `parent_context`, and
+`export const f = () => 42` still produces three distinct chunks for the export
+statement, the variable declarator, and the arrow function.
 
 ## Test with Real Parsing
 
