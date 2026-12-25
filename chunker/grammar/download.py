@@ -12,7 +12,6 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
-import uuid
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
@@ -119,19 +118,12 @@ class GrammarDownloadManager(GrammarDownloadContract):
             self._load_metadata()
 
     def _save_metadata(self) -> None:
-        """Save cache metadata atomically as UTF-8 JSON."""
+        """Save cache metadata as UTF-8 JSON."""
+        content = json.dumps(self._metadata, indent=2)
         self._cache_dir.mkdir(parents=True, exist_ok=True)
-        # A plain open follows the umask, so a shared cache stays readable.
-        # tempfile would make the record private to this user.
-        tmp_path = self._cache_dir / f".metadata_{uuid.uuid4().hex}.tmp"
-        try:
-            with tmp_path.open("x", encoding="utf-8") as handle:
-                json.dump(self._metadata, handle, indent=2)
-            if self._metadata_file.exists():
-                shutil.copymode(self._metadata_file, tmp_path)
-            tmp_path.replace(self._metadata_file)
-        finally:
-            tmp_path.unlink(missing_ok=True)
+        # Write in place: replacing the file would drop its group and ACLs, which
+        # a shared cache relies on. A partial write is a miss, never a wrong hit.
+        self._metadata_file.write_text(content, encoding="utf-8")
         self._metadata_stat = self._stat_metadata_file()
 
     @staticmethod
@@ -162,8 +154,7 @@ class GrammarDownloadManager(GrammarDownloadContract):
         try:
             self._save_metadata()
         except (OSError, TypeError, ValueError):
-            # A failed replace leaves the stat token unchanged. Without a
-            # reload, this manager could reuse a build it never recorded.
+            # Without a reload, this manager could reuse a build it never recorded.
             self._load_metadata()
             raise
 

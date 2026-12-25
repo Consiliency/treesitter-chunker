@@ -1,7 +1,5 @@
 """Unit tests for Grammar Download Manager"""
 
-import stat
-import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -362,25 +360,28 @@ def _install_fake_toolchain(
     return events
 
 
+@pytest.mark.parametrize("truncated", [False, True], ids=["untouched", "truncated"])
 @pytest.mark.parametrize("failed_save", [1, 2], ids=["source", "compiled"])
 def test_failed_metadata_save_does_not_create_a_local_hit(
-    tmp_path, monkeypatch, failed_save
+    tmp_path, monkeypatch, failed_save, truncated
 ):
     manager = GrammarDownloadManager(cache_dir=tmp_path)
     events = _install_fake_toolchain(monkeypatch, manager)
     assert manager.download_and_compile("python", "revA")[0]
-    replace = Path.replace
+    write_text = Path.write_text
     saves = 0
 
-    def fail_once(path, target):
+    def fail_once(path, data, *args, **kwargs):
         nonlocal saves
-        if target == tmp_path / "metadata.json":
+        if path == tmp_path / "metadata.json":
             saves += 1
             if saves == failed_save:
+                if truncated:
+                    write_text(path, data[: len(data) // 2], encoding="utf-8")
                 raise OSError("metadata write failed")
-        return replace(path, target)
+        return write_text(path, data, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "replace", fail_once)
+    monkeypatch.setattr(Path, "write_text", fail_once)
     ok, message = manager.download_and_compile("python", "revB")
     assert not ok and "metadata write failed" in message
     assert saves == failed_save
@@ -388,7 +389,6 @@ def test_failed_metadata_save_does_not_create_a_local_hit(
     assert not manager.is_grammar_cached("python", "revB")
     assert not reopened.is_grammar_cached("python", "revB")
     assert manager._metadata == reopened._metadata
-    assert not list(tmp_path.glob(".metadata_*.tmp"))
 
     ok, path = manager.download_and_compile("python", "revB")
     assert ok and Path(path).read_bytes() == b"compiled:revB"
@@ -613,19 +613,25 @@ def test_undecodable_metadata_is_a_miss_and_can_be_rebuilt(
     )
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX access modes")
-def test_metadata_saves_keep_a_shared_cache_readable(tmp_path):
-    """Saving must not make metadata.json private to the user who saved it."""
-    plain = tmp_path / "plain"
-    plain.touch()
+def test_metadata_saves_keep_the_existing_file(tmp_path, monkeypatch):
+    """A new file would lose the group and ACLs that a shared cache relies on."""
     manager = GrammarDownloadManager(cache_dir=tmp_path)
+    _install_fake_toolchain(monkeypatch, manager)
     metadata = tmp_path / "metadata.json"
-    manager._save_metadata()
-    assert metadata.stat().st_mode == plain.stat().st_mode
+    metadata.write_text("{}", encoding="utf-8")
+    before = metadata.stat()
 
-    metadata.chmod(0o664)
-    manager._save_metadata()
-    assert stat.S_IMODE(metadata.stat().st_mode) == 0o664
+    assert manager.download_and_compile("python", "revA")[0]
+    after = metadata.stat()
+    assert (after.st_ino, after.st_mode) == (before.st_ino, before.st_mode)
+    assert GrammarDownloadManager(cache_dir=tmp_path).is_grammar_cached(
+        "python", "revA"
+    )
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "metadata.json",
+        "python-revA",
+        "python.so",
+    ]
 
 
 def test_process_local_multi_manager_and_standalone_compile_invalidation(
