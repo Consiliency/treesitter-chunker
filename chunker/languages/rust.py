@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from .plugin_base import LanguagePlugin, node_bytes
+from .plugin_base import LanguagePlugin
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -59,12 +59,12 @@ class RustPlugin(LanguagePlugin):
         """Extract the name from a Rust node."""
         for child in node.children:
             if child.type in {"identifier", "type_identifier"}:
-                return cls._safe_decode(node_bytes(source, child))
+                return cls._safe_decode(source[child.start_byte : child.end_byte])
         return None
 
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
-        source = self._chunk_source(node, chunk)
+        source = self._node_source(node, chunk)
         name = self.get_node_name(node, source)
         if not name:
             return chunk.parent_context
@@ -78,7 +78,7 @@ class RustPlugin(LanguagePlugin):
                     "pointer_type",
                 }:
                     impl_type = self._safe_decode(
-                        node_bytes(source, child),
+                        source[child.start_byte : child.end_byte],
                     )
                     break
             if impl_type:

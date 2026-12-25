@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from .base import LanguageConfig
-from .plugin_base import LanguagePlugin, node_bytes
+from .plugin_base import LanguagePlugin
 
 
 class CConfig(LanguageConfig):
@@ -69,15 +69,17 @@ class CPlugin(LanguagePlugin):
                 if child.type == "function_declarator":
                     for subchild in child.children:
                         if subchild.type == "identifier":
-                            return node_bytes(source, subchild).decode("utf-8")
+                            return source[
+                                subchild.start_byte : subchild.end_byte
+                            ].decode("utf-8")
         for child in node.children:
             if child.type in {"identifier", "type_identifier"}:
-                return node_bytes(source, child).decode("utf-8")
+                return source[child.start_byte : child.end_byte].decode("utf-8")
         return None
 
     def get_context_for_children(self, node: Node, chunk: CodeChunk) -> str:
         """Build context string for nested definitions."""
-        name = self.get_node_name(node, self._chunk_source(node, chunk))
+        name = self.get_node_name(node, self._node_source(node, chunk))
         if name:
             if node.type == "struct_specifier":
                 return f"struct {name}"

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from chunker.utils.text import safe_decode_bytes
 
 from .base import LanguageConfig, language_config_registry
-from .plugin_base import LanguagePlugin, node_bytes
+from .plugin_base import LanguagePlugin
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -146,45 +146,45 @@ class TypeScriptPlugin(LanguagePlugin):
         ):
             for child in node.children:
                 if child.type == "type_identifier":
-                    return safe_decode_bytes(node_bytes(source, child))
+                    return safe_decode_bytes(source[child.start_byte : child.end_byte])
         elif node.type == "enum_declaration":
             for child in node.children:
                 if child.type == "identifier":
-                    return safe_decode_bytes(node_bytes(source, child))
+                    return safe_decode_bytes(source[child.start_byte : child.end_byte])
         elif node.type in {"internal_module", "module"}:
             # Namespace or module declaration
             for child in node.children:
                 if child.type in {"identifier", "string"}:
-                    name = safe_decode_bytes(node_bytes(source, child))
+                    name = safe_decode_bytes(source[child.start_byte : child.end_byte])
                     # Remove quotes from string module names
                     return name.strip("\"'")
         elif node.type == "abstract_class_declaration":
             for child in node.children:
                 if child.type == "type_identifier":
-                    return safe_decode_bytes(node_bytes(source, child))
+                    return safe_decode_bytes(source[child.start_byte : child.end_byte])
 
         # Handle standard JavaScript/TypeScript nodes
         for child in node.children:
             if child.type == "identifier" or child.type == "type_identifier":
-                return safe_decode_bytes(node_bytes(source, child))
+                return safe_decode_bytes(source[child.start_byte : child.end_byte])
 
         # Method definitions
         if node.type == "method_definition":
             for child in node.children:
                 if child.type == "property_identifier":
-                    return safe_decode_bytes(node_bytes(source, child))
+                    return safe_decode_bytes(source[child.start_byte : child.end_byte])
 
         # Variable declarator with function
         if node.type == "variable_declarator":
             for child in node.children:
                 if child.type == "identifier":
-                    return safe_decode_bytes(node_bytes(source, child))
+                    return safe_decode_bytes(source[child.start_byte : child.end_byte])
 
         return None
 
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
-        name = self.get_node_name(node, self._chunk_source(node, chunk))
+        name = self.get_node_name(node, self._node_source(node, chunk))
         if name:
             if node.type == "class_declaration":
                 return f"class {name}"

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from chunker.contracts.language_plugin_contract import ExtendedLanguagePluginContract
 
 from .base import ChunkRule, LanguageConfig
-from .plugin_base import LanguagePlugin, node_bytes
+from .plugin_base import LanguagePlugin
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -119,11 +119,11 @@ class OCamlPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
         """Extract name from value/let definitions."""
         for child in node.children:
             if child.type == "value_name":
-                return node_bytes(source, child).decode("utf-8")
+                return source[child.start_byte : child.end_byte].decode("utf-8")
             if child.type == "let_binding":
                 for subchild in child.children:
                     if subchild.type == "value_name":
-                        return node_bytes(source, subchild).decode(
+                        return source[subchild.start_byte : subchild.end_byte].decode(
                             "utf-8",
                         )
         return None
@@ -133,11 +133,11 @@ class OCamlPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
         """Extract name from type definitions."""
         for child in node.children:
             if child.type in {"type_constructor", "lowercase_identifier"}:
-                return node_bytes(source, child).decode("utf-8")
+                return source[child.start_byte : child.end_byte].decode("utf-8")
             if child.type == "type_binding":
                 for subchild in child.children:
                     if subchild.type == "type_constructor":
-                        return node_bytes(source, subchild).decode(
+                        return source[subchild.start_byte : subchild.end_byte].decode(
                             "utf-8",
                         )
         return None
@@ -147,11 +147,11 @@ class OCamlPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
         """Extract name from module definitions."""
         for child in node.children:
             if child.type in {"module_name", "uppercase_identifier"}:
-                return node_bytes(source, child).decode("utf-8")
+                return source[child.start_byte : child.end_byte].decode("utf-8")
             if child.type == "module_binding":
                 for subchild in child.children:
                     if subchild.type == "module_name":
-                        return node_bytes(source, subchild).decode(
+                        return source[subchild.start_byte : subchild.end_byte].decode(
                             "utf-8",
                         )
         return None
@@ -161,11 +161,11 @@ class OCamlPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
         """Extract name from exception definitions."""
         for child in node.children:
             if child.type in {"constructor_name", "uppercase_identifier"}:
-                return node_bytes(source, child).decode("utf-8")
+                return source[child.start_byte : child.end_byte].decode("utf-8")
             if child.type == "constructor_declaration":
                 for subchild in child.children:
                     if subchild.type == "constructor_name":
-                        return node_bytes(source, subchild).decode(
+                        return source[subchild.start_byte : subchild.end_byte].decode(
                             "utf-8",
                         )
         return None
@@ -175,7 +175,7 @@ class OCamlPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
         """Extract name from class definitions."""
         for child in node.children:
             if child.type in {"class_name", "lowercase_identifier"}:
-                return node_bytes(source, child).decode("utf-8")
+                return source[child.start_byte : child.end_byte].decode("utf-8")
         return None
 
     def get_semantic_chunks(self, node: Node, source: bytes) -> list[dict[str, any]]:
@@ -304,11 +304,11 @@ class OCamlPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
         if node.type in {"module_definition", "module_binding"}:
-            name = self.get_node_name(node, self._chunk_source(node, chunk))
+            name = self.get_node_name(node, self._node_source(node, chunk))
             if name:
                 return f"module:{name}"
         if node.type in {"class_definition", "class_binding"}:
-            name = self.get_node_name(node, self._chunk_source(node, chunk))
+            name = self.get_node_name(node, self._node_source(node, chunk))
             if name:
                 return f"class:{name}"
         return chunk.node_type

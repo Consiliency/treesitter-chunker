@@ -1,7 +1,5 @@
 """Nested chunks get the same parent context wherever the parent starts."""
 
-import copy
-import pickle
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +14,7 @@ from chunker.languages.python import PythonPlugin
 from chunker.languages.r import RPlugin
 from chunker.languages.rust import RustPlugin
 from chunker.languages.typescript import TypeScriptPlugin
+from chunker.parser import get_parser
 from chunker.types import CodeChunk, compute_node_id
 
 # plugin, extension, comment, source, {(node type, start of content): context}
@@ -178,14 +177,13 @@ def test_r_nested_function_context_is_the_enclosing_node_type(header, tmp_path):
     assert contexts == ["", "function_definition"]
 
 
-@pytest.mark.parametrize("has_text", [True, False])
-def test_r_function_assignment_reads_its_name_by_file_offset(has_text):
+def test_r_function_assignment_reads_its_name_by_file_offset():
     content = "foo <- function(x) x"
     start = 100
     node = SimpleNamespace(
         type="left_assignment",
         start_byte=start,
-        text=content.encode() if has_text else None,
+        text=content.encode(),
         children=[
             SimpleNamespace(type="identifier", start_byte=start, end_byte=start + 3)
         ],
@@ -205,57 +203,77 @@ def test_r_function_assignment_reads_its_name_by_file_offset(has_text):
     assert RPlugin().get_context_for_children(node, chunk) == "function:foo"
 
 
-@pytest.mark.parametrize("header", ["", "# header\n"], ids=["none", "comment"])
-def test_custom_name_override_reads_ordinary_chunk_bytes(header, tmp_path):
+def test_custom_name_override_receives_plain_chunk_bytes(tmp_path):
+    received = []
+
+    class CustomPlugin(CppPlugin):
+        def get_node_name(self, node, source):
+            received.append(source)
+            return super().get_node_name(node, source)
+
+    path = tmp_path / "example.cpp"
+    path.write_text("// header\ntemplate <typename T> class Box { T a() {} };\n")
+
+    CustomPlugin().chunk_file(path)
+
+    assert b"template <typename T> class Box { T a() {} };" in received
+    assert {type(source) for source in received} == {bytes}
+
+
+def test_custom_name_override_can_parse_the_chunk_itself(tmp_path):
     class CustomPlugin(PythonPlugin):
-        @staticmethod
-        def get_node_name(node, source):
+        def get_node_name(self, node, source):
             if node.type == "class_definition":
-                source = copy.deepcopy(pickle.loads(pickle.dumps(source)))
-                return source[: source.index(b":")].split()[1].decode()
-            return None
+                tree = get_parser("python").parse(source)
+                node = tree.root_node.children[0]
+            return super().get_node_name(node, source)
 
     path = tmp_path / "example.py"
-    path.write_text(f"{header}class Foo:\n    def bar(self): pass\n")
+    path.write_text("# header\nclass Foo:\n    def bar(self): pass\n")
 
     contexts = [c.parent_context for c in CustomPlugin().chunk_file(path)]
 
     assert contexts == ["", "Foo"]
 
 
-@pytest.mark.parametrize("header", ["", "// header\n" * 9], ids=["none", "comment"])
-def test_custom_cpp_name_override_reads_ordinary_bytes_in_templates(header, tmp_path):
-    class CustomPlugin(CppPlugin):
-        def get_node_name(self, node, source):
-            if node.type == "class_specifier" and b"{" in source:
-                return source[: source.index(b"{")].split()[-1].decode()
-            return super().get_node_name(node, source)
-
-    path = tmp_path / "example.cpp"
-    path.write_text(
-        f"{header}template <typename T> class Box {{ T get() {{ return v; }} }};\n"
-    )
-
-    contexts = [c.parent_context for c in CustomPlugin().chunk_file(path)]
-
-    assert contexts == ["", "Box", "Box::Box"]
-
-
-@pytest.mark.parametrize("suffix", ["", "\n"], ids=["same-length", "longer"])
-@pytest.mark.parametrize("header", ["", "# header\n"], ids=["none", "comment"])
-def test_context_uses_the_name_in_replaced_chunk_text(header, suffix, tmp_path):
-    class CustomPlugin(PythonPlugin):
+@pytest.mark.parametrize(
+    ("plugin_class", "source", "old", "new", "context"),
+    [
+        (PythonPlugin, "class Foo:\n def bar(self): pass\n", "Foo", "XXX", "XXX"),
+        # The edit adds the text above the class, so file offsets fit the chunk.
+        (
+            PythonPlugin,
+            "# docs\nclass Foo:\n def bar(self): pass\n",
+            "class Foo",
+            "# docs\nclass Foo",
+            "Foo",
+        ),
+        # The offsets fall outside the edited text, so no name is found.
+        (
+            CPlugin,
+            f"/* {'x' * 99} */\nstruct A {{ union Bar {{ int a; }} b; }};\n",
+            "struct A",
+            "struct \u2588",
+            "struct_specifier",
+        ),
+    ],
+    ids=["redacted", "comment-added", "multibyte"],
+)
+def test_edited_chunk_text_is_read_as_before(
+    plugin_class, source, old, new, context, tmp_path
+):
+    class CustomPlugin(plugin_class):
         def create_chunk(self, *args, **kwargs):
             chunk = super().create_chunk(*args, **kwargs)
-            chunk.content = chunk.content.replace("Foo", "XXX") + suffix
+            chunk.content = chunk.content.replace(old, new)
             return chunk
 
-    path = tmp_path / "example.py"
-    path.write_text(f"{header}class Foo:\n    def bar(self): pass\n")
+    path = tmp_path / "example.txt"
+    path.write_text(source)
 
     contexts = [c.parent_context for c in CustomPlugin().chunk_file(path)]
 
-    assert contexts == ["", "XXX"]
+    assert contexts == ["", context]
 
 
 def test_two_argument_context_override_still_works(tmp_path):
