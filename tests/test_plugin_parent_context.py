@@ -232,7 +232,9 @@ def test_custom_cpp_name_override_reads_ordinary_bytes_in_templates(header, tmp_
             return super().get_node_name(node, source)
 
     path = tmp_path / "example.cpp"
-    path.write_text(f"{header}template <typename T> class Box {{ T get() {{ return v; }} }};\n")
+    path.write_text(
+        f"{header}template <typename T> class Box {{ T get() {{ return v; }} }};\n"
+    )
 
     contexts = [c.parent_context for c in CustomPlugin().chunk_file(path)]
 
