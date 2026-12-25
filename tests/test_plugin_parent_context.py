@@ -1,5 +1,6 @@
 """Nested chunks get the same parent context wherever the parent starts."""
 
+from functools import wraps
 from types import SimpleNamespace
 
 import pytest
@@ -222,6 +223,8 @@ def test_custom_name_override_receives_plain_chunk_bytes(tmp_path):
 
 def test_custom_name_override_can_parse_the_chunk_itself(tmp_path):
     class CustomPlugin(PythonPlugin):
+        # Copies the bundled method's name and module onto this one.
+        @wraps(PythonPlugin.get_node_name)
         def get_node_name(self, node, source):
             if node.type == "class_definition":
                 tree = get_parser("python").parse(source)
@@ -269,7 +272,7 @@ def test_edited_chunk_text_is_read_as_before(
             return chunk
 
     path = tmp_path / "example.txt"
-    path.write_text(source)
+    path.write_bytes(source.encode("utf-8"))
 
     contexts = [c.parent_context for c in CustomPlugin().chunk_file(path)]
 

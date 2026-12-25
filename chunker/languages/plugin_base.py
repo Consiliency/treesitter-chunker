@@ -249,11 +249,13 @@ class LanguagePlugin(ABC):
 
         `get_context_for_children` receives a chunk, not the file, but node offsets
         count from the start of the file. The bundled `get_node_name` methods slice
-        with them, so they get the node's bytes addressed by file offset. A custom
-        `get_node_name` or edited chunk text gets the plain text of the chunk.
+        with them, so they get the node's bytes addressed by file offset. Custom
+        name overrides and edited chunks receive the chunk's UTF-8 encoding as plain
+        bytes.
         """
         text = node.text
-        module = getattr(self.get_node_name, "__module__", None) or ""
+        # Not `__module__`, which `functools.wraps` copies to a custom override.
+        module = getattr(self.get_node_name, "__globals__", {}).get("__name__", "")
         if (
             text is not None
             and module.startswith("chunker.languages.")
