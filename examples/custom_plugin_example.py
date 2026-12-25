@@ -115,7 +115,7 @@ class GoPlugin(LanguagePlugin):
 
     def get_context_for_children(self, node: Node, chunk: CodeChunk) -> str:
         """Build Go-style context."""
-        name = self.get_node_name(node, chunk.content.encode())
+        name = self.get_node_name(node, self._node_source(node, chunk))
         if not name:
             return chunk.parent_context
         if node.type in {"interface_declaration", "struct_declaration"}:

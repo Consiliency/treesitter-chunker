@@ -24,6 +24,7 @@ COMMON_TESTS = [
     "tests/test_parallel.py::TestWorkerPoolSizing::test_io_bound_sizing",
     "tests/test_parallel.py::TestBrokenProcessPoolSubmission",
     "tests/test_parallel_cache_identity.py",
+    "tests/test_plugin_parent_context.py",
     "tests/test_plugin_system.py::test_replacing_warm_plugin_invokes_new_hook",
     "tests/test_plugin_system.py::test_failed_replacement_preserves_warm_plugin",
     "tests/test_plugin_system.py::test_warm_plugin_lookup_survives_replacement_interleaving",
