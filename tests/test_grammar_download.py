@@ -496,11 +496,12 @@ def test_failed_compile_b_never_serves_a_as_b_or_corrupts_a(
     assert Path(path_a).read_bytes() == b"compiled:revA"
 
     # Now allow revB compilation to succeed and confirm B bytes are returned.
-    _install_fake_toolchain(monkeypatch, manager)
+    retry_events = _install_fake_toolchain(monkeypatch, manager)
     ok_b, path_b = manager.download_and_compile("python", "revB")
     assert ok_b
     assert Path(path_b).read_bytes() == b"compiled:revB"
     assert events["compiles"] == ["revA", "revB"]
+    assert retry_events["compiles"] == ["revB"]
 
 
 def test_legacy_records_without_compiled_version_proof_fail_closed(
