@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `TypeScriptMetadataExtractor.extract_signature` now reads `method_signature`
+  nodes in interfaces, classes and object types. Only interface methods receive
+  the `interface_method` modifier. Abstract method signatures remain
+  unsupported. Chunk output, chunk IDs and Boundary IR do not change
+  (Consiliency/treesitter-chunker#936).
+
 - `GrammarDownloadManager` now requires compiled version and digest proof before
   reusing a cached `.so` artifact, stages builds before replacing the cached
   library, and fails closed on legacy metadata lacking compiled version proof
