@@ -79,7 +79,7 @@ class CPlugin(LanguagePlugin):
 
     def get_context_for_children(self, node: Node, chunk: CodeChunk) -> str:
         """Build context string for nested definitions."""
-        name = self.get_node_name(node, chunk.content.encode())
+        name = self.get_node_name(node, self._node_source(node, chunk))
         if name:
             if node.type == "struct_specifier":
                 return f"struct {name}"

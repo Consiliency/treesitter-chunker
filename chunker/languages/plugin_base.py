@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import subprocess
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, SupportsIndex, cast, overload
 
 from chunker._internal.chunk_parse import parse_chunk_source
 from chunker.types import CodeChunk
@@ -25,6 +25,32 @@ if TYPE_CHECKING:
 
     from .base import LanguageConfig
 logger = logging.getLogger(__name__)
+
+
+class _NodeSource(bytes):
+    """One node's bytes, sliced with offsets into the whole file."""
+
+    _file_offset: int
+
+    def __new__(cls, text: bytes, file_offset: int) -> _NodeSource:
+        self = super().__new__(cls, text)
+        self._file_offset = file_offset
+        return self
+
+    @overload
+    def __getitem__(self, key: SupportsIndex, /) -> int: ...
+
+    @overload
+    def __getitem__(self, key: slice, /) -> bytes: ...
+
+    def __getitem__(self, key: SupportsIndex | slice, /) -> int | bytes:
+        if not isinstance(key, slice):
+            return super().__getitem__(key)
+        start, stop = (
+            bound if bound is None else max(bound - self._file_offset, 0)
+            for bound in (key.start, key.stop)
+        )
+        return super().__getitem__(slice(start, stop, key.step))
 
 
 class LanguagePlugin(ABC):
@@ -217,6 +243,26 @@ class LanguagePlugin(ABC):
         Can be overridden for language-specific context building.
         """
         return chunk.node_type
+
+    def _node_source(self, node: Node, chunk: CodeChunk) -> bytes:
+        """Return the source for looking up the name of `node`.
+
+        `get_context_for_children` receives a chunk, not the file, but node offsets
+        count from the start of the file. The bundled `get_node_name` methods slice
+        with them, so they get the node's bytes addressed by file offset. Custom
+        name overrides and edited chunks receive the chunk's UTF-8 encoding as plain
+        bytes.
+        """
+        text = node.text
+        # Not `__module__`, which `functools.wraps` copies to a custom override.
+        module = getattr(self.get_node_name, "__globals__", {}).get("__name__", "")
+        if (
+            text is not None
+            and module.startswith("chunker.languages.")
+            and text.decode("utf-8", errors="replace") == chunk.content
+        ):
+            return _NodeSource(text, node.start_byte)
+        return chunk.content.encode("utf-8")
 
     def chunk_file(self, file_path: Path) -> list[CodeChunk]:
         """Parse a file and return chunks."""

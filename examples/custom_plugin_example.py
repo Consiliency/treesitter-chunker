@@ -73,8 +73,9 @@ class GoPlugin(LanguagePlugin):
     def get_node_name(node: Node, source: bytes) -> str | None:
         """Extract name from Go nodes."""
         for child in node.children:
-            if child.type == "identifier":
-                return source[child.start_byte : child.end_byte].decode("utf-8")
+            if child.type == "identifier" and child.text is not None:
+                # `source` can be the whole file or one chunk, so don't slice it.
+                return child.text.decode("utf-8")
         return None
 
     def process_node(

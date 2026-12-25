@@ -29,7 +29,7 @@ def plugin_file(request, tmp_path):
             "class_declaration",
             "class C { m() {} }",
             "",
-            [("method_definition", "m() {}", "class_declaration")],
+            [("method_definition", "m() {}", "class C")],
         ),
         ("export default ", "arrow_function", "() => 42", ";", []),
     ],

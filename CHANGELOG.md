@@ -38,6 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   preserving their chunk IDs and spans and deriving parent context from the
   enclosing chunk (treesitter-chunker#931).
 
+- The C, C++, JavaScript, Julia, MATLAB, OCaml, Python, Rust and TypeScript
+  plugins now give nested chunks the same `parent_context` wherever the parent
+  starts in the file. Before, the parent's name was read at the wrong offset
+  unless the parent started at the first byte, so the context could be empty,
+  generic or a source fragment. `parent_context` values from these plugins
+  change; chunk IDs and spans do not (treesitter-chunker#1002).
+
 - The source grammar fetch and build scripts now exit unsuccessfully for an
   unknown language, a failed fetch or build, or a build that produces no
   library (treesitter-chunker#896).

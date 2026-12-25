@@ -64,7 +64,8 @@ class RustPlugin(LanguagePlugin):
 
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
-        name = self.get_node_name(node, chunk.content.encode("utf-8"))
+        source = self._node_source(node, chunk)
+        name = self.get_node_name(node, source)
         if not name:
             return chunk.parent_context
         if node.type == "impl_item":
@@ -77,9 +78,7 @@ class RustPlugin(LanguagePlugin):
                     "pointer_type",
                 }:
                     impl_type = self._safe_decode(
-                        chunk.content.encode("utf-8")[
-                            child.start_byte : child.end_byte
-                        ],
+                        source[child.start_byte : child.end_byte],
                     )
                     break
             if impl_type:
