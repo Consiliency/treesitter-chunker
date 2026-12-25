@@ -1,5 +1,7 @@
 """Unit tests for Grammar Download Manager"""
 
+import stat
+import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -585,6 +587,45 @@ def test_legacy_source_only_and_malformed_records_fail_closed(tmp_path):
         manager = GrammarDownloadManager(cache_dir=tmp_path)
         assert not manager.is_grammar_cached("python", "revB")
         assert not manager.is_grammar_cached("python")
+
+
+@pytest.mark.parametrize(
+    "content",
+    ['{"grammars": ' + "9" * 5000 + "}", "[" * 200_000, "{", "[]"],
+    ids=["oversized-integer", "excessive-nesting", "syntax-error", "not-an-object"],
+)
+def test_undecodable_metadata_is_a_miss_and_can_be_rebuilt(
+    tmp_path, monkeypatch, content
+):
+    """Metadata that cannot be decoded is a miss on construction and on reload."""
+    manager = GrammarDownloadManager(cache_dir=tmp_path)
+    _install_fake_toolchain(monkeypatch, manager)
+    assert manager.download_and_compile("python", "revA")[0]
+
+    (tmp_path / "metadata.json").write_text(content, encoding="utf-8")
+    assert not manager.is_grammar_cached("python", "revA")
+    assert not GrammarDownloadManager(cache_dir=tmp_path).is_grammar_cached("python")
+
+    ok, path = manager.download_and_compile("python", "revA")
+    assert ok and Path(path).read_bytes() == b"compiled:revA"
+    assert GrammarDownloadManager(cache_dir=tmp_path).is_grammar_cached(
+        "python", "revA"
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX access modes")
+def test_metadata_saves_keep_a_shared_cache_readable(tmp_path):
+    """Saving must not make metadata.json private to the user who saved it."""
+    plain = tmp_path / "plain"
+    plain.touch()
+    manager = GrammarDownloadManager(cache_dir=tmp_path)
+    metadata = tmp_path / "metadata.json"
+    manager._save_metadata()
+    assert metadata.stat().st_mode == plain.stat().st_mode
+
+    metadata.chmod(0o664)
+    manager._save_metadata()
+    assert stat.S_IMODE(metadata.stat().st_mode) == 0o664
 
 
 def test_process_local_multi_manager_and_standalone_compile_invalidation(

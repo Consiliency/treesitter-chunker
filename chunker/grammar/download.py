@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import uuid
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
@@ -104,7 +105,9 @@ class GrammarDownloadManager(GrammarDownloadContract):
                     self._metadata = loaded
                 else:
                     self._metadata = default_metadata
-            except (OSError, UnicodeDecodeError):
+            except (OSError, ValueError, RecursionError):
+                # Bad UTF-8, oversized integers and excessive nesting also
+                # leave the cache without usable proof.
                 self._metadata = default_metadata
         else:
             self._metadata = default_metadata
@@ -118,13 +121,14 @@ class GrammarDownloadManager(GrammarDownloadContract):
     def _save_metadata(self) -> None:
         """Save cache metadata atomically as UTF-8 JSON."""
         self._cache_dir.mkdir(parents=True, exist_ok=True)
-        fd, name = tempfile.mkstemp(
-            dir=self._cache_dir, prefix=".metadata_", suffix=".tmp"
-        )
-        tmp_path = Path(name)
+        # A plain open follows the umask, so a shared cache stays readable.
+        # tempfile would make the record private to this user.
+        tmp_path = self._cache_dir / f".metadata_{uuid.uuid4().hex}.tmp"
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            with tmp_path.open("x", encoding="utf-8") as handle:
                 json.dump(self._metadata, handle, indent=2)
+            if self._metadata_file.exists():
+                shutil.copymode(self._metadata_file, tmp_path)
             tmp_path.replace(self._metadata_file)
         finally:
             tmp_path.unlink(missing_ok=True)
