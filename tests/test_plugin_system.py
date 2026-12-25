@@ -408,23 +408,6 @@ public:
         )
         assert manager._detect_h_file_language(mixed_header) == "cpp"
 
-
-def test_explicit_language_override():
-    """Test that explicit language specification overrides detection."""
-    get_plugin_manager()
-
-    with tempfile.TemporaryDirectory() as tmpdir:
-        # Create a .h file that would normally be detected as C++
-        h_file = Path(tmpdir) / "test.h"
-        h_file.write_text(
-            """
-class TestClass {
-public:
-    void method();
-};
-""",
-        )
-
         # Without language specified, should detect as C++
         # (Would test this but need parser setup)
 

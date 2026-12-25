@@ -1,5 +1,4 @@
 pytest_plugins = [
-    "tests.integration.fixtures",
     "tests.native_probe_lifetime",
 ]
 
@@ -87,12 +86,6 @@ def _isolate_language_configs():
             language_config_registry._enable_lazy_loading,
         )
         yield
-
-
-@pytest.fixture
-def _temp_workspace(temp_workspace):
-    """Alias for backward-compatibility with tests expecting _temp_workspace."""
-    return temp_workspace
 
 
 @pytest.fixture(autouse=True, scope="module")

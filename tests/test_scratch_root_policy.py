@@ -71,14 +71,6 @@ SYNTHETIC_LABELS = Counter(
             f'file_path="{SYSTEM_TMP}/x.py",',
         ): 1,
         (
-            "tests/test_cross_module_errors.py",
-            f'cache_context["context_data"]["cache_path"] = "{SYSTEM_TMP}/chunker_cache.db"',
-        ): 1,
-        (
-            "tests/test_cross_module_errors.py",
-            f'assert root_cause["context_data"]["cache_path"] == "{SYSTEM_TMP}/chunker_cache.db"',
-        ): 1,
-        (
             "tests/test_iface_public_chunk_text.py",
             f"# In-memory: default file_path is empty, not a {SYSTEM_TMP}/... temp name.",
         ): 1,

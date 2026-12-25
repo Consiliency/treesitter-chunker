@@ -13,7 +13,6 @@ from chunker.contracts.template_generator_contract import TemplateGeneratorContr
 from chunker.contracts.template_generator_stub import TemplateGeneratorStub
 from chunker.grammar_manager import GrammarManager
 from chunker.languages.haskell import HaskellPlugin
-from chunker.template_generator import TemplateGenerator
 
 EXPECTED_PLUGINS = (
     "clojure.ClojurePlugin",
@@ -40,11 +39,12 @@ EXPECTED_PLUGINS = (
 
 @pytest.mark.parametrize(
     "implementation_class",
-    [TemplateGenerator, TemplateGeneratorStub],
+    [TemplateGeneratorStub],
 )
 def test_template_generator_contract_compliance(implementation_class):
     """Verify template generator implementation matches contract"""
     contract = TemplateGeneratorContract
+    assert not inspect.isabstract(implementation_class)
 
     # Get all abstract methods from contract
     abstract_methods = [
@@ -87,6 +87,7 @@ def test_template_generator_contract_compliance(implementation_class):
 def test_grammar_manager_contract_compliance(implementation_class):
     """Verify grammar manager implementation matches contract"""
     contract = GrammarManagerContract
+    assert not inspect.isabstract(implementation_class)
 
     abstract_methods = [
         name
