@@ -11,15 +11,16 @@ from chunker.chunker_config import ChunkerConfig
 from chunker.languages.base import PluginConfig
 
 
+@pytest.fixture
+def temp_config_dir():
+    """Create a temporary directory for config files."""
+    temp_dir = Path(tempfile.mkdtemp())
+    yield temp_dir
+    shutil.rmtree(temp_dir)
+
+
 class TestConfigLoading:
     """Test configuration loading from different formats."""
-
-    @pytest.fixture
-    def temp_config_dir(self):
-        """Create a temporary directory for config files."""
-        temp_dir = Path(tempfile.mkdtemp())
-        yield temp_dir
-        shutil.rmtree(temp_dir)
 
     def test_load_yaml_config(self, temp_config_dir):
         """Test loading configuration from YAML file."""
@@ -142,13 +143,6 @@ class TestConfigLoading:
 class TestConfigSaving:
     """Test configuration saving to different formats."""
 
-    @pytest.fixture
-    def temp_config_dir(self):
-        """Create a temporary directory for config files."""
-        temp_dir = Path(tempfile.mkdtemp())
-        yield temp_dir
-        shutil.rmtree(temp_dir)
-
     def test_save_yaml_config(self, temp_config_dir):
         """Test saving configuration to YAML file."""
         config = ChunkerConfig()
@@ -261,13 +255,6 @@ class TestConfigSaving:
 class TestPathResolution:
     """Test path resolution in configuration."""
 
-    @pytest.fixture
-    def temp_config_dir(self):
-        """Create a temporary directory for config files."""
-        temp_dir = Path(tempfile.mkdtemp())
-        yield temp_dir
-        shutil.rmtree(temp_dir)
-
     def test_resolve_absolute_path(self, temp_config_dir):
         """Test resolution of absolute paths."""
         config_path = temp_config_dir / "config.yaml"
@@ -369,13 +356,6 @@ class TestConfigFinding:
 
 class TestConfigValidation:
     """Test configuration validation and error handling."""
-
-    @pytest.fixture
-    def temp_config_dir(self):
-        """Create a temporary directory for config files."""
-        temp_dir = Path(tempfile.mkdtemp())
-        yield temp_dir
-        shutil.rmtree(temp_dir)
 
     def test_negative_min_chunk_size(self, temp_config_dir):
         """Test handling of negative min_chunk_size."""
@@ -492,13 +472,6 @@ class TestPluginDirectories:
 class TestExampleConfig:
     """Test example configuration creation."""
 
-    @pytest.fixture
-    def temp_config_dir(self):
-        """Create a temporary directory for config files."""
-        temp_dir = Path(tempfile.mkdtemp())
-        yield temp_dir
-        shutil.rmtree(temp_dir)
-
     def test_create_example_config(self, temp_config_dir):
         """Test creating example configuration file."""
         config_path = temp_config_dir / "example.toml"
@@ -510,13 +483,6 @@ class TestExampleConfig:
 
 class TestEnvironmentVariables:
     """Test environment variable expansion in configuration."""
-
-    @pytest.fixture
-    def temp_config_dir(self):
-        """Create a temporary directory for config files."""
-        temp_dir = Path(tempfile.mkdtemp())
-        yield temp_dir
-        shutil.rmtree(temp_dir)
 
     def test_env_var_in_path(self, temp_config_dir, monkeypatch):
         """Test environment variable expansion in paths."""
@@ -536,13 +502,6 @@ class TestEnvironmentVariables:
 
 class TestComplexScenarios:
     """Test complex configuration scenarios."""
-
-    @pytest.fixture
-    def temp_config_dir(self):
-        """Create a temporary directory for config files."""
-        temp_dir = Path(tempfile.mkdtemp())
-        yield temp_dir
-        shutil.rmtree(temp_dir)
 
     def test_deeply_nested_config(self, temp_config_dir):
         """Test handling of deeply nested configuration."""

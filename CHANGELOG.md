@@ -17,15 +17,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `TypeScriptMetadataExtractor.extract_signature` now extracts TypeScript
-  `method_signature` metadata (names, typed parameters, and return types) and
-  adds the `interface_method` modifier only for methods declared inside an
-  interface body, leaving JavaScript extraction unchanged
+- TypeScript and TSX interface methods now include their signature in chunk
+  metadata: the method name, typed parameters and return type, plus an
+  `interface_method` modifier. The same details now appear for method
+  declarations in object types and for class method declarations without a
+  body, without that modifier. Chunk IDs do not change
   (Consiliency/treesitter-chunker#936).
+
+- `GrammarDownloadManager` now requires compiled version and digest proof before
+  reusing a cached `.so` artifact, stages builds before replacing the cached
+  library, and fails closed on legacy metadata lacking compiled version proof
+  (Consiliency/treesitter-chunker#930).
+
+- Parser leases now clear unfinished parses before reuse and disable DOT graph
+  tracing on every lease return, including configured, invalidated, mutated
+  and exceptional exits. Disabling an active trace closes its descriptor.
+  Pass a dedicated duplicate of a writable file to keep your file open.
+  The factory discards parsers with changed ranges, language or logging
+  callbacks and leases held across `clear_cache()`
+  (treesitter-chunker#900, treesitter-chunker#972).
 
 - `tsc boundary --incremental` reports invalid cache placement in one line on
   stderr and exits before writing Boundary IR or cache files
   (treesitter-chunker#916).
+
+- JavaScript and TypeScript plugins emit directly exported declarations once,
+  preserving their chunk IDs and spans and deriving parent context from the
+  enclosing chunk (treesitter-chunker#931).
 
 - The source grammar fetch and build scripts now exit unsuccessfully for an
   unknown language, a failed fetch or build, or a build that produces no
@@ -46,6 +64,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   results that become available during timeout cleanup are collected. VFS
   directory chunking returns materialized lists for large files and skips
   malformed files (treesitter-chunker#897).
+
+- `ParallelChunker.chunk_files_parallel` now handles `BrokenProcessPool` raised
+  during task submission instead of aborting the batch. Already-accepted futures
+  are still collected under the caller's deadline, completed results are
+  preserved, and requested paths with no completed result get empty chunk lists
+  (Consiliency/treesitter-chunker#948).
 
 - Boundary IR and symbol graphs apply the fixed source exclusions below the
   selected root (treesitter-chunker#899). Incremental Boundary extraction omits

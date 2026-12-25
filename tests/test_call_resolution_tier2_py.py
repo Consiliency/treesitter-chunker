@@ -2390,9 +2390,10 @@ def test_fold2_computed_patcher_targets_are_test_scoped_causes(
 
 
 def test_structural_facts_share_the_module_tables(tmp_path: Path) -> None:
-    """E6-8: the Python module facts are computed only in ``imports`` mode;
-    ``structural`` facts carry empty tables (as on main), and an ``imports``
-    assembly fed facts without them fails closed (``unparsed-file``)."""
+    """E6-8 as revised by treesitter-chunker#879: every mode computes the
+    Python module facts. ``structural`` facts carry the module tables, are
+    valid, keep the ``imports`` bindings, and build a module run without an
+    ``unparsed-file`` shutoff."""
     root = _write(tmp_path, {"svc.py": SVC, "use.py": USE, **OTHER})
     files = collect_source_files(root, None)
     structural = [
