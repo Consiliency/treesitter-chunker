@@ -10,6 +10,9 @@ treesitter-chunker#587:
   check that CI runs. CI, release validation, CONTRIBUTING.md and the release
   checklist must run the same two type commands.
 
+treesitter-chunker#594: each baseline line accepts one instance of a signature.
+Check and update both reject counts above that allowance.
+
 The gate tests replace only ``_run_mypy`` (the subprocess call) with fixed
 mypy output lines; signature normalization, comparison and baseline writing are
 the real code.
@@ -43,6 +46,7 @@ COMMAND_FILES = (
 )
 
 OLD = "chunker/a.py:10:5: error: Old debt  [misc]"
+MOVED = OLD.replace(":10:5:", ":99:1:")
 CLEARED = "chunker/b.py:3: error: Cleared debt  [misc]"
 NEW = "chunker/c.py:7:1: error: Candidate error  [return-value]"
 
@@ -85,14 +89,49 @@ def test_update_refuses_to_absorb_new_signature(
     assert "Baseline not updated" in err
 
 
-def test_update_removes_only_cleared_signatures(
+def test_update_removes_only_cleared_instances(
     gate: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _report(gate, monkeypatch, OLD, OLD.replace(":10:5:", ":99:1:"))
+    old = gate._signature(OLD) + "\n"
+    cleared = gate._signature(CLEARED) + "\n"
+    gate.BASELINE.write_bytes((old * 3 + cleared).encode("utf-8"))
+    _report(gate, monkeypatch, OLD, MOVED)
 
     assert gate.main(["--update"]) == 0
 
-    assert gate.BASELINE.read_text(encoding="utf-8") == gate._signature(OLD) + "\n"
+    assert gate.BASELINE.read_bytes() == (old * 2).encode("utf-8")
+
+
+@pytest.mark.parametrize("argv", [[], ["--update"]])
+def test_extra_instance_of_baselined_signature_fails(
+    gate: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys, argv: list[str]
+) -> None:
+    before = gate.BASELINE.read_bytes()
+    _report(gate, monkeypatch, OLD, CLEARED, MOVED)
+
+    assert gate.main(argv) == 1
+
+    err = capsys.readouterr().err
+    assert f"{gate._signature(OLD)}  (2 now, baseline accepts 1)" in err
+    assert OLD in err and MOVED in err
+    assert "1 new error instance(s) in 1 signature(s)" in err
+    assert gate._signature(CLEARED) not in err
+    assert gate.BASELINE.read_bytes() == before
+
+
+def test_check_passes_at_or_below_the_baselined_count(
+    gate: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    before = ((gate._signature(OLD) + "\n") * 3).encode("utf-8")
+    gate.BASELINE.write_bytes(before)
+    _report(gate, monkeypatch, OLD, MOVED, OLD.replace(":10:5:", ":120:"))
+    assert gate.main([]) == 0
+    assert "newly cleared" not in capsys.readouterr().out
+
+    _report(gate, monkeypatch, OLD, MOVED)
+    assert gate.main([]) == 0
+    assert "(1 baseline instance(s) newly cleared" in capsys.readouterr().out
+    assert gate.BASELINE.read_bytes() == before
 
 
 def test_check_fails_on_new_signature_and_passes_on_subset(
@@ -107,16 +146,22 @@ def test_check_fails_on_new_signature_and_passes_on_subset(
 
 
 def _assert_committed_form(data: bytes) -> None:
-    """Sorted, unique, LF-terminated signature lines; empty when debt is zero."""
+    """Sorted LF-terminated lines, one per accepted instance; empty at zero debt."""
     text = data.decode("utf-8")
     assert "\r" not in text
     assert text == "" or text.endswith("\n")
     lines = text.splitlines()
-    assert lines == sorted(set(lines))
+    assert lines == sorted(lines)
     assert all(line.strip() == line and line for line in lines)
 
 
-def test_committed_baseline_is_sorted_and_unique() -> None:
+def test_committed_form_accepts_repeated_instance_lines() -> None:
+    _assert_committed_form(
+        b"a: error: x  [misc]\na: error: x  [misc]\nb: error: y  [misc]\n"
+    )
+
+
+def test_committed_baseline_is_sorted_instance_lines() -> None:
     _assert_committed_form(
         (ROOT / "docs" / "development" / "mypy-baseline.txt").read_bytes()
     )

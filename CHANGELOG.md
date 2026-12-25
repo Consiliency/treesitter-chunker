@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `TypeScriptMetadataExtractor.extract_signature` now reads `method_signature`
+  nodes in interfaces, classes and object types. Only interface methods receive
+  the `interface_method` modifier. Abstract method signatures remain
+  unsupported. Chunk output, chunk IDs and Boundary IR do not change
+  (Consiliency/treesitter-chunker#936).
+
 - `GrammarDownloadManager` now requires compiled version and digest proof before
   reusing a cached `.so` artifact, stages builds before replacing the cached
   library, and fails closed on legacy metadata lacking compiled version proof
@@ -48,6 +54,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The source grammar fetch and build scripts now exit unsuccessfully for an
   unknown language, a failed fetch or build, or a build that produces no
   library (treesitter-chunker#896).
+
+- The source grammar fetch and build scripts now make up to three attempts per
+  requested download, waiting 1 and then 2 seconds. They stop early for
+  recognised permanent errors. The grammar manager clones into a temporary
+  staging directory and moves it into place only after the clone succeeds. It
+  attempts to remove the staging directory and logs a warning if it cannot
+  (treesitter-chunker#904).
 
 - Python call resolution withholds method targets when reflective access, a
   classmethod or `__new__` receiver, a bound classmethod, or an implicit class
@@ -98,6 +111,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   When an evidence lookup fails, the decision log identifies the lookup and
   reports the available HTTP status and rate-limit information before running
   the full suite (Consiliency/treesitter-chunker#825).
+
+### Changed
+
+- For contributors: `scripts/mypy_gate.py` now fails when a file has more
+  instances of a type error than the baseline accepts. The baseline holds one
+  line per accepted error, and `--update` still only removes lines
+  (treesitter-chunker#594).
 
 ### Removed
 
