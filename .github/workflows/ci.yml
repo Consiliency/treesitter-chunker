@@ -244,17 +244,18 @@ jobs:
 
       - name: Ruff
         run: |
-          # Run ruff on production code and tests only (exclude archive, logs, etc.)
+          # Run ruff on production code, tests, scripts, and governed tools (exclude archive, logs, etc.)
           # Use the uv-locked ruff (0.12.5) so CI matches the lockfile + local;
           # avoids unpinned-ruff drift flagging pre-existing issues on every push.
           # chunker/build/ is listed explicitly: recursive discovery skips it via
           # the .gitignore and [tool.ruff] "build" exclusions meant for generated
-          # output. The path list must match release.yml and CONTRIBUTING.md
-          # (tests/test_lint_path_policy.py, treesitter-chunker#517).
-          uv run --locked --all-extras ruff check chunker/ chunker/build/ cli/ tests/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py --exclude archive --exclude logs --exclude site
+          # output. The path list must match release.yml, CONTRIBUTING.md, and
+          # docs/development/RELEASE_CHECKLIST.md (tests/test_lint_path_policy.py,
+          # treesitter-chunker#517, treesitter-chunker#900).
+          uv run --locked --all-extras ruff check chunker/ chunker/build/ cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py --exclude archive --exclude logs --exclude site
 
       - name: Black
-        run: uv run --locked --all-extras black --check chunker/ cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py
+        run: uv run --locked --all-extras black --check chunker/ chunker/build/__init__.py chunker/build/builder.py chunker/build/platform.py chunker/build/system.py cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py
 
       # Note: isort check removed - ruff handles import sorting (I001)
 
@@ -469,9 +470,6 @@ jobs:
     - name: Fetch grammars
       run: uv run --locked --all-extras python scripts/fetch_grammars.py
 
-    - name: Build grammars
-      run: uv run --locked --all-extras python scripts/build_lib.py
-
     # The installer runs the gcc first on PATH (treesitter-chunker#621). On
     # Windows that must be MinGW-w64: the image's own, found by the Phase A
     # diagnostic (run 42547736508: C:\mingw64\bin\gcc.exe, target
@@ -520,6 +518,9 @@ jobs:
         Write-Host "gcc target machine: $machine"
         if ($machine -notmatch 'w64-mingw32') { throw "gcc on PATH is not MinGW-w64: $machine" }
 
+    - name: Build grammars
+      run: uv run --locked --all-extras python scripts/build_lib.py
+
     - name: Record macOS toolchain
       if: runner.os == 'macOS'
       run: |
@@ -529,7 +530,10 @@ jobs:
         xcrun --show-sdk-path
         echo "MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET-unset}"
 
+    # Linux covers these files in policy, controlled-linux and platform-core.
+    # Windows and macOS need this baseline before their mutations.
     - name: Check controlled grammar recipes
+      if: runner.os != 'Linux'
       env:
         CHUNKER_REQUIRE_INSTALLER_COMPILER: '1'
       run: uv run --locked --all-extras python -m pytest -q -s -rs tests/test_reproducible_grammar_build.py tests/test_remaining_builder_contract.py tests/test_release_hygiene_policy.py tests/test_ci_scope_policy.py
@@ -622,7 +626,7 @@ jobs:
         python -m pip install uv==0.12.11
         uv sync --locked --all-extras
     - name: Controlled builders on primary Python
-      run: uv run --locked --all-extras python -m pytest -q -s -rs tests/test_reproducible_grammar_build.py tests/test_remaining_builder_contract.py tests/test_release_hygiene_policy.py tests/test_ci_scope_policy.py
+      run: uv run --locked --all-extras python -m pytest -q -s -rs tests/test_reproducible_grammar_build.py tests/test_remaining_builder_contract.py tests/test_validator_admission_contract.py::test_build_without_pin_is_not_admitted_and_with_pin_is_probed tests/test_validator_admission_contract.py::test_fallback_bytes_still_require_raw_pin
     - name: Hosted Linux mutations
       run: uv run --locked --all-extras python scripts/run_builder_mutations.py
 

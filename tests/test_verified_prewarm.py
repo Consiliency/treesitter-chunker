@@ -579,9 +579,13 @@ def test_corrupt_cached_bundle_verified_and_repaired(mirror):
 @pytest.mark.skipif(os.name != "posix", reason="send SIGINT to a single caller")
 def test_interrupted_caller_reaps_worker_and_leaves_cache_untouched(mirror):
     mirror.wait_path = "/bundle"
+    # A POSIX child keeps an inherited ignored SIGINT, and Python then installs
+    # no KeyboardInterrupt handler (treesitter-chunker#590). Install the handler
+    # of a default launch so how pytest was started cannot decide this test.
     script = (
-        "import sys, chunker.prewarm as api; api._METADATA_SHA256 = sys.argv[1]; "
-        "api.prewarm(deadline=30)"
+        "import signal, sys, chunker.prewarm as api; "
+        "signal.signal(signal.SIGINT, signal.default_int_handler); "
+        "api._METADATA_SHA256 = sys.argv[1]; api.prewarm(deadline=30)"
     )
     with subprocess.Popen(
         [sys.executable, "-c", script, mirror.identity],
