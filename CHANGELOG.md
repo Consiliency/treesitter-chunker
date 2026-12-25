@@ -52,8 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ParallelChunker.chunk_files_parallel` now handles `BrokenProcessPool` raised
   during task submission instead of aborting the batch. Already-accepted futures
   are still collected under the caller's deadline, completed results are
-  preserved, and rejected or unsubmitted paths are reported with empty chunk
-  lists (Consiliency/treesitter-chunker#948).
+  preserved, and requested paths with no completed result get empty chunk lists
+  (Consiliency/treesitter-chunker#948).
 
 - Boundary IR and symbol graphs apply the fixed source exclusions below the
   selected root (treesitter-chunker#899). Incremental Boundary extraction omits
