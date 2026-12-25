@@ -42,6 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unknown language, a failed fetch or build, or a build that produces no
   library (treesitter-chunker#896).
 
+- The source grammar fetch and build scripts now try a failed download up to
+  three times, waiting 1 and then 2 seconds. They stop at once for problems a
+  retry cannot fix, such as a missing repository or a full disk. A failed
+  clone no longer leaves a partial grammar directory behind
+  (treesitter-chunker#904).
+
 - Python call resolution withholds method targets when reflective access, a
   classmethod or `__new__` receiver, a bound classmethod, or an implicit class
   cell can expose a local class (treesitter-chunker#890). Python scoped caches

@@ -132,22 +132,9 @@ class TreeSitterGrammarManager(GrammarManager):
                         grammar.repository_url,
                     )
                     shutil.rmtree(grammar_path)
-                    result = subprocess.run(
-                        [
-                            selected_tools.require("git"),
-                            "clone",
-                            repository_url,
-                            "--",
-                            str(grammar_path),
-                        ],
-                        check=False,
-                        capture_output=True,
-                        text=True,
+                    self._clone_grammar(
+                        selected_tools.require("git"), repository_url, grammar_path
                     )
-                    if result.returncode != 0:
-                        raise GrammarManagementError(
-                            f"Git clone failed: {result.stderr}"
-                        )
                 else:
                     logger.info("Updating grammar '%s'...", name)
                     # Re-pin origin to the validated URL so the update never
@@ -194,39 +181,17 @@ class TreeSitterGrammarManager(GrammarManager):
                                 name,
                             )
                             shutil.rmtree(grammar_path)
-                            result = subprocess.run(
-                                [
-                                    selected_tools.require("git"),
-                                    "clone",
-                                    repository_url,
-                                    "--",
-                                    str(grammar_path),
-                                ],
-                                check=False,
-                                capture_output=True,
-                                text=True,
+                            self._clone_grammar(
+                                selected_tools.require("git"),
+                                repository_url,
+                                grammar_path,
                             )
-                            if result.returncode != 0:
-                                raise GrammarManagementError(
-                                    f"Git clone failed: {result.stderr}"
-                                )
             else:
                 # Clone new repository
                 logger.info("Cloning grammar '%s'...", name)
-                result = subprocess.run(
-                    [
-                        selected_tools.require("git"),
-                        "clone",
-                        repository_url,
-                        "--",
-                        str(grammar_path),
-                    ],
-                    check=False,
-                    capture_output=True,
-                    text=True,
+                self._clone_grammar(
+                    selected_tools.require("git"), repository_url, grammar_path
                 )
-                if result.returncode != 0:
-                    raise GrammarManagementError(f"Git clone failed: {result.stderr}")
 
             # Checkout specific commit if provided
             if grammar.commit_hash:
@@ -266,6 +231,32 @@ class TreeSitterGrammarManager(GrammarManager):
             grammar.error = str(e)
             self._save_config()
             return False
+
+    @staticmethod
+    def _clone_grammar(git: str, repository_url: str, grammar_path: Path) -> None:
+        """Clone a grammar, leaving no directory behind when the clone fails."""
+        result = subprocess.run(
+            [git, "clone", repository_url, "--", str(grammar_path)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0:
+            return
+        # Git keeps the directory when only the checkout fails. A later pull
+        # would report that directory as up to date despite its missing files.
+        if grammar_path.exists():
+            # Imported here because that module imports this package.
+            from chunker._internal.user_grammar_tools import _retry_readonly_removal
+
+            try:
+                shutil.rmtree(grammar_path, onexc=_retry_readonly_removal)
+            except OSError as error:
+                raise GrammarManagementError(
+                    f"Cannot remove partial clone: {error}; "
+                    f"git clone failed: {result.stderr}"
+                ) from error
+        raise GrammarManagementError(f"Git clone failed: {result.stderr}")
 
     def build_grammar(self, name: str) -> bool:
         """Build grammar from source.
