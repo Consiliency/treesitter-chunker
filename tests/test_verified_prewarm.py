@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -26,6 +26,7 @@ from typer.testing import CliRunner
 import chunker.prewarm as api
 from chunker._internal import prewarm_cache, prewarm_transport
 from cli.setup_command import app
+from tests.loopback_http import LoopbackHTTPServer
 
 KEY = api._platform_key()
 CONTENT = b"verified test release\n" * 100
@@ -76,7 +77,7 @@ class Mirror:
                 pass
 
         self.trickle = 0
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = LoopbackHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
