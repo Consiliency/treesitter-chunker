@@ -26,8 +26,24 @@ One recovery gap is local: ABI fallback uses the pack's separate parser getter a
 From the repo root, `PYTHONPATH=. .venv/bin/python -B $PROBES/357-fold/abi_fallback_repro.py`
 exercises both ABI forms without network I/O. The recognized range ends in the raw `timeout: global`. The unrecognized
 range drops the pack error. Neither supplies a recovery command. The COBOL control reaches the direct pack parser getter.
-On 2026-12-01 the supplier issue was **open**, with a request to follow issue guidelines and no technical disposition.
-[Supplier response](https://github.com/xberg-io/tree-sitter-language-pack/issues/233#issuecomment-7303183352)
+As of 2026-12-16, [xberg-io/tree-sitter-language-pack#233](https://github.com/xberg-io/tree-sitter-language-pack/issues/233)
+is closed as completed. The feature-form details were supplied on 2026-12-02, and the 2026-12-03 reply names 1.29.0.
+The [PyPI 1.29.0 wheel](https://pypi.org/project/tree-sitter-language-pack/1.29.0/#files) exposes the global Python
+wrappers `get_language_with_deadline(name: str, deadline_secs: float) -> Language` and
+`get_language_cache_only(name: str) -> Language`. The
+[PyPI 2.2.0 wheel](https://pypi.org/project/tree-sitter-language-pack/2.2.0/#files) declares
+`Pack.language_with_deadline(self, name: str, deadline_secs: float) -> Any` and
+`Pack.language_cache_only(self, name: str) -> Any` on a pack handle. The inspected 2.2.0 wheel retains
+`get_language` but drops the two global wrappers above, `LanguageRegistry` and the top-level `get_parser` that
+`chunker/_internal/factory.py` imports for ABI fallback. A compatibility change must address that fallback.
+A handle qualifies only with proof that it shares global resolution, bundle extraction, locks and cache state,
+and that native expiry and recovery work. An independent registry falls under step 5. Keep verified prewarm and
+the current native defaults pending qualification.
+
+The supported pair is Tree-sitter `>=0.26,<0.27` and language-pack `>=1.20,<1.21`. The locked
+[PyPI 1.20.0 wheel](https://pypi.org/project/tree-sitter-language-pack/1.20.0/#files) lacks these new interfaces.
+Both newer releases fall outside the supported pack range. The observations cover static wrapper and stub inspection
+of one published Linux x86-64 wheel per release. Runtime semantics and other platforms remain unverified.
 
 **Reproduction on the locked Linux environment.** From the repo root, run the saved probe. It starts an independent loopback
 server, gives a fresh process an empty private cache, rewrites the official platform URL to loopback, and stalls after the
@@ -178,9 +194,10 @@ size/hash rejection.
 ## Dependencies & order
 
 1. Deliver the local recovery and documentation fixes on the current lock. Keep treesitter-chunker#357 open.
-2. **[owner] Now**, amend the existing supplier issue using its feature-request form. Retain the reproduction and distinguish
-   overall deadline from cache-only selection. Record the edited issue URL and date on the downstream issue. [Upstream
-   form](https://github.com/xberg-io/tree-sitter-language-pack/blob/main/.github/ISSUE_TEMPLATE/feature_request.yml)
+2. **[executive]** Record the [2026-12-02 form details](https://github.com/xberg-io/tree-sitter-language-pack/issues/233#issuecomment-7351563869)
+   and [2026-12-03 reply](https://github.com/xberg-io/tree-sitter-language-pack/issues/233#issuecomment-7373020153)
+   on treesitter-chunker#357. The reply names `AcquisitionTimeout` and `CacheMiss`. Verify how the admitted Python
+   binding reports each failure before relying on either name. Step 3 applies to both newer versions.
 3. **Accepted, unreleased or outside the supported pair:** [executive] record the upstream decision and wait for a wheel with
    the documented semantics. If a new dependency pair is required, qualify it separately, including the verified prewarm
    release/manifest/layout, wheel compatibility, platform fixtures and Boundary IR gates. Start the adapter against the
@@ -193,9 +210,8 @@ size/hash rejection.
    [executive] link the decision and credit only the supported subcase above. Retain the current verified prewarm/default
    native behavior for the rest. No background native call left running, retry loop, cache-list heuristic, or automatic
    download on an offline miss.
-6. **No technical answer by 2027-01-05 17:00 UTC:** [executive] make one dated read of the issue and release notes, record
-   whether the template amendment happened, the supported pin and remaining blocker. Park the dependency until a maintainer
-   decision or qualifying release, retaining the local recovery. Silence does not change D1.
+6. The December 2026 technical response retired the no-answer checkpoint for 2027-01-05 17:00 UTC.
+   Record the actual response. No January check is due under this contingency.
 7. **[executive] At adoption**, attach the release URL, wheel version, command output, request transcript and approved
    platform/Windows preflight results to treesitter-chunker#357. Record any change to D1 or use of proxy evidence as a
    runner-stamped amendment to EC-FOLLOWUP-2 before relying on it.

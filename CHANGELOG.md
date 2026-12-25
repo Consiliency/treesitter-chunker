@@ -17,11 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `ParallelChunker.chunk_files_parallel` now handles `BrokenProcessPool` raised
-  during task submission instead of aborting the batch. Already-accepted futures
-  are still collected under the caller's deadline, completed results are
-  preserved, and rejected or unsubmitted paths are reported with empty chunk
-  lists (Consiliency/treesitter-chunker#948).
+- Parser leases now clear unfinished parses before reuse and disable DOT graph
+  tracing on every lease return, including configured, invalidated, mutated
+  and exceptional exits. Disabling an active trace closes its descriptor.
+  Pass a dedicated duplicate of a writable file to keep your file open.
+  The factory discards parsers with changed ranges, language or logging
+  callbacks and leases held across `clear_cache()`
+  (treesitter-chunker#900, treesitter-chunker#972).
 
 - `tsc boundary --incremental` reports invalid cache placement in one line on
   stderr and exits before writing Boundary IR or cache files
@@ -46,6 +48,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   results that become available during timeout cleanup are collected. VFS
   directory chunking returns materialized lists for large files and skips
   malformed files (treesitter-chunker#897).
+
+- `ParallelChunker.chunk_files_parallel` now handles `BrokenProcessPool` raised
+  during task submission instead of aborting the batch. Already-accepted futures
+  are still collected under the caller's deadline, completed results are
+  preserved, and rejected or unsubmitted paths are reported with empty chunk
+  lists (Consiliency/treesitter-chunker#948).
 
 - Boundary IR and symbol graphs apply the fixed source exclusions below the
   selected root (treesitter-chunker#899). Incremental Boundary extraction omits

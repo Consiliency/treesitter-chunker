@@ -74,18 +74,26 @@ their existing plan or issue records.
 Run the narrow affected tests first, then the local CI checks:
 
 ```bash
-uv run --locked --all-extras ruff check chunker/ chunker/build/ cli/ tests/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py --exclude archive --exclude logs --exclude site
-uv run --locked --all-extras black --check chunker/ cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py
+uv run --locked --all-extras ruff check chunker/ chunker/build/ cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py --exclude archive --exclude logs --exclude site
+uv run --locked --all-extras black --check chunker/ chunker/build/__init__.py chunker/build/builder.py chunker/build/platform.py chunker/build/system.py cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py
 uv run --locked --all-extras python scripts/mypy_gate.py
 uv run --locked --all-extras mypy --follow-imports=silent --allow-untyped-defs --allow-incomplete-defs --allow-untyped-calls --check-untyped-defs --no-pretty --no-error-summary --show-error-codes tools/sync_governed_test_transport.py
 uv run --locked --with toml --all-extras python scripts/run_ci_smoke.py
 ```
 
-The Ruff command names `chunker/build/` explicitly. Ruff's recursive discovery
-honors the `build/` ignore and exclude entries meant for generated output, which
-also match that tracked source package. `ci.yml`, `release.yml` and this block
-use the same lint and format path lists; `tests/test_lint_path_policy.py`
-checks that they match.
+The Ruff command names `chunker/build/` explicitly because Ruff's recursive
+discovery honors the `build/` ignore and exclude entries meant for generated
+output, which also match that tracked source package, while a directory named on
+the command line bypasses those exclusions. Black applies `.gitignore`,
+`[tool.black] extend-exclude`, and its built-in default exclude even to a named
+directory, so the Black command lists each tracked `chunker/build/` source as a
+literal file operand instead (keeping `force-exclude` active on
+`chunker/boundary/_canon.py` and leaving untracked files ignored). Adding a new
+tracked module or `.pyi` stub under `chunker/build/` requires listing it in the
+Black command everywhere it is mirrored (`ci.yml`, `release.yml`, this block,
+and `docs/development/RELEASE_CHECKLIST.md`) and in `BLACK_PATHS` in
+`tests/test_lint_path_policy.py`, which enforces both command parity and full
+source discovery.
 
 The mypy gate blocks new errors against the committed baseline; it does not
 require clearing all existing type debt. Pull-request CI runs the fast smoke
@@ -107,64 +115,161 @@ full validation and the release installed-wheel check also run on 3.14, the
 supported minimum. No main-package job uses an older interpreter
 (treesitter-chunker#599). Only the separate BAML companion workflow's `source`
 and `wheel` jobs run on 3.12, the companion's own minimum. No interpreter is
-chosen by event. Each step that
-runs `uv` must have `UV_PYTHON` in its own effective env (the workflow, job or
-that step's `env:`), unless its job uses setup-python. A `UV_PYTHON` on a
-different step does not count. A job whose setup-python version is not the
-floor must also set `UV_PYTHON` for its uv steps. Without these, uv would fall
-back to the `.python-version` pin.
+chosen by event. Each direct run step that matches a `uv` or `uvx` command must
+have an effective nonblank `UV_PYTHON` in the workflow, job or that step's
+`env:`, or follow an earlier qualifying direct setup-python step in that job
+(Consiliency/treesitter-chunker#969). Setup must have readable inputs and no
+`if:`. Omit `continue-on-error` or set it to literal false. Omit
+`with.update-environment` or set every spelling of it to literal true.
+Boolean and quoted forms count. Neither a parallel setup nor
+`astral-sh/setup-uv` qualifies. A job whose setup-python version differs
+from the floor must also set `UV_PYTHON` for its direct uv steps. These
+checks guard against falling back to the `.python-version` pin.
+
+For a non-floor setup, identical setup-python and effective `UV_PYTHON` input
+strings satisfy the pin comparison. Setup versions are checked independently.
+For differing inputs, both must resolve to the same single valid `X.Y`
+version, regardless of repetition count. Matrix references must prove
+nonempty coverage under the matrix rules and limits below
+(Consiliency/treesitter-chunker#981). Missing, blank, unresolved or mixed
+values prevent a match (Consiliency/treesitter-chunker#971).
+
+The `astral-sh/setup-uv` action itself accepts readable direct setup-python
+anywhere in the job, even after the action. It also accepts the presence of
+the `UV_PYTHON` key in any workflow, job or action-step `env:` mapping.
+A blank value counts here. An unreadable nearer environment cannot cancel
+a broader key. A pin on a sibling step counts for neither rule.
+
+For both the direct `uv` order check and the non-floor pin check, the nearest
+declaration of `UV_PYTHON` applies, in step, job and workflow order. A missing
+`env:` or one without the key defers to the broader scope. A null or blank value
+still decides, so it cannot establish or inherit a pin. An `env:` that is not a
+mapping, such as an expression, `null` or a list, cannot be read; it cannot
+establish a pin for direct `uv` commands and the non-floor check reports it as
+unreadable, with its scope, unless a nearer scope declares the key. That
+narrower override settles those checks only. The event and below-floor inventory
+checks inspect every job and direct step, including non-uv and floor jobs, and
+list every declared value including overridden ones. They report the first
+unreadable `env:` with its scope even when a nearer declaration settles the uv
+pin. They still collect readable declarations across the remaining scopes, jobs
+and workflows, so independent event offenders and unexpected below-floor uses
+appear alongside it. In the full repository below-floor check, independently
+missing allowed tuples also appear when their workflow or job is absent or fully
+readable. A present job with an unreadable workflow, job or step `env:` stays
+uncertain and is not reported missing (Consiliency/treesitter-chunker#970).
 
 The interpreter checks and fixtures are in `tests/test_release_hygiene_policy.py`.
 The follow-up issues are listed in
 [treesitter-chunker#866](https://github.com/Consiliency/treesitter-chunker/pull/866).
-The workflow text scan reports YAML anchors and aliases by line and skips its
-remaining checks on that file when it finds one.
+The workflow text scan reports each line containing a YAML anchor or alias
+token (`&` or `*`) once and skips its remaining checks on that file when it
+finds one.
 
 Every run step that names a Python command in its run text or effective shell
-must follow a qualifying setup-python step in that job. Check `shell:` first,
-then job and workflow `defaults.run.shell`. Command words are `python`,
+must follow a qualifying setup-python step declared directly in that job. Put
+setup before a `parallel:` group when a member needs Python. All members and subsequent
+steps rely on direct setup, even when the group contains a setup action. The
+order scan checks direct steps and one level of `parallel:` members, reporting
+members as `step N parallel member M` (both numbers start at one; deeper nested
+`parallel:` groups are not traversed by the order check and stay in the physical
+text scan only). Other direct steps keep their original
+numbers (Consiliency/treesitter-chunker#868). Check `shell:` first, then job
+and workflow `defaults.run.shell`. Command words are `python`,
 `python3`, `pip`, `pip3`, `pipx` and `pytest`, including Windows `.exe`
 spellings in any case. This includes `uv run python` and `uv run pytest`.
 Setup must have no step condition, `continue-on-error` absent or literal false,
 and `with.update-environment` absent or literal true. Boolean and quoted string
-spellings count. This checks step order. Outside the BAML companion jobs,
+spellings count. This checks source step order as written, not runtime
+execution. Outside the BAML companion jobs,
 `container:` and `services:` are prohibited. The workflow root and `jobs:`
 must be block-style mappings so each job key starts its own line.
 
-The order check does not evaluate expressions in shell settings. GitHub allows
-contexts in a shell only in a job's `defaults.run`. A whole `defaults.run`
-given as an expression names no shell, so the workflow's `defaults.run.shell`
-applies. The order check matches command words in shell expressions both as
-written and with quotes and backslashes removed. For example,
-`${{ matrix['python'] }}` counts even if it resolves to `bash`, and
-`${{ matrix.python }}` does not. The scan can miss a shell selected by an expression
-(treesitter-chunker#863).
-A step or workflow `shell:` written as a lone literal expression, such as
-`${{ 'python' }}`, is read by its literal text.
+A job's `defaults.run.shell` or whole `defaults.run` containing a decoded
+`${{` is a computed shell. This job setting takes precedence over the workflow
+default. Even a literal expression such as `${{ 'bash' }}` is treated as
+computed. The scan reports that a run may use a computed Python shell if it
+precedes qualifying direct setup. If the run text itself names a Python command,
+the scan reports that command reason once. A step's own shell overrides the
+default for that run, including within a parallel group. Put qualifying direct
+setup before affected steps or their parallel group, or give a run a concrete
+shell. The scan reads workflow and step shells by their literal text, including
+`${{ 'python' }}` at those scopes. An expression used only in a working directory
+has no effect on shell selection (Consiliency/treesitter-chunker#863).
 
 A `continue-on-error` or `update-environment` given as an expression
-disqualifies that setup step. The order check looks up `update-environment` by
-its lowercase name and treats bare `yes` and `on` as true. Job IDs that load
-as non-strings (`yes`, `on`, `true`, `null`) can produce a job-name mismatch
-or, next to an ID of another type such as `build`, a scan exception
-(treesitter-chunker#865). Other findings in such a workflow may be missing or
-labelled with the loaded value, such as `[True]`, instead of the ID as written.
+disqualifies that setup step. The order check reads `update-environment` in
+any letter case and treats bare `yes` and `on` as true. When a setup step
+spells it more than once, every spelling must be true. This conservative local
+rule makes no claim about which spelling the runner reads. Job IDs that load
+as non-strings (`yes`, `on`, `true`, `null`) produce a job-name mismatch, also
+next to an ID of another type such as `build`. Quote or rename such an ID.
+Other findings in such a workflow may be missing or labelled with the loaded
+value, such as `[True]`, instead of the ID as written.
+
+Declare one top-level `jobs:` mapping and give each job within it a unique
+string ID. At both levels the duplicate check compares the exact decoded text
+of direct scalar keys tagged as YAML strings or values. Quoted, escaped,
+`!!str` and value-tagged spellings (including bare `=` and `!!value`) can
+therefore name the same key. The scan reports each repeated top-level `jobs`
+key and each repeated ID within a single `jobs:` mapping. Each notice cites
+the first declaration, even in BAML workflows (Consiliency/treesitter-chunker#964).
+The check skips inline merge operators (`<<:`) but counts quoted `"<<"` as a
+literal string ID.
+A mapping used as a key can hide a job or raise an error even when tagged
+`!!str` (Consiliency/treesitter-chunker#985).
+
+Parsed step checks see only the last loaded `jobs:` mapping and last loaded
+definition for a repeated ID. When the scan detects repeated top-level
+`jobs` keys, no job can supply matrix evidence. Within a single mapping,
+a repeated ID cannot supply matrix evidence, but a unique sibling still can.
+In the BAML companion, decoded `run` values keep their written-name exemption,
+while physical-scan ownership follows retained job line spans: unmasked keys,
+values and comments outside a retained exempt span can report as `[<workflow>]`.
+
 Outside the exempt BAML jobs, the container check tests for the presence of
-`container:` and `services:` regardless of their values.
-The order check reads steps as written; it does not follow composite
-actions or reusable workflows, or check which interpreter a command resolves
-to. A setup step whose `with:` is itself an expression makes the scan raise
-instead of reporting (treesitter-chunker#862).
+`container:` and `services:` regardless of their values. The order check reads
+steps as written; it does not follow composite actions, an action's own steps
+or reusable workflows, or check which interpreter a command resolves to or a
+command reached through a variable or another program. Version inventory,
+computed setup inputs and `uv` checks inspect only direct steps. A direct
+setup-python step whose `with:` is an expression is reported in every job,
+including the BAML companion jobs. It supplies neither order nor `uv` credit.
+
+A direct setup-python step must write its version input once, as lowercase
+`python-version`. The text scan reports other ASCII letter cases such as
+`Python-Version` in every job, including the BAML companion jobs. The floor
+check reports these spellings only after version checks pass across all jobs
+and workflows. Both checks read the loaded input mapping, so repeated keys
+that decode to the same string can collapse into one. The checks make no
+assumption about which input the runner uses (Consiliency/treesitter-chunker#967).
 
 The scan of `.yml` and `.yaml` workflows decodes `run` scalars on direct entries
-in a job's `steps` list, including plain, literal, folded,
-single-quoted and double-quoted values in block or flow mappings.
-The order check and scalar decoding both skip steps nested in `parallel:`.
+in a job's `steps` list and on the first level of `parallel:` members; deeper
+nested `parallel:` groups stay in the physical text scan only. It reads
+plain, literal, folded, single-quoted and double-quoted values in block or flow
+mappings. Scalar masking and decoded line attribution start at the actual
+scalar token, so a split explicit YAML tag (such as `!!str` on an earlier line)
+leaves tag-line and intervening comments in the physical scan and does not
+shift decoded line numbers; a tag-only empty value lacks a scalar token and
+stays unmasked, while an explicitly empty quoted scalar masks only its quotes.
+Literal block findings point to the physical start of each decoded LF line
+from the scalar's actual header line. Preserved `U+2028` and `U+2029`
+separators count toward later source locations without starting shell commands;
+a hit after one of these separators on the same decoded line can still point to
+that line's start. Other styles report the scalar token's opening line.
+Findings show the original source line.
 Ordinary selectors use quote and backslash normalization, including mentions
 in comments and `echo` output. For example, `-"p"`, `--pyth''on` and `\-p`
-count as their plain spellings. Shell pin checks use complete words in direct
-simple commands, pipelines, lists and parenthesized groups. Other YAML text
-and comments retain the physical text scan.
+count as their plain spellings. The `Python3NN path` and `py launcher`
+selectors also read each line with only its quotes removed, so a Windows
+backslash still ends a directory name. Shell pin checks use complete words in
+direct simple commands, pipelines, lists and parenthesized groups. Other
+YAML text and comments retain the physical text scan. Because `parallel:`
+members now use this decoded shell pin check instead of physical pin patterns
+inside their `run` scalars, decoding members can remove earlier physical pin
+warnings for unsupported shell forms such as `sudo tee .python-version`, nested
+`bash -c` strings, path-qualified `tee`, or `tee` after `then` on the same
+line.
 Known limits of the shell pin check include `eval`, heredocs,
 variable indirection, command substitution, globbing, nested shell strings,
 shell wrappers and commands given by path, a command after `then`, `do`, `else`
@@ -179,8 +284,10 @@ Outside the BAML companion jobs, these fail:
 - `--python`
 - a `-p` option (a single `-` not preceded by an ASCII letter, an ASCII digit
   or `-`, then ASCII letters including `p`, as in `-p`, `-qp` and `${X}-p`)
-- `python3.N`, paths such as `C:/Python312/python.exe`, and versioned names
-  such as `python@3`, `pypy@3` or `graalpy@3` (`setup-python@` is excluded)
+- `python3.N`, paths such as `C:/Python312/python.exe` and
+  `C:\Python312\python.exe` (longer directory names such as `Python3120`
+  and `Python312env` pass), and versioned names such as `python@3`, `pypy@3`
+  or `graalpy@3` (`setup-python@` is excluded)
 - `uv python pin|install|find`
 - `UV_PYTHON` and `pyenv` in any case, including `PYENV_VERSION`
 - package specs of the forms `python=3.N`, `python==3.N` and `python>=3.N`,
@@ -202,13 +309,65 @@ Outside the BAML companion jobs, these fail:
 At the start of a line, the scan accepts `python-version:` or `UV_PYTHON:`
 followed by the literal `3.14` or an inline singleton such as `["3.14"]`.
 A `${{ matrix.python-version }}` reference there requires a literal matrix with
-one or more Python versions that are all 3.14. A block list or repeated inline
-value can still trigger a finding on the matrix declaration. The rest of a
-canonical setting line is still scanned.
+one or more Python versions that are all 3.14 in a job whose written and loaded
+IDs are both unique within a sole block `jobs:` mapping; workflow-level or
+colliding references receive no matrix credit. In an include-only matrix (no
+ordinary non-control axis with a nonempty literal list; `exclude` is a control
+and supplies no evidence), every `include` row is a standalone leg and must
+supply the referenced version key (Consiliency/treesitter-chunker#963). When
+valid ordinary axes exist, the referenced key must cover every surviving
+original combination and every added `include` leg
+(Consiliency/treesitter-chunker#981). For ordinary matrices, `exclude` runs
+before `include` against nonempty subsets of original axes. An empty list
+`exclude: []` removes nothing. Coverage fails for a malformed `exclude`, an
+empty row in `exclude: [{}]`, or any exclusion with a key outside the original
+axes, including a key supplied only by `include`. A valid exclusion on a
+declared axis with an unmatched value removes nothing. Matched metadata
+`include` rows may omit the key. Any `include` row matching no surviving
+original combination creates an independent
+standalone leg and must supply the key itself without inheriting from top axes
+or other `include` rows. Empty final coverage fails. Declared top values and
+explicit overrides are still checked, and malformed or empty axes receive no
+credit. The ordinary proof requires exact non-computed string names and
+rejects distinct names that collide under casefold across axes, controls,
+rows, and the referenced key. Without `include` or `exclude` rows, coverage
+uses direct axis membership. With controls, the local proof caps the original
+axis product at 256, combined `exclude` and `include` rows at 256, product
+times control rows at 16,384, and matched dimensions at 32. Matches compare
+PyYAML-loaded values by exact type and value, with case-sensitive strings.
+Each matched dimension must use uniform non-expression strings or strict
+integers across its axis and the constraints that match on it. Unmatched axes
+may hold values such as booleans or objects. Quote spelling-sensitive labels
+consistently because PyYAML can load different unquoted spellings as the same
+integer. Version values are checked separately. Budget excess or ambiguous
+matches fail coverage. A list directly under a job's
+`strategy.matrix.python-version` (using ordinary YAML mappings and string keys)
+is accepted when the `python-version` key fits on one source line, the list is
+a nonempty YAML sequence that may span multiple lines, and every item is a
+literal `3.14` string or float. The scan still checks comments and other text
+on those lines and after canonical settings.
 
 Named exclusions include `pytest -p no:`, `mkdir -p`, `tar -cpf`, the platform
-cache key `}}-py${{ matrix.python-version }}`, and `setup-python@`. An earlier
-`pytest` on the same line can also exempt a later command's `-p no:…`.
+cache key `}}-py${{ matrix.python-version }}`, and `setup-python@`. The
+`pytest -p no:` exclusion needs an earlier `pytest` in the same command;
+decoded lines are scanned independently. The scan finds command starts after
+`&&`, `||`, `;`, `|`, `&`, `(` and `)` on the line as written, before it
+removes quotes and backslashes. A quoted or escaped operator and a redirection
+such as `2>&1`, `>|` (with an optional numeric descriptor such as `1>|`), `&>`
+or `&>>` start no command. This `>|` handling applies only to the `pytest`
+command scope; the shell pin check above is unchanged. Treating adjacent `&>`
+and `&>>` as combined redirections assumes Bash rather than shells where `&`
+backgrounds the command and could hide a separate command; spaced `& >` still
+starts a new command. An unterminated quote stops scope tracking for the rest
+of that line, so later options on the same line keep their finding; a trailing
+backslash leaves no later character on that line and does not carry scope to
+the next line. This is a bounded textual heuristic: unquoted operators or
+parentheses inside expressions or substitutions—such as
+`pytest ${{ inputs.x || 'tests' }} -p no:one` or
+`pytest $(cat args) -p no:one`—start a new span and report `-p` (move the
+`-p no:…` plugin flag immediately after `pytest` instead). It cannot establish
+arbitrary shell command identity or the semantics of nested expansions, and
+`echo pytest -p no:x` also counts as excluded.
 
 YAML anchors and aliases are not allowed in workflows.
 `tests/test_release_hygiene_policy.py` checks this layout

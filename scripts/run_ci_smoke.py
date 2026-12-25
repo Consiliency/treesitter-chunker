@@ -107,6 +107,8 @@ CI_SMOKE_TESTS = [
     "tests/test_lock_advisory_floors.py",
     "tests/test_api_rest_contract.py",
     "tests/test_vscode_extension_manifest.py",
+    "tests/test_claude_hook_summaries.py",
+    "tests/test_ai_dev_kit_policy.py",
     # Workflow and release policy assertions; previously full-tier only.
     "tests/test_release_hygiene_policy.py",
     "tests/test_scratch_root_policy.py",
