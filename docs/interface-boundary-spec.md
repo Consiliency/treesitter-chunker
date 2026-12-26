@@ -503,7 +503,8 @@ node. The body can be in the language `sql` or `plpgsql`.
 These edges are always `unresolved`, and symbols of `postgres` files are never targets
 of calls in other languages. `location` is the place of the name, for calls too.
 `metadata.sql` has `schema` and `name` apart, because a quoted name can contain a dot.
-It is not on `executes` edges.
+It is not on `executes` edges. The symbol graph has the functions and types of `postgres` files, but
+none of these edges.
 
 **`metadata.sql.references_read`** is on every node. It is `true` only if the edges of
 the node list every use of the four kinds in the statement. That needs a function,
