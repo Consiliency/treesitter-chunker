@@ -80,6 +80,9 @@ class PreparedSql:
     # depends on the branch of an "\if" that psql runs whether the lines after it are
     # COPY data, or a statement ends. Or a string ends elsewhere for the server.
     maybe_data: tuple[tuple[int, int], ...] = ()
+    # Where each statement starts that can have a variable right before it, on any path
+    # through an "\if". It is a part of the statement, and can hold any SQL.
+    after_variable: frozenset[int] = frozenset()
 
 
 # In every pattern a repeat that could backtrack is possessive ("++", "*+"),
@@ -312,6 +315,8 @@ class _Statement(NamedTuple):
     # Whether the last token can be an E'...' string or a later part of one, on any path
     # to here.
     after_e: bool = False
+    # Whether a variable can come before the first word of this statement, on any path.
+    after_variable: bool = False
 
     @property
     def nested(self) -> bool:
@@ -384,6 +389,7 @@ class _Paths(NamedTuple):
     routine: bool | tuple[bytes, ...]
     maybe_routine: bool
     after_e: bool
+    after_variable: bool
 
     def or_paths(self, other: _Paths) -> _Paths:
         return _Paths(
@@ -397,6 +403,7 @@ class _Paths(NamedTuple):
             self.routine,
             self.maybe_routine or other.maybe_routine or self.routine != other.routine,
             self.after_e or other.after_e,
+            self.after_variable or other.after_variable,
         )
 
 
@@ -458,6 +465,7 @@ class _Scan:
         self.spans: list[SkippedSpan] = []
         self.maybe_variables: list[tuple[int, int]] = []
         self.maybe_data: list[tuple[int, int]] = []
+        self.after_variable: set[int] = set()
         self.statement = _Statement()
         self.conditions: list[_Condition] = []
         self.alternative: _Alternative | None = None
@@ -510,6 +518,8 @@ class _Scan:
                 self.statement = self.statement._replace(maybe_empty=False)
             if self.last.now:
                 self.last = _Last(later=self.last.either())
+            if self.statement.after_variable and not self.statement.begun:
+                self.after_variable.add(start)
             if self.statement.after_e and kind not in _KEEPS_AFTER_E:
                 self.statement = self.statement._replace(after_e=False)
             if kind == "word":
@@ -550,6 +560,7 @@ class _Scan:
             literals,
             tuple(m for m in self.maybe_variables if not _is_inside(m[0], not_run)),
             tuple(sorted(set(self.maybe_data))),
+            frozenset(self.after_variable),
         )
 
     def outer_spans(self) -> tuple[SkippedSpan, ...]:
@@ -922,7 +933,7 @@ class _Scan:
             # No statement starts with a name. The variable holds a prefix such
             # as EXPLAIN or a whole statement, so leave a gap.
             self.skip("variable", start, end, b" " * size)
-            self.statement = statement._replace(more=True)
+            self.statement = statement._replace(more=True, after_variable=True)
             return end
         elif previous in _NUMBER_AFTER or kind == "number(":
             masked = b"1" * size
@@ -1209,8 +1220,10 @@ class _Scan:
                 )
             if paths := open_condition.paths:
                 self.sent = paths.sent
-                if paths.after_e != self.statement.after_e:
-                    self.statement = self.statement._replace(after_e=paths.after_e)
+                if paths.changed:
+                    self.statement = self.statement._replace(
+                        after_e=paths.after_e, after_variable=paths.after_variable
+                    )
                 if paths.depth != self.statement.depth() and not self.quit:
                     # Where the statement ends depends on the branch.
                     self.lose(start, start + len(b"\\endif"))
@@ -1261,6 +1274,7 @@ class _Scan:
             statement.routine(),
             statement.maybe_routine,
             statement.after_e,
+            statement.after_variable,
         )
         if condition.paths:
             paths = condition.paths.or_paths(paths)

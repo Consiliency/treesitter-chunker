@@ -513,12 +513,12 @@ to call a function: a default value of a parameter must be a constant, `SUPPORT`
 `TRANSFORM` may not be there, and the modifiers of a type, as in `numeric(9, 2)`, must
 be constants or names. `1::int` counts as a constant, but `-1` and `CAST(1 AS int)` do
 not. It is also `false` if a syntax error or a `psql` command or variable touches the
-statement, or a variable comes right before it, as in `:prefix CREATE FUNCTION`, and in
-all of the file after a place where it depends on a branch of an `\if` whether text is
-`COPY` data or whether a statement ends, or after a string that ends elsewhere for
-`psql`, or nowhere, or after a command inside a word or symbol. For all other statements
-it is `false`, also if they use nothing. So "no edge" means "not used" only for a node
-with `true`.
+statement, or a variable can come right before it, as in `:prefix CREATE FUNCTION`, also
+on only one path through an `\if`, and in all of the file after a place where it depends
+on a branch of an `\if` whether text is `COPY` data or whether a statement ends, or
+after a string that ends elsewhere for `psql`, or nowhere, or after a command inside a
+word or symbol. For all other statements it is `false`, also if they use nothing. So "no
+edge" means "not used" only for a node with `true`.
 
 Some uses are never an edge, also not with `true`:
 

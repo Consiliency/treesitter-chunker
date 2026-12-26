@@ -223,9 +223,6 @@ def _read_in_full(
         [(span.start, span.end) for span in prepared.spans]
         + [(span.start, span.end) for span in structure.unknown_names]
     )
-    variables = _Spans(
-        [(span.start, span.end) for span in prepared.spans if span.kind == "variable"]
-    )
     read = set()
     for index in bodies:
         span = spans[index]
@@ -234,12 +231,10 @@ def _read_in_full(
         # Up to the semicolon, because an unread option can follow the last one.
         semicolon = prepared.text.find(b";", span.end, after)
         end = after if semicolon < 0 else semicolon
-        # A variable right before the statement is a part of it, and can hold any SQL.
-        start = max(before, prepared.text.rfind(b";", before, span.start) + 1)
         if (
-            not errors.touch(before, end)
+            span.start not in prepared.after_variable
+            and not errors.touch(before, end)
             and not skipped.touch(span.start + 1, end - 1)
-            and not variables.touch(start, span.start)
         ):
             read.add(index)
     return read
