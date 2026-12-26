@@ -214,7 +214,11 @@ def _read_in_full(
     bodies = {
         statement_of(body.span) for body in structure.bodies if body.only_code
     } - {statement_of(item.body.span) for item in found.unread}
-    errors = _Spans([(span.start, span.end) for span in structure.errors])
+    errors = _Spans(
+        [(span.start, span.end) for span in structure.errors]
+        # On another path through an "\if", psql can read all after this differently.
+        + [(start, len(prepared.text)) for start, _ in prepared.maybe_data[:1]]
+    )
     skipped = _Spans(
         [(span.start, span.end) for span in prepared.spans]
         + [(span.start, span.end) for span in structure.unknown_names]
