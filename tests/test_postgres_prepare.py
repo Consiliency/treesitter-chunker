@@ -152,7 +152,8 @@ def test_commands_that_send_the_statement_end_it(command: bytes) -> None:
     masked = _mask(source)
     blank = b" " * (len(command) - 1)
     assert masked.text == b"SELECT 1 AS a ;" + blank + b"\nSELECT 2;"
-    assert masked.spans == (SkippedSpan("command", 14, 14 + len(command)),)
+    name = command[1:].split()[0].decode()
+    assert masked.spans == (SkippedSpan("command", 14, 14 + len(command), name),)
     assert not _has_error(masked.text)
 
 
@@ -162,7 +163,8 @@ def test_a_reset_drops_the_text_that_was_not_sent(command: bytes) -> None:
     source = b"SELECT 1;\n" + dropped + b"\nSELECT 2;"
     masked = _mask(source)
     assert masked.text.split() == b"SELECT 1; SELECT 2;".split()
-    assert masked.spans == (SkippedSpan("command", 10, 10 + len(dropped)),)
+    name = command[1:].split()[0].decode()
+    assert masked.spans == (SkippedSpan("command", 10, 10 + len(dropped), name),)
     assert masked.literals == {}
 
 
@@ -320,10 +322,10 @@ def test_text_that_is_only_described_is_part_of_the_spans() -> None:
     source = b"SELECT 'a', :b \\gdesc\nSELECT 'c';"
     masked = _mask(source)
     assert masked.text == b"               ;     \nSELECT 'c';"
-    assert [(s.kind, s.start, s.end) for s in masked.spans] == [
-        ("command", 0, 15),
-        ("command", 15, 21),
-    ]
+    assert masked.spans == (
+        SkippedSpan("command", 0, 15, "gdesc"),
+        SkippedSpan("command", 15, 21, "gdesc"),
+    )
     assert list(masked.literals) == [29]
 
 
@@ -341,10 +343,27 @@ def test_text_that_never_runs_does_not_hide_an_alternative(source: bytes) -> Non
     assert b"CREATE TABLE a ();" in source[skipped.start : skipped.end]
 
 
+@pytest.mark.parametrize(
+    ("source", "commands"),
+    [
+        (b"\\i other.sql\n\\ir a\\\\ SELECT 1;", ["i", "ir"]),
+        (b"\\COPY t FROM 'f'\n\\quit\nSELECT 1;", ["copy", "quit"]),
+        (b"SELECT 1\\; SELECT 2\\:\\:int \\gset p_", [";", ":", "gset"]),
+        (b"\\if :x\nSELECT :y;\n\\endif", ["if", None, "endif"]),
+        (b"\\\xe9\n\\", ["\ufffd", ""]),
+        (b"SELECT 1\n\\if x\n, 2 \\r\n\\endif\n;", ["if", "r", "endif"]),
+    ],
+)
+def test_a_skipped_command_has_its_name(
+    source: bytes, commands: list[str | None]
+) -> None:
+    assert [span.command for span in _mask(source).spans] == commands
+
+
 def test_nothing_runs_after_quit() -> None:
     source = b"CREATE TABLE a ()\n\\q\nCREATE TABLE fake (); '"
     masked = _mask(source)
-    assert masked.spans == (SkippedSpan("command", 18, len(source)),)
+    assert masked.spans == (SkippedSpan("command", 18, len(source), "q"),)
     assert _tables(masked.text) == [b"CREATE TABLE a ()"]
 
     branch = b"\\if x\n\\q\nCREATE TABLE fake ();\n\\else\nCREATE TABLE a ();\n\\endif"

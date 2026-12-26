@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 if TYPE_CHECKING:
@@ -37,6 +37,9 @@ class SkippedSpan:
     kind: SkipKind
     start: int
     end: int
+    # For a `command`: its name, such as "i" for `\i other.sql`. For text that psql
+    # does not run, the command that causes this.
+    command: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -427,8 +430,7 @@ class _Scan:
         end = 0
         for span in self.spans:
             if span.end > end:
-                start = max(span.start, end)
-                spans.append(SkippedSpan(span.kind, start, span.end))
+                spans.append(replace(span, start=max(span.start, end)))
                 end = span.end
         return tuple(spans)
 
@@ -438,6 +440,7 @@ class _Scan:
         start: int,
         end: int,
         replacement: bytes | None = None,
+        command: str | None = None,
     ) -> None:
         """Record a span and blank it, or put equally long text in its place."""
         if replacement is None:
@@ -451,7 +454,7 @@ class _Scan:
                     last.escape = None
         else:
             self.text[start:end] = replacement
-        self.spans.append(SkippedSpan(kind, start, end))
+        self.spans.append(SkippedSpan(kind, start, end, command))
 
     def unterminated(self, start: int) -> int:
         """Skip the rest of the file, which the server cannot read."""
@@ -758,7 +761,9 @@ class _Scan:
         count = (end - start) // 2
         char = bytes(self.text[start + 1 : start + 2])
         # Keep the colons of "\:\:" together, because they are a cast.
-        self.skip("command", start, end, b" " * count + char * count)
+        self.skip(
+            "command", start, end, b" " * count + char * count, command=char.decode()
+        )
         if char == b":":
             self.remember(b":")
         elif self.statement.nested:
@@ -779,9 +784,10 @@ class _Scan:
         # psql ignores case only for \copy.
         if name.lower() == b"copy":
             name = b"copy"
+        shown = name.decode(errors="replace")
         if name in {b"q", b"quit"} and not self.conditions:
             # psql sends what it has read and stops.
-            self.skip("command", start, len(text))
+            self.skip("command", start, len(text), command=shown)
             return len(text)
         end = line_end
         if name not in _WHOLE_LINE_COMMANDS:
@@ -800,7 +806,7 @@ class _Scan:
             end += 2
             self.sql_after_command(name, start, end)
         else:
-            self.skip("command", start, end)
+            self.skip("command", start, end, command=shown)
 
         if name in _SENDING_COMMANDS or name in _ENDING_COMMANDS:
             again = self.statement.sent_from is None
@@ -817,7 +823,7 @@ class _Scan:
                 described = None
                 # The text of an alternative is not read anyway.
                 if name == b"gdesc" and not self.alternative:
-                    described = _Described(self.own_text(start))
+                    described = _Described(self.own_text(start, shown))
                     self.described.append(described)
                 self.last = _Last(_either(self.last.now, described))
             sent_copies = self.sent_copies
@@ -825,7 +831,7 @@ class _Scan:
             self.sent_copies = sent_copies if name == b"watch" else copies
             text[start : start + 1] = b";"
         elif name in _DROPPING_COMMANDS:
-            self.drop_statement(start, end)
+            self.drop_statement(start, end, shown)
         elif name in _CONDITION_COMMANDS:
             self.condition(name, start, end)
         elif name in {b"q", b"quit"}:
@@ -839,7 +845,7 @@ class _Scan:
 
         psql joins the text before and after it without the line break.
         """
-        self.skip("command", start, end)
+        self.skip("command", start, end, command=name.decode(errors="replace"))
         after = self.source[end : end + 1]
         if after in {b"", b"\r", b"\n"} or self.statement.sent_from is None:
             return
@@ -887,17 +893,17 @@ class _Scan:
         # No path leads from here to the \endif.
         self.last = _Last()
 
-    def drop_statement(self, start: int, end: int) -> None:
+    def drop_statement(self, start: int, end: int, command: str) -> None:
         r"""Handle ``\r``, after which psql never sends the text before it."""
         if self.alternative and self.alternative.ends_with_statement:
             self.end_alternative(self.alternative, start)
         self.last = _Last(self.last.either())
         dropped = self.statement.sent_from
-        own = self.own_text(end)
+        own = self.own_text(end, command)
         self.sent_end = end
         self.statement = _Statement()
         if own:
-            self.skip(own.kind, own.start, own.end)
+            self.skip(own.kind, own.start, own.end, command=own.command)
         if dropped is not None and not (own and own.start == dropped):
             # Another branch can still send the text before the \if.
             self.text[start : start + 1] = b";"
@@ -911,8 +917,11 @@ class _Scan:
                 described.run = True
                 todo.extend(described.either or ())
 
-    def own_text(self, end: int) -> SkippedSpan | None:
-        r"""Return the text to send up to ``end``, without what other branches share."""
+    def own_text(self, end: int, command: str) -> SkippedSpan | None:
+        r"""Return the text to send up to ``end``, without what other branches share.
+
+        ``command`` is the one that keeps psql from running that text.
+        """
         start = self.statement.sent_from
         if start is None:
             return None
@@ -925,14 +934,13 @@ class _Scan:
             if string.start < start:
                 start = max(start, (string.escape or string).end)
                 break
-        kind: SkipKind = "command"
         for span in reversed(self.spans):
             if span.start < start:
                 break
             if span.kind == "alternative":
                 # Do not hide that text of another branch was not read.
-                kind = "alternative"
-        return SkippedSpan(kind, start, end)
+                return SkippedSpan("alternative", start, end)
+        return SkippedSpan("command", start, end, command)
 
     def condition(self, name: bytes, start: int, end: int) -> None:
         r"""Follow ``\if``, ``\elif``, ``\else`` and ``\endif``.
