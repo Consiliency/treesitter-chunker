@@ -65,8 +65,8 @@ def test_reviewed_grammars_classify_every_named_kind() -> None:
 # A grammar bump changes it and forces a re-review of the allow-list.
 REVIEWED_NODE_KIND_COUNTS = {
     "javascript": 265,
-    "typescript": 383,
-    "tsx": 400,
+    "typescript": 391,
+    "tsx": 408,
     "python": 274,
 }
 

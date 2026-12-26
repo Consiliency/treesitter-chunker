@@ -1093,6 +1093,7 @@ Requires-Python: {_WHEEL_REQUIRES_PYTHON}
                     tree_sitter_runtime_dependency=False,
                     python_grammar_dependency=False,
                     javascript_grammar_dependency=False,
+                    typescript_grammar_dependency=False,
                     python_requirement=False,
                     payload_contract=False,
                 )
@@ -1231,6 +1232,11 @@ Requires-Python: {_WHEEL_REQUIRES_PYTHON}
                             "javascript_grammar_dependency",
                             "tree-sitter-javascript",
                             "==0.25.0",
+                        ),
+                        (
+                            "typescript_grammar_dependency",
+                            "treesitter-chunker-typescript-grammar",
+                            "==0.1.0",
                         ),
                     ):
                         matches = [

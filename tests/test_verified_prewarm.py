@@ -87,8 +87,8 @@ class Mirror:
         metadata = {
             "version": "1.20.0",
             "platforms": {KEY: entry.copy()},
-            "languages": {"typescript": {"group": "all", "size": 1}},
-            "groups": {"all": ["typescript"]},
+            "languages": {"java": {"group": "all", "size": 1}},
+            "groups": {"all": ["java"]},
         }
         self.identity = hashlib.sha256(
             json.dumps(metadata, sort_keys=True, separators=(",", ":")).encode()
@@ -370,7 +370,7 @@ def test_native_lock_timeout_then_retry(mirror):
         [
             sys.executable,
             "-c",
-            "import tree_sitter_language_pack as p; p.prefetch(['typescript'])",
+            "import tree_sitter_language_pack as p; p.prefetch(['java'])",
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -423,7 +423,7 @@ def test_first_use_timeout_preserves_public_error_and_cli_recovery(mirror, monke
     from chunker import parser
     from chunker.exceptions import LanguageNotFoundError
 
-    # An earlier test may already have loaded TypeScript in this process, and
+    # An earlier test may already have loaded Java in this process, and
     # clear_cache() keeps the registry's languages. First use needs a new registry.
     monkeypatch.setattr(parser, "_state", parser._ParserState())
 
@@ -434,7 +434,7 @@ def test_first_use_timeout_preserves_public_error_and_cli_recovery(mirror, monke
 
     monkeypatch.setattr(pack, "get_language", timed_out)
     with pytest.raises(LanguageNotFoundError) as caught:
-        chunker.chunk_text("function one() {}", language="typescript")
+        chunker.chunk_text("function one() {}", language="java")
     message = str(caught.value)
     assert "60-second" in message and f"parsers-{KEY}.tar.zst" in message
     assert "treesitter-chunker setup prewarm --deadline 300" in message
@@ -445,7 +445,7 @@ def test_first_use_timeout_preserves_public_error_and_cli_recovery(mirror, monke
 
     monkeypatch.setattr(pack, "get_language", unavailable)
     with pytest.raises(LanguageNotFoundError) as other:
-        chunker.chunk_text("function one() {}", language="typescript")
+        chunker.chunk_text("function one() {}", language="java")
     assert "prewarm" not in str(other.value)
 
 
@@ -459,14 +459,14 @@ def test_fresh_chunk_and_concurrent_native_getter(mirror, monkeypatch, tmp_path)
     source.write_text(
         (SOURCE / "parser.c")
         .read_text(encoding="utf-8")
-        .replace("tree_sitter_baml(void)", "tree_sitter_typescript(void)"),
+        .replace("tree_sitter_baml(void)", "tree_sitter_java(void)"),
         encoding="utf-8",
     )
     image = _compile_probe_fixture(tmp_path, [source])
     archive = tmp_path / "parsers.tar.zst"
     prefix = "" if os.name == "nt" else "lib"
     with tarfile.open(archive, "w:zst") as file:
-        file.add(image, arcname=f"{prefix}tree_sitter_typescript{image.suffix}")
+        file.add(image, arcname=f"{prefix}tree_sitter_java{image.suffix}")
     mirror.install(monkeypatch, archive.read_bytes())
     mirror.wait_path = "/bundle"
     marker = tmp_path / "start native"
@@ -482,9 +482,9 @@ with ThreadPoolExecutor(max_workers=1) as pool:
     while not Path(sys.argv[2]).exists():
         time.sleep(.02)
     Path(sys.argv[3]).touch()
-    assert pack.get_language('typescript').name == 'baml'
+    assert pack.get_language('java').name == 'baml'
     assert warm.result().is_file()
-assert chunker.chunk_text('class Demo {\\n value string\\n}', language='typescript')
+assert chunker.chunk_text('class Demo {\\n value string\\n}', language='java')
 """
     with subprocess.Popen(
         [sys.executable, "-c", script, mirror.identity, str(marker), str(entered)],

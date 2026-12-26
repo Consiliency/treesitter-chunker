@@ -18,8 +18,10 @@ from chunker.boundary.cache import (
     save_cache_index,
 )
 from chunker.exceptions import ParserInitError
+from tests.test_language_pack import REQUIRED_PINS
 
 
+_SUFFIXES = {"python": "py", "javascript": "js", "typescript": "ts", "tsx": "tsx"}
 _LIB_EXT = {"darwin": ".dylib", "win32": ".dll"}.get(sys.platform, ".so")
 
 
@@ -424,12 +426,12 @@ def test_transient_extraction_error_is_retried_without_source_change(
     assert recovered["nodes"]
 
 
-@pytest.mark.parametrize("language", ["python", "javascript"])
+@pytest.mark.parametrize("language", REQUIRED_PINS)
 def test_492_prefixed_cache_record_misses_and_reparses(tmp_path, monkeypatch, language):
     from chunker.boundary import adapter
     from chunker.boundary.cache import _record_filename
 
-    suffix = "py" if language == "python" else "js"
+    suffix = _SUFFIXES[language]
     source = tmp_path / f"app.{suffix}"
     source.write_text(
         (
@@ -450,7 +452,7 @@ def test_492_prefixed_cache_record_misses_and_reparses(tmp_path, monkeypatch, la
     assert current is not None
     old_payload = dict(current.key_payload)
     old_payload["grammar_version"] = old_payload["grammar_version"].replace(
-        f"source=official:tree-sitter-{language}@0.25.0:",
+        "source=official:{}@{}:".format(*REQUIRED_PINS[language]),
         "",
     )
     old_key = build_boundary_cache_key(old_payload)
@@ -488,11 +490,13 @@ def test_492_prefixed_cache_record_misses_and_reparses(tmp_path, monkeypatch, la
     assert recomputed == [source.name]
     assert repaired["files"][0]["status"] == "parsed"
     assert _cache_payload(cache_dir, source.name)["grammar_version"].startswith(
-        f"tree-sitter-{language}:source=official:tree-sitter-{language}@0.25.0:"
+        "tree-sitter-{}:source=official:{}@{}:".format(
+            language, *REQUIRED_PINS[language]
+        )
     )
 
 
-@pytest.mark.parametrize("language", ["python", "javascript"])
+@pytest.mark.parametrize("language", REQUIRED_PINS)
 def test_492_incremental_tracks_actual_official_and_custom_sources(
     tmp_path, monkeypatch, language
 ):
@@ -501,7 +505,7 @@ def test_492_incremental_tracks_actual_official_and_custom_sources(
     from chunker import parser
     from chunker.boundary import adapter
 
-    suffix = "py" if language == "python" else "js"
+    suffix = _SUFFIXES[language]
     source = tmp_path / f"app.{suffix}"
     source.write_text(
         (
@@ -604,13 +608,16 @@ def _inject_official_failure(monkeypatch, language: str, failure: str) -> None:
 
     from chunker._internal import language_pack
 
-    real_module = language_pack.import_module(f"tree_sitter_{language}")
+    real_module = language_pack.import_module(
+        language_pack.REQUIRED_GRAMMARS[language].module
+    )
     if failure == "module":
         injected = ImportError("missing official module")
     elif failure == "native":
         injected = OSError("official native load failed")
     elif failure == "capsule":
-        injected = types.SimpleNamespace(language=object)
+        function = language_pack.REQUIRED_GRAMMARS[language].function
+        injected = types.SimpleNamespace(**{function: object})
     else:
         injected = real_module
         monkeypatch.setattr(
@@ -630,13 +637,13 @@ def _inject_official_failure(monkeypatch, language: str, failure: str) -> None:
         monkeypatch.setattr(language_pack, "import_module", lambda name: injected)
 
 
-@pytest.mark.parametrize("language", ["python", "javascript"])
+@pytest.mark.parametrize("language", REQUIRED_PINS)
 @pytest.mark.parametrize("failure", ["module", "native", "capsule", "abi"])
 @pytest.mark.parametrize("previously_warm", [False, True], ids=("cold", "warm"))
 def test_492_provider_failure_preserves_cache_and_mixed_file_continuation(
     tmp_path, monkeypatch, language, failure, previously_warm
 ):
-    suffix = "py" if language == "python" else "js"
+    suffix = _SUFFIXES[language]
     affected = tmp_path / f"bad.{suffix}"
     affected.write_text(
         (
@@ -669,7 +676,7 @@ def test_492_provider_failure_preserves_cache_and_mixed_file_continuation(
             cache_dir=cache_dir,
             fail_fast=False,
         )
-        with pytest.raises(ParserInitError, match=f"tree-sitter-{language}==0.25.0"):
+        with pytest.raises(ParserInitError, match="==".join(REQUIRED_PINS[language])):
             extract_boundary_ir(
                 tmp_path,
                 None,
@@ -703,7 +710,7 @@ def test_492_provider_failure_preserves_cache_and_mixed_file_continuation(
     assert _cache_bytes(cache_dir) == stable
 
 
-@pytest.mark.parametrize("language", ["python", "javascript"])
+@pytest.mark.parametrize("language", REQUIRED_PINS)
 @pytest.mark.parametrize("previously_warm", [False, True], ids=("cold", "warm"))
 @pytest.mark.parametrize("custom_source", ["individual", "combined"])
 def test_492_known_version_incompatible_custom_fails_before_cache_identity(
@@ -715,7 +722,7 @@ def test_492_known_version_incompatible_custom_fails_before_cache_identity(
     from chunker._internal import registry as registry_module
     from chunker._internal.registry import LanguageRegistry
 
-    suffix = "py" if language == "python" else "js"
+    suffix = _SUFFIXES[language]
     affected = tmp_path / f"bad.{suffix}"
     affected.write_text(
         (
@@ -743,8 +750,12 @@ def test_492_known_version_incompatible_custom_fails_before_cache_identity(
             assert all(item["status"] == "parsed" for item in seeded["files"])
     before = _cache_bytes(cache_dir)
 
-    official_module = language_pack.import_module(f"tree_sitter_{language}")
-    official_language = Language(official_module.language())
+    official_module = language_pack.import_module(
+        language_pack.REQUIRED_GRAMMARS[language].module
+    )
+    official_language = Language(
+        getattr(official_module, language_pack.REQUIRED_GRAMMARS[language].function)()
+    )
     official_source = (
         "\u017f = 1\n" if language == "python" else "const \u212a = 1;\n"
     ).encode("utf-8")
@@ -837,7 +848,7 @@ def test_492_known_version_incompatible_custom_fails_before_cache_identity(
     assert _cache_bytes(cache_dir) == stable
 
 
-@pytest.mark.parametrize("language", ["python", "javascript"])
+@pytest.mark.parametrize("language", REQUIRED_PINS)
 @pytest.mark.parametrize("previously_warm", [False, True], ids=("cold", "warm"))
 @pytest.mark.parametrize(
     "custom_source",
@@ -849,7 +860,7 @@ def test_492_null_custom_export_is_typed_and_preserves_mixed_cache(
     from chunker._internal import language_pack
     from chunker._internal.registry import LanguageRegistry
 
-    suffix = "py" if language == "python" else "js"
+    suffix = _SUFFIXES[language]
     affected = tmp_path / f"bad.{suffix}"
     affected.write_text(
         (

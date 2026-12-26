@@ -99,6 +99,7 @@ COMMON_TESTS = [
     "tests/test_fallback_chunking.py",
     "tests/test_registry_fallback.py",
     "tests/test_language_pack.py",
+    "tests/test_typescript_grammar_package.py",
     "tests/test_parser.py",
     "tests/test_core_span_consistency.py",
     "tests/test_call_reference_guard.py",

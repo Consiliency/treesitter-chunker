@@ -29,8 +29,8 @@ before offline BAML parsing, which then needs no network or compiler.
 
 The TypeScript and TSX grammars have a second companion source at
 `packages/typescript-grammar`, `treesitter-chunker-typescript-grammar`
-(treesitter-chunker#1017). `treesitter-chunker` does not depend on it yet: both
-dialects still come from the language pack. Its
+(treesitter-chunker#1017). `treesitter-chunker` requires exactly version 0.1.0
+and loads both dialects from it. Its
 `.github/workflows/typescript-grammar-wheels.yml` builds and tests `cp314-abi3`
 wheels for the same five native targets and an sdist. A `typescript-grammar-v*` tag
 publishes them through the `typescript-grammar-pypi` environment.
@@ -97,15 +97,21 @@ for published versions.
 
 ## Parser artifact integrity and offline custody
 
-The main package requires the exact official
-`tree-sitter-python==0.25.0` and `tree-sitter-javascript==0.25.0` distributions
-for default Python and JavaScript parsing. Their `cp310-abi3` wheels cover the
-supported CPython 3.14 on Linux glibc/musl x86_64 and aarch64,
-macOS x86_64/arm64, and Windows x86_64/arm64. These installed wheel grammars
-take precedence over `tree-sitter-language-pack` for the two languages because
-the standalone pack 1.20 grammars remain affected by treesitter-chunker#492.
-Explicit compiled custom grammars still take priority and remain under the
-caller's artifact and ABI custody.
+The main package requires the exact official `tree-sitter-python==0.25.0` and
+`tree-sitter-javascript==0.25.0` distributions for default Python and JavaScript
+parsing, and its own `treesitter-chunker-typescript-grammar==0.1.0` for
+TypeScript and TSX. The official `cp310-abi3` wheels cover the supported CPython
+3.14 on Linux glibc/musl x86_64 and aarch64, macOS x86_64/arm64, and Windows
+x86_64/arm64. The TypeScript package has `cp314-abi3` wheels for Linux glibc
+x86_64 and aarch64, macOS x86_64/arm64 and Windows x86_64; on other platforms,
+such as musl Linux and Windows arm64, its sdist needs a C compiler. These
+installed grammars replace those of `tree-sitter-language-pack`: the pack 1.20
+grammars remain affected by treesitter-chunker#492 (Python and JavaScript) and
+treesitter-chunker#1017 (TypeScript and TSX). A missing or broken required
+grammar is an error; the pack grammar is not used instead. (`ZeroConfigAPI` then
+falls back to line chunks.) Explicit compiled
+custom grammars still take priority and remain under the caller's artifact and
+ABI custody.
 
 The Python lock authenticates the selected package distributions, not every
 first-use native parser download. In language-pack 1.20.0's
@@ -154,13 +160,14 @@ honors HTTP(S) proxy settings and `NO_PROXY`. The default TLS roots are the
 platform store. `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS=webpki` uses bundled
 Mozilla roots.
 
-For reproducible/offline installations, retain the tested platform's official
-Python/JavaScript grammar wheel hashes and the pack manifest, bundle and
+For reproducible/offline installations, retain the tested platform's Python,
+JavaScript and TypeScript grammar wheel hashes and the pack manifest, bundle and
 extracted grammar hashes alongside the Chunker wheel hash. Prefetch required
-pack languages while online and validate the prepared cache with networking disabled.
-Do not treat a cache directory from a different OS/architecture as interchangeable.
-The accepted binary Linux path uses glibc 2.34 or newer. musl and older-glibc
-source-build/runtime paths have not been accepted for the current parser stack.
+pack languages while online and validate the prepared cache with networking
+disabled. Do not treat a cache directory from a different OS/architecture as
+interchangeable. The accepted binary Linux path uses glibc 2.34 or newer. musl
+and older-glibc source-build/runtime paths have not been accepted for the
+current parser stack.
 
 ## Version Source of Truth
 
@@ -173,10 +180,10 @@ source-build/runtime paths have not been accepted for the current parser stack.
 
 ## Public wheel structural verification
 
-`chunker.build.BuildSystem.verify_build` and `BuildSystemImpl.verify_build` check
-the `treesitter-chunker` 8.0.0 source profile: Python >=3.14,
-the paired Tree-sitter runtime/language-pack ranges, and the exact official
-Python/JavaScript grammar dependencies. The embedded required-minimum inventory
+`chunker.build.BuildSystem.verify_build` and `BuildSystemImpl.verify_build`
+check the `treesitter-chunker` 8.0.0 source profile: Python >=3.14, the paired
+Tree-sitter runtime/language-pack ranges, and the exact Python, JavaScript and
+TypeScript grammar dependencies. The embedded required-minimum inventory
 contains 352 Python modules/resources, including `py.typed` and the Boundary IR
 schema. It is independent of candidate contents and the installed filesystem.
 Unknown versions or other profiles are outside this verifier's supported payload

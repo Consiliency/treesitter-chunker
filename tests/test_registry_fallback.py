@@ -164,7 +164,7 @@ class TestRegistryFallback:
         lang = registry.get_language("python")
         assert lang is not None
 
-    @pytest.mark.parametrize("language", ["python", "javascript"])
+    @pytest.mark.parametrize("language", ["python", "javascript", "typescript", "tsx"])
     @pytest.mark.parametrize(
         "custom_source", ["individual", "languages", "my-languages"]
     )
@@ -213,7 +213,7 @@ class TestRegistryFallback:
             == expected_source
         )
 
-    @pytest.mark.parametrize("language", ["python", "javascript"])
+    @pytest.mark.parametrize("language", ["python", "javascript", "typescript", "tsx"])
     def test_492_invalid_individual_does_not_poison_valid_combined(
         self, monkeypatch, tmp_path, language
     ):

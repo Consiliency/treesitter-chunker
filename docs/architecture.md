@@ -37,8 +37,9 @@ flowchart TD
 | `chunker/streaming.py` | Memory-mapped file parsing and lazy chunk iteration |
 | `chunker/export/`, `chunker/exporters/` | Serialization and export formats |
 
-The default installed parser path uses the pinned language pack; it does not
-require building one combined grammar library. The optional BAML companion has
+The default installed parser path uses pinned grammar wheels for Python,
+JavaScript, TypeScript and TSX, and the pinned language pack for other
+languages; it does not require building one combined grammar library. The optional BAML companion has
 separate provenance and version checks. Parser availability does not guarantee
 verified extraction quality; see [language coverage](language-coverage.md).
 
@@ -108,9 +109,8 @@ The parser cache and SQLite chunk cache store different objects. `ASTCache`
 stores extracted chunks, not native ASTs. Entries are keyed by extraction mode
 (core or streaming), the runtime/grammar pairing and the effective language
 configuration. Languages without a reliable grammar or configuration identity
-bypass the cache; today that is every language except Python and JavaScript.
-Boundary incremental
-caching has its own contract. See [performance](performance-guide.md) and
+bypass the cache; Python, JavaScript, TypeScript and TSX always have a grammar
+identity. Boundary incremental caching has its own contract. See [performance](performance-guide.md) and
 [Boundary IR](interface-boundary-spec.md).
 
 Streaming still builds a full AST and retains source access while yielding
