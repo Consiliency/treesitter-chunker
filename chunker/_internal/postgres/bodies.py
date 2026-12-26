@@ -53,8 +53,9 @@ UnreadReason = Literal[
 class PgReference:
     """One place where a body names a table or a function.
 
-    Every reference is unresolved. Name and schema are copied from the file, and
-    nothing here says which object they stand for, or whether there is one.
+    Every reference is unresolved. Name and schema are copied from the SQL being
+    parsed, after decoding any string around it. The span is in the original file.
+    Nothing here says which object they stand for, or whether there is one.
 
     - ``read``: a table or view in a query, in ``COPY ... TO``, after ``LIKE`` in
       CREATE TABLE, after ``REFERENCES``, or after ``FROM`` in CREATE STATISTICS.
@@ -79,8 +80,8 @@ class PgReference:
       SUBSTRING.
     - Names in a string, as in ``nextval('s')`` or ``'t'::regclass``, unless the
       string is the whole SQL of an EXECUTE.
-    - Functions that a statement gives to the object it defines: in the option
-      list of an aggregate, operator, type or text search object, after
+    - Functions that a statement gives to the object it defines or alters: in the
+      option list of an aggregate, operator, type or text search object, after
       ``HANDLER``, ``INLINE``, ``VALIDATOR`` or ``SUPPORT``, and after ``FROM`` in
       CREATE CONVERSION.
     - Indexes in a statement about their table or materialized view: ``CREATE
