@@ -868,7 +868,7 @@ class _Scan:
     def own_text(self, end: int) -> SkippedSpan | None:
         r"""Return the text to send up to ``end``, without what other branches share.
 
-        None if there is no text, or if a string goes on from before the branch.
+        None if there is no text, or if a string from before the branch goes on in it.
         """
         start = self.statement.sent_from
         if start is None:
@@ -876,7 +876,7 @@ class _Scan:
         if self.conditions and self.conditions[-1].before.sent_from == start:
             start = self.conditions[-1].branch_start
             string = self.conditions[-1].before.string
-            if string and string.end > start:
+            if string and (string.end > start or string.escape):
                 return None
         # After an \endif, a branch can already have sent some of the text.
         start = max(start, self.sent_end)

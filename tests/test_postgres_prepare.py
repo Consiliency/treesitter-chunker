@@ -221,6 +221,8 @@ def test_a_reset_in_one_branch_keeps_the_text_of_the_other() -> None:
         # The first string goes on in the branch.
         ("SELECT 'a'\n\\if x\n'b', 'c' \\gdesc\n\\endif\n", []),
         ("SELECT 'a'\n\\if x\n'b', 'c' \\r\n\\endif\n;", []),
+        ("SELECT U&'a'\n\\if x\nUESCAPE '!' \\gdesc\n\\endif\n;", []),
+        ("SELECT U&'a'\n\\if x\nUESCAPE '!' \\r\n\\endif\n;", []),
         ("/* a */\n\\if x\nCREATE TABLE p ()\n\\gdesc\n\\endif\n", []),
     ],
 )
