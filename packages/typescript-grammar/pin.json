@@ -27,8 +27,8 @@
     ],
     "upstream_grammar_sha256": "c2ac6894e0db6164f56dc339788d9da2da60ce1f81d888e6b74a74fc81db818f",
     "files": {
-      "grammar/common/define-grammar.js": "c5e71538b3564997554af30b6d3e52c3da213c811c2e2e6c4ce03f4cb1a4ca55",
-      "overlay.patch": "1d60b3494da7d117d16d62858503bc6f67c4a22a02a6775196b6b2d064efab07",
+      "grammar/common/define-grammar.js": "f211be837560f721ce76cca357e92428506e12f272e0e1a8e0d39fc8e4751aae",
+      "overlay.patch": "32b337d7ffcb5649b200b1bcee5452b7a4a54e5ad0cc319e3f8e0ec9e25455e3",
       "tests/corpus/expressions.txt": "4b3782991bd4f055d557381c3889d946789aac4a53c475e4efed32e8972df670",
       "tests/corpus/types.txt": "659a0e54bdd407b653ff769259c62335cad89600b1fff9d653ae78cd7668cf78"
     }

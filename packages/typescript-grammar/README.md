@@ -36,14 +36,23 @@ Some valid TypeScript still fails to parse, as it does upstream: arrays of an
 import type (`import("x").T[]`), type arguments on one (`import("x").T<U>`) and
 `export type * from "x"`.
 
-Some forms parse without an error but are misread, for example:
+Some forms parse without an error but are misread. Upstream misreads these too:
 
-- `f<import("x").T<U>>("y")` is a call that reads as a comparison, as upstream.
-- `a < typeof f(x) > (b)` is a comparison that reads as a call, as upstream. The same
-  comparison with a template, `` a < typeof f(x) > `b` ``, is an error upstream.
-- `a++ < import("x") > (b)` is a comparison that reads as a call. Upstream reads it
-  correctly, but misreads `a++ < T > (b)` in the same way.
-- `await f<T>(x)` reads as `(await f)<T>(x)`, as upstream.
+- `f<import("x").T<U>>("y")` is a call that reads as a comparison.
+- `a < typeof f(x) > (b)` is a comparison that reads as a call. The same comparison
+  with a template, `` a < typeof f(x) > `b` ``, is an error upstream.
+- `await f<T>(x)` reads as `(await f)<T>(x)`, and `!f<T>(x)` as `(!f)<T>(x)`.
+
+Upstream reads these correctly, but this package does not:
+
+- **A comparison of `++` or `--` with an import:** `a++ < import("x") > (b)` and
+  `a.b-- < import("x") > (b)` read as calls. Upstream misreads `a++ < T > (b)` in
+  the same way.
+- **An import with an unknown option:** `a < import("x", { k: { l: "m" } }) > (b)`
+  reads as a call for every `k`, not only for `with` and `assert`.
+- **Type arguments without a call, before `/` or before `[` on the next line:**
+  `f<T> / b / (c)` reads as a comparison with a regular expression, and `f<T>`
+  followed by a line that starts with `[` reads as a comparison with an array.
 
 Retire this package once a `tree-sitter-language-pack` release that
 `treesitter-chunker` adopts reads all of these forms.

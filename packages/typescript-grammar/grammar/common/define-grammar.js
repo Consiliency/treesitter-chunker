@@ -516,7 +516,8 @@ module.exports = function defineGrammar(dialect) {
         $.type,
       )),
 
-      // TypeScript never reads `a < b > [c]` as an instantiation followed by `[c]`.
+      // TypeScript reads `a < b > [c]` as an instantiation only if a line break comes
+      // before `[`. A grammar rule cannot see that, so prefer the comparison.
       instantiation_expression: $ => prec.dynamic(-3, prec('instantiation', seq(
         $.expression,
         field('type_arguments', $.type_arguments),

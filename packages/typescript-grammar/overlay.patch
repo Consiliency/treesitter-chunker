@@ -1,5 +1,5 @@
 diff --git a/grammar/common/define-grammar.js b/grammar/common/define-grammar.js
-index efb0b76..7554af1 100644
+index efb0b76..fec7c3d 100644
 --- a/grammar/common/define-grammar.js
 +++ b/grammar/common/define-grammar.js
 @@ -63,14 +63,20 @@ module.exports = function defineGrammar(dialect) {
@@ -81,12 +81,13 @@ index efb0b76..7554af1 100644
          $._jsx_start_opening_element,
          '/>',
        )),
-@@ -495,10 +516,11 @@ module.exports = function defineGrammar(dialect) {
+@@ -495,10 +516,12 @@ module.exports = function defineGrammar(dialect) {
          $.type,
        )),
  
 -      instantiation_expression: $ => prec('instantiation', seq(
-+      // TypeScript never reads `a < b > [c]` as an instantiation followed by `[c]`.
++      // TypeScript reads `a < b > [c]` as an instantiation only if a line break comes
++      // before `[`. A grammar rule cannot see that, so prefer the comparison.
 +      instantiation_expression: $ => prec.dynamic(-3, prec('instantiation', seq(
          $.expression,
          field('type_arguments', $.type_arguments),
@@ -95,7 +96,7 @@ index efb0b76..7554af1 100644
  
        class_heritage: $ => choice(
          seq($.extends_clause, optional($.implements_clause)),
-@@ -696,6 +718,7 @@ module.exports = function defineGrammar(dialect) {
+@@ -696,6 +719,7 @@ module.exports = function defineGrammar(dialect) {
            $.import,
            alias($._type_query_member_expression_in_type_annotation, $.member_expression),
            alias($._type_query_call_expression_in_type_annotation, $.call_expression),
@@ -103,7 +104,7 @@ index efb0b76..7554af1 100644
          )),
          '.',
          field('property', choice(
-@@ -703,13 +726,49 @@ module.exports = function defineGrammar(dialect) {
+@@ -703,13 +727,49 @@ module.exports = function defineGrammar(dialect) {
            alias($.identifier, $.property_identifier),
          )),
        ),
@@ -155,7 +156,7 @@ index efb0b76..7554af1 100644
  
        asserts: $ => seq(
          'asserts',
-@@ -728,6 +787,7 @@ module.exports = function defineGrammar(dialect) {
+@@ -728,6 +788,7 @@ module.exports = function defineGrammar(dialect) {
          $.infer_type,
          prec(-1, alias($._type_query_member_expression_in_type_annotation, $.member_expression)),
          prec(-1, alias($._type_query_call_expression_in_type_annotation, $.call_expression)),
@@ -163,7 +164,7 @@ index efb0b76..7554af1 100644
        ),
  
        tuple_parameter: $ => seq(
-@@ -842,32 +902,40 @@ module.exports = function defineGrammar(dialect) {
+@@ -842,32 +903,40 @@ module.exports = function defineGrammar(dialect) {
        ),
  
        // Type query expressions are more restrictive than regular expressions
@@ -218,7 +219,7 @@ index efb0b76..7554af1 100644
          field('function', choice(
            $.import,
            $.identifier,
-@@ -875,7 +943,7 @@ module.exports = function defineGrammar(dialect) {
+@@ -875,7 +944,7 @@ module.exports = function defineGrammar(dialect) {
            alias($._type_query_subscript_expression, $.subscript_expression),
          )),
          field('arguments', $.arguments),
@@ -227,7 +228,7 @@ index efb0b76..7554af1 100644
        _type_query_instantiation_expression: $ => seq(
          field('function', choice(
            $.import,
-@@ -891,6 +959,7 @@ module.exports = function defineGrammar(dialect) {
+@@ -891,6 +960,7 @@ module.exports = function defineGrammar(dialect) {
            alias($._type_query_subscript_expression, $.subscript_expression),
            alias($._type_query_member_expression, $.member_expression),
            alias($._type_query_call_expression, $.call_expression),
@@ -235,7 +236,7 @@ index efb0b76..7554af1 100644
            alias($._type_query_instantiation_expression, $.instantiation_expression),
            $.identifier,
            $.this,
-@@ -1061,8 +1130,15 @@ module.exports = function defineGrammar(dialect) {
+@@ -1061,8 +1131,15 @@ module.exports = function defineGrammar(dialect) {
        ),
        readonly_type: $ => seq('readonly', $.type),
  
