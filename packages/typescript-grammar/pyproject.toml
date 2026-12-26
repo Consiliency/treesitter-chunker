@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77.0.3", "wheel>=0.44"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "treesitter-chunker-typescript-grammar"
+version = "0.1.0"
+description = "Pinned TypeScript and TSX Tree-sitter grammars for treesitter-chunker"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["tree-sitter>=0.26,<0.27"]
+classifiers = [
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: C",
+]
+
+[project.urls]
+Source = "https://github.com/Consiliency/treesitter-chunker"
+Grammar = "https://github.com/tree-sitter/tree-sitter-typescript"
+
+[tool.setuptools]
+package-dir = {"" = "python"}
+
+[tool.setuptools.packages.find]
+where = ["python"]
+include = ["treesitter_chunker_typescript_grammar"]

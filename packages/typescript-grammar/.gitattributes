@@ -1,0 +1,6 @@
+LICENSE -text
+overlay.patch -text whitespace=-trailing-space,-space-before-tab
+grammar/** -text
+grammar/*/src/parser.c linguist-generated
+grammar/*/src/node-types.json linguist-generated
+tests/corpus/*.txt -text whitespace=-trailing-space,-blank-at-eof

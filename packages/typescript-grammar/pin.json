@@ -1,0 +1,58 @@
+{
+  "upstream": {
+    "repository": "https://github.com/tree-sitter/tree-sitter-typescript",
+    "commit": "75b3874edb2dc714fb1fd77a32013d0f8699989f",
+    "files": {
+      "LICENSE": "49bf33cf78ef5897e4e161ce1517df7de1ae5042a65b6bcfd44401e0fc606559",
+      "grammar/common/scanner.h": "da66ef2bd14a3f7ea743e25ba068c6c9aae2c3509db200ff80c4a0e6116e564c",
+      "grammar/typescript/grammar.js": "7e4109889b2ce2731dde89f82f545a12f1e54a286f72bc874f1aed9965c5d5ae",
+      "grammar/typescript/src/scanner.c": "9125013b42cb888379d9be909f1d73dfb75a37626c2cdbf4122718a2b431a6d3",
+      "grammar/tsx/grammar.js": "19b7bc89bac1dfbb64e01ca15ca52345056028c2582d71762efd675af947a0f6",
+      "grammar/tsx/src/scanner.c": "d563cd30b2f39718c9ae4292795c5ce03a2ad01954ba3a86ef84c2781a736673"
+    }
+  },
+  "overlay": {
+    "description": "Parse import types as the first type argument of a call, and type arguments on tagged templates. The dynamic precedence of the two type-side call rules is an addition of this package.",
+    "sources": [
+      {
+        "pull_request": "https://github.com/tree-sitter/tree-sitter-typescript/pull/382",
+        "commit": "3517fdf4b0de94c7abc48df803a1118d7286ca4e"
+      },
+      {
+        "pull_request": "https://github.com/tree-sitter/tree-sitter-typescript/pull/383",
+        "commit": "78a9b91fd82c9debf90cbf22fbe0550955ea3e7e"
+      }
+    ],
+    "upstream_grammar_sha256": "c2ac6894e0db6164f56dc339788d9da2da60ce1f81d888e6b74a74fc81db818f",
+    "files": {
+      "grammar/common/define-grammar.js": "13ec0b49008deb7c62236200cc8fa9e2bff397c6126a4375dbeb731753b284d5",
+      "overlay.patch": "a64585d922f8a00f9509bc9e591ec0efceee15132fbc95c95fa2f43bb69dca85"
+    }
+  },
+  "npm": {
+    "tree-sitter-cli": {
+      "version": "0.24.7",
+      "integrity": "sha512-o4gnE82pVmMMhJbWwD6+I9yr4lXii5Ci5qEQ2pFpUbVy1YiD8cizTJaqdcznA0qEbo7l2OneI1GocChPrI4YGQ==",
+      "linux_x64_sha256": "bedcebd31b049ce64c2cc22f6b6fe7247d9c26340551a64d72cd848f0667f270"
+    },
+    "tree-sitter-javascript": {
+      "version": "0.23.1",
+      "integrity": "sha512-/bnhbrTD9frUYHQTiYnPcxyHORIw157ERBa6dqzaKxvR/x3PC4Yzd+D1pZIMS6zNg2v3a8BZ0oK7jHqsQo9fWA=="
+    }
+  },
+  "generated": {
+    "abi": 14,
+    "files": {
+      "grammar/typescript/src/node-types.json": "c790a733fc756b54d4e54dceeb7d2d51e40d8b57136e70277753a75804cce3e3",
+      "grammar/typescript/src/parser.c": "30496fe055b876d22b9a467b424a26d5fd584569bb8acd2a5f11529d266e090d",
+      "grammar/typescript/src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
+      "grammar/typescript/src/tree_sitter/array.h": "5bdf6ed1a78e3409fd443e085ca967a64c188a5d082aaf7f819bccd53a471c94",
+      "grammar/typescript/src/tree_sitter/parser.h": "a1f6ef161fbaf48a0e10fca90ef5290a062462b307b3898aa562993853b9f80a",
+      "grammar/tsx/src/node-types.json": "78b5789145286799a27a0a7ecc36cc1bcb151f94ec7fa631b248459867010c8c",
+      "grammar/tsx/src/parser.c": "aad4cb119f48dd339b3af4b7b83fc5352c5fef0c59aeedae2ba072df6e5dadf6",
+      "grammar/tsx/src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
+      "grammar/tsx/src/tree_sitter/array.h": "5bdf6ed1a78e3409fd443e085ca967a64c188a5d082aaf7f819bccd53a471c94",
+      "grammar/tsx/src/tree_sitter/parser.h": "a1f6ef161fbaf48a0e10fca90ef5290a062462b307b3898aa562993853b9f80a"
+    }
+  }
+}
