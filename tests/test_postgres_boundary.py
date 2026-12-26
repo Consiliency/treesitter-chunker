@@ -30,6 +30,10 @@ needs_plpgsql = pytest.mark.skipif(
     importlib.util.find_spec(PACKAGE) is None,
     reason="the PL/pgSQL grammar package is not installed",
 )
+changes_open_file = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows does not let an open file be replaced or deleted",
+)
 
 
 @pytest.fixture
@@ -735,6 +739,7 @@ def _after_open(monkeypatch: pytest.MonkeyPatch, act: Any) -> None:
     monkeypatch.setattr(Path, "open", open_file)
 
 
+@changes_open_file
 @pytest.mark.parametrize("incremental", [False, True])
 def test_a_file_that_changes_gives_the_result_of_one_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, incremental: bool
@@ -769,6 +774,7 @@ def test_a_file_that_changes_gives_the_result_of_one_read(
     assert extract() == ([f"reads {table}"], adapter._content_hash(now))
 
 
+@changes_open_file
 @pytest.mark.parametrize("incremental", [False, True])
 def test_a_file_that_is_deleted_after_it_was_opened_is_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, incremental: bool
