@@ -37,7 +37,7 @@ FILES = {
     ".chunkerrc": POSTGRES
     + 'overrides = [{ path = "lite/**", dialect = "generic" },'
     + ' { path = "lite/**/pg_*.sql", dialect = "postgres" }]\n',
-    "app.py": "def save():\n    f()\n",
+    "py/app.py": "def save():\n    f()\n",
     "top.sql": SQL,
     "db/a.sql": SQL,
     "db/deep/b.SQL": SQL,
@@ -101,7 +101,9 @@ def _boundary_cached(repo: Path) -> dict[str, str]:
 def _symbol_graph(repo: Path) -> dict[str, str]:
     symbols = extract_symbol_graph(repo)["symbol_lookup"].values()
     return {
-        item["file"]: item["language"] for item in symbols if item["file"] != "app.py"
+        item["file"]: item["language"]
+        for item in symbols
+        if item["file"] != "py/app.py"
     }
 
 
@@ -123,7 +125,7 @@ def _semantic_query(repo: Path) -> dict[str, str]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(semantic_query, "chunk_file", chunk_file)
         SemanticQuery(repo).find_symbols("f")
-    del seen["app.py"]
+    del seen["py/app.py"]
     return seen
 
 
@@ -330,6 +332,9 @@ def test_the_search_stops_at_the_folder_with_git(tmp_path: Path) -> None:
     assert SqlSetting().language(path) == "sql"
     (tmp_path / "a/.chunkerrc").write_text(POSTGRES)
     assert SqlSetting().language(path) == "postgres"
+    # A file outside of the root has no setting.
+    assert SqlSetting(tmp_path / "a/b").language(path) == "sql"
+    assert SqlSetting(tmp_path / "other").language(path) == "sql"
 
 
 def test_only_a_setting_in_the_scan_root_counts(
@@ -472,7 +477,8 @@ WRONG = [
             "'./old/**'",
             "'../old/**'",
             "'old**'",
-            r"'old\**'",
+            r"'old\*.sql'",
+            f"'{'/' * 9999}'",
         )
     ),
     ("[sql]\ndialect = postgres", "is not valid TOML"),
@@ -547,6 +553,16 @@ def test_every_entry_point_reports_a_wrong_table(repo: Path) -> None:
             call()
 
 
+def test_an_error_that_is_raised_again_does_not_grow(tmp_path: Path) -> None:
+    setting = SqlSetting(_write(tmp_path, {".chunkerrc": "[sql]\nx = 1"}))
+    lengths = set()
+    for _ in range(3):
+        with pytest.raises(ConfigurationError) as caught:
+            setting.language(tmp_path / "a.sql")
+        lengths.add(len(caught.traceback))
+    assert len(lengths) == 1
+
+
 def test_a_batch_goes_on_after_a_wrong_table(repo: Path) -> None:
     (repo / "own/.chunkerrc").write_text("[sql]\ndialect = 'mysql'\n")
     result = CliRunner().invoke(app, ["batch", str(repo), "-q", "-o", "jsonl"])
@@ -554,7 +570,7 @@ def test_a_batch_goes_on_after_a_wrong_table(repo: Path) -> None:
     assert result.stderr.count("dialect of [sql] must be") == 1
     paths = {json.loads(line)["file_path"] for line in result.stdout.splitlines()}
     assert paths == {str(repo / name) for name in LANGUAGES if name != "own/f.sql"} | {
-        str(repo / "app.py")
+        str(repo / "py/app.py")
     }
 
 
@@ -637,7 +653,7 @@ def test_a_run_looks_at_each_folder_once(
     tmp_path: Path, looked_at: Counter[Path], run: Any, config: str | None
 ) -> None:
     files = {f"{folder}/{n}.sql": SQL for folder in ("a", "a/b", "c") for n in range(9)}
-    root = _write(tmp_path / "repo", files | {"d/e.py": "", "app.py": "x = 1\n"})
+    root = _write(tmp_path / "repo", files | {"d/e.py": "", "py/app.py": "x = 1\n"})
     (root / ".git").mkdir()
     if config:
         (root / ".chunkerrc").write_text(config)
@@ -721,6 +737,30 @@ def test_a_cache_follows_every_change_of_the_setting(
     # And as at first
     _write(repo, {name: FILES[name] for name in both})
     assert check(files=both) == first
+
+
+def test_a_new_setting_changes_only_the_records_of_its_files(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    written = []
+    real = adapter.save_cache_record
+
+    def save(cache_root: Path, record: Any) -> None:
+        written.append(record.path)
+        real(cache_root, record)
+
+    monkeypatch.setattr(adapter, "save_cache_record", save)
+
+    def run() -> list[str]:
+        written.clear()
+        extract_boundary_ir(repo, incremental=True, cache_dir=repo.parent / "cache")
+        return sorted(written)
+
+    assert run() == sorted([*LANGUAGES, "py/app.py"])
+    assert run() == []
+    (repo / "filter/.chunkerrc").write_text(GENERIC)
+    assert run() == ["filter/g.sql"]
+    assert run() == []
 
 
 def test_postgresql_files_do_not_change_the_rest_of_a_run(repo: Path) -> None:

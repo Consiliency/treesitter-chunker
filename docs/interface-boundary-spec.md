@@ -593,8 +593,8 @@ it out:
 | `config` | `files`: each `.chunkerrc` that decided for a `.sql` file, relative to the root of the run |
 | `explicit` | `dialect`: the value of `sql_dialect` |
 
-A cached record is used only for a file that still has the same language. So a change of
-the setting reads just the files whose language it changes.
+A cached record is used only for a file that still has the same language, so the cache
+needs no rebuild when the setting changes.
 
 ### Observability extension
 
