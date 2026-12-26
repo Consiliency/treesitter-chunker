@@ -24,7 +24,7 @@ LANGUAGES = {"generic": "sql", "postgres": "postgres"}
 
 # Finds the table in a file that is not valid TOML, also after a byte order mark.
 _SQL_LINE = re.compile(
-    rb"""(?:^|[\r\n])(?:\xef\xbb\xbf)?[ \t]*\[+[ \t]*["']?sql["']?[ \t]*(?:[\].\r\n]|$)"""
+    rb"""(?:^|[\r\n])[\xef\xbb\xbf\xff\xfe \t]*\[+[ \t]*["']?sql["']?[ \t]*(?:[\].\r\n]|$)"""
 )
 
 
