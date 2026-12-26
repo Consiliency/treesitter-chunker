@@ -711,6 +711,25 @@ def _same(root: Path, cache: Path, **options: Any) -> Any:
     return ir
 
 
+def test_a_damaged_index_does_not_lose_the_edges_of_a_cached_file(
+    repo: Path,
+) -> None:
+    cache = repo.parent / "cache"
+    (repo / "db/a.sql").write_text(
+        "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT g() FROM t $$;"
+    )
+    edges = [edge["type"] for edge in _same(repo, cache)["edges"]]
+    assert {"reads", "calls"} <= set(edges)
+    (index,) = cache.rglob("index.json")
+    content = json.loads(index.read_text())
+    hashes = content["content_hashes"]
+    good = dict(hashes)
+    hashes.update(dict.fromkeys(hashes, "sha1:0"))
+    index.write_text(json.dumps(content))
+    _same(repo, cache)
+    assert json.loads(index.read_text())["content_hashes"] == good
+
+
 @pytest.mark.parametrize("call_resolution", ["name", "imports"])
 def test_a_cache_follows_every_change_of_the_setting(
     repo: Path, call_resolution: str

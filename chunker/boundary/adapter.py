@@ -1806,7 +1806,11 @@ def _extract_boundary_ir_incremental(
         else:
             invalid_paths.add(display_path)
         languages[display_path] = detected_language
-        if source is not None and display_path in invalid_paths:
+        if source is not None and display_path in cached_records:
+            # The key covers all that this record depends on, so no other file and no
+            # damaged index can make it out of date.
+            index.content_hashes[display_path] = content_hash
+        elif source is not None:
             # Now, so that the bytes of only one file are kept.
             recomputed[display_path], _, _ = _extract_file_cache_record(
                 file_path,
@@ -1868,7 +1872,7 @@ def _extract_boundary_ir_incremental(
         current_summaries=current_summaries,
     )
     for display_path in impacted_paths:
-        if display_path in recomputed:
+        if display_path in recomputed or languages.get(display_path) == "postgres":
             continue
         file_path = path_by_display.get(display_path)
         if file_path is None:
