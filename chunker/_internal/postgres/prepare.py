@@ -265,13 +265,6 @@ class _Statement(NamedTuple):
     sent_from: int | None = None
     # The COPY ... FROM STDIN statements before this one in that text.
     copies: int = 0
-    # Whether that text is only in branches that psql can skip.
-    can_be_empty: bool = False
-
-    @property
-    def empty(self) -> bool:
-        """Whether psql can have no text to send here."""
-        return self.can_be_empty or self.sent_from is None
 
     @property
     def nested(self) -> bool:
@@ -285,10 +278,10 @@ class _Statement(NamedTuple):
 
 @dataclass(slots=True)
 class _Described:
-    r"""What an empty ``\g`` runs if psql has only described it so far.
+    r"""A statement that psql describes, or either of two.
 
-    One statement, or what either of two branches of an ``\if`` leaves. A new
-    branch links to the ones before it, because copying them takes too long.
+    The branches of an ``\if`` can leave several. A new branch links to the ones
+    before it, because copying them takes too long.
     """
 
     statement: SkippedSpan | None
@@ -296,16 +289,32 @@ class _Described:
     run: bool = False
 
 
+class _Last(NamedTuple):
+    r"""The last statement on every path to here, if psql has only described it.
+
+    A command such as ``\g`` runs it if there is no other text to send.
+    """
+
+    # On the paths where there is no text to send.
+    now: _Described | None = None
+    # On the paths where there is some, for when that text is gone.
+    later: _Described | None = None
+
+    def either(self) -> _Described | None:
+        return _either(self.now, self.later)
+
+    def or_last(self, other: _Last) -> _Last:
+        return _Last(_either(self.now, other.now), _either(self.later, other.later))
+
+
 class _Condition(NamedTuple):
     r"""An open ``\if``."""
 
     # The statement before it, which every branch continues.
     before: _Statement
-    described: _Described | None
-    # What the branches so far leave for the text after the \endif.
-    left: _Described | None
-    # Whether psql can have no text to send after one of them.
-    left_empty: bool
+    last: _Last
+    # The same after each of the branches so far.
+    last_after: _Last
     has_else: bool
     # Where the current branch starts, after its command.
     branch_start: int
@@ -339,9 +348,9 @@ class _Scan:
         self.alternative: _Alternative | None = None
         # The COPY ... FROM STDIN statements in the text sent last.
         self.sent_copies = 0
-        # Every statement that psql describes, and what an empty \g runs here.
-        self.all_described: list[_Described] = []
-        self.described: _Described | None = None
+        # Every statement that psql describes, in order.
+        self.described: list[_Described] = []
+        self.last = _Last()
         # The end of the last command or ";" that sent or dropped text.
         self.sent_end = 0
         # Where the last COPY data starts, and the line after it.
@@ -371,8 +380,8 @@ class _Scan:
                 continue
             if self.statement.sent_from is None:
                 self.statement = self.statement._replace(sent_from=start)
-            elif self.statement.can_be_empty:
-                self.statement = self.statement._replace(can_be_empty=False)
+            if self.last.now:
+                self.last = _Last(later=self.last.either())
             if kind == "word":
                 self.word(token.group().lower())
             elif kind == "variable":
@@ -394,7 +403,7 @@ class _Scan:
         if self.alternative:
             self.end_alternative(self.alternative, len(text))
         literals = {}
-        not_run = [d.statement for d in self.all_described if d.statement and not d.run]
+        not_run = [d.statement for d in self.described if d.statement and not d.run]
         for string in self.strings:
             literal = self.literal(string)
             if literal and not _is_inside(literal.start, not_run):
@@ -598,7 +607,7 @@ class _Scan:
 
     def word(self, word: bytes) -> None:
         statement = self.statement
-        bracket, previous, words, blocks, string, sent_from, copies, _ = statement
+        bracket, previous, words, blocks, string, sent_from, copies = statement
         if (
             word == b"uescape"
             and string
@@ -643,7 +652,7 @@ class _Scan:
             if statement.nested:
                 self.remember(b"")
             else:
-                self.described = None
+                self.last = _Last()
                 self.send(position, position, self.copies())
             return
         if char == b"(":
@@ -793,15 +802,18 @@ class _Scan:
             if self.statement.nested:
                 # The server refuses this text.
                 copies = 0
-            if self.statement.empty and name in _REPEATING_COMMANDS:
+            if name in _REPEATING_COMMANDS:
                 self.run_described()
-            if not again and name != b"watch":
+            if name == b"watch":
                 # After \watch, psql still repeats the statement before it.
-                self.described = None
+                self.last = _Last(self.last.either())
+            elif not again:
+                described = None
                 # The text of an alternative is not read anyway.
                 if name == b"gdesc" and not self.alternative:
-                    self.described = _Described(self.own_text(start))
-                    self.all_described.append(self.described)
+                    described = _Described(self.own_text(start))
+                    self.described.append(described)
+                self.last = _Last(_either(self.last.now, described))
             sent_copies = self.sent_copies
             self.send(start, end, copies if name in _SENDING_COMMANDS else 0)
             self.sent_copies = sent_copies if name == b"watch" else copies
@@ -810,16 +822,8 @@ class _Scan:
             self.drop_statement(start, end)
         elif name in _CONDITION_COMMANDS:
             self.condition(name, start, end)
-        elif name in {b"q", b"quit"} and not self.alternative:
-            if self.statement is not self.conditions[-1].before:
-                # psql sends the text that it has read in the branch.
-                self.send(start, end, 0)
-                text[start : start + 1] = b";"
-            # And it runs nothing of the rest of the branch.
-            self.skip_branch(end, self.statement, whole=True)
-            # The text after the \endif does not follow this branch.
-            self.described = None
-            self.statement = _Statement(sent_from=start)
+        elif name in {b"q", b"quit"}:
+            self.quit_branch(start, end)
         elif reads_data:
             self.copy_data(end)
         return end
@@ -860,10 +864,26 @@ class _Scan:
         self.sent_end = position
         self.statement = _Statement()
 
+    def quit_branch(self, start: int, end: int) -> None:
+        r"""Handle ``\q``, after which psql reads nothing of this branch."""
+        if not self.alternative:
+            if self.statement is not self.conditions[-1].before:
+                # psql sends the text that it has read in the branch.
+                self.send(start, end, 0)
+                self.text[start : start + 1] = b";"
+            self.skip_branch(end, self.statement, whole=True)
+        else:
+            self.alternative = self.alternative._replace(whole_branch=True)
+        # Text from before the branch was sent too, so nothing later can drop it.
+        self.sent_end = end
+        # No path leads from here to the \endif.
+        self.last = _Last()
+
     def drop_statement(self, start: int, end: int) -> None:
         r"""Handle ``\r``, after which psql never sends the text before it."""
         if self.alternative and not self.alternative.whole_branch:
             self.end_alternative(self.alternative, start)
+        self.last = _Last(self.last.either())
         dropped = self.statement.sent_from
         own = self.own_text(end)
         self.sent_end = end
@@ -875,8 +895,8 @@ class _Scan:
             self.text[start : start + 1] = b";"
 
     def run_described(self) -> None:
-        """Note that psql runs what it has only described so far."""
-        todo = [self.described] if self.described else []
+        """Note that psql runs the last statement if it has no text to send."""
+        todo = [self.last.now] if self.last.now else []
         while todo:
             described = todo.pop()
             if not described.run:
@@ -890,11 +910,13 @@ class _Scan:
             return None
         if self.conditions and self.conditions[-1].before.sent_from == start:
             start = self.conditions[-1].branch_start
-            # A string from before the branch can go on in it.
-            if string := self.conditions[-1].before.string:
-                start = max(start, (string.escape or string).end)
         # After an \endif, a branch can already have sent some of the text.
         start = max(start, self.sent_end)
+        # A string from before that point can go on after it.
+        for string in reversed(self.strings):
+            if string.start < start:
+                start = max(start, (string.escape or string).end)
+                break
         kind: SkipKind = "command"
         for span in reversed(self.spans):
             if span.start < start:
@@ -913,31 +935,23 @@ class _Scan:
         """
         if name == b"if":
             self.conditions.append(
-                _Condition(self.statement, self.described, None, False, False, end)
+                _Condition(self.statement, self.last, _Last(), False, end)
             )
             return
         if not self.conditions:
             return
-        before, described, left, left_empty, has_else, _ = self.conditions[-1]
-        left_empty = left_empty or self.statement.empty
+        before, last, last_after, has_else, _ = self.conditions[-1]
         inside = self.alternative and self.alternative.depth < len(self.conditions)
         if self.alternative and not inside:
             self.statement = self.end_alternative(self.alternative, start)
-        left = _either(left, self.described)
-        self.described = described
+        last_after = last_after.or_last(self.last)
+        self.last = last
         if name == b"endif":
             self.conditions.pop()
             # Without an \else, psql can have skipped every branch.
-            if not has_else:
-                left = _either(left, described)
-                left_empty = left_empty or before.empty
-            self.described = left
-            if self.statement.sent_from is not None:
-                self.statement = self.statement._replace(can_be_empty=left_empty)
+            self.last = last_after if has_else else last_after.or_last(last)
             return
-        self.conditions[-1] = _Condition(
-            before, described, left, left_empty, name == b"else", end
-        )
+        self.conditions[-1] = _Condition(before, last, last_after, name == b"else", end)
         read = self.statement
         # Every branch continues the text before the \if.
         self.statement = before
@@ -1122,7 +1136,8 @@ def prepare_sql(source: bytes, *, psql: bool = True) -> PreparedSql:
       statement goes on into or out of the branches, the first branch with text
       is read, and what would run into it from another is skipped. Branches that
       hold whole statements are all read. Text after a ``\q`` in a branch is not.
-      Text before the ``\if`` is read even if every branch drops it.
+      Some text is read although psql never runs it: text that every branch
+      drops, and text after an ``\if`` in which every branch quits.
     - ``unterminated``: everything from a quote, dollar quote or block comment
       that is never closed to the end of the file.
 

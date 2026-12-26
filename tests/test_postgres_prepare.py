@@ -237,7 +237,28 @@ def test_a_reset_in_one_branch_keeps_the_text_of_the_other() -> None:
             "CREATE TABLE p () \\gdesc\n\\if x\nSELECT\n\\endif\n1 \\g\n",
             [],
         ),
+        # On no path does the described statement run.
+        (
+            "CREATE TABLE p () \\gdesc\n\\if x\nSELECT 1;\n\\else\nCREATE TABLE b ()\n"
+            "\\endif\n\\g\n",
+            ["b"],
+        ),
+        (
+            "CREATE TABLE p () \\gdesc\n\\if x\nCREATE TABLE b ()\n\\else\n\\q\n"
+            "\\endif\n\\g\n",
+            ["b"],
+        ),
+        # If psql skips the branch, it describes the first statement twice.
+        (
+            "CREATE TABLE a () \\gdesc\n\\if x\nCREATE TABLE b ()\n\\endif\n\\gdesc\n\\g\n",
+            ["a", "b"],
+        ),
+        (
+            "CREATE TABLE a () \\gdesc\n\\if x\nSELECT 1\n\\endif\n\\r\n\\g\n",
+            ["a"],
+        ),
         # Before psql quits, it sends the text that it has read.
+        ("CREATE TABLE a ()\n\\if x\n\\q\n\\endif\n\\r\n", ["a"]),
         (
             "\\if x\nCREATE TABLE a ()\n\\q\n\\else\nCREATE TABLE b ();\n\\endif\n"
             "SELECT 1 \\r\n",
@@ -251,6 +272,7 @@ def test_a_reset_in_one_branch_keeps_the_text_of_the_other() -> None:
         # The first string goes on in the branch.
         ("SELECT 'a'\n\\if x\n'b', 'c' \\gdesc\n\\endif\n", []),
         ("SELECT 'a'\n\\if x\n'b', 'c' \\r\n\\endif\n;", []),
+        ("\\if x\nSELECT 'a'\n\\else\nSELECT 1;\n\\endif\n'b' \\gdesc\n", []),
         ("SELECT U&'a'\n\\if x\nUESCAPE '!' \\gdesc\n\\endif\n;", []),
         ("SELECT U&'a'\n\\if x\nUESCAPE '!' \\r\n\\endif\n;", []),
         (
@@ -265,6 +287,23 @@ def test_text_that_psql_never_runs_is_not_read(source: str, tables: list[str]) -
     names = [name.split()[2].decode() for name in _tables(masked.text)]
     assert names == [*tables, "ok"]
     assert not _has_error(masked.text)
+
+
+def test_a_branch_without_sql_does_not_hide_the_next() -> None:
+    source = (
+        "CREATE TABLE a ()\n\\if x\n\\if y\n\\echo z\n\\endif\n\\else\n"
+        "WITH (fillfactor = 80);\nCREATE TABLE b ();\n\\endif\n;"
+    )
+    masked = _mask(source.encode())
+    assert len(_tables(masked.text)) == 2
+    assert {span.kind for span in masked.spans} == {"command"}
+
+
+def test_nothing_of_an_alternative_is_read_after_it_quits() -> None:
+    source = b"SELECT 1\n\\if x\n, 2;\n\\else\n, 3\n\\q\n;CREATE TABLE a ();\n\\endif\n"
+    masked = _mask(source)
+    assert _tables(masked.text) == []
+    assert [s.kind for s in masked.spans if s.kind != "command"] == ["alternative"]
 
 
 def test_text_that_is_only_described_is_part_of_the_spans() -> None:
