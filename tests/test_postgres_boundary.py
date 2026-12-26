@@ -17,6 +17,7 @@ from chunker._internal.postgres import bodies, report
 from chunker._internal.postgres.chunks import postgres_chunks
 from chunker.boundary import adapter, extract_boundary_ir
 from chunker.boundary.serialization import dumps_boundary_ir, parity_digest
+from chunker.exceptions import NonRegularFileError
 from chunker.symbol_graph import extract_symbol_graph
 
 jsonschema = pytest.importorskip("jsonschema")
@@ -669,6 +670,11 @@ def test_a_file_that_cannot_be_read_is_an_error_of_that_file(
     assert sorted(_edges(_extract(tmp_path, files))) == ["reads t", "reads u"]
 
 
+def test_only_a_regular_file_is_opened(tmp_path: Path) -> None:
+    # To open a named pipe can wait forever. A directory shows the same check.
+    assert isinstance(adapter._read_postgres(tmp_path), NonRegularFileError)
+
+
 @pytest.mark.parametrize(("before", "after"), [(b" ", b""), (b"", b"DO 'x';")])
 def test_a_report_that_does_not_fit_the_nodes_is_an_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: bytes, after: bytes
@@ -765,11 +771,18 @@ def test_a_package_that_fails_to_import_is_reported(
     module = tmp_path / "site" / PACKAGE / "__init__.py"
     module.parent.mkdir(parents=True)
     module.write_text("raise RuntimeError('broken')")
+    metadata = tmp_path / "site" / f"{PACKAGE}-7.8.9.dist-info" / "METADATA"
+    metadata.parent.mkdir()
+    metadata.write_text(
+        "Metadata-Version: 2.1\nName: treesitter-chunker-plpgsql-grammar\n"
+        "Version: 7.8.9\n"
+    )
     monkeypatch.syspath_prepend(tmp_path / "site")
     monkeypatch.delitem(sys.modules, PACKAGE, raising=False)
     sql = "DO $$ BEGIN PERFORM f(); END $$;" + _function()
     ir = _one(tmp_path, sql)
-    assert "plpgsql-grammar=unusable" in ir["run"]["grammars"]["postgres"]
+    versions = ir["run"]["grammars"]["postgres"]
+    assert ":plpgsql=7.8.9:plpgsql-grammar=unusable:" in versions
     (diagnostic,) = ir["diagnostics"]
     assert diagnostic["details"] == {
         "reason": "reader_failed",

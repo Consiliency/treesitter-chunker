@@ -11,7 +11,6 @@ from __future__ import annotations
 import sys
 from bisect import bisect_left, bisect_right
 from importlib.metadata import PackageNotFoundError, distributions, version
-from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -282,12 +281,10 @@ def _semantic_version(language: Language | None) -> str:
 
 
 def _plpgsql_package_version() -> str:
+    # Do not import the module here: an error in that is one way to get here.
     module = sys.modules.get(_PLPGSQL_MODULE)
-    # Do not import it here: an error in that is one way to get here.
-    spec = None if module else find_spec(_PLPGSQL_MODULE)
-    file = module.__file__ if module else spec and spec.origin
-    if file:
-        folder = str(Path(file).parent.parent)
+    if module:
+        folder = str(Path(str(module.__file__)).parent.parent)
         for package in distributions(name=_PLPGSQL_PACKAGE, path=[folder]):
             return package.version
     try:

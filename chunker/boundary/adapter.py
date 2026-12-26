@@ -109,7 +109,7 @@ def _cache_source_identity(path: Path, language: str | None) -> tuple[str, bool]
     return _content_hash(source), physical_rows
 
 
-def _read_postgres(path: Path, *, fail_fast: bool) -> bytes | Exception:
+def _read_postgres(path: Path) -> bytes | Exception:
     """Read a PostgreSQL file, or return the error for `_chunk_source` to raise.
 
     Its hash, its nodes and its edges all come from these bytes. If the file was read
@@ -119,8 +119,6 @@ def _read_postgres(path: Path, *, fail_fast: bool) -> bytes | Exception:
         ensure_regular_file(path)
         return path.read_bytes()
     except (OSError, NonRegularFileError) as exc:
-        if fail_fast:
-            raise
         return exc
 
 
@@ -1454,7 +1452,7 @@ def _extract_boundary_ir_cold(
         chunks: list[CodeChunk] = []
         source: bytes | Exception | None = None
         if detected_language == "postgres":
-            source = _read_postgres(file_path, fail_fast=fail_fast)
+            source = _read_postgres(file_path)
         if detected_language:
             try:
                 started_at = time.perf_counter()
@@ -1738,7 +1736,7 @@ def _extract_boundary_ir_incremental(
         display_path = normalize_boundary_path(_display_path(file_path, root))
         detected_language = _detect_language(file_path, language)
         if detected_language == "postgres":
-            sources[display_path] = _read_postgres(file_path, fail_fast=fail_fast)
+            sources[display_path] = _read_postgres(file_path)
             content_hash, physical_rows = _postgres_identity(sources[display_path])
         else:
             content_hash, physical_rows = _cache_source_identity(
