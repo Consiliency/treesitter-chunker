@@ -10,6 +10,7 @@ Every span is a pair of byte offsets into the original file.
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -80,8 +81,9 @@ class PgBody:
 
     # None for a DO block, which has no name.
     symbol: PgSymbol | None
-    # Lower case, without quotes. None when a routine needs a LANGUAGE clause
-    # and has none, or when the clause has no value, as in SqlLiteral.
+    # The name that PostgreSQL looks up: a plain word in lower case, but a quoted
+    # name or string in its own case. None when a routine needs a LANGUAGE clause
+    # and has none, or when psql fills in the name or PostgreSQL rejects it.
     language: str | None
     # The text between the delimiters: quotes, dollar tags, BEGIN ATOMIC and
     # END, or the RETURN keyword (which leaves an expression).
@@ -98,8 +100,9 @@ class PgStructure:
 
     symbols: tuple[PgSymbol, ...]
     bodies: tuple[PgBody, ...]
-    # One span for each ERROR or MISSING node, and one for text after a quote or
-    # comment that is never closed; MISSING spans are empty. The
+    # Where the file was not read in full: one span for each ERROR or MISSING
+    # node (empty if MISSING), each `alternative` or `unterminated` span of the
+    # prepared text, and each string of a body that is not in `bodies`. The
     # grammar accepts some statements that PostgreSQL rejects, such as a DO
     # without a body, and those have no span here.
     errors: tuple[PgSpan, ...]
@@ -171,23 +174,25 @@ def read_structure(prepared: PreparedSql) -> PgStructure:
 
     symbols: list[PgSymbol] = []
     bodies: list[PgBody] = []
+    errors = [
+        PgSpan(span.start, span.end)
+        for span in prepared.spans
+        if span.kind in ("alternative", "unterminated")
+    ]
     for node in _statements(root):
-        if node.type == "DoStmt":
-            body = _read_body(node, None, prepared)
-        else:
+        symbol = None
+        if node.type != "DoStmt":
             symbol = _read_symbol(node, prepared)
             if symbol is None:
                 continue
             symbols.append(symbol)
             if symbol.kind not in ("function", "procedure"):
                 continue
-            body = _read_body(node, symbol, prepared)
+        body, unread = _read_body(node, symbol, prepared)
         if body is not None:
             bodies.append(body)
-    errors = [
-        *_errors(root),
-        *(PgSpan(s.start, s.end) for s in prepared.spans if s.kind == "unterminated"),
-    ]
+        errors.extend(unread)
+    errors.extend(_errors(root))
     errors.sort(key=lambda span: span.start)
     return PgStructure(tuple(symbols), tuple(bodies), tuple(errors))
 
@@ -352,35 +357,54 @@ def _declared_language(node: Node, prepared: PreparedSql) -> str | None:
     if word is None:
         return None
     literal = prepared.literals.get(word.start_byte)
-    if literal is None:
+    if literal is not None:
+        name = literal.value
+    elif _has_variable(word, prepared):
+        name = None
+    else:
         name = prepared.source[word.start_byte : word.end_byte]
-        return _decode(name).strip('"').lower() or None
-    return _decode(literal.value).lower() or None if literal.value else None
+        name = (
+            name[1:-1].replace(b'""', b'"') if name.startswith(b'"') else name.lower()
+        )
+    return _decode(name) if name else None
+
+
+def _has_variable(node: Node, prepared: PreparedSql) -> bool:
+    spans = prepared.spans
+    index = bisect_left(spans, node.start_byte, key=lambda span: span.start)
+    return index < len(spans) and spans[index].start < node.end_byte
 
 
 def _read_body(
     node: Node, symbol: PgSymbol | None, prepared: PreparedSql
-) -> PgBody | None:
+) -> tuple[PgBody | None, list[PgSpan]]:
+    """Return the body, and the strings in its place that could not be read."""
     language = _declared_language(node, prepared)
+    if node.type == "DoStmt" and _language_node(node) is None:
+        language = "plpgsql"
+    body = None
+    unread = []
     for option in _options(node):
         # A DO block has its string directly in the option; a routine has AS.
         holder = _child(option.children, "func_as") or option
         string = _child(holder.children, "Sconst")
-        # The grammar invents an empty string where it expected one. That is not
-        # in the file, so it is not in `literals`.
-        literal = prepared.literals.get(string.start_byte) if string else None
-        if string is None or literal is None or string.end_byte != literal.end:
+        # The grammar invents an empty string where it expected one.
+        if string is None or string.start_byte == string.end_byte:
             continue
-        if node.type == "DoStmt" and _language_node(node) is None:
-            language = "plpgsql"
-        return _string_body(literal, symbol, language, prepared.source)
+        literal = prepared.literals.get(string.start_byte)
+        if body is None and literal and string.end_byte == literal.end:
+            body = _string_body(literal, symbol, language, prepared.source)
+        else:
+            unread.append(_span(string))
+    if body is not None or unread:
+        return body, unread
 
     routine = _child(node.children, "opt_routine_body")
     span = _atomic_span(routine) if routine is not None else None
-    if span is None:
-        return None
-    # PostgreSQL takes a body written this way as SQL without being told.
-    return PgBody(symbol, language or "sql", span, "atomic", True)
+    if span is not None:
+        # PostgreSQL takes a body written this way as SQL without being told.
+        body = PgBody(symbol, language or "sql", span, "atomic", True)
+    return body, unread
 
 
 def _string_body(

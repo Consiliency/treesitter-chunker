@@ -146,7 +146,10 @@ def test_objects_inside_create_schema():
     [
         ("LANGUAGE plpgsql AS $$ é $$", "plpgsql", " é ", "dollar", True),
         ("AS $x$ $$ '' $$ $x$ LANGUAGE sql", "sql", " $$ '' $$ ", "dollar", True),
-        ("STABLE LANGUAGE 'PLpgSQL' AS $é$b$é$", "plpgsql", "b", "dollar", True),
+        # PostgreSQL looks up a quoted name in its own case.
+        ("STABLE LANGUAGE 'PLpgSQL' AS $é$b$é$", "PLpgSQL", "b", "dollar", True),
+        ('LANGUAGE "A""b" AS $$b$$', 'A"b', "b", "dollar", True),
+        ("LANGUAGE PLpgSQL AS $$b$$", "plpgsql", "b", "dollar", True),
         ('LANGUAGE "plv8" AS $$$$', "plv8", "", "dollar", True),
         ("LANGUAGE E'sql' AS $α$ $β$ $β$ $α$", "sql", " $β$ $β$ ", "dollar", True),
         ("LANGUAGE $$sql$$ AS $$b$$", "sql", "b", "dollar", True),
@@ -402,7 +405,7 @@ def test_text_in_a_comment_or_string_is_not_a_prefix():
         "U&'plpg!0073ql' UESCAPE '!'",
         r"U&'plpg\0073ql'",
         r"E'plpg\x73ql'",
-        "'PLpg'\n'sql'",
+        "'plpg'\n'sql'",
         "$l$plpgsql$l$",
         r'U&"plpg\0073ql"',
     ],
@@ -413,7 +416,13 @@ def test_the_language_is_the_value_of_its_string(language):
     assert (body.language, _cut(sql, body.span)) == ("plpgsql", "BEGIN END")
 
 
-@pytest.mark.parametrize("language", [r"E'\u12'", ":'lang'"])
+@pytest.mark.parametrize(
+    "language",
+    [
+        *(r"E'\u12'", ":'lang'", ':"lang"', ":lang", "pl:lang", ":lang/**/"),
+        *("U&'plpg!0073ql' UESCAPE :'esc'", "U&'plpgsql' UESCAPE :esc"),
+    ],
+)
 def test_a_language_without_a_value_is_unknown(language):
     # It must not become the default of a DO block.
     (body,) = _read(f"DO LANGUAGE {language} $$BEGIN END$$;").bodies
@@ -445,6 +454,51 @@ def test_psql_syntax_is_not_an_error():
     assert [symbol.name for symbol in structure.symbols] == ["a", "b"]
     (body,) = structure.bodies
     assert (_cut(sql, body.span), body.exact) == ("body", False)
+
+
+@pytest.mark.parametrize(
+    ("sql", "names"),
+    [
+        ("SELECT 1+/*; CREATE TABLE fake ();*/2; CREATE TABLE ok ();", ["ok"]),
+        ("SELECT 'a'||--'\n'b'; CREATE TABLE ok ();", ["ok"]),
+        ("COPY t FROM STDIN;\n\\.\n\\g\nCREATE TABLE fake ();\n\\.", []),
+        ("COPY public.from FROM STDIN;\nCREATE TABLE fake ();\n\\.", []),
+        ("SELECT JSON_OBJECT(t.value:'a') FROM t; CREATE TABLE ok ();", ["ok"]),
+        ("CREATE TABLE fake () \\r\nCREATE TABLE ok ();", ["ok"]),
+    ],
+)
+def test_only_what_the_server_gets_is_read(sql, names):
+    assert [symbol.name for symbol in _read(sql).symbols] == names
+
+
+def test_a_body_goes_on_after_a_command():
+    sql = "DO 'BEGIN '\n\\echo progress\n'NULL; END';"
+    (body,) = _read(sql).bodies
+    assert (_cut(sql, body.span), body.exact) == (sql[4:-2], False)
+
+
+def test_a_body_that_was_not_read_is_an_error():
+    sql = "DO\n\\if false\n'a'\n\\else\n'b'\n\\endif\n;"
+    structure = read_structure(sql.encode())
+    assert [_cut(sql, body.span) for body in structure.bodies] == ["a"]
+    assert [_cut(sql, error) for error in structure.errors] == ["'b'"]
+
+    # The grammar takes these, but only one string can be the body.
+    for sql in ("DO 'a' 'b';", "DO 'a' /*\n*/ 'b';", "DO 'a' LANGUAGE sql $$b$$;"):
+        structure = read_structure(sql.encode())
+        assert [_cut(sql, body.span) for body in structure.bodies] == ["a"]
+        assert [_cut(sql, error)[1:-1].strip("$") for error in structure.errors] == [
+            "b"
+        ]
+
+    # Together with the variable, E starts a string that the scan did not see.
+    structure = read_structure(b"DO E:'body';")
+    assert (structure.bodies, structure.errors) == ((), (PgSpan(3, 11),))
+
+
+def test_a_variable_does_not_run_into_a_body():
+    (body,) = _read("DO LANGUAGE :lang$$BEGIN END$$;").bodies
+    assert (body.language, body.exact) == (None, True)
 
 
 def test_long_input():

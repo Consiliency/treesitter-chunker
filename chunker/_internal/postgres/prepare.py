@@ -26,12 +26,12 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-SkipKind = Literal["command", "variable", "copy_data", "unterminated"]
+SkipKind = Literal["command", "variable", "copy_data", "alternative", "unterminated"]
 
 
 @dataclass(frozen=True)
 class SkippedSpan:
-    """Bytes ``start`` to ``end`` of the original file, which are not SQL."""
+    """Bytes ``start`` to ``end`` of the original file, which are not read as SQL."""
 
     kind: SkipKind
     start: int
@@ -42,7 +42,8 @@ class SkippedSpan:
 class SqlLiteral:
     """One string constant, or a psql variable or U&"..." name in its place."""
 
-    # All of it: any prefix, every part of a continued string, and UESCAPE.
+    # All of it: any prefix, every part of a string that goes on after a line
+    # break, psql commands between the parts, and UESCAPE.
     start: int
     end: int
     # From after the first opening quote to before the last closing quote.
@@ -65,22 +66,26 @@ class PreparedSql:
     text: bytes
     # What was skipped, in order and without overlaps.
     spans: tuple[SkippedSpan, ...]
-    # Every closed string constant and U&"..." name, by its start. The grammar's
-    # node for it has the same start and end.
+    # Every closed string constant and U&"..." name that was not skipped, by its
+    # start. The grammar's node for it has the same start and end.
     literals: Mapping[int, SqlLiteral]
 
 
 # In every pattern a repeat that could backtrack is possessive ("++", "*+"),
 # which keeps the scan linear on hostile input.
 _SQL_TOKENS = rb"""
-      (?P<space>(?:\s++|--[^\r\n]*+)++)
+      (?P<space>\s++)
+    | (?P<line_comment>--[^\r\n]*+)
     | (?P<comment>/\*)
     # N'...' is the word N and a plain string.
-    | (?P<string>[bBeExX]?'|[uU]&')
-    | (?P<quoted_name>(?:[uU]&)?")
+    | (?P<string>[bBeExX]?'|[uU]&['"])
+    | (?P<quoted_name>")
     | (?P<dollar>\$(?:[A-Za-z_\x80-\xff][\w\x80-\xff]*+)?\$)
-    # Letters and "$" right after a number belong to it, as in "1a$$".
-    | (?P<number>\$?[0-9]++(?:[A-Za-z_\x80-\xff][\w$\x80-\xff]*+)?)
+    | (?P<parameter>\$[0-9]++(?:[A-Za-z_\x80-\xff][\w$\x80-\xff]*+)?)
+    # Letters and "$" right after a number belong to it, as in "1a$$". A dot
+    # does too, as in "1.", but not the two dots in "1..2".
+    | (?P<number>[0-9]++(?:[A-Za-z_\x80-\xff][\w$\x80-\xff]*+)?+
+        (?:\.(?!\.)[0-9]*+(?:[A-Za-z_\x80-\xff][\w$\x80-\xff]*+)?+)?+)
     | (?P<word>[A-Za-z_\x80-\xff][\w$\x80-\xff]*+)
     | (?P<colons>::|:=)
 """
@@ -101,19 +106,14 @@ _PSQL_TOKEN = re.compile(
 )
 
 # What can end a quoted token, or look as if it did.
-_PLAIN_STRING_STOP = re.compile(rb"''|'")
-_ESCAPE_STRING_STOP = re.compile(rb"\\.|''|'", re.DOTALL)
+_STRING_STOP = re.compile(rb"''|'")
 _QUOTED_NAME_STOP = re.compile(rb'""|"')
+_STRING_STOPS = {
+    b"e": re.compile(rb"\\.|''|'", re.DOTALL),
+    b'"': _QUOTED_NAME_STOP,
+}
 _COMMENT_MARKER = re.compile(rb"/\*|\*/")
-# A string goes on after its closing quote if only whitespace and "--" comments
-# separate it from the next quote, with at least one newline among them.
-_GAP = rb"[ \t\f\v]*+(?:--[^\r\n]*+)?+[\r\n](?:\s++|--[^\r\n]*+[\r\n])*+"
-_STRING_CONTINUES = re.compile(_GAP + rb"'")
-_VARIABLE_CONTINUES = re.compile(_GAP + rb"(:'[\w\x80-\xff]++')")
-
-_SPACE = re.compile(rb"(?:\s++|--[^\r\n]*+)*+(/\*)?")
-_UESCAPE = re.compile(rb"uescape(?![\w$\x80-\xff])", re.IGNORECASE)
-_UESCAPE_VALUE = re.compile(rb"[eE]?'|\$(?:[A-Za-z_\x80-\xff][\w\x80-\xff]*+)?\$")
+_DOLLAR_QUOTE = re.compile(rb"\$(?:[A-Za-z_\x80-\xff][\w\x80-\xff]*+)?\$")
 # PostgreSQL does not take these as the escape character of a U& string.
 _NOT_UESCAPE = frozenset(b"0123456789abcdefABCDEF+'\" \t\n\r\f\v")
 
@@ -139,20 +139,29 @@ _ARGUMENTS = re.compile(
     )*+""",
     re.VERBOSE | re.DOTALL,
 )
-# "\g |program" and the like pass the rest of the line to the shell.
-_PIPE = re.compile(rb"\s*+(?:\([^)]*+\)\s*+)?+\|")
+# "\g |program" and the like pass the rest of the line to the shell. The options
+# of "\g (...)" end at a ")" with a space after it.
+_PIPE = re.compile(rb"\s*+(?:\((?:[^)]++|\)(?!\s))*+\)\s*+)?+\|")
 _PIPE_COMMANDS = frozenset({b"g", b"gx", b"o", b"out", b"w", b"write"})
 _WHOLE_LINE_COMMANDS = frozenset(
     {b"!", b"copy", b"ef", b"ev", b"h", b"help", b"sf", b"sf+", b"sv", b"sv+"}
     | {b"unrestrict"},
 )
-# Commands after which psql starts a new statement: it sends the text read so
-# far, or drops it if there is nothing to send it for.
+# These send the text read since the last statement was sent. If there is none,
+# they send the last statement again.
 _SENDING_COMMANDS = frozenset(
-    {b"g", b"gx", b"gset", b"gexec", b"gdesc", b"crosstabview", b"watch"}
-    | {b"parse", b"close_prepared", b"sendpipeline", b"startpipeline"}
-    | {b"syncpipeline", b"endpipeline", b"flush", b"flushrequest", b"getresults"},
+    {b"g", b"gx", b"gset", b"gexec", b"crosstabview", b"watch"}
+    | {b"parse", b"close_prepared", b"flushrequest"},
 )
+# These also end the statement, but no COPY in it reads data.
+_ENDING_COMMANDS = frozenset(
+    {b"gdesc", b"flush", b"getresults", b"sendpipeline", b"startpipeline"}
+    | {b"syncpipeline", b"endpipeline", b"e", b"edit"},
+)
+# These drop the text read since the last statement was sent.
+_DROPPING_COMMANDS = frozenset({b"r", b"reset", b"ef", b"ev"})
+_BUFFER_COMMANDS = _SENDING_COMMANDS | _ENDING_COMMANDS | _DROPPING_COMMANDS
+_CONDITION_COMMANDS = frozenset({b"if", b"elif", b"else", b"endif"})
 
 _COPY_COMMAND_FROM_STDIN = re.compile(
     rb"""\s*+(?:binary\s++)?
@@ -203,6 +212,29 @@ class _Bracket(NamedTuple):
     # How many of the open brackets, this one included, are "(".
     parens: int
     outer: _Bracket | None
+    # The innermost bracket that is still open after the next ")".
+    after_paren: _Bracket | None
+
+
+@dataclass(slots=True)
+class _String:
+    """A string constant or U&"..." name. Later tokens can still add to it."""
+
+    # The first character of the opening quote, in lower case, or '"' for a name.
+    kind: bytes
+    start: int
+    end: int
+    content_start: int
+    content_end: int
+    # The text of each part, as in the file.
+    parts: list[bytes]
+    # False if psql fills in a part, or COPY data lies inside.
+    known: bool = True
+    # Whether a string on a later line can be the next part.
+    can_go_on: bool = True
+    # Whether the word UESCAPE follows, and then the string after that.
+    uescape: bool = False
+    escape: _String | None = None
 
 
 class _Statement(NamedTuple):
@@ -216,6 +248,34 @@ class _Statement(NamedTuple):
     words: tuple[bytes, ...] = ()
     # Open BEGIN and CASE blocks in the body of a CREATE FUNCTION.
     blocks: int = 0
+    # The last token if it is a string, or if it is UESCAPE after this string.
+    string: _String | None = None
+    # psql collects text until it sends it, and "\;" puts several statements in
+    # it. Where that text starts, or None if there is none yet.
+    sent_from: int | None = None
+    # The COPY ... FROM STDIN statements before this one in that text.
+    copies: int = 0
+
+    @property
+    def nested(self) -> bool:
+        """Whether a semicolon here does not end the statement."""
+        return bool(self.blocks or (self.bracket and self.bracket.parens))
+
+    @property
+    def begun(self) -> bool:
+        return bool(self.previous or self.bracket or self.blocks)
+
+
+class _Alternative(NamedTuple):
+    r"""Text in a branch of an ``\if`` that is not read."""
+
+    start: int
+    # The statement at the end of the text read before.
+    resume: _Statement
+    # Whether it takes the whole branch, or stops where a statement ends.
+    whole_branch: bool
+    # How many conditions are open.
+    depth: int
 
 
 class _Scan:
@@ -226,13 +286,15 @@ class _Scan:
         self.psql = psql
         self.has_nul = b"\x00" in source
         self.text = bytearray(source)
-        self.literals: dict[int, SqlLiteral] = {}
+        # In the order of their starts.
+        self.strings: list[_String] = []
         self.spans: list[SkippedSpan] = []
         self.statement = _Statement()
         # The statement as it was at each open \if.
         self.conditions: list[_Statement] = []
-        # COPY ... FROM STDIN statements waiting to be sent.
-        self.copies = 0
+        self.alternative: _Alternative | None = None
+        # The COPY ... FROM STDIN statements in the text sent last.
+        self.sent_copies = 0
         # Where the last COPY data starts, and the line after it.
         self.copy_start = 0
         self.copy_end = 0
@@ -250,38 +312,53 @@ class _Scan:
         while token := tokens.match(text, position):
             kind = token.lastgroup
             start, position = token.span()
-            end: int | None = position
             if kind == "space":
-                if self.has_nul:
-                    self.drop_if_nul(start, position)
-            elif kind == "word":
+                continue
+            if kind == "line_comment":
+                self.blank(start, position, _BLANK_BUT_NUL)
+                continue
+            if kind == "command":
+                position = self.command(start, position)
+                continue
+            if self.statement.sent_from is None:
+                self.statement = self.statement._replace(sent_from=start)
+            if kind == "word":
                 self.word(token.group().lower())
             elif kind == "variable":
-                end = self.variable(start, token.group())
-            elif kind == "command":
-                end = self.command(start, position)
+                position = self.variable(start, token.group())
             elif kind == "escaped":
                 self.escaped(start, position)
             elif kind == "other":
                 self.punctuation(token.group(), position)
-            elif kind == "number":
+            elif kind in {"number", "parameter"}:
                 self.remember(_OPERAND)
             elif kind == "colons":
                 self.remember(b":")
+            elif kind == "comment":
+                position = self.comment(start)
+            elif kind == "quoted_name":
+                position = self.quoted_name(start)
             else:
-                end = self.quoted(kind, start, token.group())
-                if end is not None and self.has_nul:
-                    self.drop_if_nul(start, end)
-            if end is None:
-                # The server cannot read this text, so it is not SQL. Data of an
-                # earlier COPY on the same line can lie inside it.
-                self.spans = [span for span in self.spans if span.start < start]
-                self.skip("unterminated", start, len(text))
-                break
-            position = end
-        self.spans.sort(key=lambda span: span.start)
+                position = self.string(start, token.group())
+        if self.alternative:
+            self.end_alternative(self.alternative, len(text))
+        literals = {}
+        for string in self.strings:
+            if literal := self.literal(string):
+                literals[literal.start] = literal
         prepared = bytes(text.translate(_ASCII))
-        return PreparedSql(self.source, prepared, tuple(self.spans), self.literals)
+        return PreparedSql(self.source, prepared, self.outer_spans(), literals)
+
+    def outer_spans(self) -> tuple[SkippedSpan, ...]:
+        """Put the spans in order, and leave out those inside another."""
+        self.spans.sort(key=lambda span: (span.start, -span.end))
+        spans = []
+        end = 0
+        for span in self.spans:
+            if span.start >= end:
+                spans.append(span)
+                end = span.end
+        return tuple(spans)
 
     def skip(
         self,
@@ -293,179 +370,190 @@ class _Scan:
         """Record a span and blank it, or put equally long text in its place."""
         if replacement is None:
             self.blank(start, end)
+            while self.strings and self.strings[-1].start >= start:
+                self.strings.pop()
+            if self.strings:
+                # Only the clause after this string can lie in the span.
+                last = self.strings[-1]
+                if last.escape and last.escape.start >= start:
+                    last.escape = None
         else:
             self.text[start:end] = replacement
         self.spans.append(SkippedSpan(kind, start, end))
 
+    def unterminated(self, start: int) -> int:
+        """Skip the rest of the file, which the server cannot read."""
+        if self.alternative:
+            self.end_alternative(self.alternative, start)
+        self.skip("unterminated", start, len(self.text))
+        return len(self.text)
+
     def blank(self, start: int, end: int, table: bytes = _BLANK) -> None:
         self.text[start:end] = self.text[start:end].translate(table)
 
-    def drop_if_nul(self, start: int, end: int) -> None:
-        """Blank a string, name or comment with a NUL in it.
-
-        The grammar stops at the NUL and would read the rest as SQL.
-        """
-        if self.source.find(b"\x00", start, end) >= 0:
-            self.blank(start, end, _BLANK_BUT_NUL)
-            self.literals.pop(start, None)
+    def has_nul_in(self, start: int, end: int) -> bool:
+        return self.has_nul and self.source.find(b"\x00", start, end) >= 0
 
     def remember(self, token: bytes) -> None:
-        self.statement = self.statement._replace(previous=token)
+        self.statement = self.statement._replace(previous=token, string=None)
 
-    # Quoted text. These return the end of the text, or None if it is open.
+    # Quoted text. These return where to go on.
 
-    def quoted(self, kind: str | None, start: int, opener: bytes) -> int | None:
-        if kind == "comment":
-            return self.comment(start + len(opener))
+    def comment(self, start: int) -> int:
+        """Blank a block comment.
+
+        The grammar cannot read a comment in a comment, or one right after an
+        operator.
+        """
+        if self.statement.string:
+            self.statement.string.can_go_on = False
+        depth = 0
+        for marker in _COMMENT_MARKER.finditer(self.text, start):
+            depth += 1 if marker.group() == b"/*" else -1
+            if depth == 0:
+                self.blank(start, marker.end(), _BLANK_BUT_NUL)
+                return marker.end()
+        return self.unterminated(start)
+
+    def quoted_name(self, start: int) -> int:
+        end = self.closing_quote(_QUOTED_NAME_STOP, start + 1)
+        if end is None:
+            return self.unterminated(start)
+        if self.has_nul_in(start, end):
+            # The grammar would stop at the NUL and read the rest as SQL.
+            self.blank(start, end, _BLANK_BUT_NUL)
         self.remember(_OPERAND)
-        if kind == "quoted_name":
-            return self.quoted_name(start, start + len(opener))
-        literal = self.string(start, opener)
-        if literal is None:
-            return None
-        self.literals[start] = literal
-        return literal.end
-
-    def quoted_name(self, start: int, content_start: int) -> int | None:
-        end = self.closing_quote(_QUOTED_NAME_STOP, content_start)
-        if end is None or content_start == start + 1:
-            return end
-        content_end = end - 1
-        end, escape = self.unicode_escape(end)
-        self.requote(start, content_start, content_end, end, b'"')
-        content = self.source[content_start:content_end].replace(b'""', b'"')
-        value = _decode_unicode(content, escape)
-        self.literals[start] = SqlLiteral(
-            start, end, content_start, content_end, False, value
-        )
         return end
 
-    def string(self, start: int, opener: bytes) -> SqlLiteral | None:
-        """Read a string constant and rewrite it as one that the grammar knows.
+    def string(self, start: int, opener: bytes) -> int:
+        """Read a string constant, a U&"..." name, or a part of one.
 
         psql scans line by line and forgets on the next line that a string began
         with E. The server does not. Follow the server: a file that depends on
         the difference does not work in psql anyway.
         """
-        kind = opener[:1].lower()
+        kind = b'"' if opener[-1:] == b'"' else opener[:1].lower()
+        previous = self.statement.string
+        is_escape = self.statement.previous == b"uescape"
+        if (
+            previous
+            and previous.can_go_on
+            and not is_escape
+            and kind in {b"'", b":"}
+            and self.goes_on(previous, start)
+        ):
+            return self.next_part(previous, start, opener)
+
+        content_start = start + len(opener)
         if kind == b"$":
-            return self.dollar_string(start, opener)
-        known = opener != b":'"
-        stop = _ESCAPE_STRING_STOP if kind == b"e" else _PLAIN_STRING_STOP
-        content_start = position = start + len(opener)
-        parts = []
-        while True:
-            end = self.closing_quote(stop, position)
-            if end is None:
-                return None
-            parts.append(self.source[position : end - 1])
-            if self.psql and (more := _VARIABLE_CONTINUES.match(self.text, end)):
-                self.quoted_variable(more.start(1), more.group(1))
-                known = False
-            gap = _STRING_CONTINUES.match(self.text, end)
-            if gap is None:
-                break
-            # The grammar reads each part as a string of its own.
-            position = gap.end()
-            self.blank(end - 1, position)
+            content_end = self.text.find(opener, content_start)
+            end = content_end + len(opener) if content_end >= 0 else None
+        else:
+            end = self.closing_quote(
+                _STRING_STOPS.get(kind, _STRING_STOP), content_start
+            )
+            content_end = end - 1 if end else 0
+        if end is None:
+            return self.unterminated(start)
+        string = _String(
+            kind=b"'" if kind == b":" else kind,
+            start=start,
+            end=end,
+            content_start=content_start,
+            content_end=content_end,
+            parts=[self.source[content_start:content_end]],
+            known=kind != b":" and not self.has_copy_data(start, end),
+            can_go_on=kind not in {b"$", b'"'},
+        )
+        if kind == b"$":
+            # The grammar limits the length of a tag, and can take text in the
+            # content for the closing tag. An empty tag with no text avoids both.
+            self.blank(start, end)
+            self.text[start : start + 2] = self.text[end - 2 : end] = b"$$"
+        if previous and is_escape and kind in {b"'", b"e", b"$", b":"}:
+            previous.escape = string
+        else:
+            self.strings.append(string)
+        self.statement = self.statement._replace(previous=_OPERAND, string=string)
+        return end
 
-        content_end = end - 1
-        value: bytes | None = b"".join(parts)
-        if kind == b"u":
-            end, escape = self.unicode_escape(end)
-            value = _decode_unicode(b"".join(parts).replace(b"''", b"'"), escape)
-        elif kind == b"e":
-            value = _decode_escapes(parts)
-        elif kind not in {b"b", b"x"}:
-            value = b"".join(parts).replace(b"''", b"'")
-        if kind == b"u" or (kind in {b"b", b"x"} and len(parts) > 1):
-            # The grammar has no U&, and allows no gap after B or X.
-            self.requote(start, content_start, content_end, end, b"'")
-        if not known or self.has_copy_data(start, end):
-            value = None
-        exact = kind != b"u" and value == parts[0] and len(parts) == 1
-        return SqlLiteral(start, end, content_start, content_end, exact, value)
+    def goes_on(self, string: _String, start: int) -> bool:
+        """Say whether the quote at ``start`` opens the next part of a string.
 
-    def dollar_string(self, start: int, tag: bytes) -> SqlLiteral | None:
-        content_start = start + len(tag)
-        content_end = self.text.find(tag, content_start)
-        if content_end < 0:
-            return None
-        end = content_end + len(tag)
-        # The grammar limits the length of a tag, and can take text in the
-        # content for the closing tag. An empty tag with no text avoids both.
-        self.blank(start, end)
-        self.text[start : start + 2] = self.text[end - 2 : end] = b"$$"
-        exact = not self.has_copy_data(start, end)
-        value = self.source[content_start:content_end] if exact else None
-        return SqlLiteral(start, end, content_start, content_end, exact, value)
+        There must be a newline between them, or nothing at all: a variable
+        right after a string gives two quotes, which stand for one.
+        """
+        gap = self.text[string.end : start]
+        return not gap or b"\n" in gap or b"\r" in gap
+
+    def next_part(self, string: _String, start: int, opener: bytes) -> int:
+        content_start = start + len(opener)
+        stop = _STRING_STOPS.get(string.kind, _STRING_STOP)
+        end = self.closing_quote(stop, content_start)
+        if end is None:
+            return self.unterminated(string.start)
+        if opener != b"'" or self.has_copy_data(start, end):
+            string.known = False
+        string.parts.append(self.source[content_start : end - 1])
+        # The grammar reads each part as a string of its own.
+        self.blank(string.end - 1, content_start)
+        string.end = end
+        string.content_end = end - 1
+        # A new object, because condition() asks whether the statement changed.
+        self.statement = self.statement._replace(previous=_OPERAND)
+        return end
 
     def has_copy_data(self, start: int, end: int) -> bool:
         """Say whether a string is interrupted by the data of an earlier COPY."""
         return start < self.copy_start < end
 
-    def unicode_escape(self, end: int) -> tuple[int, bytes | None]:
-        """Read the UESCAPE clause that can follow a U& string or name.
-
-        Returns where the clause ends, or `end` if there is none, and the escape
-        character, or None if PostgreSQL does not allow it.
-        """
-        position = self.skip_space(end)
-        word = _UESCAPE.match(self.text, position)
-        if word is None:
-            return end, b"\\"
-        position = self.skip_space(word.end())
-        opener = _UESCAPE_VALUE.match(self.text, position)
-        literal = self.string(position, opener.group()) if opener else None
-        if literal is None:
-            return end, b"\\"
-        escape = literal.value
-        if escape is None or len(escape) != 1 or escape[0] in _NOT_UESCAPE:
-            escape = None
-        return literal.end, escape
-
-    def skip_space(self, position: int) -> int:
-        """Return the end of the whitespace and closed comments from here."""
-        while found := _SPACE.match(self.text, position):
-            if not found[1]:
-                return found.end()
-            end = self.comment(found.end())
-            if end is None:
-                return found.start(1)
-            position = end
-        return position
-
-    def requote(
-        self, start: int, content_start: int, content_end: int, end: int, quote: bytes
-    ) -> None:
-        """Make one plain literal out of a prefix, its content and what follows."""
-        self.text[start:content_start] = quote.ljust(content_start - start)
-        self.blank(content_end, end)
-        self.text[end - 1 : end] = quote
-
     def closing_quote(self, stop: re.Pattern[bytes], position: int) -> int | None:
         for found in stop.finditer(self.text, position):
             if len(found.group()) == 1:
                 return found.end()
-            if found.group()[1:] in {b"\n", b"\r"}:
+            if found.group()[:1] == b"\\":
                 # The grammar does not allow a backslash at the end of a line.
-                self.text[found.start() : found.start() + 1] = b" "
+                # And after a syntax error it does not see that E is a prefix.
+                self.blank(*found.span())
         return None
 
-    def comment(self, position: int) -> int | None:
-        """Blank the markers of nested comments, which the grammar cannot read."""
-        depth = 1
-        for marker in _COMMENT_MARKER.finditer(self.text, position):
-            depth += 1 if marker.group() == b"/*" else -1
-            if depth == 0:
-                return marker.end()
-            self.text[marker.start() : marker.end()] = b"  "
-        return None
+    def literal(self, string: _String) -> SqlLiteral | None:
+        """Make a string one literal that the grammar knows."""
+        start, content_start = string.start, string.content_start
+        end = string.escape.end if string.escape else string.end
+        if self.has_nul_in(start, end):
+            # From the source, because the NUL can be blank by now.
+            self.text[start:end] = self.source[start:end].translate(_BLANK_BUT_NUL)
+            return None
+        if string.kind in {b"u", b'"'} or (
+            string.kind in {b"b", b"x"} and len(string.parts) > 1
+        ):
+            # The grammar has no U&, and allows no gap after B or X.
+            quote = b'"' if string.kind == b'"' else b"'"
+            self.text[start:content_start] = quote.ljust(content_start - start)
+            self.blank(string.content_end, end)
+            self.text[end - 1 : end] = quote
+        value = _string_value(string)
+        exact = len(string.parts) == 1 and value == string.parts[0]
+        return SqlLiteral(start, end, content_start, string.content_end, exact, value)
 
     # SQL tokens
 
     def word(self, word: bytes) -> None:
-        bracket, previous, words, blocks = self.statement
+        statement = self.statement
+        bracket, previous, words, blocks, string, sent_from, copies = statement
+        if (
+            word == b"uescape"
+            and string
+            and string.kind in {b"u", b'"'}
+            and not string.uescape
+        ):
+            string.uescape = True
+            self.statement = statement._replace(previous=word)
+            return
+        if previous == b"." or (word == b"value" and not _ends_expression(previous)):
+            # This is a name, and not the keyword FROM, LIMIT or VALUE.
+            word = _OPERAND
         if bracket is None or not bracket.parens:
             if len(words) < _LEADING_WORDS:
                 words = (*words, word)
@@ -482,17 +570,19 @@ class _Scan:
             b"increment",
         }:
             previous = word
-        self.statement = _Statement(bracket, previous, words, blocks)
+        self.statement = _Statement(
+            bracket, previous, words, blocks, None, sent_from, copies
+        )
 
     def punctuation(self, char: bytes, position: int) -> None:
-        bracket = self.statement.bracket
+        statement = self.statement
+        bracket, previous = statement.bracket, statement.previous
         parens = bracket.parens if bracket else 0
-        previous = self.statement.previous
         if char == b";":
-            self.remember(b"")
-            if not parens and not self.statement.blocks:
-                self.count_copy()
-                self.send(position)
+            if statement.nested:
+                self.remember(b"")
+            else:
+                self.send(position, position, self.copies())
             return
         if char == b"(":
             kind: Literal["(", "number(", "json("] = "("
@@ -500,40 +590,45 @@ class _Scan:
                 kind = "number("
             elif previous in _JSON_OBJECT:
                 kind = "json("
-            bracket = _Bracket(kind, parens + 1, bracket)
+            bracket = _Bracket(kind, parens + 1, bracket, bracket)
         elif char == b"[":
             # After a value this is a subscript. Otherwise it is ARRAY[...] or
             # a list inside one.
             subscript = _ends_expression(previous) and previous != b"array"
-            bracket = _Bracket("subscript[" if subscript else "[", parens, bracket)
-        elif char == b")" and parens:
-            while bracket and bracket.parens == parens:
-                bracket = bracket.outer
+            after_paren = bracket.after_paren if bracket else None
+            bracket = _Bracket(
+                "subscript[" if subscript else "[", parens, bracket, after_paren
+            )
+        elif char == b")" and bracket and parens:
+            bracket = bracket.after_paren
         elif char == b"]" and bracket and bracket.kind in {"[", "subscript["}:
             bracket = bracket.outer
-        self.statement = self.statement._replace(bracket=bracket, previous=char)
+        self.statement = statement._replace(bracket=bracket, previous=char, string=None)
 
-    def count_copy(self) -> None:
-        """Note a COPY ... FROM STDIN at the end of its statement.
+    def copies(self) -> int:
+        """Count the COPY ... FROM STDIN statements in the text to send.
 
-        psql 18 also counts an empty statement that follows a COPY, and then
-        swallows SQL as data. That is a slip in psql, so it is not copied here.
+        psql 18 also counts a statement without words that follows a COPY, such
+        as a lone ";", and then swallows SQL as data. That is a slip in psql, so
+        it is not copied here.
         """
         words = self.statement.words
         if words[:1] == (b"copy",) and b"from" in words[1:-1]:
             source = words[words.index(b"from", 1) + 1]
             # The server reads "FROM STDOUT" as "FROM STDIN".
-            self.copies += source in {b"stdin", b"stdout"}
+            return self.statement.copies + (source in {b"stdin", b"stdout"})
+        return self.statement.copies
 
     def quoted_variable(self, start: int, reference: bytes) -> None:
         """Turn :'name' into ':name', and :"name" into ":name"."""
         masked = reference[1:2] + b":" + reference[2:]
         self.skip("variable", start, start + len(reference), masked)
 
-    def variable(self, start: int, reference: bytes) -> int | None:
-        """Mask one variable and return where to go on, as quoted() does."""
-        bracket, previous, words, _ = self.statement
-        kind = bracket.kind if bracket else ""
+    def variable(self, start: int, reference: bytes) -> int:
+        """Mask one variable and return where to go on."""
+        statement = self.statement
+        previous = statement.previous
+        kind = statement.bracket.kind if statement.bracket else ""
         # psql reads the ":n" in "a[1:n]" as a variable only when n is set, and
         # a file does not say which variables are set. Leave it: it is a slice
         # far more often. The same goes for "a[:n]" and JSON_OBJECT('k':v).
@@ -550,7 +645,7 @@ class _Scan:
             self.quoted_variable(start, reference)
             if reference[1:2] == b"'":
                 # The string that psql puts here can go on like any other.
-                return self.quoted("string", start, b":'")
+                return self.string(start, b":'")
             self.remember(_OPERAND)
             return end
         if reference[1:2] == b"{":
@@ -559,18 +654,23 @@ class _Scan:
         elif not previous:
             # No statement starts with a name. The variable holds a prefix such
             # as EXPLAIN or a whole statement, so leave a gap.
-            self.skip("variable", start, end)
+            self.skip("variable", start, end, b" " * size)
             return end
         elif previous in _NUMBER_AFTER or kind == "number(":
             masked = b"1" * size
         elif previous in _STRING_AFTER or (
-            previous == b"is" and words[:1] == (b"comment",)
+            previous == b"is" and statement.words[:1] == (b"comment",)
         ):
             masked = b"'" + b"x" * (size - 2) + b"'"
         else:
             # The underscore also keeps :table from becoming a keyword.
             masked = b"_" + reference[1:]
+            if _DOLLAR_QUOTE.match(self.text, end):
+                # A "$" right after a name is part of the name.
+                masked = masked[:-1] + b" "
         self.skip("variable", start, end, masked)
+        if previous == b"uescape" and statement.string:
+            statement.string.escape = _String(b"'", start, end, end, end, [], False)
         self.remember(_OPERAND)
         return end
 
@@ -579,17 +679,18 @@ class _Scan:
     def escaped(self, start: int, end: int) -> None:
         r"""Handle ``\;`` and ``\:``, which put a plain ";" or ":" in the query."""
         count = (end - start) // 2
-        char = self.text[start + 1 : start + 2]
+        char = bytes(self.text[start + 1 : start + 2])
         # Keep the colons of "\:\:" together, because they are a cast.
-        self.skip("command", start, end, b" " * count + bytes(char) * count)
+        self.skip("command", start, end, b" " * count + char * count)
         if char == b":":
             self.remember(b":")
-            return
-        self.remember(b"")
-        bracket = self.statement.bracket
-        if not (bracket and bracket.parens) and not self.statement.blocks:
-            self.count_copy()
-            self.statement = _Statement()
+        elif self.statement.nested:
+            self.remember(b"")
+        else:
+            copies, sent_from = self.copies(), self.statement.sent_from
+            if self.alternative and not self.alternative.whole_branch:
+                self.end_alternative(self.alternative, end)
+            self.statement = _Statement(sent_from=sent_from, copies=copies)
 
     def command(self, start: int, position: int) -> int:
         """Mask one backslash command and return where the SQL goes on."""
@@ -601,45 +702,66 @@ class _Scan:
         # psql ignores case only for \copy.
         if name.lower() == b"copy":
             name = b"copy"
-        if name in _WHOLE_LINE_COMMANDS or (
-            name in _PIPE_COMMANDS and _PIPE.match(text, position, line_end)
-        ):
-            end = line_end
-        else:
+        if name in {b"q", b"quit"} and not self.conditions:
+            # psql sends what it has read and stops.
+            self.skip("command", start, len(text))
+            return len(text)
+        end = line_end
+        if name not in _WHOLE_LINE_COMMANDS:
             # psql drops the rest of the line after a command it does not know.
             # Commands differ between versions, so treat all of them as known.
             arguments = _ARGUMENTS.match(text, position, line_end)
             end = arguments.end() if arguments else line_end
-            if text.startswith(b"\\\\", end):
-                end += 2
+            if name in _PIPE_COMMANDS and _PIPE.match(text, position, end):
+                end = line_end
         reads_data = name == b"copy" and _COPY_COMMAND_FROM_STDIN.match(
             text,
             position,
             line_end,
         )
-        sends = name in _SENDING_COMMANDS
-        resets = name in {b"r", b"reset"}
-        self.skip("command", start, end)
-        if sends or resets:
-            # A reset drops the text before it. The ";" keeps that text apart
-            # from the next statement.
+        if text.startswith(b"\\\\", end, line_end):
+            end += 2
+            self.sql_after_command(name, start, end)
+        else:
+            self.skip("command", start, end)
+
+        if name in _SENDING_COMMANDS or name in _ENDING_COMMANDS:
+            again = self.statement.sent_from is None
+            copies = self.sent_copies if again else self.copies()
+            if self.statement.nested:
+                # The server refuses this text.
+                copies = 0
+            sent_copies = self.sent_copies
+            self.send(start, end, copies if name in _SENDING_COMMANDS else 0)
+            self.sent_copies = sent_copies if name == b"watch" else copies
             text[start : start + 1] = b";"
-        if sends:
-            self.count_copy()
-            self.send(end)
+        elif name in _DROPPING_COMMANDS:
+            self.drop_statement(start, end)
+        elif name in _CONDITION_COMMANDS:
+            self.condition(name, start, end)
+        elif name in {b"q", b"quit"} and not self.alternative:
+            # Here psql runs nothing of the rest of the branch.
+            self.skip_branch(end, self.statement, whole=True)
         elif reads_data:
             self.copy_data(end)
-        elif resets:
-            self.copies = 0
-            self.statement = _Statement()
-        elif name == b"if":
-            self.conditions.append(self.statement)
-        elif name in {b"elif", b"else"} and self.conditions:
-            # Both branches continue the text before the \if.
-            self.statement = self.conditions[-1]
-        elif name == b"endif" and self.conditions:
-            self.conditions.pop()
         return end
+
+    def sql_after_command(self, name: bytes, start: int, end: int) -> None:
+        r"""Mask a command that ``\\`` ends, with more text on its line.
+
+        psql joins the text before and after it without the line break.
+        """
+        self.skip("command", start, end)
+        after = self.source[end : end + 1]
+        if after in {b"", b"\r", b"\n"} or self.statement.sent_from is None:
+            return
+        if name in _BUFFER_COMMANDS:
+            return
+        self.statement = self.statement._replace(string=None)
+        if not after.isspace() and after != b"\\":
+            # In "a\echo\\b" this gives the server the name "ab". Nobody writes
+            # that, so leave a syntax error instead of reading two names.
+            self.text[end - 2 : end] = b"\\\\"
 
     def next_newline(self, position: int) -> int:
         if self.newline < position:
@@ -647,13 +769,74 @@ class _Scan:
             self.newline = len(self.text) if found < 0 else found
         return self.newline
 
-    def send(self, position: int) -> None:
-        """End the statement and mask the data of each COPY in it."""
+    def send(self, end: int, position: int, copies: int) -> None:
+        """End the statement at ``end`` and mask the data of each COPY in it."""
+        if self.alternative and not self.alternative.whole_branch:
+            self.end_alternative(self.alternative, end)
         if self.psql:
-            for _ in range(self.copies):
+            for _ in range(copies):
+                if self.copy_end >= len(self.text):
+                    break
                 self.copy_data(position)
-        self.copies = 0
+        self.sent_copies = copies
         self.statement = _Statement()
+
+    def drop_statement(self, start: int, end: int) -> None:
+        r"""Handle ``\r``, after which psql never sends the text before it."""
+        if self.alternative and not self.alternative.whole_branch:
+            self.end_alternative(self.alternative, start)
+        dropped = self.statement.sent_from
+        self.statement = _Statement()
+        if dropped is None:
+            return
+        if self.conditions and self.conditions[-1].sent_from == dropped:
+            # The text began before the \if, so another branch can still send it.
+            self.text[start : start + 1] = b";"
+        else:
+            self.skip("command", dropped, end)
+
+    def condition(self, name: bytes, start: int, end: int) -> None:
+        r"""Follow ``\if``, ``\elif``, ``\else`` and ``\endif``.
+
+        psql reads one branch, and the scan reads all of them if they hold whole
+        statements. Otherwise two branches would run into each other. Then the
+        scan reads the first, and skips what does not fit after it.
+        """
+        if name == b"if":
+            self.conditions.append(self.statement)
+            return
+        if not self.conditions:
+            return
+        before = self.conditions[-1]
+        inside = self.alternative and self.alternative.depth < len(self.conditions)
+        if self.alternative and not inside:
+            self.statement = self.end_alternative(self.alternative, start)
+        if name == b"endif":
+            self.conditions.pop()
+            return
+        read = self.statement
+        # Every branch continues the text before the \if.
+        self.statement = before
+        if inside or read is before:
+            return
+        if read.begun or before.begun:
+            self.skip_branch(end, read, whole=read.begun)
+
+    def skip_branch(self, start: int, resume: _Statement, *, whole: bool) -> None:
+        depth = len(self.conditions)
+        self.alternative = _Alternative(start, resume, whole, depth)
+        # A string in the text read before cannot go on here.
+        self.statement = self.statement._replace(string=None)
+
+    def end_alternative(self, alternative: _Alternative, end: int) -> _Statement:
+        self.alternative = None
+        # Commands, comments and COPY data are blank by now.
+        text = self.text[alternative.start : end]
+        if left := text.lstrip():
+            start = end - len(left)
+            end = start + len(self.source[start:end].rstrip())
+            self.skip("alternative", start, end)
+        return alternative.resume
 
     def copy_data(self, position: int) -> None:
         r"""Mask the lines after this one, up to and including ``\.``.
@@ -667,10 +850,30 @@ class _Scan:
         marker = _COPY_END.search(text, start)
         end = marker.end() if marker else len(text)
         if start < end:
-            self.skip("copy_data", start, end)
+            self.blank(start, end)
+            self.spans.append(SkippedSpan("copy_data", start, end))
             self.copy_start = start
         newline = text.find(b"\n", end)
         self.copy_end = len(text) if newline < 0 else newline + 1
+
+
+def _string_value(string: _String) -> bytes | None:
+    if not string.known:
+        return None
+    text = b"".join(string.parts)
+    if string.kind == b"e":
+        return _decode_escapes(string.parts)
+    if string.kind == b"'":
+        return text.replace(b"''", b"'")
+    if string.kind not in {b"u", b'"'}:
+        return text
+    escape: bytes | None = b"\\"
+    if string.uescape:
+        escape = _string_value(string.escape) if string.escape else None
+        if escape is None or len(escape) != 1 or escape[0] in _NOT_UESCAPE:
+            return None
+    quote = b'"' if string.kind == b'"' else b"'"
+    return _decode_unicode(text.replace(quote * 2, quote), escape)
 
 
 def _creates_routine(words: tuple[bytes, ...]) -> bool:
@@ -765,26 +968,39 @@ def prepare_sql(source: bytes, *, psql: bool = True) -> PreparedSql:
     The text keeps its length and every line break. ``psql=False`` treats psql
     syntax as SQL, for text that psql does not read, such as a function body.
 
-    ``spans`` lists what is not SQL and was skipped:
+    ``spans`` lists what is not read as SQL. The first three kinds are normal in
+    a psql script. The last two mean that SQL in the file was not read:
 
-    - ``command``: a backslash command with its arguments. One that sends or
-      drops the statement, such as ``\gset`` or ``\r``, leaves a ``;``. Both
-      sides of an ``\if`` stay readable.
+    - ``command``: a backslash command with its arguments. One that sends the
+      statement, such as ``\gset``, leaves a ``;``. ``\r`` takes the text that it
+      drops with it, and ``\q`` the rest of the file.
     - ``variable``: ``:name``, ``:'name'``, ``:"name"`` or ``:{?name}``. A name,
       string or number stands in for it, or spaces at the start of a statement.
     - ``copy_data``: the lines a ``COPY ... FROM STDIN`` or ``\copy ... from
       stdin`` reads from the script, with the closing ``\.``.
+    - ``alternative``: text in a branch of an ``\if`` that is not read. If a
+      statement goes on into or out of the branches, the first branch with text
+      is read, and what would run into it from another is skipped. Branches that
+      hold whole statements are all read. Text after a ``\q`` in a branch is not.
     - ``unterminated``: everything from a quote, dollar quote or block comment
       that is never closed to the end of the file.
 
-    These are rewritten without a span, because they are read, not skipped:
+    These are rewritten without a span:
 
+    - Comments are blanked.
     - A string that goes on after a line break, and ``U&`` strings and names
       with their ``UESCAPE``, become one plain literal.
     - The content of a dollar-quoted string is blanked, and its tag left out.
-    - The markers of a comment nested in another are blanked.
+    - The escapes in an ``E'...'`` string are blanked.
     - Every byte above 127 becomes ``_``, and a byte order mark becomes spaces.
     - A string, name or comment with a NUL in it is blanked except for the NUL,
       which stays a syntax error.
+
+    The file does not say what a variable holds. The scan takes it for one name
+    or value, so SQL that needs an operator, a clause or ``STDIN`` from a
+    variable can be misread. In ``a[1:n]`` and ``JSON_OBJECT('k':v)`` the colon is
+    read as SQL. In ``:v$$...$$`` the string is read as one, although the server can
+    take ``$$`` for a part of the name before it. A command that psql would refuse, for example for a missing
+    argument, is read as if it worked.
     """
     return _Scan(source, psql).run()
