@@ -514,8 +514,9 @@ to call a function: a default value of a parameter must be a constant, `SUPPORT`
 be constants or names. `1::int` counts as a constant, but `-1` and `CAST(1 AS int)` do
 not. It is also `false` if a syntax error or a `psql` command or variable touches the
 statement, and in all of the file after a place where it depends on a branch of an `\if`
-whether text is `COPY` data. For all other statements it is `false`, also if they use nothing. So "no
-edge" means "not used" only for a node with `true`.
+whether text is `COPY` data or whether a statement ends. For all other statements it is
+`false`, also if they use nothing. So "no edge" means "not used" only for a node with
+`true`.
 
 Some uses are never an edge, also not with `true`:
 
@@ -559,8 +560,8 @@ and one of these in `details.reason`:
 `reader_failed` has no location.
 
 `files[].skipped_spans` lists what is not SQL. An entry can have its own diagnostic for
-`\gexec`, a variable under `psql_variable`, or a command where the interpretation of
-the following lines as `COPY` data depends on a branch. A variable in a body can also be
+`\gexec`, a variable under `psql_variable`, or a command where it depends on a
+branch what is `COPY` data or where a statement ends. A variable in a body can also be
 why that body has a `body_syntax_error` or `inexact_offsets`, as in `BEGIN ATOMIC SELECT
 :v; END` and `AS :'body'`. The list has the `psql` commands (`command`,
 with the name of the command in `command`, such as `"i"` for `\i other.sql`), the `psql`

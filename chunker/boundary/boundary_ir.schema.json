@@ -108,7 +108,7 @@
           "items": { "type": "string" }
         },
         "skipped_spans": {
-          "description": "Only for PostgreSQL files: the psql commands, psql variables and COPY data in the file, in file order. They are not SQL. Most have no diagnostic. \\gexec has one, and so has a variable that can stand for a name or that keeps a body from being read.",
+          "description": "Only for PostgreSQL files: the psql commands, psql variables and COPY data in the file, in file order. They are not SQL. Most have no diagnostic. \\gexec has one, and so has a variable that can stand for a name or that keeps a body from being read. A command can have one if it depends on a branch of an \\if what is COPY data or where a statement ends.",
           "type": "array",
           "items": {
             "type": "object",
