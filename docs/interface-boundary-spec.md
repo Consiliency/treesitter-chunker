@@ -545,7 +545,7 @@ and one of these in `details.reason`:
 
 | `details.reason` | What was not read |
 | --- | --- |
-| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a place where it depends on the branch that `psql` runs whether a statement ends, or whether the lines after it are `COPY` data or SQL. And a later part of an `E'...'` string that ends elsewhere for `psql` than for the server, or nowhere, as in `E'a'` and `'b\'c'` on the next line, also if that is so in only one branch. And a command inside a word or symbol, as in `a\echo x\\b`, because `psql` then joins the text around it |
+| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a place where it depends on the branch that `psql` runs whether a statement ends, or whether the lines after it are `COPY` data or SQL. And a later part of an `E'...'` string that ends elsewhere for `psql` than for the server, or nowhere, as in `E'a'` and `'b\'c'` on the next line, also if that is so in only one branch. And a command inside a word or symbol, as in `a\echo x\\b`, because `psql` then joins the text around it. And a command with more on its line after `\\`, if the statement before it can end in a `--` comment, because `psql` then adds that text to the comment |
 | `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
 | `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed |
 | `body_missing` | A function, procedure or `DO` block without a body |
@@ -563,7 +563,8 @@ and one of these in `details.reason`:
 
 `files[].skipped_spans` lists what is not SQL. An entry can have its own diagnostic for
 `\gexec`, a variable under `psql_variable`, or a command where it depends on a branch
-what is `COPY` data or where a statement ends, or that is inside a word or symbol. A
+what is `COPY` data or where a statement ends, or that is inside a word or symbol, or
+after which `psql` adds text to a comment. A
 variable in a body can also be why that body has a `body_syntax_error` or
 `inexact_offsets`, as in `BEGIN ATOMIC SELECT :v; END` and `AS :'body'`. The list has
 the `psql` commands (`command`, with the name of the command in `command`, such as `"i"`

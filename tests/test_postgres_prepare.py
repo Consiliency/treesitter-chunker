@@ -728,6 +728,47 @@ def test_places_that_can_be_a_variable_or_sql_are_listed(
             b"SELECT 1 /\n\\if x\n;\n\\else\\\\* \\;\n\\endif\nSELECT 1; -- */",
             [b"\\else\\\\"],
         ),
+        # Or to a "--" comment, also on only one path.
+        (b"SELECT 1 -- c\n\\echo x\\\\ '\n; SELECT 2; -- '", [b"\\echo x\\\\"]),
+        (b"SELECT 1 -- c\n\\echo x\\\\\\; SELECT '\n'; -- '", [b"\\echo x\\\\"]),
+        (
+            b"SELECT 1 -- c\n\\echo x\n\\echo y\\\\ '\n; SELECT 2; -- '",
+            [b"\\echo y\\\\"],
+        ),
+        (
+            b"SELECT 1 -- c\n\\if x\n+ 1\n\\endif\n\\echo x\\\\ '\n; SELECT 2; -- '",
+            [b"\\echo x\\\\"],
+        ),
+        (
+            b"SELECT 1\n\\if x\n-- c\n\\else\n+ 1\n\\endif\\\\ '\n; SELECT 2; -- '",
+            [b"\\endif\\\\"],
+        ),
+        (
+            b"SELECT 1 -- c\n\\if x\n+ 1\n\\else\\\\ '\n; SELECT 2; -- '\n\\endif\n;",
+            [b"\\else\\\\"],
+        ),
+        (
+            b"SELECT 1\n\\if x\n\\if y\n-- c\n\\endif\n\\endif\n\\echo x\\\\ '\n;-- '",
+            [b"\\echo x\\\\"],
+        ),
+        (
+            b"\\if x\nSELECT 1 \\; -- c\n\\else\n;\n\\endif\n"
+            b"\\echo x\\\\ SELECT '\n; SELECT 2; -- '",
+            [b"\\echo x\\\\"],
+        ),
+        # But not if psql has sent or dropped the comment, or has no text before it.
+        (b"-- c\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1; -- c\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n;\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n\\g\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n\\r\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n\\g\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n+ 1 \\echo x\\\\ ;", []),
+        (b"\\if x\nSELECT 1; -- c\n\\endif\n\\echo x\\\\ SELECT 2;", []),
+        (b"\\if x\nSELECT 1 -- c\n;\n\\endif\n\\echo x\\\\ SELECT 2;", []),
+        # A command at the start of a statement joins nothing, also in a branch.
+        (b"\\if x\n\\echo x\\\\SELECT 1;\n\\endif", []),
+        (b"\\if x\n:v\n\\else\n;\n\\endif\n\\echo x\\\\* \\;", [b"\\echo x\\\\"]),
         # A COPY can be put together from parts, or hold other words.
         (b"COPY t\n\\if x\n(a)\n\\endif\nFROM STDIN;\n", [b";"]),
         (b"COPY t\n\\if x\n(a)\n\\endif\nTO STDOUT;\n", []),

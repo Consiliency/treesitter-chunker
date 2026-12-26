@@ -429,6 +429,9 @@ class _Condition(NamedTuple):
     # Whether a branch where it quits sent the text before the condition. The other
     # paths go on with that text, although it now ends there with a ";".
     cut: bool = False
+    # `_Scan.after_comment` before it, and whether it was set after a branch so far.
+    after_comment: bool = False
+    comment_after: bool = False
 
 
 class _Quit(NamedTuple):
@@ -487,6 +490,8 @@ class _Scan:
         self.last = _Last()
         # The end of the last command or ";" that sent or dropped text.
         self.sent_end = 0
+        # Whether the text to send can end with a "--" comment, on any path to here.
+        self.after_comment = False
         # Where the last COPY data starts, and the line after it.
         self.copy_start = 0
         self.copy_end = 0
@@ -508,10 +513,14 @@ class _Scan:
                 continue
             if kind == "line_comment":
                 self.blank(start, position, _BLANK_BUT_NUL)
+                # psql drops a comment if there is no text before it.
+                if self.has_text():
+                    self.after_comment = True
                 continue
             if kind == "command":
                 position = self.command(start, position)
                 continue
+            self.after_comment = False
             if self.statement.sent_from is None:
                 self.statement = self.statement._replace(sent_from=start)
             if self.statement.maybe_empty:
@@ -1003,6 +1012,8 @@ class _Scan:
         else:
             self.skip("command", start, end, command=shown)
 
+        if name in _BUFFER_COMMANDS:
+            self.after_comment = False
         if name in _SENDING_COMMANDS or name in _ENDING_COMMANDS:
             again = self.statement.sent_from is None
             counts, sent = self.counts(self.sent), self.sent
@@ -1061,11 +1072,19 @@ class _Scan:
         """
         self.skip("command", start, end, command=shown)
         after = self.source[end : end + 1]
-        if after in {b"", b"\r", b"\n"}:
+        if after in {b"", b"\r", b"\n"} or name in _BUFFER_COMMANDS:
             return
-        if self.statement.sent_from is None and not self.conditions:
-            return
-        if name in _BUFFER_COMMANDS:
+        after_comment, has_text = self.after_comment, self.has_text()
+        if self.conditions and name in _CONDITION_COMMANDS and name != b"if":
+            # The text on another path to here can be the one before this.
+            condition = self.conditions[-1]
+            after_comment |= condition.after_comment or condition.comment_after
+            has_text = True
+        if after_comment:
+            # The server gets the rest of the line as part of the comment, but psql
+            # reads it like SQL. So a quote in it can hide the statements after it.
+            self.lose(start, end)
+        if not has_text:
             return
         self.statement = self.statement._replace(string=None)
         if not after.isspace() and after != b"\\":
@@ -1074,6 +1093,10 @@ class _Scan:
             # leave a syntax error instead of reading two names.
             self.text[end - 2 : end] = b"\\\\"
             self.lose(start, end)
+
+    def has_text(self) -> bool:
+        """Say whether psql can have text to send, on any path to here."""
+        return self.statement.sent_from is not None or self.statement.mixed
 
     def next_newline(self, position: int) -> int:
         if self.newline < position:
@@ -1187,6 +1210,7 @@ class _Scan:
                     end,
                     self.sent,
                     bool(string and string.can_go_on),
+                    after_comment=self.after_comment,
                 )
             )
             return
@@ -1204,6 +1228,8 @@ class _Scan:
             self.statement = self.end_alternative(self.alternative, start)
         last_after = last_after.or_last(self.last)
         self.last = last
+        comment_after = open_condition.comment_after or self.after_comment
+        self.after_comment = open_condition.after_comment
         if string := before.string:
             commented = open_condition.commented or not string.can_go_on
             open_condition = open_condition._replace(commented=commented)
@@ -1214,6 +1240,7 @@ class _Scan:
             self.conditions.pop()
             # Without an \else, psql can have skipped every branch.
             self.last = last_after if has_else else last_after.or_last(last)
+            self.after_comment = comment_after or (self.after_comment and not has_else)
             if not has_else or not open_condition.paths:
                 open_condition = self.add_path(
                     open_condition, before, open_condition.sent
@@ -1243,7 +1270,10 @@ class _Scan:
         self.sent = open_condition.sent
         has_else = name == b"else"
         self.conditions[-1] = open_condition._replace(
-            last_after=last_after, has_else=has_else, branch_start=end
+            last_after=last_after,
+            has_else=has_else,
+            branch_start=end,
+            comment_after=comment_after,
         )
         read = self.statement
         # Every branch continues the text before the \if.
