@@ -604,6 +604,22 @@ def test_copy_data_does_not_hide_what_another_branch_runs(
     assert _unread(ir, sql) == ([("syntax_error", place)] if place else [])
 
 
+def test_nothing_after_a_place_that_depends_on_a_branch_is_read_in_full(
+    tmp_path: Path,
+) -> None:
+    # If psql sends the COPY, it runs the second function, and not the first.
+    hidden = (
+        "\\.\nCREATE FUNCTION f() RETURNS int LANGUAGE sql AS $b$ SELECT g() $b$;\n-- "
+    )
+    copy = "COPY t FROM stdin\n\\if x\nWITH (FORMAT csv)\n\\endif\n;\nSELECT 1;\n"
+    sql = _function() + copy + _function(f"SELECT 1 /*\n{hidden}*/")
+    ir = _one(tmp_path, sql)
+    assert _unread(ir, sql) == [("syntax_error", ";")]
+    functions = [node for node in _nodes(ir) if node["kind"] == "function"]
+    read = [node["metadata"]["sql"]["references_read"] for node in functions]
+    assert read == [True, False]
+
+
 @pytest.mark.parametrize(
     "script",
     [
