@@ -639,6 +639,13 @@ def looked_at(monkeypatch: pytest.MonkeyPatch) -> Counter[Path]:
     return folders
 
 
+def _rest_api_folder(repo: Path) -> None:
+    paths = [str(path.relative_to(repo)) for path in repo.rglob("*.sql")]
+    with pytest.MonkeyPatch.context() as patch:
+        answer = _api_client(repo, patch).post("/graph/xref", json={"paths": paths})
+    assert answer.status_code == 200
+
+
 def _analyze(repo: Path) -> None:
     MultiLanguageProcessorImpl().detect_project_languages(str(repo))
 
@@ -648,7 +655,7 @@ def _analyze(repo: Path) -> None:
     "run",
     [
         *(_boundary, _symbol_graph, _semantic_query, _cli_batch, _virtual_folder),
-        _analyze,
+        *(_analyze, _rest_api_folder),
     ],
 )
 def test_a_run_looks_at_each_folder_once(

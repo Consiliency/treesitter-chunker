@@ -30,7 +30,7 @@ from chunker.exceptions import ConfigurationError, LanguageNotFoundError
 from chunker.graph.cut import graph_cut
 from chunker.graph.xref import build_xref
 from chunker._internal.path_confinement import resolve_within_root
-from chunker._internal.sql_setting import sql_language
+from chunker._internal.sql_setting import SqlSetting
 
 DEFAULT_HOST = "127.0.0.1"
 MAX_REQUEST_BODY_BYTES = 1_048_576
@@ -63,14 +63,13 @@ _API_ONLY_EXTENSIONS: dict[str, str] = {
 }
 
 
-def _detect_file_language(path: Path, requested: str) -> str | None:
+def _detect_file_language(path: Path, requested: str, sql: SqlSetting) -> str | None:
     suffix = path.suffix.lower()
     language = ZeroConfigAPI.EXTENSION_MAP.get(suffix)
     if language == "sql":
         # The folder of a link decides, not that of its target, as everywhere else.
-        root = _api_root()
         try:
-            return sql_language(root / requested, root)
+            return sql.language(_api_root() / requested)
         except ConfigurationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     return language or _API_ONLY_EXTENSIONS.get(suffix)
@@ -386,7 +385,9 @@ async def chunk_file_endpoint(
             detail=f"Not a file: {request.file_path}",
         )
 
-    language = request.language or _detect_file_language(file_path, request.file_path)
+    language = request.language or _detect_file_language(
+        file_path, request.file_path, SqlSetting(_api_root())
+    )
     if not language:
         raise HTTPException(
             status_code=400,
@@ -460,9 +461,10 @@ async def graph_xref_endpoint(
 ):
     paths = [(path, _resolve_api_path(path)) for path in request.paths]
     files = []
+    sql = SqlSetting(_api_root())
     for requested, path in paths:
         if path.is_file():
-            language = _detect_file_language(path, requested)
+            language = _detect_file_language(path, requested, sql)
             if language is None:
                 raise HTTPException(
                     status_code=400,

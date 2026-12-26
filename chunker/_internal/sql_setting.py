@@ -120,9 +120,9 @@ class SqlSetting:
         return found
 
 
-def sql_language(path: str | Path, scan_root: str | Path | None = None) -> str:
+def sql_language(path: str | Path) -> str:
     """Return the language of one `.sql` file. For more files, share a `SqlSetting`."""
-    return SqlSetting(scan_root).language(path)
+    return SqlSetting().language(path)
 
 
 def _read_table(file: Path) -> _SqlTable | None:
