@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from chunker._internal.postgres.grammar_text import to_grammar_text
 from chunker._internal.postgres.structure import PgSpan, PgStructure, read_structure
 
 
@@ -51,6 +52,9 @@ def _cut(sql: str, span: PgSpan | None) -> str:
         ('CREATE TABLE "My App"."a.b" (id int)', "table", '"My App"', '"a.b"'),
         ("CREATE TABLE app . /* why */ t (id int)", "table", "app", "t"),
         ("CREATE TABLE größe.maß (id int)", "table", "größe", "maß"),
+        # Letters that the grammar does not know.
+        ("CREATE TABLE tα.таблица (id int)", "table", "tα", "таблица"),
+        ("CREATE TABLE 表 (id int)", "table", None, "表"),
         # Keywords that are allowed as names.
         ("CREATE VIEW if AS SELECT 1", "view", None, "if"),
     ],
@@ -139,12 +143,17 @@ def test_objects_inside_create_schema():
         ("AS $x$ $$ '' $$ $x$ LANGUAGE sql", "sql", " $$ '' $$ ", "dollar", True),
         ("STABLE LANGUAGE 'PLpgSQL' AS $é$b$é$", "plpgsql", "b", "dollar", True),
         ('LANGUAGE "plv8" AS $$$$', "plv8", "", "dollar", True),
+        ("LANGUAGE E'sql' AS $α$ $β$ $β$ $α$", "sql", " $β$ $β$ ", "dollar", True),
+        ("LANGUAGE $$sql$$ AS $$b$$", "sql", "b", "dollar", True),
         ("LANGUAGE sql AS 'SELECT 1'", "sql", "SELECT 1", "quoted", True),
         ("LANGUAGE sql AS ''", "sql", "", "quoted", True),
         ("LANGUAGE sql AS 'a''b'", "sql", "a''b", "quoted", False),
         # A backslash is an escape only after E.
         (r"LANGUAGE sql AS 'a\b'", "sql", r"a\b", "quoted", True),
         (r"LANGUAGE sql AS E'a\nb'", "sql", r"a\nb", "quoted", False),
+        # The grammar has no U& strings.
+        (r"LANGUAGE sql AS U&'\0061'", "sql", r"\0061", "quoted", False),
+        ("AS u&'!0061' UESCAPE '!' LANGUAGE sql", "sql", "!0061", "quoted", False),
         ("LANGUAGE sql AS e'ab'", "sql", "ab", "quoted", True),
         ("LANGUAGE c AS 'lib', 'symbol'", "c", "lib", "quoted", True),
         ("AS 'SELECT 1'", None, "SELECT 1", "quoted", True),
@@ -183,24 +192,37 @@ def test_do_blocks_have_no_symbol_and_default_to_plpgsql():
 
 
 @pytest.mark.parametrize(
-    "clauses",
+    ("clauses", "body"),
     [
-        # One string to PostgreSQL. The grammar reads either half as the body,
-        # depending on what is around it.
-        "LANGUAGE sql AS 'a'\n'b'",
-        "LANGUAGE sql AS 'a' -- note\n -- more\n'b'",
-        "AS 'a'\n'b' LANGUAGE sql",
-        "LANGUAGE sql AS U&'\\0061'",
+        ("LANGUAGE sql AS 'a'\n'b'", "a'\n'b"),
+        ("LANGUAGE sql AS 'a' -- it's\n -- more\n'b'\n'c'", None),
+        ("AS E'a'\n'\\b' LANGUAGE sql", "a'\n'\\b"),
     ],
 )
 @pytest.mark.parametrize("start", ["CREATE FUNCTION f() RETURNS int", "DO"])
-def test_strings_the_grammar_cannot_read_are_not_exact(start, clauses):
+def test_a_body_in_several_strings_is_whole_but_not_exact(start, clauses, body):
     if start == "DO":
         clauses = clauses.replace("AS ", "")
-    structure = read_structure(f"{start} {clauses}; SELECT 1;".encode())
-    assert [body.exact for body in structure.bodies] == [False]
-    # For DO the grammar takes the second string as one more option.
-    assert structure.errors or start == "DO"
+    sql = f"{start} {clauses}; SELECT 1;"
+    (found,) = read_structure(sql.encode()).bodies
+    assert (found.language, found.exact) == ("sql", False)
+    assert _cut(sql, found.span) == (body or "a' -- it's\n -- more\n'b'\n'c")
+
+
+def test_a_language_in_several_strings_is_not_the_body():
+    sql = "DO LANGUAGE 'plpg'\n'sql' $$ a $$; DO LANGUAGE 'plv8' 'b';"
+    assert [(b.language, _cut(sql, b.span), b.exact) for b in _read(sql).bodies] == [
+        ("plpgsql", " a ", True),
+        # Without a newline between them, these are two strings.
+        ("plv8", "b", True),
+    ]
+
+
+def test_objects_in_a_body_with_a_non_ascii_tag_belong_to_the_body():
+    sql = "DO $α$ BEGIN CREATE TABLE inner_t (id int); END; $α$; CREATE TABLE t ();"
+    structure = _read(sql)
+    assert [symbol.name for symbol in structure.symbols] == ["t"]
+    assert len(structure.bodies) == 1
 
 
 def test_objects_created_inside_a_body_belong_to_the_body():
@@ -278,6 +300,18 @@ def test_a_statement_inside_an_error_is_kept():
 @pytest.mark.parametrize("source", [b"", b" \r\n\t", b"-- only a comment", b";;"])
 def test_files_without_statements(source):
     assert read_structure(source) == PgStructure((), (), ())
+
+
+def test_grammar_text_keeps_length_and_lines():
+    source = "\ufeffSELECT é, U&'a\nb'\r\nUESCAPE '!', 'u&', \"U&'\" -- 表\n".encode()
+    text = to_grammar_text(source)
+    assert text.isascii()
+    assert len(text) == len(source)
+    assert [i for i, byte in enumerate(text) if byte in b"\r\n"] == [
+        i for i, byte in enumerate(source) if byte in b"\r\n"
+    ]
+    assert text.startswith(b"   SELECT _")
+    assert b"  'a\nb'\r\n           , '  '" in text
 
 
 def test_bytes_that_are_not_text():
