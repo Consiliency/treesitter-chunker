@@ -1146,10 +1146,11 @@ def prepare_sql(source: bytes, *, psql: bool = True) -> PreparedSql:
       statement goes on into or out of the branches, the first branch with text
       is read, and what would run into it from another is skipped. Branches that
       hold whole statements are all read. Text after a ``\q`` in a branch is not.
-      Some text is read although psql never runs it: text that every branch
-      drops, and text after an ``\if`` in which every branch quits.
     - ``unterminated``: everything from a quote, dollar quote or block comment
       that is never closed to the end of the file.
+
+    With an ``\if``, some text is read although psql never runs it. On each path
+    psql skips that text, drops it, only describes it, or quits before it.
 
     These are rewritten without a span:
 
