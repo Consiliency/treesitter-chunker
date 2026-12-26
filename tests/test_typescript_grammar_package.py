@@ -20,7 +20,7 @@ from chunker._internal import registry as registry_module
 from chunker._internal.cache import ASTCache, chunk_cache_identity
 from chunker.auto import ZeroConfigAPI
 from chunker.boundary import extract_boundary_ir
-from chunker.exceptions import ParserInitError
+from chunker.exceptions import LanguageNotFoundError, ParserInitError
 from chunker.grammar.registry import UniversalLanguageRegistry
 from chunker.parallel import chunk_files_parallel
 from chunker.streaming import chunk_file_streaming
@@ -277,17 +277,34 @@ def test_damaged_metadata_is_an_error_for_that_language_only(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize("language", ["typescript", "tsx", "python", "javascript"])
+@pytest.mark.parametrize(
+    "damage",
+    ["raise ImportError('gone')", "def broken(:", "raise OSError('damaged')"],
+    ids=["missing", "syntax-error", "os-error"],
+)
 def test_required_grammars_do_not_need_the_language_pack(
-    tmp_path, monkeypatch, language
+    tmp_path, monkeypatch, language, damage
 ):
-    monkeypatch.setattr(language_pack, "list_pack_languages", list)
+    broken = tmp_path / "site"
+    broken.mkdir()
+    (broken / "tree_sitter_language_pack.py").write_text(damage, encoding="utf-8")
+    monkeypatch.syspath_prepend(broken)
+    monkeypatch.delitem(sys.modules, "tree_sitter_language_pack")
+    monkeypatch.setattr(language_pack, "_pack_available", None)
+    monkeypatch.setattr(language_pack, "_pack_module", None)
+
     assert parser_module.get_language_info(language).capabilities["grammar_source"]
     assert language in parser_module.list_languages()
-    (tmp_path / "app.ts").write_text("function f() {}\n", encoding="utf-8")
+    assert get_parser(language).parse(b"f()").root_node.has_error is False
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "app.ts").write_text("function f() {}\n", encoding="utf-8")
     ir = extract_boundary_ir(
-        tmp_path, incremental=True, cache_dir=tmp_path / ".cache", fail_fast=True
+        source, incremental=True, cache_dir=tmp_path / ".cache", fail_fast=True
     )
     assert [item["status"] for item in ir["files"]] == ["parsed"]
+    with pytest.raises(LanguageNotFoundError):
+        get_parser("rust")
 
 
 def test_required_grammars_match_the_declared_dependencies():

@@ -616,7 +616,8 @@ def _inject_official_failure(monkeypatch, language: str, failure: str) -> None:
     elif failure == "native":
         injected = OSError("official native load failed")
     elif failure == "capsule":
-        injected = types.SimpleNamespace(language=object)
+        function = language_pack.REQUIRED_GRAMMARS[language].function
+        injected = types.SimpleNamespace(**{function: object})
     else:
         injected = real_module
         monkeypatch.setattr(

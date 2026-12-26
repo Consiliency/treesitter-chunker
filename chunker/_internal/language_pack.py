@@ -117,6 +117,11 @@ def is_language_pack_available() -> bool:
     except ImportError:
         _pack_available = False
         logger.debug("tree-sitter-language-pack is not installed")
+    except Exception as exc:
+        # A damaged pack can raise anything on import. The required grammars and
+        # local libraries do not need it.
+        _pack_available = False
+        logger.warning("tree-sitter-language-pack could not be imported: %s", exc)
 
     return _pack_available
 

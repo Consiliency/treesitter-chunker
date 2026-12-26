@@ -287,7 +287,8 @@ class TestParserFactory:
         elif failure == "missing-capsule":
             injected = types.SimpleNamespace()
         elif failure == "invalid-capsule":
-            injected = types.SimpleNamespace(language=object)
+            function = language_pack.REQUIRED_GRAMMARS[language].function
+            injected = types.SimpleNamespace(**{function: object})
         else:
             injected = real_module
             monkeypatch.setattr(

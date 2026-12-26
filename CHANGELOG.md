@@ -53,7 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `list_languages()` and `get_language_info()` now know the required grammars
   (Python, JavaScript, TypeScript and TSX) also when the language pack cannot be
-  imported. Damaged metadata of their packages, or metadata without a valid
+  imported. A damaged language pack is treated as a missing one, with a warning in
+  the log. Damaged metadata of the required packages, or metadata without a valid
   version, is now a `ParserInitError` instead of another exception or a wrong
   cache identity (treesitter-chunker#1017).
 
