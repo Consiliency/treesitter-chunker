@@ -43,8 +43,61 @@ interpret `[languages]` plugin settings, `${VAR}` expansion, or the
 are not supported. `cache_size`, `cache_enabled`, `log_level`, export settings
 and memory limits are not consumed by this CLI loader.
 
-`boundary`, `repo` and the auxiliary `python -m chunker.cli` commands have their
-own options; consult their `--help` rather than assuming this schema applies.
+### SQL dialect
+
+A file name does not tell the dialect of SQL. Without a setting, `.sql` files have the
+language `sql`, which is a generic grammar. If yours are PostgreSQL, say so in a
+`.chunkerrc` in the root of the repository:
+
+```toml
+# .chunkerrc
+[sql]
+dialect = "postgres"   # "postgres" or "generic" (the default)
+# Optional: other dialects for some files. The last match wins.
+overrides = [{ path = "sqlite/**", dialect = "generic" }]
+```
+
+`.sql` files then have the language `postgres`, as with `--lang postgres`. See
+[PostgreSQL](language-coverage.md#postgresql) for what that gives.
+
+This table is not only for `chunk` and `batch`. Everything that finds the language of a
+local `.sql` file reads it: `boundary`, `extract_boundary_ir()`, the symbol graph,
+`SemanticQuery`, `ZeroConfigAPI`, `VFSChunker`, the multi-language processor and the REST
+API. A language that you name, as with `--lang sql`, always wins. Two cases differ:
+
+- `PluginManager` has no plugin for PostgreSQL. It raises an error for these files.
+- Files in a zip archive, in memory, behind a URL or in a `CompositeFileSystem` have no
+  `.chunkerrc`, and stay `sql`.
+
+**Which file decides.** For each `.sql` file, the nearest `.chunkerrc` with a `[sql]`
+table, from the folder of the file upwards. That file decides alone: tables are not
+merged. For a symbolic link, the folder of the link counts. The search ends at the first
+folder with `.git`, or at the top of the file system if there is none. `--config` and
+`~/.chunkerrc` do not count for this table.
+
+Boundary IR and the symbol graph never look above the path that you give them, or above
+its folder if it is a file. So the result does not depend on where a copy of the
+repository lies. `VFSChunker` with a root and the REST API never look above their root.
+Because of this, `chunk` and `boundary` can differ about a file in one case: the
+`.chunkerrc` that decides is above the path that `boundary` gets. For example, with
+the file above in the root of a repository, `chunk db/a.sql` reads PostgreSQL, but
+`boundary db/` reads generic SQL. Run `boundary` on the root of the repository instead.
+
+**Patterns.** `path` is relative to the folder of its `.chunkerrc`, with `/` on all
+systems. Upper and lower case differ. `*`, `?` and `[...]` match within one name, and
+`**` matches any number of folders. A pattern must match the whole path: `sqlite/**`
+matches all files in that folder, but `sqlite` matches none.
+
+**Errors.** An unknown key, a wrong value, or a pattern with a backslash, `.`, `..`, an
+empty name or a `**` that is only a part of a name raises `ConfigurationError`, which
+names the file. `boundary` exits with status 1. A
+`.chunkerrc` that is not valid TOML is an error only if it has a line with `[sql]`. One
+that cannot be read is an error too, because it could have the table. All this is only
+checked if there is a `.sql` file without a named language.
+
+`repo` and the auxiliary `python -m chunker.cli` commands have their
+own options; consult their `--help` rather than assuming this schema applies. So does
+`boundary`, which reads only the `[sql]` table of a `.chunkerrc`.
 
 ## Plugin Configuration
 

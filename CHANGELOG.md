@@ -20,8 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PostgreSQL files can be chunked by statement: name the language `postgres`, as
   in `tsc chunk schema.sql --lang postgres` or `chunk_file(path, "postgres")`.
   Each function, table, trigger, `DO` block or other statement is one chunk.
-  Before, this language gave no chunks. `.sql` files without a named language still use
-  the generic `sql` grammar (treesitter-chunker#1019).
+  Before, this language gave no chunks (treesitter-chunker#1019).
 - Boundary IR reads PostgreSQL files with `tsc boundary --lang postgres` or
   `extract_boundary_ir(path, "postgres")`. It lists the statements, and which tables
   and functions the bodies of functions, procedures and `DO` blocks use. What was not
@@ -30,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `treesitter-chunker-plpgsql-grammar`, which is not published yet. See the
   [specification](docs/interface-boundary-spec.md#postgresql-extension)
   (treesitter-chunker#1019).
+- A `[sql]` table with `dialect = "postgres"` in `.chunkerrc` makes `.sql` files
+  PostgreSQL wherever the language of a file is found: `chunk`, `batch`, `boundary`, the
+  symbol graph, the REST API and the Python API. `overrides` sets the dialect of single
+  folders. Without the table, `.sql` files still use the generic `sql` grammar.
+  `extract_boundary_ir()` has the new parameter `sql_dialect`, which sets the dialect
+  without a `.chunkerrc`, and `run.sql` says what decided. See
+  [Configuration](docs/configuration.md#sql-dialect) (treesitter-chunker#1019).
 
 ### Fixed
 

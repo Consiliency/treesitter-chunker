@@ -35,6 +35,8 @@ class _SqlTable:
     overrides: tuple[tuple[list[str], str], ...]
 
     def language_of(self, path: Path) -> str:
+        if not self.overrides:
+            return self.language
         parts = path.relative_to(self.file.parent).parts
         for pattern, language in reversed(self.overrides):
             if _matches(parts, pattern):

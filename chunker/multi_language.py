@@ -4,6 +4,7 @@ import json
 import os
 import re
 from collections import defaultdict
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
@@ -348,9 +349,11 @@ class ProjectAnalyzerImpl(ProjectAnalyzer):
             "docker-compose.yml": ["docker"],
             ".gitignore": ["git"],
         }
-        detect = self.detector.detect_from_file
-        if type(self.detector) is LanguageDetectorImpl:
-            detect = partial(detect, _sql=SqlSetting())
+        detector = self.detector
+        detect: Callable[[str], tuple[str, float]] = detector.detect_from_file
+        if type(detector) is LanguageDetectorImpl:
+            # Shared, so that it reads the setting of a folder once.
+            detect = partial(detector.detect_from_file, _sql=SqlSetting())
         for root, dirs, files in os.walk(project_root):
             dirs[:] = [
                 d

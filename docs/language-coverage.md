@@ -30,7 +30,9 @@ remains necessary until a reviewed language-pack migration includes BAML.
 Name the language `postgres` to chunk a PostgreSQL file by statement, for
 example `tsc chunk schema.sql --lang postgres`.
 [Chunk identity](chunk-identity.md#postgresql) describes the chunks. `.sql` files
-without a named language still use the generic `sql` grammar.
+without a named language use the generic `sql` grammar, unless a
+[`[sql]` table in `.chunkerrc`](configuration.md#sql-dialect) says that they are
+PostgreSQL.
 
 `tsc boundary --lang postgres` also lists which tables and functions the bodies of
 functions, procedures and `DO` blocks use, and says what it did not read. The
