@@ -29,13 +29,15 @@ before offline BAML parsing, which then needs no network or compiler.
 
 The TypeScript and TSX grammars have a second companion source at
 `packages/typescript-grammar`, `treesitter-chunker-typescript-grammar`
-(treesitter-chunker#1017). It is **not published**, and `treesitter-chunker` does
-not depend on it yet: both dialects still come from the language pack. Its
+(treesitter-chunker#1017). `treesitter-chunker` does not depend on it yet: both
+dialects still come from the language pack. Its
 `.github/workflows/typescript-grammar-wheels.yml` builds and tests `cp314-abi3`
-wheels for the same five native targets and an sdist, and has no publishing job.
+wheels for the same five native targets and an sdist. A `typescript-grammar-v*` tag
+publishes them through the `typescript-grammar-pypi` environment.
 
 - `main` CI validates code, docs, and tests only; it does not publish to PyPI
-- `.github/workflows/release.yml` is the only workflow that publishes to PyPI
+- `.github/workflows/release.yml` is the only workflow that publishes
+  `treesitter-chunker` itself to PyPI
 - `.github/workflows/build-wheels.yml` is a manual-only wheel artifact helper;
   obsolete duplicate tag builds were removed, so release tags build once
 - Production publishing uses GitHub trusted publishing
@@ -51,10 +53,11 @@ wheels for the same five native targets and an sdist, and has no publishing job.
 
 The PL/pgSQL grammar for PostgreSQL function bodies has its own companion source at
 `packages/plpgsql-grammar`, `treesitter-chunker-plpgsql-grammar`
-(treesitter-chunker#1019). It is **not published**, and `treesitter-chunker` does
-not use it yet. `.github/workflows/plpgsql-grammar-wheels.yml` builds and tests an
-sdist and `cp314-abi3` wheels for the same five native targets as the BAML
-companion, and has no publishing job.
+(treesitter-chunker#1019). `treesitter-chunker` does not use it yet.
+`.github/workflows/plpgsql-grammar-wheels.yml` builds and tests an sdist and
+`cp314-abi3` wheels for the same five native targets as the BAML companion. A
+`plpgsql-grammar-v*` tag publishes them through the `plpgsql-grammar-pypi`
+environment.
 
 ### Native package status
 

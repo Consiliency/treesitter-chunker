@@ -23,6 +23,12 @@ WORKFLOWS = sorted([*WORKFLOW_DIR.glob("*.yml"), *WORKFLOW_DIR.glob("*.yaml")])
 WRITE_GRANTS = {
     ("ci.yml", "nightly-failure", "issues"): "gh",
     ("baml-grammar-wheels.yml", "publish", "id-token"): "pypa/gh-action-pypi-publish",
+    ("typescript-grammar-wheels.yml", "publish", "id-token"): (
+        "pypa/gh-action-pypi-publish"
+    ),
+    ("plpgsql-grammar-wheels.yml", "publish", "id-token"): (
+        "pypa/gh-action-pypi-publish"
+    ),
     ("docs.yml", "deploy", "contents"): "peaceiris/actions-gh-pages",
     ("release.yml", "create-release", "contents"): "softprops/action-gh-release",
     ("release.yml", "publish-to-pypi", "id-token"): "pypa/gh-action-pypi-publish",
@@ -775,6 +781,33 @@ def test_oidc_publishing_runs_only_behind_an_environment() -> None:
                     )
                 else:
                     assert step.get("run") in OIDC_RUN_STEPS, (where, step)
+
+
+@pytest.mark.parametrize("grammar", ["baml", "typescript", "plpgsql"])
+def test_grammar_package_is_published_only_from_its_own_tag(grammar) -> None:
+    workflow = _load(WORKFLOW_DIR / f"{grammar}-grammar-wheels.yml")
+    tag = f"{grammar}-grammar-v"
+    # ``on:`` loads as True.
+    assert workflow[True]["push"] == {"tags": [f"{tag}*"]}
+    jobs = workflow["jobs"]
+    publish = jobs["publish"]
+    assert publish["if"] == f"startsWith(github.ref, 'refs/tags/{tag}')"
+    assert publish["environment"] == f"{grammar}-grammar-pypi"
+    # Every other job must pass first.
+    assert set(publish["needs"]) == set(jobs) - {"publish"}
+    downloads = [step["with"] for step in publish["steps"] if "with" in step]
+    assert [d.get("pattern", d.get("name")) for d in downloads] == [
+        f"{grammar}-wheel-*",
+        f"{grammar}-sdist",
+    ]
+    (check,) = [
+        step
+        for step in jobs["source"]["steps"]
+        if step.get("name") == "Check release tag matches package version"
+    ]
+    assert check["if"] == publish["if"]
+    assert f"packages/{grammar}-grammar/pyproject.toml" in check["run"]
+    assert f'"refs/tags/{tag}$version"' in check["run"]
 
 
 def test_docs_build_never_holds_a_write_token() -> None:
