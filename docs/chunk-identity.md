@@ -20,6 +20,37 @@ edit is a `MODIFIED` change rather than a delete-and-add pair. Graph/export
 maps use `chunk_id`/`node_id` (the same namespace). Boundary symbol indexes
 also prefer the emitted `definition_id` contract when it is available.
 
+## PostgreSQL
+
+With the language `postgres`, a file becomes a flat list with one chunk for each
+statement, in file order and without parents. The semicolon is not part of the
+chunk. A routine body stays in the chunk of its statement.
+
+| Statement | `node_type` | Name in `qualified_route` |
+| --- | --- | --- |
+| `CREATE FUNCTION`, `CREATE PROCEDURE` | `create_function_statement`, `create_procedure_statement` | `app.f(integer, text)`, with the types of the input arguments |
+| `CREATE TRIGGER`, `CREATE POLICY` | `create_trigger_statement`, `create_policy_statement` | `name ON app.orders`, because the name is unique only for its table |
+| `CREATE` of a table, view, materialized view, type, domain or index | `create_<kind>_statement` | `app.orders` |
+| `DO` block | `do_statement` | `anon@<line>` |
+| Any other statement, or an index without a name | `statement`, `create_index_statement` | `anon@<line>` |
+
+Names and types are copied as written. `integer` and `int`, or `App.F` and
+`app.f`, therefore give different IDs. If a file defines the same function twice
+with `CREATE OR REPLACE`, both chunks have one `definition_id` and different
+`chunk_id` values.
+
+Offsets are those of the original bytes, also if the file is not valid UTF-8. In
+the content, invalid bytes become U+FFFD. Token-limited chunking does not split a
+statement with such bytes. It returns the whole statement with
+`token_limit_exceeded` in its metadata.
+
+This text is in no chunk: comments between statements, `psql` commands, the data
+lines of `COPY ... FROM stdin`, and text that the grammar cannot read. The same
+goes for the rest of a `CREATE SCHEMA` that creates such an object itself. An
+empty file, a file with only comments and a file that cannot be read at all give
+an empty list, not an error. `ZeroConfigAPI` returns the lines of the last two as
+plain text instead.
+
 ## Raw file newlines and the 6.0.0 migration
 
 For valid UTF-8 files, regular `chunk_file` parsing preserves LF and CRLF bytes
@@ -63,7 +94,7 @@ Raw spans can end between CR and LF when the parser includes CR in a token, such
 as a Python comment. Source slicing retains those exact bytes.
 
 An explicit `identity_path` still determines regular chunk identities independently
-of the physical read path. Regular file input outside BAML retains replacement
+of the physical read path. Regular file input outside BAML and PostgreSQL retains replacement
 decoding, which is lossy and does not promise raw-byte roundtrips. BAML decoding
 remains strict. Language-specific transformations, such as R Markdown extraction,
 and regular/streaming selection differences are separate contracts; this change
@@ -87,10 +118,10 @@ input, a language's raw grammar can also select different declarations.
 - Token splitting of oversized functions preserves the original line endings
   between parts. Joining the parts in order reproduces the function body,
   including its declaration and indentation.
-- Token-limited files replace invalid UTF-8 outside BAML. Offsets then refer
+- Token-limited files replace invalid UTF-8 outside BAML and PostgreSQL. Offsets then refer
   to the decoded text re-encoded as UTF-8. BAML uses strict UTF-8.
 - Standard VFS chunking obtains bytes from the backend and strictly decodes
-  UTF-8. Custom backends supply source via the binary read. A text-only read
+  UTF-8, except for PostgreSQL. Custom backends supply source via the binary read. A text-only read
   override no longer transforms chunk input. On systems with a non-UTF-8
   locale, local files previously accepted in the locale encoding may now
   raise `UnicodeDecodeError`.
