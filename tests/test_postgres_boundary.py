@@ -245,6 +245,13 @@ def test_what_is_not_sql_is_listed_apart(tmp_path: Path) -> None:
     ]
 
 
+def test_a_place_ends_on_the_line_of_its_last_byte(tmp_path: Path) -> None:
+    ir = _one(tmp_path, _function("\nSELEC 1\n").replace(" $$ ;", "$$;"))
+    (diagnostic,) = ir["diagnostics"]
+    place = diagnostic["location"]
+    assert (place["start_line"], place["end_line"]) == (1, 2)
+
+
 # Files that were not read in full
 
 
@@ -296,7 +303,7 @@ def test_what_is_not_sql_is_listed_apart(tmp_path: Path) -> None:
                 )
             ],
         ),
-        (b"SELECT 1; -- caf\xe9\n", [("invalid_utf8", "\ufffd")]),
+        (_function().encode() + b"-- caf\xe9\n", [("invalid_utf8", "\ufffd")]),
         # psql
         ("SELECT 'DROP TABLE x' \\gexec\n", [("psql_gexec", "\\gexec")]),
         ("CREATE TABLE :s.t ();", [("psql_variable", ":s")]),
@@ -509,14 +516,15 @@ def test_fail_fast_raises_the_error(
         )
 
 
+@pytest.mark.parametrize(("before", "after"), [(b" ", b""), (b"", b"DO 'x';")])
 def test_a_file_that_changes_while_it_is_read_is_an_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: bytes, after: bytes
 ) -> None:
     read = report.postgres_report
     monkeypatch.setattr(
         report,
         "postgres_report",
-        lambda source, **options: read(b" " + source, **options),
+        lambda source, **options: read(before + source + after, **options),
     )
     ir = _extract(tmp_path, {"a.sql": _function() * 2})
     assert [file["status"] for file in ir["files"]] == ["error"]
