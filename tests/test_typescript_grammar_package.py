@@ -98,6 +98,16 @@ def test_issue_forms_are_calls_in_boundary_ir(tmp_path, language, suffix, form):
     ]
 
 
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+def test_forms_that_parsed_without_an_error_but_were_misread(language):
+    arrow = "(tx) => tx<Row[]>`select 1`"
+    chunks = chunk_text(f"const r = run({arrow});\n", language=language)
+    assert [c.content for c in chunks if c.node_type == "arrow_function"] == [arrow]
+
+    [chunk] = chunk_text("const x = d as a.b.C<D>;\n", language=language)
+    assert {"C", "D"} <= set(chunk.dependencies)
+
+
 @pytest.mark.parametrize(("language", "suffix"), DIALECTS)
 def test_worker_processes_use_the_package(tmp_path, language, suffix):
     paths = []

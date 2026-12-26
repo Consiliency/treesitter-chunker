@@ -42,7 +42,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   call, as in `f<typeof import("x")>()`, or with type arguments on a tagged
   template, as in ``tx<Row[]>`select 1` ``, now parse without an error. Both
   forms are read as calls, so chunk `calls` metadata and Boundary IR call edges
-  now include them (treesitter-chunker#1017).
+  now include them. An arrow function whose body is such a template, as in
+  ``(tx) => tx<Row[]>`select 1` ``, used to end before the template, also in files
+  that parsed without an error. Its chunk ID and span change, and so do its
+  Boundary IR span and call edges (treesitter-chunker#1017).
+
+- A type assertion to a qualified generic type, as in `x as a.b.C<D>`, no longer
+  loses the type's own name from chunk `dependencies`
+  (treesitter-chunker#1017).
 
 - `TypeScriptMetadataExtractor.extract_signature` now reads `method_signature`
   nodes in interfaces, classes and object types. Only interface methods receive
