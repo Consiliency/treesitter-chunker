@@ -250,13 +250,14 @@ The main package uses the standard build command above for its universal
 `py3-none-any` wheel and sdist. The old `scripts/build_wheels.py` helper and
 root platform-specific cibuildwheel recipes are retired; `scripts/package.py`
 also builds its wheel through `python -m build` without optional platform builds.
-The native BAML and TypeScript companions keep their separate build
+The native grammar companions keep their separate build
 configurations and workflows.
 These local commands do not publish to PyPI.
 
 ## What Publishes to PyPI
 
-Only this path publishes production packages:
+Only this path publishes the main `treesitter-chunker` package to production PyPI.
+The grammar companions publish separately as described under Current Release Model.
 
 - trigger: `push` tag `v*` or approved manual release dispatch
 - workflow: `.github/workflows/release.yml`
