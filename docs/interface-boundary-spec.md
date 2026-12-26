@@ -509,16 +509,23 @@ It is not on `executes` edges. The symbol graph has the functions and types of
 **`metadata.sql.references_read`** is on every node. It is `true` only if the edges of
 the node list every use of the four kinds in the statement. That needs a function,
 procedure or `DO` block whose whole body was read. Outside the body, nothing may be able
-to call a function: a default value of a parameter must be a constant, and `SUPPORT` and
-`TRANSFORM` may not be there. It is also `false` if a syntax error or a `psql` command
-or variable touches the statement. For all other statements it is `false`, also if they
-use nothing. So "no edge" means "not used" only for a node with `true`.
+to call a function: a default value of a parameter must be a constant, `SUPPORT` and
+`TRANSFORM` may not be there, and the modifiers of a type, as in `numeric(9, 2)`, must
+be constants or names. `1::int` counts as a constant, but `-1` and `CAST(1 AS int)` do
+not. It is also `false` if a syntax error or a `psql` command or variable touches the
+statement. For all other statements it is `false`, also if they use nothing. So "no
+edge" means "not used" only for a node with `true`.
 
 Some uses are never an edge, also not with `true`:
 
 - types, and a table that is named only as a type, as in `t%ROWTYPE`
 - names in a string, as in `nextval('s')` or `'t'::regclass`
 - functions behind an operator or cast, or called like a column, as in `t.f`
+- syntax that never calls a function by its name, such as `COALESCE(a, b)`,
+  `EXTRACT(year FROM d)`, `SUBSTRING(s FROM 1)` and `JSON_OBJECT(...)`. PostgreSQL
+  always uses what is built in. This follows PostgreSQL 18: a server before version 16
+  can call your own function `json_object`. `SUBSTRING` and `OVERLAY` with a plain list
+  of arguments, as in `SUBSTRING(s, 1)`, are `calls`
 - functions that a statement gives to an object that it defines or alters, as in
   `CREATE AGGREGATE a (int) (SFUNC = f, ...)`, `CREATE OPERATOR` or `HANDLER f`
 - indexes in a statement about their table, as in `CREATE INDEX i ON t`
@@ -526,20 +533,22 @@ Some uses are never an edge, also not with `true`:
 - objects that a statement does not name, as in `DROP SCHEMA s CASCADE`
 
 **Not read in full.** A file was read in full only if its `status` is `parsed` and its
-`diagnostics` is empty. Each part that was not read has a diagnostic with the code
-`boundary.sql_unread`, the severity `warning`, and one of these in `details.reason`:
+`diagnostics` is empty. A file that cannot be opened has the status `error`, an empty
+`content_hash` and a `boundary.parse_error`. In a file that was read, each part that was
+not read has a diagnostic with the code `boundary.sql_unread`, the severity `warning`,
+and one of these in `details.reason`:
 
 | `details.reason` | What was not read |
 | --- | --- |
-| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, or a branch of an `\if` that does not fit after the first |
+| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine |
 | `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
 | `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed |
 | `body_missing` | A function, procedure or `DO` block without a body |
 | `body_syntax_error`, `embedded_sql_error` | A body, or SQL in a PL/pgSQL body, that the grammar cannot read, or with a `psql` variable |
 | `inexact_offsets` | A body in a string with escapes |
 | `too_large` | Code in strings that lie in each other more than eight times |
-| `schema_elements` | A `CREATE SCHEMA` that creates other objects. Those of the kinds above are nodes, and the rest is not |
-| `psql_variable` | A `psql` variable that can stand for a name or for a part of a statement |
+| `schema_elements` | The rest of a `CREATE SCHEMA` in which a `CREATE` has a node of its own. Without such a `CREATE`, the whole statement is one `statement` node and has no diagnostic |
+| `psql_variable` | A `psql` variable that can stand for a name or for a part of a statement. Also text that was read as SQL, but is a variable if `psql` knows one with that name: `:n` in `a[1:n]` and in `JSON_OBJECT('k':n)` |
 | `psql_gexec` | `\gexec`, which runs the result of a query as SQL |
 | `invalid_utf8` | Nothing, but names in the file can have bytes that are not UTF-8. They are U+FFFD in the output |
 | `reader_failed` | All bodies of the file, because of an error in the reader. `details.exception` is its type |
@@ -547,15 +556,18 @@ Some uses are never an edge, also not with `true`:
 `details.owner` is the node of a body, and `details.language` its language.
 `reader_failed` has no location.
 
-`files[].skipped_spans` lists what is not SQL. Only `\gexec` and the variables under
-`psql_variable` also have a diagnostic. The list has the `psql` commands (`command`, with
-the name of the command in `command`, such as `"i"` for `\i other.sql`), the `psql`
-variables (`variable`) and the data lines of `COPY`
-(`copy_data`). Text that `psql` never runs, such as all after `\q`, is part of the span
-of its command. A variable counts as a value if it is quoted as `:'name'` or stands alone
-where a value can be, as in `WHERE id = :id`. Then it is only in this list, although it
-can hold any SQL. In `ORDER BY`, `GROUP BY`, `PARTITION BY` and `DISTINCT ON` only the
-quoted form counts as a value.
+`files[].skipped_spans` lists what is not SQL. An entry has no diagnostic of its own,
+except `\gexec` and the variables under `psql_variable`. But a variable in a body can
+also be why that body has a `body_syntax_error` or `inexact_offsets`, as in `BEGIN
+ATOMIC SELECT :v; END` and `AS :'body'`. The list has the `psql` commands (`command`,
+with the name of the command in `command`, such as `"i"` for `\i other.sql`), the `psql`
+variables (`variable`) and the data lines of `COPY` (`copy_data`). Text that `psql`
+never runs, such as all after `\q` and the statement before `\r`, is part of the span of
+its command. An `\i` in that statement did run, so it keeps its own entry, and the span
+around it is split. A variable counts as a value if it is quoted as `:'name'` or stands
+alone where a value can be, as in `WHERE id = :id`. Then it is only in this list,
+although it can hold any SQL. In `ORDER BY`, `GROUP BY`, `PARTITION BY` and `DISTINCT
+ON` only the quoted form counts as a value.
 
 **Grammars.** `run.grammars.postgres` names the grammars and their versions, as in the
 cache key. It ends the PL/pgSQL part with `plpgsql=missing` without that package. The

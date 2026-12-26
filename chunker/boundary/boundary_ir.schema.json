@@ -108,7 +108,7 @@
           "items": { "type": "string" }
         },
         "skipped_spans": {
-          "description": "Only for PostgreSQL files: the psql commands, psql variables and COPY data in the file, in file order. They are not SQL. Only \\gexec and a variable that can stand for a name also have a diagnostic.",
+          "description": "Only for PostgreSQL files: the psql commands, psql variables and COPY data in the file, in file order. They are not SQL. Most have no diagnostic. \\gexec has one, and so has a variable that can stand for a name or that keeps a body from being read.",
           "type": "array",
           "items": {
             "type": "object",
@@ -174,7 +174,7 @@
               "required": ["references_read"],
               "properties": {
                 "references_read": {
-                  "description": "True only if the edges of this node list every table that the statement reads or writes, every function that it calls and every EXECUTE. If false, a missing edge does not mean that something is not used.",
+                  "description": "True only if the edges of this node list every table that the statement reads or writes, every function that it calls and every EXECUTE of SQL that is not one constant string. That of a constant string is read like the rest of the body. The specification lists the uses that are never an edge. If false, a missing edge does not mean that something is not used.",
                   "type": "boolean"
                 }
               }
