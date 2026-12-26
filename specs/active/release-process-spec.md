@@ -3,7 +3,9 @@
 - **File**: `specs/active/release-process-spec.md`
 - **Owner**: Core Chunker Team
 - **Status**: Active
-- **Purpose**: Define the supported GitHub-to-PyPI release process
+- **Purpose**: Define the supported GitHub-to-PyPI release process of the main
+  `treesitter-chunker` package. The grammar companions are released separately, as
+  `docs/packaging.md` describes
 
 ## Invariants
 
