@@ -29,6 +29,7 @@ from ._internal.chunk_parse import parse_chunk_source
 from ._internal.file_utils import FileMetadata as _CacheFileMetadata
 from .core import (
     _build_retrieval_metadata,
+    _chunk_postgres,
     _extract_definition_name,
     _lone_cr_parse_copy,
     _chunk_line_offsets,
@@ -88,7 +89,8 @@ class StreamingChunker:
 
     The regular and streaming walkers share declaration selection and Svelte
     template markers. Streaming builds path-based IDs as it visits each node,
-    keeping only the active ancestor chain for parent links.
+    keeping only the active ancestor chain for parent links. PostgreSQL files are
+    the exception: all their chunks are built before the first one is yielded.
     """
 
     def __init__(self, language: str):
@@ -242,6 +244,13 @@ class StreamingChunker:
     def _chunk_mapping(
         self, mmap_data: mmap.mmap, path: Path, include_retrieval_metadata: bool = False
     ) -> Iterator[CodeChunk]:
+        if self.language == "postgres":
+            yield from _chunk_postgres(
+                mmap_data[:],
+                str(path),
+                include_retrieval_metadata=include_retrieval_metadata,
+            )
+            return
         should_chunk, should_ignore = resolve_chunk_predicates(self.language)
         if self.language == "baml":
             mmap_data[:].decode("utf-8")

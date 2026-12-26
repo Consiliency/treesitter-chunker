@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from ._internal.chunk_parse import parse_chunk_source
 from ._internal.gc_tuning import get_memory_optimizer, optimized_gc
 from .chunker import chunk_text
-from .core import _lone_cr_parse_copy
+from .core import _chunk_postgres, _lone_cr_parse_copy
 from .exceptions import ParsingError
 from .languages import language_config_registry
 from .streaming import StreamingChunker
@@ -87,7 +87,9 @@ class VFSChunker:
 
     def _chunk_file_standard(self, path: str, language: str) -> list[CodeChunk]:
         """Standard chunking for smaller files."""
-        content = self.vfs.read_bytes(path).decode("utf-8")
+        # PostgreSQL files need not be UTF-8; other languages raise here.
+        errors = "surrogateescape" if language == "postgres" else "strict"
+        content = self.vfs.read_bytes(path).decode("utf-8", errors=errors)
         with optimized_gc("batch"):
             return chunk_text(content, file_path=path, language=language)
 
@@ -121,6 +123,9 @@ class VFSChunker:
         with optimized_gc("streaming"):
             content = self.vfs.read_bytes(path)
             if not content:
+                return
+            if chunker.language == "postgres":
+                yield from _chunk_postgres(content, path)
                 return
             if chunker.language == "baml":
                 content.decode("utf-8")

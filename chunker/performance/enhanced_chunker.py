@@ -179,6 +179,9 @@ class EnhancedChunker:
                 # The CRLF workaround edits the LF tree back to physical spans.
                 # Incremental edits require a tree parsed directly from its source.
                 return self.chunk_file(path, language, force_reparse=True)
+            if language == "postgres":
+                # Its chunks do not come from the tree that would be edited.
+                return self.chunk_file(path, language, force_reparse=True)
             old_tree = old_state["tree"]
 
             with self._monitor.measure("detect_changes"):
