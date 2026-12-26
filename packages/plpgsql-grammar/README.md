@@ -28,12 +28,12 @@ statement. Spans are byte offsets into that text.
   the first `'` after `it`. Valid code can then give an error, but it can also parse
   without one, with statements joined or text from the string read as code.
   `RAISE NOTICE E'hi'` is always an error.
-- **Nested comments can end too early.** `/* /* */ */` ends at the first `*/`, except
-  after the first word of an `sql_expression`. The rest of the comment can then be
-  read as code, sometimes without an error.
+- **Nested comments can end too early.** A comment such as `/* /* */ */` ends at the
+  first `*/`, unless some text of an `sql_expression` comes before it. The rest of
+  the comment can then be read as code, sometimes without an error.
 - **A condition can be cut short.** In `IF CASE WHEN a THEN b ELSE c END THEN`, the
-  condition ends at the first `THEN`, without an error. With parentheses around the
-  `CASE`, it is read correctly.
+  condition ends at the first `THEN`, often without an error. With parentheses around
+  the `CASE`, it is read correctly.
 - **Some bodies take very long.** After a syntax error, the time can grow with the
   square of the length. 64 KB of `#` followed by `BEGIN RETURN 1; END;` takes about
   10 seconds. Valid bodies with nested comments can be slow too. Limit the size or
@@ -41,7 +41,9 @@ statement. Spans are byte offsets into that text.
 
 To avoid wrong results from strings and comments, first replace each string with a
 plain `'...'` string of spaces and each comment with spaces, all of the same length.
-Then check that each `sql_expression` holds exactly one statement or expression.
+Then check each `sql_expression` by its place in the body, because many hold only part
+of a statement. For example, `PERFORM 1 FROM t` holds `1 FROM t`, which needs a
+`SELECT` in front, and `WHEN 1, 2 THEN` in a `CASE` holds a list.
 
 Retire this package once a `tree-sitter-language-pack` release that
 `treesitter-chunker` adopts contains this grammar.
