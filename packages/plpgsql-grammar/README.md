@@ -31,9 +31,10 @@ statement. Spans are byte offsets into that text.
 - **Nested comments can end too early.** A comment such as `/* /* */ */` ends at the
   first `*/`, unless some text of an `sql_expression` comes before it. The rest of
   the comment can then be read as code, sometimes without an error.
-- **A condition can be cut short.** In `IF CASE WHEN a THEN b ELSE c END THEN`, the
-  condition ends at the first `THEN`, often without an error. With parentheses around
-  the `CASE`, it is read correctly.
+- **A condition before `THEN` can be cut short.** In
+  `IF CASE WHEN a THEN b ELSE c END THEN`, the condition ends at the first `THEN`,
+  often without an error. The same happens after `ELSIF` and after `WHEN` in a `CASE`
+  statement. With parentheses around the inner `CASE`, it is read correctly.
 - **Some bodies take very long.** After a syntax error, the time can grow with the
   square of the length. 64 KB of `#` followed by `BEGIN RETURN 1; END;` takes about
   10 seconds. Valid bodies with nested comments can be slow too. Limit the size or
