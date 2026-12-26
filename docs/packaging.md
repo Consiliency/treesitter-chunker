@@ -27,6 +27,13 @@ The main `treesitter-chunker` wheel stays `py3-none-any`; the BAML native
 artifact is installed only by the `baml` extra. Both packages must be installed
 before offline BAML parsing, which then needs no network or compiler.
 
+The TypeScript and TSX grammars have a second companion source at
+`packages/typescript-grammar`, `treesitter-chunker-typescript-grammar`
+(treesitter-chunker#1017). It is **not published**, and `treesitter-chunker` does
+not depend on it yet: both dialects still come from the language pack. Its
+`.github/workflows/typescript-grammar-wheels.yml` builds and tests `cp314-abi3`
+wheels for the same five native targets and an sdist, and has no publishing job.
+
 - `main` CI validates code, docs, and tests only; it does not publish to PyPI
 - `.github/workflows/release.yml` is the only workflow that publishes to PyPI
 - `.github/workflows/build-wheels.yml` is a manual-only wheel artifact helper;
@@ -240,7 +247,8 @@ The main package uses the standard build command above for its universal
 `py3-none-any` wheel and sdist. The old `scripts/build_wheels.py` helper and
 root platform-specific cibuildwheel recipes are retired; `scripts/package.py`
 also builds its wheel through `python -m build` without optional platform builds.
-The native BAML companion keeps its separate build configuration and workflow.
+The native BAML and TypeScript companions keep their separate build
+configurations and workflows.
 These local commands do not publish to PyPI.
 
 ## What Publishes to PyPI

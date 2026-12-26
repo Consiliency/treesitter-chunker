@@ -1,0 +1,12 @@
+{
+  "name": "treesitter-chunker-typescript-grammar-build",
+  "private": true,
+  "version": "0.1.0",
+  "devDependencies": {
+    "tree-sitter-cli": "0.24.7",
+    "tree-sitter-javascript": "0.23.1"
+  },
+  "allowScripts": {
+    "tree-sitter-cli": true
+  }
+}
