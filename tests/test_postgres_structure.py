@@ -429,6 +429,13 @@ def test_a_language_without_a_value_is_unknown(language):
     assert body.language is None
 
 
+@pytest.mark.parametrize("clause", ["RETURN 1", "BEGIN ATOMIC SELECT 1; END"])
+def test_an_unknown_language_does_not_become_sql(clause):
+    sql = f'CREATE FUNCTION f() RETURNS int LANGUAGE :"lang" {clause};'
+    (body,) = _read(sql).bodies
+    assert (body.symbol.language, body.language) == (None, None)
+
+
 @pytest.mark.parametrize(
     ("schema", "name"),
     [

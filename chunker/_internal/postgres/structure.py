@@ -82,8 +82,9 @@ class PgBody:
     # None for a DO block, which has no name.
     symbol: PgSymbol | None
     # The name that PostgreSQL looks up: a plain word in lower case, but a quoted
-    # name or string in its own case. None when a routine needs a LANGUAGE clause
-    # and has none, or when psql fills in the name or PostgreSQL rejects it.
+    # name or string in its own case. A long name is not cut to 63 bytes. None
+    # when a routine needs a LANGUAGE clause and has none, or when psql fills in
+    # the name or PostgreSQL rejects it.
     language: str | None
     # The text between the delimiters: quotes, dollar tags, BEGIN ATOMIC and
     # END, or the RETURN keyword (which leaves an expression).
@@ -402,8 +403,10 @@ def _read_body(
     routine = _child(node.children, "opt_routine_body")
     span = _atomic_span(routine) if routine is not None else None
     if span is not None:
-        # PostgreSQL takes a body written this way as SQL without being told.
-        body = PgBody(symbol, language or "sql", span, "atomic", True)
+        if _language_node(node) is None:
+            # PostgreSQL takes a body written this way as SQL.
+            language = "sql"
+        body = PgBody(symbol, language, span, "atomic", True)
     return body, unread
 
 

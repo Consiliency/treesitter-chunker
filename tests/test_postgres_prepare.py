@@ -83,6 +83,7 @@ def _tables(text: bytes) -> list[bytes]:
         b"SELECT 1$$$$;",
         # A name after a dot is not a keyword, and a colon can follow a value.
         b"SELECT JSON_OBJECT(t.value:'a', value:'b', 'c':d) FROM t;",
+        b"SELECT JSON_OBJECT(NOT value:'no', a OR value:'or') FROM t;",
         b"SELECT t.array[1:n];",
     ],
 )
@@ -140,7 +141,7 @@ def test_backslash_commands(
     "command",
     [
         *(rb"\g", rb"\gx", rb"\g out.txt", rb"\g (format=csv) out.txt"),
-        *(rb"\gset", rb"\gset p_", rb"\gexec", rb"\gdesc", rb"\crosstabview a b"),
+        *(rb"\gset", rb"\gset p_", rb"\gexec", rb"\crosstabview a b"),
         *(rb"\watch 2", rb"\parse s"),
     ],
 )
@@ -168,6 +169,65 @@ def test_a_reset_in_one_branch_keeps_the_text_of_the_other() -> None:
     masked = _mask(source)
     assert _tables(masked.text) == [b"CREATE TABLE a ()"]
     assert not _has_error(masked.text)
+
+
+@pytest.mark.parametrize(
+    ("source", "tables"),
+    [
+        # A comment before the \\if is also text that psql has not sent.
+        ("/* a */\n\\if x\nCREATE TABLE p ()\n\\r\n\\endif\n", []),
+        ("SELECT 1\\;\n\\if x\nCREATE TABLE p ()\n\\r\n\\endif\n;", []),
+        # Only the text of its own branch is dropped.
+        (
+            "/* a */\n\\if x\nCREATE TABLE a ();\n\\else\nCREATE TABLE p ()\n\\r\n"
+            "\\endif\n",
+            ["a"],
+        ),
+        ("SELECT 'a'\n\\if x\n'b'\n\\r\n\\endif\n;", []),
+        # The branch has sent its text before the \\r.
+        (
+            "SELECT 1\\;\n\\if x\nCREATE TABLE a ();\n\\else\n\\endif\nSELECT 2\n\\r\n",
+            ["a"],
+        ),
+        # psql describes these, and runs them only if a later command says so.
+        ("CREATE TABLE p () \\gdesc\n", []),
+        ("CREATE TABLE p () \\gdesc\n\\gdesc\n;", []),
+        ("CREATE TABLE p () \\gdesc\nSELECT 'b' \\g\n\\g\n", []),
+        ("CREATE TABLE a () \\gdesc\n\\g\n", ["a"]),
+        ("CREATE TABLE a () \\gdesc\nSELECT 1 \\watch 1\n\\g\n", ["a"]),
+        ("/* a */\n\\if x\nCREATE TABLE p ()\n\\gdesc\n\\endif\n", []),
+    ],
+)
+def test_text_that_psql_never_runs_is_not_read(source: str, tables: list[str]) -> None:
+    masked = _mask(f"{source}CREATE TABLE ok ();".encode())
+    names = [name.split()[2].decode() for name in _tables(masked.text)]
+    assert names == [*tables, "ok"]
+    assert not _has_error(masked.text)
+
+
+def test_text_that_is_only_described_is_part_of_the_spans() -> None:
+    source = b"SELECT 'a', :b \\gdesc\nSELECT 'c';"
+    masked = _mask(source)
+    assert masked.text == b"               ;     \nSELECT 'c';"
+    assert [(s.kind, s.start, s.end) for s in masked.spans] == [
+        ("command", 0, 15),
+        ("command", 15, 21),
+    ]
+    assert list(masked.literals) == [29]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        b"SELECT\n\\if x\n1\n\\else\n2 \\gdesc\nCREATE TABLE a ();\n\\endif\n;",
+        b"\\if x\nSELECT 1\n\\else\nCREATE TABLE a ();\n\\endif\n\\r\n",
+        b"SELECT\n\\if x\n1\n\\else\n2 \\r\nCREATE TABLE a ();\n\\endif\n;",
+        b"\\if x\nSELECT 1\n\\else\nCREATE TABLE a ();\n\\endif\n\\gdesc\n",
+    ],
+)
+def test_text_that_never_runs_does_not_hide_an_alternative(source: bytes) -> None:
+    (skipped,) = (s for s in _mask(source).spans if s.kind == "alternative")
+    assert b"CREATE TABLE a ();" in source[skipped.start : skipped.end]
 
 
 def test_nothing_runs_after_quit() -> None:
@@ -525,7 +585,16 @@ def test_many_open_tokens_mask_and_parse_quickly(source: bytes) -> None:
             b"\x00",
             b"a",
         ),
-        *(b"\\g (", b"\\g ()|", b"\\r ", b"\\q ", b"a \\r ", b":a$$", b"'a':'b'"),
+        *(
+            b"\\g (",
+            b"\\g ()|",
+            b"\\r ",
+            b"\\q ",
+            b"a \\r ",
+            b"a \\gdesc ",
+            b":a$$",
+            b"'a':'b'",
+        ),
         *(
             b"'a'\n\\p\n",
             b"U&'a' /**/ ",

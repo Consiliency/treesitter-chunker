@@ -20,6 +20,7 @@ in a plain ``'...'`` string.
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
@@ -161,6 +162,10 @@ _ENDING_COMMANDS = frozenset(
 # These drop the text read since the last statement was sent.
 _DROPPING_COMMANDS = frozenset({b"r", b"reset", b"ef", b"ev"})
 _BUFFER_COMMANDS = _SENDING_COMMANDS | _ENDING_COMMANDS | _DROPPING_COMMANDS
+# With no text to send, these run the last statement again.
+_REPEATING_COMMANDS = frozenset(
+    {b"g", b"gx", b"gset", b"gexec", b"crosstabview", b"watch"}
+)
 _CONDITION_COMMANDS = frozenset({b"if", b"elif", b"else", b"endif"})
 
 _COPY_COMMAND_FROM_STDIN = re.compile(
@@ -190,6 +195,11 @@ _NUMBER_IN = frozenset(
 )
 _STRING_AFTER = frozenset({b"password", b"until"})
 _JSON_OBJECT = frozenset({b"json_object", b"json_objectagg"})
+# No expression ends with these words, so a name can follow.
+_OPERATORS = frozenset(
+    {b"and", b"between", b"distinct", b"else", b"escape", b"from", b"ilike", b"in"}
+    | {b"is", b"like", b"not", b"or", b"symmetric", b"then", b"to", b"when"},
+)
 
 _BLANK = bytes(byte if byte in b"\r\n" else 0x20 for byte in range(256))
 # PostgreSQL refuses NUL, and so does the grammar. Keep it, to get an error.
@@ -266,6 +276,15 @@ class _Statement(NamedTuple):
         return bool(self.previous or self.bracket or self.blocks)
 
 
+class _Condition(NamedTuple):
+    r"""An open ``\if``."""
+
+    # The statement before it, which every branch continues.
+    before: _Statement
+    # Where the current branch starts, after its command.
+    branch_start: int
+
+
 class _Alternative(NamedTuple):
     r"""Text in a branch of an ``\if`` that is not read."""
 
@@ -290,11 +309,16 @@ class _Scan:
         self.strings: list[_String] = []
         self.spans: list[SkippedSpan] = []
         self.statement = _Statement()
-        # The statement as it was at each open \if.
-        self.conditions: list[_Statement] = []
+        self.conditions: list[_Condition] = []
         self.alternative: _Alternative | None = None
         # The COPY ... FROM STDIN statements in the text sent last.
         self.sent_copies = 0
+        # The text of the last statement, if psql has only described it so far,
+        # and all such text that psql never runs.
+        self.described: SkippedSpan | None = None
+        self.not_run: list[SkippedSpan] = []
+        # The end of the last command or ";" that sent or dropped text.
+        self.sent_end = 0
         # Where the last COPY data starts, and the line after it.
         self.copy_start = 0
         self.copy_end = 0
@@ -342,21 +366,37 @@ class _Scan:
                 position = self.string(start, token.group())
         if self.alternative:
             self.end_alternative(self.alternative, len(text))
+        self.replace_last_statement(None)
         literals = {}
         for string in self.strings:
-            if literal := self.literal(string):
+            literal = self.literal(string)
+            if literal and not self.is_not_run(literal.start):
                 literals[literal.start] = literal
+        for span in self.not_run:
+            self.blank(span.start, span.end)
+        self.spans += self.not_run
         prepared = bytes(text.translate(_ASCII))
         return PreparedSql(self.source, prepared, self.outer_spans(), literals)
 
+    def is_not_run(self, position: int) -> bool:
+        index = bisect_right(self.not_run, position, key=lambda span: span.start)
+        return index > 0 and position < self.not_run[index - 1].end
+
+    def replace_last_statement(self, described: SkippedSpan | None) -> None:
+        """Note that psql can no longer run the last statement again."""
+        if self.described:
+            self.not_run.append(self.described)
+        self.described = described
+
     def outer_spans(self) -> tuple[SkippedSpan, ...]:
-        """Put the spans in order, and leave out those inside another."""
+        """Put the spans in order, without the parts that lie inside another."""
         self.spans.sort(key=lambda span: (span.start, -span.end))
         spans = []
         end = 0
         for span in self.spans:
-            if span.start >= end:
-                spans.append(span)
+            if span.end > end:
+                start = max(span.start, end)
+                spans.append(SkippedSpan(span.kind, start, span.end))
                 end = span.end
         return tuple(spans)
 
@@ -551,7 +591,10 @@ class _Scan:
             string.uescape = True
             self.statement = statement._replace(previous=word)
             return
-        if previous == b"." or (word == b"value" and not _ends_expression(previous)):
+        if previous == b"." or (
+            word == b"value"
+            and (previous in _OPERATORS or not _ends_expression(previous))
+        ):
             # This is a name, and not the keyword FROM, LIMIT or VALUE.
             word = _OPERAND
         if bracket is None or not bracket.parens:
@@ -582,6 +625,7 @@ class _Scan:
             if statement.nested:
                 self.remember(b"")
             else:
+                self.replace_last_statement(None)
                 self.send(position, position, self.copies())
             return
         if char == b"(":
@@ -731,6 +775,15 @@ class _Scan:
             if self.statement.nested:
                 # The server refuses this text.
                 copies = 0
+            if again and name in _REPEATING_COMMANDS:
+                self.described = None
+            elif not again and name != b"watch":
+                # After \watch, psql still repeats the statement before it.
+                described = None
+                # The text of an alternative is not read anyway.
+                if name == b"gdesc" and not self.alternative:
+                    described = self.own_text(start)
+                self.replace_last_statement(described)
             sent_copies = self.sent_copies
             self.send(start, end, copies if name in _SENDING_COMMANDS else 0)
             self.sent_copies = sent_copies if name == b"watch" else copies
@@ -779,6 +832,7 @@ class _Scan:
                     break
                 self.copy_data(position)
         self.sent_copies = copies
+        self.sent_end = position
         self.statement = _Statement()
 
     def drop_statement(self, start: int, end: int) -> None:
@@ -786,14 +840,38 @@ class _Scan:
         if self.alternative and not self.alternative.whole_branch:
             self.end_alternative(self.alternative, start)
         dropped = self.statement.sent_from
+        own = self.own_text(end)
+        self.sent_end = end
         self.statement = _Statement()
-        if dropped is None:
-            return
-        if self.conditions and self.conditions[-1].sent_from == dropped:
-            # The text began before the \if, so another branch can still send it.
+        if own:
+            self.skip(own.kind, own.start, own.end)
+        if dropped is not None and not (own and own.start == dropped):
+            # Another branch can still send the text before the \if.
             self.text[start : start + 1] = b";"
-        else:
-            self.skip("command", dropped, end)
+
+    def own_text(self, end: int) -> SkippedSpan | None:
+        r"""Return the text to send up to ``end``, without what other branches share.
+
+        None if there is no text, or if a string goes on from before the branch.
+        """
+        start = self.statement.sent_from
+        if start is None:
+            return None
+        if self.conditions and self.conditions[-1].before.sent_from == start:
+            start = self.conditions[-1].branch_start
+            last = self.strings[-1] if self.strings else None
+            if last and last.start < start < last.end:
+                return None
+        # After an \endif, a branch can already have sent some of the text.
+        start = max(start, self.sent_end)
+        kind: SkipKind = "command"
+        for span in reversed(self.spans):
+            if span.start < start:
+                break
+            if span.kind == "alternative":
+                # Do not hide that text of another branch was not read.
+                kind = "alternative"
+        return SkippedSpan(kind, start, end)
 
     def condition(self, name: bytes, start: int, end: int) -> None:
         r"""Follow ``\if``, ``\elif``, ``\else`` and ``\endif``.
@@ -803,17 +881,18 @@ class _Scan:
         scan reads the first, and skips what does not fit after it.
         """
         if name == b"if":
-            self.conditions.append(self.statement)
+            self.conditions.append(_Condition(self.statement, end))
             return
         if not self.conditions:
             return
-        before = self.conditions[-1]
+        before = self.conditions[-1].before
         inside = self.alternative and self.alternative.depth < len(self.conditions)
         if self.alternative and not inside:
             self.statement = self.end_alternative(self.alternative, start)
         if name == b"endif":
             self.conditions.pop()
             return
+        self.conditions[-1] = _Condition(before, end)
         read = self.statement
         # Every branch continues the text before the \if.
         self.statement = before
@@ -973,7 +1052,8 @@ def prepare_sql(source: bytes, *, psql: bool = True) -> PreparedSql:
 
     - ``command``: a backslash command with its arguments. One that sends the
       statement, such as ``\gset``, leaves a ``;``. ``\r`` takes the text that it
-      drops with it, and ``\q`` the rest of the file.
+      drops with it, ``\gdesc`` a statement that is described but never run, and
+      ``\q`` the rest of the file.
     - ``variable``: ``:name``, ``:'name'``, ``:"name"`` or ``:{?name}``. A name,
       string or number stands in for it, or spaces at the start of a statement.
     - ``copy_data``: the lines a ``COPY ... FROM STDIN`` or ``\copy ... from
@@ -1000,7 +1080,8 @@ def prepare_sql(source: bytes, *, psql: bool = True) -> PreparedSql:
     or value, so SQL that needs an operator, a clause or ``STDIN`` from a
     variable can be misread. In ``a[1:n]`` and ``JSON_OBJECT('k':v)`` the colon is
     read as SQL. In ``:v$$...$$`` the string is read as one, although the server can
-    take ``$$`` for a part of the name before it. A command that psql would refuse, for example for a missing
-    argument, is read as if it worked.
+    take ``$$`` for a part of the name before it. A statement for ``\parse`` is read
+    as if ``\bind_named`` ran it. A command that psql would refuse, for example for
+    a missing argument, is read as if it worked.
     """
     return _Scan(source, psql).run()
