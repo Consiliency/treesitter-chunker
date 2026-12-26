@@ -226,7 +226,10 @@ def test_relative_gitdir_pointer_locks_the_linked_git_directory(
     git_dir = repo / ".git" / "worktrees" / "linked"
     pointer = "../repo/.git/worktrees/linked"
     # Git resolves a relative gitdir against the directory holding .git.
-    (linked / ".git").write_bytes(f"gitdir: {pointer}\n".encode())
+    git_file = linked / ".git"
+    # Git for Windows hides it, and Windows refuses to overwrite a hidden file.
+    git_file.unlink()
+    git_file.write_bytes(f"gitdir: {pointer}\n".encode())
     assert _git_dir(linked).samefile(git_dir)
 
     # The same pointer read against the working directory names this decoy.
