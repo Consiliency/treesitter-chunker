@@ -24,7 +24,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the generic `sql` grammar, and Boundary IR does not read `postgres` files yet
   (treesitter-chunker#1019).
 
+### Changed
+
+- TypeScript and TSX now load from the new required dependency
+  `treesitter-chunker-typescript-grammar==0.1.0` instead of the language pack.
+  A missing or broken package is an error. Platforms without a wheel for it,
+  such as musl Linux and Windows arm64, need a C compiler to install chunker.
+  A custom compiled grammar with an approved pin still takes priority; if a
+  pinned TypeScript or TSX library fails to load, that is now an error too. The
+  first incremental Boundary IR run re-extracts TypeScript and TSX files. The
+  parallel chunk cache now also stores chunks for both dialects
+  (treesitter-chunker#1017, part of treesitter-chunker#543).
+
 ### Fixed
+
+- TypeScript and TSX files with an import type as the first type argument of a
+  call, as in `f<typeof import("x")>()`, or with type arguments on a tagged
+  template, as in ``tx<Row[]>`select 1` ``, now parse without an error. Both
+  forms are read as calls, so chunk `calls` metadata and Boundary IR call edges
+  now include them (treesitter-chunker#1017).
 
 - `TypeScriptMetadataExtractor.extract_signature` now reads `method_signature`
   nodes in interfaces, classes and object types. Only interface methods receive

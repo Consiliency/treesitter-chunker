@@ -114,7 +114,8 @@ also keyed by an extraction identity
 - the installed `treesitter-chunker`, `tree-sitter` and
   `tree-sitter-language-pack` versions;
 - the selected grammar's ABI version, node-kind count, symbol name and
-  provenance, such as `official:tree-sitter-python@0.25.0`;
+  provenance, such as `official:tree-sitter-python@0.25.0` or
+  `official:treesitter-chunker-typescript-grammar@0.1.0`;
 - a fingerprint of the effective language configuration and the metadata
   extractor and analyzer classes. Configuration *state* is fingerprinted by
   value, including state changed at runtime: chunk and ignore types, rules and
@@ -129,14 +130,15 @@ entirely: nothing is read or written, and every request is extracted.
 
 - **Grammar provenance.** For a pinned local grammar, the parallel cache can use
   the SHA-256 of its admitted private copy. The export and returned language
-  table must both belong to that image, and its declared libraries must all
-  be recognized platform runtimes. Ordinary 64-bit x86 and Arm grammar builds
-  can qualify on Linux and macOS. Extra libraries, custom library search paths,
-  universal macOS binaries, unrecognized images and Windows DLLs bypass the cache. Parsing still works.
-  Changing a qualifying image gives it a distinct cache entry. Python and
-  JavaScript retain their established official-wheel and custom-library
-  identities. Pack grammars, the BAML companion and other grammars loaded in
-  place from the installed wheel bypass cache reads and writes.
+  table must both belong to that image, and its declared libraries must all be
+  recognized platform runtimes. Ordinary 64-bit x86 and Arm grammar builds can
+  qualify on Linux and macOS. Extra libraries, custom library search paths,
+  universal macOS binaries, unrecognized images and Windows DLLs bypass the
+  cache. Parsing still works. Changing a qualifying image gives it a distinct
+  cache entry. Python, JavaScript, TypeScript and TSX always have an identity:
+  the required wheel and its version, or the SHA-256 of a custom library. Pack
+  grammars, the BAML companion and other grammars loaded in place from the
+  installed wheel bypass cache reads and writes.
 - **Unfingerprintable configuration.** This covers a configuration or extractor
   class defined outside the `chunker` package, and configuration state without
   a stable value: a function, an object whose attributes cannot be read, state

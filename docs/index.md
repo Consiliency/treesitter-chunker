@@ -103,8 +103,9 @@ pip install "treesitter-chunker[viz]"
 pip install "treesitter-chunker[all]"
 ```
 
-The main wheel is universal Python. The pinned language pack downloads parser
-libraries on first use and caches them by version and platform. Prefetch required
+The main wheel is universal Python. Python, JavaScript, TypeScript and TSX
+grammars are installed with it. For other languages the pinned language pack
+downloads parser libraries on first use and caches them by version and platform. Prefetch required
 languages while online for offline use; see [packaging](packaging.md) for platform
 limits and parser integrity. BAML requires the optional `baml` extra.
 
@@ -121,7 +122,7 @@ cd treesitter-chunker
 uv sync --locked --all-extras
 
 # Prefetch the grammars needed by your work while online
-uv run --locked python -c "import tree_sitter_language_pack as p; p.prefetch(['python', 'javascript', 'typescript'])"
+uv run --locked python -c "import tree_sitter_language_pack as p; p.prefetch(['rust', 'go'])"
 
 # Verify installation
 uv run --locked python -c "from chunker.parser import list_languages; print(list_languages())"

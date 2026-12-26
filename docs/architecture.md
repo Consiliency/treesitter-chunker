@@ -37,8 +37,9 @@ flowchart TD
 | `chunker/streaming.py` | Memory-mapped file parsing and lazy chunk iteration |
 | `chunker/export/`, `chunker/exporters/` | Serialization and export formats |
 
-The default installed parser path uses the pinned language pack; it does not
-require building one combined grammar library. The optional BAML companion has
+The default installed parser path uses pinned grammar wheels for Python,
+JavaScript, TypeScript and TSX, and the pinned language pack for other
+languages; it does not require building one combined grammar library. The optional BAML companion has
 separate provenance and version checks. Parser availability does not guarantee
 verified extraction quality; see [language coverage](language-coverage.md).
 

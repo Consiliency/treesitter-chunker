@@ -36,9 +36,10 @@ pip install "treesitter-chunker[viz]"
 pip install "treesitter-chunker[all]"
 ```
 
-**Note**: The language pack provides precompiled Tree-sitter grammars, so no
-local compilation is required. It downloads parser libraries on first use and
-caches them by pack version. Prefetch the languages needed by offline
+**Note**: Python, JavaScript, TypeScript and TSX grammars are installed with the
+package. The language pack provides precompiled Tree-sitter grammars for other
+languages, so no local compilation is required. It downloads parser libraries on
+first use and caches them by pack version. Prefetch the languages needed by offline
 deployments while the build environment has network access.
 
 ### Option 2: Development Installation
@@ -54,7 +55,7 @@ cd treesitter-chunker
 uv sync --locked --all-extras
 
 # Prefetch the grammars required by your work while online
-uv run --locked python -c "import tree_sitter_language_pack as p; p.prefetch(['python', 'javascript', 'typescript'])"
+uv run --locked python -c "import tree_sitter_language_pack as p; p.prefetch(['rust', 'go'])"
 
 ```
 
