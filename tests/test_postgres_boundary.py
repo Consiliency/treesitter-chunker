@@ -509,6 +509,24 @@ def test_a_routine_with_two_bodies_in_a_body_is_not_read(
     assert _is_read(ir) == [False]
 
 
+def test_routines_with_two_bodies_in_each_other_are_parsed_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    routine = "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1' BEGIN ATOMIC "
+    sql = _function(routine * 30 + "SELECT g();" + " END;" * 30)
+    prepared = []
+    prepare = bodies.prepare_sql
+
+    def count(source: bytes, **options: Any) -> Any:
+        prepared.append(len(source))
+        return prepare(source, **options)
+
+    monkeypatch.setattr(bodies, "prepare_sql", count)
+    result = report.postgres_report(sql.encode())
+    assert sum(prepared) < 2 * len(sql)
+    assert len(result["unread"]) == 30
+
+
 def test_a_statement_in_a_syntax_error_is_not_read(tmp_path: Path) -> None:
     sql = "FOO (SELECT 1);\nCREATE TABLE a ();\nFOO x;\n" + _function(after="(")
     ir = _one(tmp_path, sql)
@@ -766,24 +784,27 @@ def test_a_grammar_that_cannot_be_loaded_is_reported(
     ]
 
 
+@pytest.mark.parametrize(
+    ("version", "shown"),
+    [(b"Version: 7.8.9\n", "7.8.9"), (b"Version: \xff\n", "unknown")],
+)
 def test_a_package_that_fails_to_import_is_reported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: bytes, shown: str
 ) -> None:
     module = tmp_path / "site" / PACKAGE / "__init__.py"
     module.parent.mkdir(parents=True)
     module.write_text("raise RuntimeError('broken')")
     metadata = tmp_path / "site" / f"{PACKAGE}-7.8.9.dist-info" / "METADATA"
     metadata.parent.mkdir()
-    metadata.write_text(
-        "Metadata-Version: 2.1\nName: treesitter-chunker-plpgsql-grammar\n"
-        "Version: 7.8.9\n"
+    metadata.write_bytes(
+        b"Metadata-Version: 2.1\nName: treesitter-chunker-plpgsql-grammar\n" + version
     )
     monkeypatch.syspath_prepend(tmp_path / "site")
     monkeypatch.delitem(sys.modules, PACKAGE, raising=False)
     sql = "DO $$ BEGIN PERFORM f(); END $$;" + _function()
     ir = _one(tmp_path, sql)
     versions = ir["run"]["grammars"]["postgres"]
-    assert ":plpgsql=7.8.9:plpgsql-grammar=unusable:" in versions
+    assert f":plpgsql={shown}:plpgsql-grammar=unusable:" in versions
     (diagnostic,) = ir["diagnostics"]
     assert diagnostic["details"] == {
         "reason": "reader_failed",

@@ -556,15 +556,14 @@ class _Reader:
                     if not next(_gaps(text.prepared, start, end), None):
                         span = text.span(start, end)
                         self.dynamic.append(PgDynamicSql(self.owner, span))
-            elif node.type == "DoStmt" or (
-                node.type == "CreateFunctionStmt"
-                and (
-                    not _child(node.children, "opt_routine_body")
-                    # Has two bodies, which is an error.
-                    or any(_child(item.children, "func_as") for item in _options(node))
-                )
-            ):
-                self.read_routine(text, base + node.start_byte, base + node.end_byte)
+            elif node.type == "DoStmt" or node.type == "CreateFunctionStmt":
+                start, end = base + node.start_byte, base + node.end_byte
+                if not _child(node.children, "opt_routine_body"):
+                    self.read_routine(text, start, end)
+                elif any(_child(item.children, "func_as") for item in _options(node)):
+                    # Two bodies are an error. The one that is not a string can hold
+                    # many more such routines, so do not parse it again.
+                    self.skip(text.span(start, end), text.reason)
             for parts in _other_relations(node):
                 add("write", parts)
             kind = _kind_below(node, kind)

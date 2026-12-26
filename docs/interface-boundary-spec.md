@@ -529,7 +529,8 @@ Some uses are never an edge, also not with `true`:
 - functions that a statement gives to an object that it defines or alters, as in
   `CREATE AGGREGATE a (int) (SFUNC = f, ...)`, `CREATE OPERATOR` or `HANDLER f`
 - indexes in a statement about their table, as in `CREATE INDEX i ON t`
-- the new name after `RENAME TO`, and the name of a function that the body creates
+- new names after `RENAME TO` or `SEQUENCE NAME`, and the name of a function, procedure
+  or aggregate that the body creates
 - objects that a statement does not name, as in `DROP SCHEMA s CASCADE`
 
 **Not read in full.** A file was read in full only if its `status` is `parsed` and its
@@ -547,7 +548,7 @@ and one of these in `details.reason`:
 | `body_syntax_error`, `embedded_sql_error` | A body, or SQL in a PL/pgSQL body, that the grammar cannot read, or with a `psql` variable |
 | `inexact_offsets` | A body in a string with escapes |
 | `too_large` | Code in strings that lie in each other more than eight times |
-| `schema_elements` | The rest of a `CREATE SCHEMA` in which a `CREATE` has a node of its own. Without such a `CREATE`, the whole statement is one `statement` node and has no diagnostic |
+| `schema_elements` | The rest of a `CREATE SCHEMA` in which a `CREATE` has a node of its own. Without such a `CREATE`, the whole statement is one `statement` node and has no `schema_elements` |
 | `psql_variable` | A `psql` variable that can stand for a name or for a part of a statement. Also text that was read as SQL, but is a variable if `psql` knows one with that name: `:n` in `a[1:n]` and in `JSON_OBJECT('k':n)` |
 | `psql_gexec` | `\gexec`, which runs the result of a query as SQL |
 | `invalid_utf8` | Nothing, but names in the file can have bytes that are not UTF-8. They are U+FFFD in the output |
@@ -563,9 +564,10 @@ ATOMIC SELECT :v; END` and `AS :'body'`. The list has the `psql` commands (`comm
 with the name of the command in `command`, such as `"i"` for `\i other.sql`), the `psql`
 variables (`variable`) and the data lines of `COPY` (`copy_data`). Text that `psql`
 never runs, such as all after `\q` and the statement before `\r`, is part of the span of
-its command. An `\i` in that statement did run, so it keeps its own entry, and the span
-around it is split. A variable counts as a value if it is quoted as `:'name'` or stands
-alone where a value can be, as in `WHERE id = :id`. Then it is only in this list,
+its command. An `\i` before that `\r` can run, so it keeps its own entry, and the span
+around it is split. Of a branch of an `\if` that was not read, the list has only `\i`
+and similar commands. A variable counts as a value if it is quoted as `:'name'` or
+stands alone where a value can be, as in `WHERE id = :id`. Then it is only in this list,
 although it can hold any SQL. In `ORDER BY`, `GROUP BY`, `PARTITION BY` and `DISTINCT
 ON` only the quoted form counts as a value.
 
