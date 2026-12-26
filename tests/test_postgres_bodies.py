@@ -59,6 +59,7 @@ def _plpgsql(body: str) -> str:
 
 # SQL
 
+CALLS_BY_NAME = "call SUBSTRING, call overlay, call f"
 SQL = [
     # Tables that are read
     ("SELECT * FROM s.t AS x, ONLY u", "read s.t, read u"),
@@ -155,7 +156,16 @@ SQL = [
     ("SELECT 1 IN (1, 2) = ANY (SELECT (f(1)))", "call f"),
     ("CREATE TABLE éany (values int)", "write éany"),
     ("INSERT INTO s . some (values) SELECT 1", "write s . some"),
-    ("SELECT EXTRACT(day FROM a), SUBSTRING('a' FROM 1)", ""),
+    # Special syntax is never a call of a function by its name.
+    ("SELECT EXTRACT(day FROM a), SUBSTRING('a' FROM 1), SUBSTRING(a FOR 1)", ""),
+    ("SELECT SUBSTRING(a SIMILAR b ESCAPE c), OVERLAY(a PLACING b FROM 1)", ""),
+    ("SELECT POSITION(a IN b), TRIM(a), NORMALIZE(a), CURRENT_USER", ""),
+    ("SELECT JSON_OBJECT(a), JSON_OBJECT(a VALUE 1), JSON_ARRAY(1)", ""),
+    # Without it, PostgreSQL looks for a function with this name.
+    ("SELECT SUBSTRING(a, 1), overlay(a, f(b), 1)", CALLS_BY_NAME),
+    ("SELECT substring(), overlay(x := 1)", "call substring, call overlay"),
+    ('SELECT s.substring(a), "position"(a)', 'call s.substring, call "position"'),
+    ("SELECT current_schema(), left(a, 1)", "call current_schema, call left"),
     ("SET CONSTRAINTS a, s.b DEFERRED", ""),
     ("DROP TYPE a", ""),
     # Functions given to an object, indexes of a named table, and new names

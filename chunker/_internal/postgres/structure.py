@@ -83,8 +83,8 @@ class PgBody:
     symbol: PgSymbol | None
     # The name that PostgreSQL looks up: a plain word in lower case, but a quoted
     # name or string in its own case. A long name is not cut to 63 bytes. None
-    # when a routine needs a LANGUAGE clause and has none, or when psql fills in
-    # the name or PostgreSQL rejects it.
+    # when a routine needs a LANGUAGE clause and has none or two, or when psql
+    # fills in the name or PostgreSQL rejects it.
     language: str | None
     # The text between the delimiters: quotes, dollar tags, BEGIN ATOMIC and
     # END, or the RETURN keyword (which leaves an expression).
@@ -115,9 +115,9 @@ class PgStructure:
     bodies: tuple[PgBody, ...]
     # Where the file was not read in full: one span for each ERROR or MISSING
     # node (empty if MISSING), each `alternative` or `unterminated` span of the
-    # prepared text, and each string of a body that is not in `bodies`. The
-    # grammar accepts some statements that PostgreSQL rejects, such as a DO
-    # without a body, and those have no span here.
+    # prepared text, and each body that is not in `bodies`, such as a second one
+    # of the same routine. The grammar accepts some statements that PostgreSQL
+    # rejects, such as a DO without a body, and those have no span here.
     errors: tuple[PgSpan, ...]
     # Every other statement that the grammar found. CREATE SCHEMA is left out if
     # it holds a CREATE that is in `symbols`.
@@ -126,7 +126,8 @@ class PgStructure:
     # besides those CREATE statements, is in no other record.
     schemas: tuple[PgSpan, ...] = ()
     # The psql variables that can stand for a name, or for any other part of a
-    # statement that is not one value.
+    # statement that is not one value. Also `PreparedSql.maybe_variables`, which are
+    # read as SQL.
     unknown_names: tuple[PgSpan, ...] = ()
 
 
@@ -180,6 +181,11 @@ _PLAIN_OPTIONS = frozenset(
     | {"kw_security", "kw_stable", "kw_strict", "kw_volatile", "kw_window"}
     | {"FunctionSetResetClause"}
 )
+
+# The parts of a routine that these checks do not look at: the body and the options.
+_OTHER_CHECKS = _OPTION_LISTS | {"opt_routine_body"}
+_EXPRESSIONS = frozenset({"a_expr", "a_expr_prec", "b_expr", "b_expr_prec", "c_expr"})
+_SIMPLE = _EXPRESSIONS | {"AexprConst", "columnref"}
 
 # A psql variable that is all of one of these nodes is taken for a value.
 _VALUES = frozenset({"columnref", "var_value", "zone_value"})
@@ -316,9 +322,9 @@ def _unknown_names(root: Node, prepared: PreparedSql) -> Iterator[PgSpan]:
             continue
         in_columns = in_columns or node.type in _COLUMN_LISTS
         stack.extend((child, in_columns) for child in node.children)
-    for start, end in names.items():
-        if start not in values:
-            yield PgSpan(start, end)
+    unknown = [item for item in names.items() if item[0] not in values]
+    for start, end in sorted([*unknown, *prepared.maybe_variables]):
+        yield PgSpan(start, end)
 
 
 def _read_symbol(node: Node, prepared: PreparedSql) -> PgSymbol | None:
@@ -445,20 +451,23 @@ def _options(node: Node) -> Iterator[Node]:
                 yield option
 
 
-def _language_node(node: Node) -> Node | None:
-    """Return the string or word after LANGUAGE."""
+def _language_nodes(node: Node) -> list[Node]:
+    """Return the string or word after each LANGUAGE."""
+    words = []
     for option in _options(node):
         value = _child(option.children, "NonReservedWord_or_Sconst")
         if value is not None and value.children:
             word = value.children[0]
-            return word.children[0] if word.type == "Sconst" else word
-    return None
+            words.append(word.children[0] if word.type == "Sconst" else word)
+    return words
 
 
 def _declared_language(node: Node, prepared: PreparedSql) -> str | None:
-    word = _language_node(node)
-    if word is None:
+    words = _language_nodes(node)
+    if len(words) != 1:
+        # PostgreSQL rejects two, even if they are the same.
         return None
+    (word,) = words
     literal = prepared.literals.get(word.start_byte)
     if literal is not None:
         name = literal.value
@@ -481,33 +490,42 @@ def _has_variable(node: Node, prepared: PreparedSql) -> bool:
 def _read_body(
     node: Node, symbol: PgSymbol | None, prepared: PreparedSql
 ) -> tuple[PgBody | None, list[PgSpan]]:
-    """Return the body, and the strings in its place that could not be read."""
+    """Return the first body, and what else is in its place.
+
+    PostgreSQL rejects a second body, but the grammar does not.
+    """
     language = _declared_language(node, prepared)
-    if node.type == "DoStmt" and _language_node(node) is None:
+    if node.type == "DoStmt" and not _language_nodes(node):
         language = "plpgsql"
     body = None
     unread = []
     for option in _options(node):
         # A DO block has its string directly in the option; a routine has AS.
         holder = _child(option.children, "func_as") or option
-        string = _child(holder.children, "Sconst")
-        # The grammar invents an empty string where it expected one.
-        if string is None or string.start_byte == string.end_byte:
-            continue
-        literal = prepared.literals.get(string.start_byte)
-        if body is None and literal and string.end_byte == literal.end:
-            body = _string_body(
-                literal, symbol, language, prepared.source, _is_only_code(node)
-            )
-        else:
-            unread.append(_span(string))
-    if body is not None or unread:
-        return body, unread
+        strings = [
+            child
+            for child in holder.children
+            # The grammar invents an empty string where it expected one.
+            if child.type == "Sconst" and child.start_byte != child.end_byte
+        ]
+        if language == "c":
+            # The second is the name of the function in the library.
+            del strings[1:]
+        for string in strings:
+            literal = prepared.literals.get(string.start_byte)
+            if body is None and literal and string.end_byte == literal.end:
+                body = _string_body(
+                    literal, symbol, language, prepared.source, _is_only_code(node)
+                )
+            else:
+                unread.append(_span(string))
 
     routine = _child(node.children, "opt_routine_body")
     span = _atomic_span(routine) if routine is not None else None
-    if span is not None:
-        if _language_node(node) is None:
+    if span is not None and (body or unread):
+        unread.append(span)
+    elif span is not None:
+        if not _language_nodes(node):
             # PostgreSQL takes a body written this way as SQL.
             language = "sql"
         body = PgBody(symbol, language, span, "atomic", True, _is_only_code(node))
@@ -517,13 +535,17 @@ def _read_body(
 def _is_only_code(node: Node) -> bool:
     """Say whether nothing but the body of a routine or DO block calls a function.
 
-    True only if each option is a known one, and each default value a constant.
+    True only if each option is a known one, each default value a constant, and each
+    modifier of a type, as in `numeric(10, 2)` and `geometry(Point)`, a constant or name.
     """
     for option in _options(node):
         word = option.children[0]
         if word.type == "common_func_opt_item":
             word = word.children[0]
         if option.type == "createfunc_opt_item" and word.type not in _PLAIN_OPTIONS:
+            return False
+    for child in node.children:
+        if child.type not in _OTHER_CHECKS and not _is_simple(child):
             return False
     arguments = _child(node.children, "func_args_with_defaults")
     if arguments is None:
@@ -533,6 +555,21 @@ def _is_only_code(node: Node) -> bool:
         for argument in _descend(arguments, _ARGUMENT_LISTS)
         if argument.type == "func_arg_with_default"
     )
+
+
+def _is_simple(root: Node) -> bool:
+    """Say whether each expression here is a constant or name, or a cast of one."""
+    stack = [root]
+    while stack:
+        children = stack.pop().children
+        for child in children:
+            if child.type in _EXPRESSIONS:
+                parts = [part.type for part in child.children]
+                is_cast = len(parts) == 3 and parts[1] == "::"
+                if not is_cast and (len(parts) != 1 or parts[0] not in _SIMPLE):
+                    return False
+        stack.extend(children)
+    return True
 
 
 def _is_constant(value: Node) -> bool:

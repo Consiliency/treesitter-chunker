@@ -325,6 +325,34 @@ def test_a_place_ends_on_the_line_of_its_last_byte(tmp_path: Path) -> None:
         (":statement;", [("psql_variable", ":statement")]),
         ("CALL :p(:v);", [("psql_variable", ":p")]),
         ("GRANT SELECT ON t TO :r;", [("psql_variable", ":r")]),
+        # Read as SQL, but psql can know a variable with this name.
+        ("SELECT a[1:n], a[:n];", [("psql_variable", ":n"), ("psql_variable", ":n")]),
+        ("CREATE FUNCTION f() RETURNS int RETURN a[:c()];", [("psql_variable", ":c")]),
+        (
+            'CREATE FUNCTION f() RETURNS int RETURN a[:"c"()];',
+            [("psql_variable", ':"c"')],
+        ),
+        (
+            "CREATE FUNCTION f() RETURNS json RETURN JSON_OBJECT('k':c());",
+            [("psql_variable", ":c")],
+        ),
+        (
+            "CREATE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT a[1:2]; END;",
+            [("psql_variable", ":2")],
+        ),
+        # More than one body
+        (
+            "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1' RETURN g();",
+            [("syntax_error", "g()")],
+        ),
+        (
+            "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1', 'SELECT g()';",
+            [("syntax_error", "'SELECT g()'")],
+        ),
+        (
+            "CREATE FUNCTION f() RETURNS int LANGUAGE c AS 'lib', 'symbol';",
+            [("unsupported_language", "lib")],
+        ),
     ],
 )
 def test_each_way_to_be_incomplete_is_a_diagnostic(
@@ -343,7 +371,7 @@ def test_each_way_to_be_incomplete_is_a_diagnostic(
         "-- a comment\n/* another /* one */ */",
         "\ufeffSELECT 1;",
         "\\set x 1\n\\echo 'PRAGMA'\n",
-        "SELECT :v, :v::int, :'v', -:v, x[:n], x[1:n] FROM t WHERE a IN (:v, 1);",
+        "SELECT :v, :v::int, :'v', -:v, x[1: n] FROM t WHERE a IN (:v, 1);",
         "INSERT INTO t VALUES (:a, f(:b), :{?c});",
         "SET a.b = :v; SET TIME ZONE :v; SELECT 1 LIMIT :n OFFSET :m;",
         "COMMENT ON TABLE t IS :v; ALTER ROLE r PASSWORD :v;",
@@ -389,7 +417,10 @@ def test_a_body_that_needs_a_missing_package_is_a_diagnostic(
         _function(args="a int = 1, b text DEFAULT 'x', c bool DEFAULT TRUE"),
         _function(args="a text DEFAULT NULL::text, b jsonb = '{}'::jsonb::text"),
         _function(args="a interval DEFAULT interval '1 day', b date = date 'today'"),
+        _function(args="a numeric(9, 2) = 1::numeric(9, 2), b s.geometry(Point, 4326)"),
+        _function(args="a text = 'x'::varchar(9)::text[], b bit(3) = s.t(1) 'x'"),
         "CREATE PROCEDURE p() LANGUAGE sql AS 'SELECT f(''a'')';",
+        "CREATE FUNCTION f() RETURNS TABLE (a numeric(9)) RETURN 1;",
         "CREATE FUNCTION f() RETURNS int RETURN g(1);",
         "CREATE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT 1 FROM t; END;",
         "\\i a.sql\n" + _function() + "\n\\i b.sql\n",
@@ -418,6 +449,14 @@ def test_references_read_is_true_if_the_body_is_all_that_can_use_something(
         _function(args="a int DEFAULT (SELECT 1)"),
         _function(args="a text DEFAULT current_user"),
         _function(args="a int DEFAULT :v"),
+        # Not valid, but the grammar takes a call there.
+        _function(args="a int DEFAULT 1::numeric(g())"),
+        _function(args="a int DEFAULT 1::numeric(2, 1 + 1)"),
+        _function(args="a int DEFAULT 1::numeric((SELECT 1))::int"),
+        _function(args="a int DEFAULT t(g()) 'x'"),
+        _function(args="a int, b numeric(g())"),
+        _function().replace("RETURNS int", "RETURNS numeric(g())"),
+        _function().replace("RETURNS int", "RETURNS TABLE (a numeric(g()))"),
         _function(after="SUPPORT s.g"),
         _function(after="TRANSFORM FOR TYPE t"),
         _function(after="COST :c"),
@@ -448,6 +487,24 @@ def test_a_statement_in_a_body_can_use_things_outside_its_own(tmp_path: Path) ->
     ir = _one(tmp_path, f"DO $x$ BEGIN {body} END $x$;")
     assert _edges(ir) == ["calls g", "reads t"]
     assert _is_read(ir) == [True]
+
+
+@needs_plpgsql
+@pytest.mark.parametrize(
+    "clauses",
+    [
+        "AS 'SELECT 1', 'SELECT g()'",
+        "AS 'SELECT g()' RETURN 1",
+    ],
+)
+def test_a_routine_with_two_bodies_in_a_body_is_not_read(
+    tmp_path: Path, clauses: str
+) -> None:
+    routine = f"CREATE FUNCTION f() RETURNS int LANGUAGE sql {clauses}"
+    sql = f"DO $x$ BEGIN {routine}; END $x$;"
+    ir = _one(tmp_path, sql)
+    assert _unread(ir, sql) == [("embedded_sql_error", routine)]
+    assert _is_read(ir) == [False]
 
 
 def test_a_statement_in_a_syntax_error_is_not_read(tmp_path: Path) -> None:
@@ -516,8 +573,104 @@ def test_fail_fast_raises_the_error(
         )
 
 
+def _after_open(monkeypatch: pytest.MonkeyPatch, act: Any) -> None:
+    """Call `act` with the path when a `.sql` file was opened, but not yet read."""
+    real_open = Path.open
+
+    def open_file(self: Path, mode: str = "r", *args: Any, **options: Any) -> Any:
+        file = real_open(self, mode, *args, **options)
+        if self.suffix == ".sql" and "r" in mode:
+            act(self)
+        return file
+
+    monkeypatch.setattr(Path, "open", open_file)
+
+
+@pytest.mark.parametrize("incremental", [False, True])
+def test_a_file_that_changes_gives_the_result_of_one_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, incremental: bool
+) -> None:
+    source = tmp_path / "src"
+    source.mkdir()
+    texts = [_function(f"SELECT 1 FROM t{number}").encode() for number in range(9)]
+    old = tmp_path / "old"
+
+    def write(path: Path) -> None:
+        # A new file with this name. Who has the old one open still reads that.
+        if path.exists():
+            path.replace(old)
+        path.write_bytes(texts.pop(0))
+
+    def extract() -> Any:
+        ir = extract_boundary_ir(
+            source, "postgres", incremental=incremental, cache_dir=tmp_path / "cache"
+        )
+        assert ir["diagnostics"] == []
+        return _edges(ir), ir["files"][0]["content_hash"]
+
+    first = adapter._content_hash(texts[0])
+    write(source / "a.sql")
+    with monkeypatch.context() as patch:
+        _after_open(patch, write)
+        assert extract() == (["reads t0"], first)
+    # The cache has the record of the first text, not of a later one.
+    now = (source / "a.sql").read_bytes()
+    table = now.decode().split()[-3]
+    assert table != "t0"
+    assert extract() == ([f"reads {table}"], adapter._content_hash(now))
+
+
+@pytest.mark.parametrize("incremental", [False, True])
+def test_a_file_that_is_deleted_after_it_was_opened_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, incremental: bool
+) -> None:
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "a.sql").write_text(_function())
+    _after_open(monkeypatch, Path.unlink)
+    ir = extract_boundary_ir(
+        source, "postgres", incremental=incremental, cache_dir=tmp_path / "cache"
+    )
+    assert (_edges(ir), ir["diagnostics"]) == (["reads t"], [])
+
+
+def test_a_file_that_cannot_be_read_is_an_error_of_that_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(path: Path) -> None:
+        if path.name == "a.sql":
+            raise PermissionError(13, "Permission denied")
+
+    files = {"a.sql": _function(), "b.sql": _function("SELECT 1 FROM u")}
+    with monkeypatch.context() as patch:
+        _after_open(patch, refuse)
+        ir = _extract(tmp_path, files)
+        (diagnostic,) = ir["diagnostics"]
+        assert (diagnostic["code"], diagnostic["path"]) == (
+            "boundary.parse_error",
+            "a.sql",
+        )
+        assert [(file["status"], file["content_hash"]) for file in ir["files"]] == [
+            ("error", ""),
+            ("parsed", adapter._content_hash(files["b.sql"].encode())),
+        ]
+        assert _edges(ir) == ["reads u"]
+        assert ir["metrics"]["parse_failures"] == 1
+        for incremental in (False, True):
+            with pytest.raises(PermissionError):
+                extract_boundary_ir(
+                    tmp_path / "src",
+                    "postgres",
+                    fail_fast=True,
+                    incremental=incremental,
+                    cache_dir=tmp_path / "other",
+                )
+    # The cache does not keep the error.
+    assert sorted(_edges(_extract(tmp_path, files))) == ["reads t", "reads u"]
+
+
 @pytest.mark.parametrize(("before", "after"), [(b" ", b""), (b"", b"DO 'x';")])
-def test_a_file_that_changes_while_it_is_read_is_an_error(
+def test_a_report_that_does_not_fit_the_nodes_is_an_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: bytes, after: bytes
 ) -> None:
     read = report.postgres_report
@@ -604,6 +757,25 @@ def test_a_grammar_that_cannot_be_loaded_is_reported(
     assert [item["details"]["reason"] for item in ir["diagnostics"]] == [
         "reader_failed"
     ]
+
+
+def test_a_package_that_fails_to_import_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = tmp_path / "site" / PACKAGE / "__init__.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("raise RuntimeError('broken')")
+    monkeypatch.syspath_prepend(tmp_path / "site")
+    monkeypatch.delitem(sys.modules, PACKAGE, raising=False)
+    sql = "DO $$ BEGIN PERFORM f(); END $$;" + _function()
+    ir = _one(tmp_path, sql)
+    assert "plpgsql-grammar=unusable" in ir["run"]["grammars"]["postgres"]
+    (diagnostic,) = ir["diagnostics"]
+    assert diagnostic["details"] == {
+        "reason": "reader_failed",
+        "exception": "RuntimeError",
+    }
+    assert _is_read(ir) == [False, False]
 
 
 # Other languages

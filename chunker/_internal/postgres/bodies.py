@@ -27,6 +27,7 @@ from chunker._internal.postgres.structure import (
     _decode,
     _descend,
     _name_parts,
+    _options,
     read_structure,
 )
 from chunker.parser import acquire_parser
@@ -76,8 +77,9 @@ class PgReference:
       ``t.c%TYPE`` and ``NULL::t``.
     - Functions behind an operator or cast, or called like a column, as in
       ``t.f`` for ``f(t)``.
-    - Syntax that is not a function by name, such as COALESCE, CAST and
-      SUBSTRING.
+    - Syntax that never calls a function by its name, such as COALESCE, CAST and
+      ``SUBSTRING(x FROM 1)``. It can only stand for one that PostgreSQL has built
+      in, and so can ``JSON_OBJECT``, even with a plain list of arguments.
     - Names in a string, as in ``nextval('s')`` or ``'t'::regclass``, unless the
       string is the whole SQL of an EXECUTE.
     - Functions that a statement gives to the object it defines or alters: in the
@@ -172,6 +174,10 @@ _RELATION_HOLDERS = frozenset(
 )
 _RELATIONS = frozenset({"qualified_name"})
 _FUNCTIONS = frozenset({"func_name", "function_with_argtypes"})
+# These have special syntax, with a list node of its own. With any other arguments,
+# PostgreSQL looks for a function of that name. In func_expr_common_subexpr of its
+# gram.y, these are the only two: the rest gets no function or a name in pg_catalog.
+_CALLED_BY_NAME = {"kw_overlay": "overlay_list", "kw_substring": "substr_list"}
 # The grammar takes ``= ANY (array)`` for a call, and ``SELECT (a)`` in it too. A real
 # function with one of these names needs quotes.
 _NOT_FUNCTIONS = frozenset({b"any", b"all", b"some", b"select", b"values", b"with"})
@@ -538,6 +544,11 @@ class _Reader:
                     add(kind, _name_parts(node))
             elif node.type in _FUNCTIONS:
                 add(kind and "call", _name_parts(node))
+            elif node.type == "func_expr_common_subexpr":
+                word = node.children[0]
+                special = _CALLED_BY_NAME.get(word.type)
+                if special and not _child(node.children, special):
+                    add("call", [word])
             elif node.type == "ExecuteStmt":
                 name = _child(node.children, "name")
                 if name:
@@ -547,7 +558,11 @@ class _Reader:
                         self.dynamic.append(PgDynamicSql(self.owner, span))
             elif node.type == "DoStmt" or (
                 node.type == "CreateFunctionStmt"
-                and not _child(node.children, "opt_routine_body")
+                and (
+                    not _child(node.children, "opt_routine_body")
+                    # Has two bodies, which is an error.
+                    or any(_child(item.children, "func_as") for item in _options(node))
+                )
             ):
                 self.read_routine(text, base + node.start_byte, base + node.end_byte)
             for parts in _other_relations(node):

@@ -8,9 +8,10 @@ pass by mistake. So whatever the other modules did not read must be in ``unread`
 
 from __future__ import annotations
 
-import importlib
+import sys
 from bisect import bisect_left, bisect_right
 from importlib.metadata import PackageNotFoundError, distributions, version
+from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -215,7 +216,10 @@ def _read_in_full(
         statement_of(body.span) for body in structure.bodies if body.only_code
     } - {statement_of(item.body.span) for item in found.unread}
     errors = _Spans([(span.start, span.end) for span in structure.errors])
-    skipped = _Spans([(span.start, span.end) for span in prepared.spans])
+    skipped = _Spans(
+        [(span.start, span.end) for span in prepared.spans]
+        + [(span.start, span.end) for span in structure.unknown_names]
+    )
     read = set()
     for index in bodies:
         span = spans[index]
@@ -278,10 +282,14 @@ def _semantic_version(language: Language | None) -> str:
 
 
 def _plpgsql_package_version() -> str:
-    module = importlib.import_module(_PLPGSQL_MODULE)
-    folder = str(Path(str(module.__file__)).parent.parent)
-    for package in distributions(name=_PLPGSQL_PACKAGE, path=[folder]):
-        return package.version
+    module = sys.modules.get(_PLPGSQL_MODULE)
+    # Do not import it here: an error in that is one way to get here.
+    spec = None if module else find_spec(_PLPGSQL_MODULE)
+    file = module.__file__ if module else spec and spec.origin
+    if file:
+        folder = str(Path(file).parent.parent)
+        for package in distributions(name=_PLPGSQL_PACKAGE, path=[folder]):
+            return package.version
     try:
         return version(_PLPGSQL_PACKAGE)
     except PackageNotFoundError:
