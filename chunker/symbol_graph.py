@@ -659,6 +659,40 @@ def _call_facts_for_chunks(
     return call_facts
 
 
+def empty_symbol_facts(
+    file_path: Path,
+    root: Path,
+    language: str | None,
+    call_resolution: CallResolution,
+) -> dict[str, Any]:
+    """Return the facts of a file from which nothing was extracted."""
+    detected_language = _detect_language(file_path, language)
+    display_file = _display_file(file_path, root)
+    call_resolution_on = call_resolution != "name"
+    supported_family = call_resolution_engine.language_family(detected_language) in (
+        "js",
+        "python",
+    )
+    scope_facts = unsupported_scope_facts(detected_language)
+    scope_facts["includes_bare_calls"] = call_resolution_on
+    scope_facts["collected_through_symlink"] = (
+        supported_family or call_resolution_on
+    ) and _collected_through_symlink(file_path, root)
+    return {
+        "path": display_file,
+        "display_file": display_file,
+        "module": _module_name(file_path, root),
+        "language": detected_language,
+        "symbol_lookup": {},
+        "import_strings": [],
+        "imports": [],
+        "chunk_records": [],
+        "call_facts": [],
+        "errors": [],
+        "scope_facts": scope_facts,
+    }
+
+
 def extract_symbol_facts_for_file(
     file_path: Path,
     root: Path,
@@ -674,31 +708,15 @@ def extract_symbol_facts_for_file(
     """
     validate_call_resolution(call_resolution)
     call_resolution_on = call_resolution != "name"
-    detected_language = _detect_language(file_path, language)
-    display_file = _display_file(file_path, root)
-    module_name = _module_name(file_path, root)
-    facts: dict[str, Any] = {
-        "path": display_file,
-        "display_file": display_file,
-        "module": module_name,
-        "language": detected_language,
-        "symbol_lookup": {},
-        "import_strings": [],
-        "imports": [],
-        "chunk_records": [],
-        "call_facts": [],
-        "errors": [],
-    }
-    facts["scope_facts"] = unsupported_scope_facts(detected_language)
+    facts = empty_symbol_facts(file_path, root, language, call_resolution)
+    detected_language = facts["language"]
+    display_file = facts["display_file"]
+    module_name = facts["module"]
     supported_family = call_resolution_engine.language_family(detected_language) in (
         "js",
         "python",
     )
     syntax = _MetadataSyntax() if supported_family else None
-    facts["scope_facts"]["includes_bare_calls"] = call_resolution_on
-    facts["scope_facts"]["collected_through_symlink"] = (
-        supported_family or call_resolution_on
-    ) and _collected_through_symlink(file_path, root)
     if not detected_language:
         return facts
     try:
