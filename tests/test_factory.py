@@ -12,7 +12,7 @@ from tree_sitter import Parser
 from chunker._internal.factory import LRUCache, ParserConfig, ParserFactory, ParserPool
 from chunker._internal.registry import LanguageRegistry
 from chunker.exceptions import LanguageNotFoundError, ParserConfigError, ParserInitError
-from tests.test_language_pack import _isolate_default_492
+from tests.test_language_pack import REQUIRED_PINS, _isolate_default_492
 
 
 class TestParserConfig:
@@ -244,7 +244,7 @@ class TestParserFactory:
                 factory.get_parser("python")
             assert "Failed to get language" in str(exc_info.value)
 
-    @pytest.mark.parametrize("language", ["python", "javascript"])
+    @pytest.mark.parametrize("language", REQUIRED_PINS)
     def test_492_incompatible_custom_never_uses_pack(self, monkeypatch, language):
         import tree_sitter_language_pack as pack
 
@@ -262,7 +262,7 @@ class TestParserFactory:
         with pytest.raises(ParserInitError, match=language):
             ParserFactory(registry).get_parser(language)
 
-    @pytest.mark.parametrize("language", ["python", "javascript"])
+    @pytest.mark.parametrize("language", REQUIRED_PINS)
     @pytest.mark.parametrize(
         "failure",
         ["module", "native", "missing-capsule", "invalid-capsule", "abi"],
@@ -277,7 +277,9 @@ class TestParserFactory:
         from chunker._internal import language_pack
 
         _isolate_default_492(monkeypatch, tmp_path)
-        real_module = language_pack.import_module(f"tree_sitter_{language}")
+        real_module = language_pack.import_module(
+            language_pack.REQUIRED_GRAMMARS[language].module
+        )
         if failure == "module":
             injected = ImportError("missing official module")
         elif failure == "native":
@@ -316,7 +318,7 @@ class TestParserFactory:
         manager = Mock(side_effect=AssertionError("automatic grammar build used"))
         monkeypatch.setattr("chunker.grammar.manager.TreeSitterGrammarManager", manager)
 
-        with pytest.raises(ParserInitError, match=f"tree-sitter-{language}==0.25.0"):
+        with pytest.raises(ParserInitError, match="==".join(REQUIRED_PINS[language])):
             parser_module.get_parser(language)
         manager.assert_not_called()
 

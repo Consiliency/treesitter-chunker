@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ._internal.factory import ParserConfig, ParserFactory, ParserLease
+from ._internal.language_pack import REQUIRED_GRAMMARS
 from ._internal.registry import (
     LanguageMetadata,
     LanguageRegistry,
@@ -121,6 +122,15 @@ def _grammar_name(language: str) -> str:
     return "csharp" if language == "c_sharp" else language
 
 
+def _required_grammar_error(language: str) -> ParserInitError:
+    required = REQUIRED_GRAMMARS[language]
+    return ParserInitError(
+        language,
+        f"Required {required.distribution}=={required.version} is unavailable; "
+        "reinstall the declared grammar distribution.",
+    )
+
+
 def get_parser(language: str, config: ParserConfig | None = None) -> Parser:
     """Get a parser for the specified language with optional configuration.
 
@@ -142,11 +152,8 @@ def get_parser(language: str, config: ParserConfig | None = None) -> Parser:
     try:
         return _state.factory.get_parser(normalized, config)
     except LanguageNotFoundError:
-        if normalized in {"python", "javascript"}:
-            raise ParserInitError(
-                normalized,
-                f"Required tree-sitter-{normalized}==0.25.0 is unavailable; reinstall the declared grammar distribution.",
-            ) from None
+        if normalized in REQUIRED_GRAMMARS:
+            raise _required_grammar_error(normalized) from None
         # On-demand fetch-and-build is retired (treesitter-chunker#362, F1):
         # a miss never clones or compiles a grammar.
         raise
@@ -170,11 +177,8 @@ def acquire_parser(language: str, config: ParserConfig | None = None) -> ParserL
     try:
         return _state.factory.acquire_parser(normalized, config)
     except LanguageNotFoundError:
-        if normalized in {"python", "javascript"}:
-            raise ParserInitError(
-                normalized,
-                f"Required tree-sitter-{normalized}==0.25.0 is unavailable; reinstall the declared grammar distribution.",
-            ) from None
+        if normalized in REQUIRED_GRAMMARS:
+            raise _required_grammar_error(normalized) from None
         # On-demand fetch-and-build is retired (treesitter-chunker#362, F1).
         raise
 
@@ -209,11 +213,8 @@ def get_language_info(language: str) -> LanguageMetadata:
     try:
         return _state.registry.get_metadata(_grammar_name(language))
     except LanguageNotFoundError:
-        if language in {"python", "javascript"}:
-            raise ParserInitError(
-                language,
-                f"Required tree-sitter-{language}==0.25.0 is unavailable; reinstall the declared grammar distribution.",
-            ) from None
+        if language in REQUIRED_GRAMMARS:
+            raise _required_grammar_error(language) from None
         raise
 
 

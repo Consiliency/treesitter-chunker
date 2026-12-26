@@ -19,6 +19,7 @@ from weakref import WeakValueDictionary
 from tree_sitter import Language, Parser
 
 from chunker._internal.error_handling import log_grammar_discovery_summary
+from chunker._internal.language_pack import REQUIRED_GRAMMARS
 from chunker._internal.package_supplier import (
     package_grammar_build_dir,
     package_supplied_digest,
@@ -284,8 +285,8 @@ class LanguageRegistry:
                 dll_ctx = os.add_dll_directory(str(path.parent))
             try:
                 # An in-place dlopen may reuse an older mapping of this path.
-                # Preserve the established Python/JS RECORD identity only.
-                source_digest = digest if language in {"python", "javascript"} else None
+                # Only the required grammars keep a RECORD identity.
+                source_digest = digest if language in REQUIRED_GRAMMARS else None
                 return _OpenedLibrary(
                     ctypes.CDLL(str(path)), path, source_digest, source_digest
                 )
@@ -312,8 +313,7 @@ class LanguageRegistry:
             loaded_path = copy.path.resolve()
             digest = (
                 result.artifact_sha256
-                if language in {"python", "javascript"}
-                or copy.runtime_dependencies_only
+                if language in REQUIRED_GRAMMARS or copy.runtime_dependencies_only
                 else None
             )
             return _OpenedLibrary(
@@ -373,7 +373,7 @@ class LanguageRegistry:
 
         # A configured combined library is not named after any one language, so
         # filename-derived discovery cannot reveal these required overrides.
-        # Inspect the loaded image for the two supported custom-wheel overrides
+        # Inspect the loaded image for overrides of the required grammar wheels
         # without invoking either native symbol during discovery.
         if self._library_path.is_file():
             try:
@@ -392,7 +392,7 @@ class LanguageRegistry:
                         self._combined_languages[lang_name] = opened
                         symbols.append((lang_name, symbol_name))
             else:
-                for lang_name in ("python", "javascript"):
+                for lang_name in REQUIRED_GRAMMARS:
                     symbol_name = f"tree_sitter_{lang_name}"
                     if hasattr(combined_library, symbol_name):
                         symbols.append((lang_name, symbol_name))
@@ -529,9 +529,7 @@ class LanguageRegistry:
                         f"load_failed ({e})",
                     )
                     language_name = symbol_name.removeprefix("tree_sitter_")
-                    if language_name in {"python", "javascript"} and isinstance(
-                        e, ValueError
-                    ):
+                    if language_name in REQUIRED_GRAMMARS and isinstance(e, ValueError):
                         self._selection_errors[language_name] = (
                             f"Selected custom grammar failed to load: {e}"
                         )
@@ -578,9 +576,9 @@ class LanguageRegistry:
             None,
         )
         language = Language(capsule)
-        if digest is None and language_name in {"python", "javascript"}:
+        if digest is None and language_name in REQUIRED_GRAMMARS:
             raise ValueError(f"{library_path}: no admitted digest for {language_name}")
-        if digest is not None and language_name not in {"python", "javascript"}:
+        if digest is not None and language_name not in REQUIRED_GRAMMARS:
             export = ctypes.cast(func, ctypes.c_void_p).value
             if export is None or not _owns_grammar_image(
                 lib, library_path, export, lang_ptr
@@ -593,14 +591,14 @@ class LanguageRegistry:
         language, source = loaded
         # Listing may be reading the placeholder while a lazy load completes.
         metadata = replace(metadata, capabilities=metadata.capabilities.copy())
-        if metadata.name in {"python", "javascript"} and source is None:
+        if metadata.name in REQUIRED_GRAMMARS and source is None:
             raise ParserInitError(
                 metadata.name, "Selected grammar provenance is unavailable"
             )
         try:
             Parser(language)
         except (TypeError, ValueError) as exc:
-            if metadata.name in {"python", "javascript", "baml"}:
+            if metadata.name == "baml" or metadata.name in REQUIRED_GRAMMARS:
                 raise ParserInitError(
                     metadata.name, f"Selected grammar is incompatible: {exc}"
                 ) from exc
@@ -674,7 +672,7 @@ class LanguageRegistry:
                         )
                     if (
                         loaded is None
-                        and lang_name in {"python", "javascript"}
+                        and lang_name in REQUIRED_GRAMMARS
                         and isinstance(combined_error, ValueError)
                     ):
                         # A selected (pinned) custom grammar that fails never
@@ -693,7 +691,7 @@ class LanguageRegistry:
                             lang_name,
                             digest=(
                                 self._library_digest
-                                if lang_name in {"python", "javascript"}
+                                if lang_name in REQUIRED_GRAMMARS
                                 else None
                             ),
                         )
@@ -712,7 +710,7 @@ class LanguageRegistry:
                             lang_name
                         )
                         if loaded is None:
-                            if lang_name in {"python", "javascript"} and isinstance(
+                            if lang_name in REQUIRED_GRAMMARS and isinstance(
                                 exc, ValueError
                             ):
                                 raise ParserInitError(
@@ -852,9 +850,7 @@ class LanguageRegistry:
                             self._reject(
                                 name, path_candidate.absolute(), f"load_failed ({e})"
                             )
-                        if name in {"python", "javascript"} and isinstance(
-                            e, ValueError
-                        ):
+                        if name in REQUIRED_GRAMMARS and isinstance(e, ValueError):
                             self._selection_errors[name] = (
                                 f"Selected custom grammar failed to load: {e}"
                             )
@@ -886,7 +882,7 @@ class LanguageRegistry:
         Resolution order:
         1. Compiled grammar in package data directory
         2. Compiled grammar in user cache
-        3. Official Python/JavaScript wheels, then language pack (if available)
+        3. Required grammar wheels, then language pack (if available)
         4. Raise LanguageNotFoundError with guidance
 
         Args:
@@ -953,13 +949,13 @@ class LanguageRegistry:
         return self._select(loaded, metadata)
 
     def _try_load_from_language_pack(self, name: str) -> _LoadedGrammar | None:
-        """Attempt the official Python/JS wheels or the language-pack fallback.
+        """Attempt a required grammar wheel or the language-pack fallback.
 
         This provides a fallback when no local compiled grammar is available.
         The language pack provides downloadable pre-compiled grammars for 371 languages.
 
         Args:
-            name: Language name (e.g., "python", "typescript")
+            name: Language name (e.g., "python", "rust")
 
         Returns:
             The loaded Language and its available source, or None.
@@ -976,8 +972,9 @@ class LanguageRegistry:
             if language is None:
                 return None
             source = None
-            if name in {"python", "javascript"}:
-                source = f"official:tree-sitter-{name}@{version(f'tree-sitter-{name}')}"
+            if (required := REQUIRED_GRAMMARS.get(name)) is not None:
+                distribution = required.distribution
+                source = f"official:{distribution}@{version(distribution)}"
             logger.info("Loaded '%s' from packaged grammar provider", name)
             return language, source
         except ImportError:
