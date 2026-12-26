@@ -539,6 +539,57 @@ def test_a_routine_with_two_bodies_in_a_body_is_not_read(
             "\\i a.sql\n",
             "\\g",
         ),
+        # A command in a skipped branch does not change what \g sends again.
+        (
+            "COPY t FROM stdin;\n\\.\n\\if x\n\\echo a\n\\endif\n\\g\n\\.\n\\i a.sql\n",
+            None,
+        ),
+        (
+            "COPY t FROM stdin;\n\\.\n\\if x\nSELECT 1;\n\\endif\n\\g\n\\i a.sql\n",
+            "\\g",
+        ),
+        # A branch can drop the COPY, or the text before it.
+        ("COPY t FROM stdin\n\\if x\n\\r\n\\endif\n;\n\\i a.sql\n", ";"),
+        ("COPY t FROM stdin\n\\if x\n\\r\n\\endif\n\\g\n\\i a.sql\n", "\\g"),
+        ("SELECT 1\n\\if x\n\\r\n\\endif\nCOPY t FROM stdin;\n\\i a.sql\n", ";"),
+        # Without the branch this is one text, which the server refuses.
+        (
+            "COPY t FROM stdin\n\\if x\n\\r\n\\q\n\\endif\nCOPY t FROM stdin;\n"
+            "\\i a.sql\n",
+            ";",
+        ),
+        # Without the branch the bracket stays open, and psql sends nothing.
+        ("SELECT (1\n\\if x\n)\n\\endif\n;\n\\i a.sql\n", "\\endif"),
+        ("COPY t\n\\if x\n\\q\n\\endif\nFROM stdin;\n\\.\n\\i a.sql\n", None),
+        # psql skips the second COPY, but not the \endif on its line.
+        (
+            "COPY t FROM stdin; \\if x \\\\ COPY t FROM stdin; \\endif\n\\.\n"
+            "\\i a.sql\n",
+            "\\endif",
+        ),
+        # In a skipped branch too, a comment or quote has no commands.
+        (
+            "\\if x\nCOPY t FROM stdin; -- \\endif\n\\i fake.sql\n\\.\n\\endif\n"
+            "\\i a.sql\n",
+            None,
+        ),
+        (
+            "\\if x\nCOPY t FROM stdin;\n/* \\else */ ' \\else ' $a$ \\else $a$\n\\.\n"
+            "\\endif\n\\i a.sql\n",
+            None,
+        ),
+        # The quote in the data of the first COPY ends in that of the second.
+        (
+            "\\if x\nCOPY t FROM stdin;\nit's\n\\.\nCOPY t FROM stdin;\n'; \\endif\n"
+            "\\i a.sql\n\\.\n\\endif\n",
+            "\\endif",
+        ),
+        # That one is not in the branch, but psql can still skip its text.
+        (
+            "\\if x\nCOPY t FROM stdin;\nit's\n\\.\n\\endif\nCOPY t FROM stdin;\n"
+            "'; \\endif\n\\i a.sql\n\\.\n",
+            "\\endif",
+        ),
     ],
 )
 def test_copy_data_does_not_hide_what_another_branch_runs(
