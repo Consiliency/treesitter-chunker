@@ -43,18 +43,15 @@ Some forms parse without an error but are misread. Upstream misreads these too:
   with a template, `` a < typeof f(x) > `b` ``, is an error upstream.
 - `await f<T>(x)` reads as `(await f)<T>(x)`, and `!f<T>(x)` as `(!f)<T>(x)`.
 
-Upstream reads these correctly, but this package does not:
+This package also misreads two kinds of code that upstream reads correctly:
 
-- **A comparison whose left side ends in `++` or `--`, with an import:**
-  `a++ < import("x") > (b)` and `a.b-- < import("x") > (b)` read as calls. Upstream
-  misreads `a++ < T > (b)` in the same way.
-- **A comparison with a generic import member:** in
-  `a < typeof import("x").T<U> & y > -b`, the part after `a` reads as type
-  arguments. The same happens before `+`, `[` or `<c>(d)`.
-- **A comparison with an unknown import option:**
-  `a < import("x", { k: { l: "m" } }) > (b)` reads as a call for every `k`, not only
-  for `with` and `assert`.
-- **Type arguments without a call, before `/` or before `[` on the next line:**
+- **Some comparisons with an import between `<` and `>`.** `f<import("x")>(b)` is a
+  call, but `a++ < import("x") > (b)`, `a as T < import("x") > (b)` and
+  `a < typeof import("x").T<U> & y > -b` are comparisons. This package reads type
+  arguments in all of them. These are examples, not a complete list. Upstream makes
+  the same mistake with other types, as in `a as T < U > (b)`. Real code should
+  rarely compare an import with `<`, because the result has no use.
+- **Type arguments without a call, before `/` or before `[` on the next line.**
   `f<T> / b / (c)` reads as a comparison with a regular expression, and `f<T>`
   followed by a line that starts with `[` reads as a comparison with an array.
 
