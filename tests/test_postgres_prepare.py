@@ -86,6 +86,7 @@ def _tables(text: bytes) -> list[bytes]:
         b"SELECT JSON_OBJECT(NOT value:'no', a OR value:'or') FROM t;",
         b"SELECT JSON_OBJECT(escape:'a', between:'b', a BETWEEN 1 AND 2:'c') FROM t;",
         b"SELECT t.array[1:n];",
+        b"SELECT escape[1:n], between[1:n] FROM t;",
     ],
 )
 def test_sql_without_psql_syntax_is_unchanged(source: bytes) -> None:
@@ -218,11 +219,44 @@ def test_a_reset_in_one_branch_keeps_the_text_of_the_other() -> None:
             "\\endif\n\\g\n",
             [],
         ),
+        # psql has no text to send if it skips the branch.
+        (
+            "CREATE TABLE a () \\gdesc\n\\if x\nCREATE TABLE b ()\n\\endif\n\\g\n",
+            ["a", "b"],
+        ),
+        (
+            "CREATE TABLE a () \\gdesc\n\\if x\nCREATE TABLE b ()\n\\else\n\\endif\n\\g\n",
+            ["a", "b"],
+        ),
+        (
+            "CREATE TABLE p () \\gdesc\n\\if x\n\\q\n\\else\nCREATE TABLE b ()\n"
+            "\\endif\n\\g\n",
+            ["b"],
+        ),
+        (
+            "CREATE TABLE p () \\gdesc\n\\if x\nSELECT\n\\endif\n1 \\g\n",
+            [],
+        ),
+        # Before psql quits, it sends the text that it has read.
+        (
+            "\\if x\nCREATE TABLE a ()\n\\q\n\\else\nCREATE TABLE b ();\n\\endif\n"
+            "SELECT 1 \\r\n",
+            ["a", "b"],
+        ),
+        # Nothing after a branch that quits follows it.
+        (
+            "\\if x\nCREATE TABLE p () \\gdesc\n\\q\n\\else\nSELECT 1;\n\\endif\n\\g\n",
+            [],
+        ),
         # The first string goes on in the branch.
         ("SELECT 'a'\n\\if x\n'b', 'c' \\gdesc\n\\endif\n", []),
         ("SELECT 'a'\n\\if x\n'b', 'c' \\r\n\\endif\n;", []),
         ("SELECT U&'a'\n\\if x\nUESCAPE '!' \\gdesc\n\\endif\n;", []),
         ("SELECT U&'a'\n\\if x\nUESCAPE '!' \\r\n\\endif\n;", []),
+        (
+            "SELECT 'a'\n\\if x\n'b'\\; CREATE TABLE p () \\r\n\\endif\n;",
+            [],
+        ),
         ("/* a */\n\\if x\nCREATE TABLE p ()\n\\gdesc\n\\endif\n", []),
     ],
 )
