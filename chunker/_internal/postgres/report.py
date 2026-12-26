@@ -282,13 +282,13 @@ def _semantic_version(language: Language | None) -> str:
 
 def _plpgsql_package_version() -> str:
     # Do not import the module here: an error in that is one way to get here.
-    file = getattr(sys.modules.get(_PLPGSQL_MODULE), "__file__", None)
     try:
+        file = getattr(sys.modules.get(_PLPGSQL_MODULE), "__file__", None)
         if file:
             folder = str(Path(file).parent.parent)
             for package in distributions(name=_PLPGSQL_PACKAGE, path=[folder]):
-                return package.version
-        return version(_PLPGSQL_PACKAGE)
+                return package.version or "unknown"
+        return version(_PLPGSQL_PACKAGE) or "unknown"
     except Exception:
         # Not there, or damaged.
         return "unknown"
