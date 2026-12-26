@@ -195,10 +195,10 @@ _NUMBER_IN = frozenset(
 )
 _STRING_AFTER = frozenset({b"password", b"until"})
 _JSON_OBJECT = frozenset({b"json_object", b"json_objectagg"})
-# No expression ends with these words, so a name can follow.
+# No expression ends with these words. The first two can also be names.
 _OPERATORS = frozenset(
-    {b"and", b"between", b"distinct", b"else", b"escape", b"from", b"ilike", b"in"}
-    | {b"is", b"like", b"not", b"or", b"symmetric", b"then", b"to", b"when"},
+    {b"between", b"escape", b"and", b"case", b"distinct", b"else", b"from", b"ilike"}
+    | {b"in", b"is", b"like", b"not", b"or", b"symmetric", b"then", b"to", b"when"},
 )
 
 _BLANK = bytes(byte if byte in b"\r\n" else 0x20 for byte in range(256))
@@ -281,6 +281,8 @@ class _Condition(NamedTuple):
 
     # The statement before it, which every branch continues.
     before: _Statement
+    # The described statement that \g can run at that point, as in _Scan.
+    described: SkippedSpan | None
     # Where the current branch starts, after its command.
     branch_start: int
 
@@ -313,10 +315,10 @@ class _Scan:
         self.alternative: _Alternative | None = None
         # The COPY ... FROM STDIN statements in the text sent last.
         self.sent_copies = 0
-        # The text of the last statement, if psql has only described it so far,
-        # and all such text that psql never runs.
+        # The statements that psql has described and not run, by their starts, and
+        # the one that the next \g would run.
+        self.not_run: dict[int, SkippedSpan] = {}
         self.described: SkippedSpan | None = None
-        self.not_run: list[SkippedSpan] = []
         # The end of the last command or ";" that sent or dropped text.
         self.sent_end = 0
         # Where the last COPY data starts, and the line after it.
@@ -366,27 +368,17 @@ class _Scan:
                 position = self.string(start, token.group())
         if self.alternative:
             self.end_alternative(self.alternative, len(text))
-        self.replace_last_statement(None)
         literals = {}
+        not_run = list(self.not_run.values())
         for string in self.strings:
             literal = self.literal(string)
-            if literal and not self.is_not_run(literal.start):
+            if literal and not _is_inside(literal.start, not_run):
                 literals[literal.start] = literal
-        for span in self.not_run:
+        for span in not_run:
             self.blank(span.start, span.end)
-        self.spans += self.not_run
+        self.spans += not_run
         prepared = bytes(text.translate(_ASCII))
         return PreparedSql(self.source, prepared, self.outer_spans(), literals)
-
-    def is_not_run(self, position: int) -> bool:
-        index = bisect_right(self.not_run, position, key=lambda span: span.start)
-        return index > 0 and position < self.not_run[index - 1].end
-
-    def replace_last_statement(self, described: SkippedSpan | None) -> None:
-        """Note that psql can no longer run the last statement again."""
-        if self.described:
-            self.not_run.append(self.described)
-        self.described = described
 
     def outer_spans(self) -> tuple[SkippedSpan, ...]:
         """Put the spans in order, without the parts that lie inside another."""
@@ -592,8 +584,9 @@ class _Scan:
             self.statement = statement._replace(previous=word)
             return
         if previous == b"." or (
-            word == b"value"
-            and (previous in _OPERATORS or not _ends_expression(previous))
+            word in {b"value", b"between", b"escape"}
+            and not _ends_expression(previous)
+            and not (word == b"between" and previous == b"not")
         ):
             # This is a name, and not the keyword FROM, LIMIT or VALUE.
             word = _OPERAND
@@ -625,7 +618,7 @@ class _Scan:
             if statement.nested:
                 self.remember(b"")
             else:
-                self.replace_last_statement(None)
+                self.described = None
                 self.send(position, position, self.copies())
             return
         if char == b"(":
@@ -776,14 +769,16 @@ class _Scan:
                 # The server refuses this text.
                 copies = 0
             if again and name in _REPEATING_COMMANDS:
-                self.described = None
+                if self.described:
+                    self.not_run.pop(self.described.start, None)
             elif not again and name != b"watch":
                 # After \watch, psql still repeats the statement before it.
-                described = None
+                self.described = None
                 # The text of an alternative is not read anyway.
                 if name == b"gdesc" and not self.alternative:
-                    described = self.own_text(start)
-                self.replace_last_statement(described)
+                    self.described = self.own_text(start)
+                if self.described:
+                    self.not_run[self.described.start] = self.described
             sent_copies = self.sent_copies
             self.send(start, end, copies if name in _SENDING_COMMANDS else 0)
             self.sent_copies = sent_copies if name == b"watch" else copies
@@ -859,8 +854,8 @@ class _Scan:
             return None
         if self.conditions and self.conditions[-1].before.sent_from == start:
             start = self.conditions[-1].branch_start
-            last = self.strings[-1] if self.strings else None
-            if last and last.start < start < last.end:
+            string = self.conditions[-1].before.string
+            if string and string.end > start:
                 return None
         # After an \endif, a branch can already have sent some of the text.
         start = max(start, self.sent_end)
@@ -881,18 +876,21 @@ class _Scan:
         scan reads the first, and skips what does not fit after it.
         """
         if name == b"if":
-            self.conditions.append(_Condition(self.statement, end))
+            self.conditions.append(_Condition(self.statement, self.described, end))
             return
         if not self.conditions:
             return
-        before = self.conditions[-1].before
+        before, described, _ = self.conditions[-1]
         inside = self.alternative and self.alternative.depth < len(self.conditions)
         if self.alternative and not inside:
             self.statement = self.end_alternative(self.alternative, start)
         if name == b"endif":
             self.conditions.pop()
+            # psql can have skipped the branches that sent something else.
+            self.described = described or self.described
             return
-        self.conditions[-1] = _Condition(before, end)
+        self.conditions[-1] = _Condition(before, described, end)
+        self.described = described
         read = self.statement
         # Every branch continues the text before the \if.
         self.statement = before
@@ -955,6 +953,12 @@ def _string_value(string: _String) -> bytes | None:
     return _decode_unicode(text.replace(quote * 2, quote), escape)
 
 
+def _is_inside(position: int, spans: list[SkippedSpan]) -> bool:
+    """Say whether one of the spans, which are in order, covers the position."""
+    index = bisect_right(spans, position, key=lambda span: span.start)
+    return index > 0 and position < spans[index - 1].end
+
+
 def _creates_routine(words: tuple[bytes, ...]) -> bool:
     if words[1:3] == (b"or", b"replace"):
         words = (words[0], *words[3:])
@@ -963,6 +967,8 @@ def _creates_routine(words: tuple[bytes, ...]) -> bool:
 
 def _ends_expression(token: bytes) -> bool:
     """Say whether a value can end with this token: a word, _OPERAND, ) or ]."""
+    if token in _OPERATORS:
+        return False
     first = token[:1]
     return first.isalnum() or first in {b"_", b")", b"]"} or first >= b"\x80"
 

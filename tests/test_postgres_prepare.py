@@ -84,6 +84,7 @@ def _tables(text: bytes) -> list[bytes]:
         # A name after a dot is not a keyword, and a colon can follow a value.
         b"SELECT JSON_OBJECT(t.value:'a', value:'b', 'c':d) FROM t;",
         b"SELECT JSON_OBJECT(NOT value:'no', a OR value:'or') FROM t;",
+        b"SELECT JSON_OBJECT(escape:'a', between:'b', a BETWEEN 1 AND 2:'c') FROM t;",
         b"SELECT t.array[1:n];",
     ],
 )
@@ -195,6 +196,15 @@ def test_a_reset_in_one_branch_keeps_the_text_of_the_other() -> None:
         ("CREATE TABLE p () \\gdesc\nSELECT 'b' \\g\n\\g\n", []),
         ("CREATE TABLE a () \\gdesc\n\\g\n", ["a"]),
         ("CREATE TABLE a () \\gdesc\nSELECT 1 \\watch 1\n\\g\n", ["a"]),
+        # Each branch starts with the statement described before the \\if.
+        (
+            "CREATE TABLE a () \\gdesc\n\\if x\nSELECT 1;\n\\else\n\\g\n\\endif\n",
+            ["a"],
+        ),
+        ("CREATE TABLE a () \\gdesc\n\\if x\nSELECT 1;\n\\endif\n\\g\n", ["a"]),
+        # The first string goes on in the branch.
+        ("SELECT 'a'\n\\if x\n'b', 'c' \\gdesc\n\\endif\n", []),
+        ("SELECT 'a'\n\\if x\n'b', 'c' \\r\n\\endif\n;", []),
         ("/* a */\n\\if x\nCREATE TABLE p ()\n\\gdesc\n\\endif\n", []),
     ],
 )
@@ -375,6 +385,14 @@ def test_text_that_only_fits_another_branch_is_reported(
         (b"SELECT ARRAY[:a, :b], ARRAY[[:c]];", b"SELECT ARRAY[_a, _b], ARRAY[[_c]];"),
         (b"SELECT JSON_OBJECT(:'k':v);", b"SELECT JSON_OBJECT(':k':v);"),
         (b"SELECT JSON_OBJECT('k' VALUE :v);", b"SELECT JSON_OBJECT('k' VALUE _v);"),
+        (
+            b"SELECT JSON_OBJECT(escape VALUE NOT :v, between VALUE :v) FROM t;",
+            b"SELECT JSON_OBJECT(escape VALUE NOT _v, between VALUE _v) FROM t;",
+        ),
+        (
+            b"SELECT JSON_OBJECT('k' VALUE a NOT BETWEEN :v AND :w);",
+            b"SELECT JSON_OBJECT('k' VALUE a NOT BETWEEN _v AND _w);",
+        ),
     ],
 )
 def test_variables_become_sql_that_parses(source: bytes, text: bytes) -> None:
