@@ -202,6 +202,22 @@ def test_a_reset_in_one_branch_keeps_the_text_of_the_other() -> None:
             ["a"],
         ),
         ("CREATE TABLE a () \\gdesc\n\\if x\nSELECT 1;\n\\endif\n\\g\n", ["a"]),
+        # Any branch can be the one that psql reads.
+        (
+            "\\if x\nCREATE TABLE a () \\gdesc\n\\else\nCREATE TABLE b ();\n"
+            "\\endif\n\\g\n",
+            ["a", "b"],
+        ),
+        (
+            "\\if x\nCREATE TABLE a () \\gdesc\n\\elif y\nCREATE TABLE b () \\gdesc\n"
+            "\\endif\n\\g\n",
+            ["a", "b"],
+        ),
+        (
+            "CREATE TABLE p () \\gdesc\n\\if x\nSELECT 1;\n\\else\nSELECT 2;\n"
+            "\\endif\n\\g\n",
+            [],
+        ),
         # The first string goes on in the branch.
         ("SELECT 'a'\n\\if x\n'b', 'c' \\gdesc\n\\endif\n", []),
         ("SELECT 'a'\n\\if x\n'b', 'c' \\r\n\\endif\n;", []),
@@ -610,6 +626,7 @@ def test_many_open_tokens_mask_and_parse_quickly(source: bytes) -> None:
             b"\\q ",
             b"a \\r ",
             b"a \\gdesc ",
+            b"\\if a\nb \\gdesc\n\\endif\n",
             b":a$$",
             b"'a':'b'",
         ),
