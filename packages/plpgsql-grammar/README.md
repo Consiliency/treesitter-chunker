@@ -21,12 +21,18 @@ statement. Spans are byte offsets into that text.
 ## Limits
 
 - **SQL is not checked.** Each SQL statement or expression in a body is one
-  `sql_expression` node, so `SELEC 1` parses without an error. Parse those nodes
-  with the `postgres` grammar to find such mistakes.
-- **Some malformed bodies are slow.** Many unexpected characters in a row before
-  the first `BEGIN`, such as a long run of `#`, take time that grows with the square
-  of the length: about 0.2 seconds for 64 KB. Set a limit when parsing untrusted
-  input. Valid bodies take linear time.
+  `sql_expression` node, so `SELEC 1` parses without an error. The `postgres`
+  grammar can check these nodes after some preparation: an expression such as `1`
+  must become `SELECT 1`, and PL/pgSQL `INTO` targets must be removed.
+- **Some valid SQL is cut short.** An `sql_expression` can end at a keyword inside
+  it. In `IF CASE WHEN a THEN b ELSE c END THEN`, the condition ends at the first
+  `THEN`, and the tree has no error.
+- **Nested comments are errors.** PostgreSQL allows `/* /* */ */`, but the grammar
+  ends the comment at the first `*/`.
+- **Some bodies take very long.** After a syntax error, the time can grow with the
+  square of the length. 64 KB of `#` followed by `BEGIN RETURN 1; END;` takes about
+  10 seconds. Valid bodies with nested comments can be slow too. Limit the size or
+  the time when parsing untrusted input.
 
 Retire this package once a `tree-sitter-language-pack` release that
 `treesitter-chunker` adopts contains this grammar.
