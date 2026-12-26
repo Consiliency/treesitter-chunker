@@ -690,8 +690,16 @@ def test_places_that_can_be_a_variable_or_sql_are_listed(
         (b"SELECT E'a'\n'b\\'';\nCOPY t FROM STDIN;\n1\n'", [b"'b\\''"]),
         # For psql the string has no end, so it runs nothing after it.
         (b"\\echo a\nSELECT E'a'\n'b\\'';\nSELECT 1;", []),
-        # No psql script, so only the server reads it.
-        (b"SELECT E'a'\n'b\\'c';\nSELECT 1;", []),
+        # Also if the scan sees a command or a statement only as a part of a string.
+        (
+            b"SELECT E'a'\n'b\\' || ';\nSELECT '\n\\r\nCREATE TABLE t();\n-- ';\n",
+            [b"'b\\' || '"],
+        ),
+        (
+            b"SELECT E'a'\n'b\\' || ';\nSELECT ';\nCREATE TABLE t();\n-- ';\n",
+            [b"'b\\' || '"],
+        ),
+        (b"SELECT E'a'\n'b\\'c';\nSELECT 1; -- '", [b"'b\\'c'"]),
         # A COPY can be put together from parts, or hold other words.
         (b"COPY t\n\\if x\n(a)\n\\endif\nFROM STDIN;\n", [b";"]),
         (b"COPY t\n\\if x\n(a)\n\\endif\nTO STDOUT;\n", []),

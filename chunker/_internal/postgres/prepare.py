@@ -460,10 +460,6 @@ class _Scan:
         self.looked_ahead = False
         # How many bytes were read to find those commands.
         self.read_ahead = 0
-        # Each part of an E'...' string on a later line that ends elsewhere in psql.
-        self.odd_parts: list[tuple[int, int]] = []
-        # Whether what psql reads outside of such a string has a backslash.
-        self.maybe_script = False
         # Whether the branches differ too much to say what is COPY data.
         self.lost = False
         # Every statement that psql describes, in order.
@@ -523,9 +519,6 @@ class _Scan:
         if self.alternative:
             self.end_alternative(self.alternative, len(text))
         self.pass_wakes(len(text) + 1)
-        only_psql = {"command", "copy_data"}
-        if self.maybe_script or any(span.kind in only_psql for span in self.spans):
-            self.maybe_data += self.odd_parts
         literals = {}
         not_run = [d.statement for d in self.described if d.statement and not d.run]
         for string in self.strings:
@@ -648,8 +641,8 @@ class _Scan:
 
         psql scans line by line and forgets on the next line that a string began
         with E. The server does not. Follow the server: SQL that depends on the
-        difference does not work in psql anyway. But then psql can read a command
-        where the scan sees a string, so in a psql script report such a part.
+        difference does not work in psql anyway. But then psql can run a command
+        or a statement where the scan sees a string, so report such a part.
         """
         kind = b'"' if opener[-1:] == b'"' else opener[:1].lower()
         previous = self.statement.string
@@ -716,9 +709,7 @@ class _Scan:
         if self.psql and string.kind == b"e":
             in_psql = _quote_end(self.source, _STRING_STOP, content_start)
             if in_psql and in_psql != end:
-                self.odd_parts.append((start, end))
-                if b"\\" in self.source[min(in_psql, end) : max(in_psql, end)]:
-                    self.maybe_script = True
+                self.maybe_data.append((start, end))
         string.parts.append(self.source[content_start : end - 1])
         # The grammar reads each part as a string of its own.
         self.blank(string.end - 1, content_start)
