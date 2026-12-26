@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 from weakref import WeakValueDictionary
 
+from packaging.version import Version
 from tree_sitter import Language, Parser
 
 from chunker._internal.error_handling import log_grammar_discovery_summary
@@ -749,10 +750,11 @@ class LanguageRegistry:
                 logger.error("Error loading language '%s': %s", lang_name, e)
             except (IndexError, KeyError, OSError) as e:
                 logger.error("Error loading language '%s': %s", lang_name, e)
-        # Advertise pack languages without downloading or loading every grammar.
+        # Advertise the required grammars, also if the pack is unavailable, and
+        # pack languages without downloading or loading every grammar.
         from chunker._internal.language_pack import list_pack_languages
 
-        for name in list_pack_languages():
+        for name in (*REQUIRED_GRAMMARS, *list_pack_languages()):
             if name == "baml":
                 continue
             if name not in self._languages:
@@ -974,14 +976,18 @@ class LanguageRegistry:
             source = None
             if (required := REQUIRED_GRAMMARS.get(name)) is not None:
                 distribution = required.distribution
-                installed = version(distribution)
-                if not installed:
-                    # Without it, caches could mix the output of two grammars.
+                try:
+                    installed = version(distribution)
+                    Version(installed)
+                except Exception as exc:
+                    # Damaged metadata can raise anything. Without a valid version,
+                    # caches could mix the output of two grammars.
                     raise ParserInitError(
                         name,
-                        f"Required {distribution}=={required.version} has no version "
-                        "in its metadata; reinstall the declared grammar distribution.",
-                    )
+                        f"Required {distribution}=={required.version} has no valid "
+                        f"version in its metadata: {exc}. "
+                        "Reinstall the declared grammar distribution.",
+                    ) from exc
                 source = f"official:{distribution}@{installed}"
             logger.info("Loaded '%s' from packaged grammar provider", name)
             return language, source
@@ -1000,6 +1006,7 @@ class LanguageRegistry:
             Combined list of all available language names
         """
         available = [name for name in list(self._languages) if name != "baml"]
+        available += [name for name in REQUIRED_GRAMMARS if name not in available]
         try:
             from chunker._internal.language_pack import list_pack_languages
 

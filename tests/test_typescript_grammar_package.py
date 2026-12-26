@@ -6,6 +6,7 @@ import sys
 import tomllib
 from collections import Counter
 from dataclasses import asdict, replace
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,10 +15,13 @@ import tree_sitter_language_pack as pack
 
 from chunker import chunk_file, chunk_text, get_parser
 from chunker import parser as parser_module
+from chunker._internal import language_pack
 from chunker._internal import registry as registry_module
 from chunker._internal.cache import ASTCache, chunk_cache_identity
+from chunker.auto import ZeroConfigAPI
 from chunker.boundary import extract_boundary_ir
 from chunker.exceptions import ParserInitError
+from chunker.grammar.registry import UniversalLanguageRegistry
 from chunker.parallel import chunk_files_parallel
 from chunker.streaming import chunk_file_streaming
 
@@ -206,18 +210,89 @@ def test_a_package_that_fails_in_any_way_is_a_clear_error(tmp_path, monkeypatch,
     assert status == {"app.py": "parsed", "app.ts": "error"}
 
 
+def set_version(monkeypatch, language, found):
+    """Give the package of one language another version, or an error."""
+    real = registry_module.version
+
+    def version(name):
+        if name != language_pack.REQUIRED_GRAMMARS[language].distribution:
+            return real(name)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    monkeypatch.setattr(registry_module, "version", version)
+
+
+def new_api(tmp_path):
+    return ZeroConfigAPI(
+        UniversalLanguageRegistry(
+            tmp_path / "missing.so", None, None, tmp_path / "grammar-cache"
+        )
+    )
+
+
 @pytest.mark.parametrize("language", ["typescript", "tsx", "python", "javascript"])
-def test_a_package_without_a_version_gives_no_identity(monkeypatch, language):
-    monkeypatch.setattr(registry_module, "version", lambda name: None)
-    with pytest.raises(ParserInitError, match="has no version in its metadata"):
-        parser_module.get_language_info(language)
+@pytest.mark.parametrize(
+    "found",
+    [
+        None,
+        "",
+        "None",
+        PackageNotFoundError("gone"),
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+    ],
+    ids=["missing", "empty", "not-a-version", "no-distribution", "damaged"],
+)
+def test_a_package_without_a_valid_version_gives_no_identity(
+    tmp_path, monkeypatch, language, found
+):
+    set_version(monkeypatch, language, found)
+    for use in (
+        parser_module.get_language_info,
+        get_parser,
+        chunk_cache_identity,
+        new_api(tmp_path).registry.get_parser,
+    ):
+        with pytest.raises(ParserInitError, match="no valid version in its metadata"):
+            use(language)
+
+
+def test_damaged_metadata_is_an_error_for_that_language_only(tmp_path, monkeypatch):
+    set_version(
+        monkeypatch,
+        "typescript",
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+    )
+    (tmp_path / "app.ts").write_text("const a = 1;\n", encoding="utf-8")
+    (tmp_path / "app.py").write_text("def f():\n    pass\n", encoding="utf-8")
+
+    ir = extract_boundary_ir(
+        tmp_path, incremental=True, cache_dir=tmp_path / ".cache", fail_fast=False
+    )
+    status = {item["path"]: item["status"] for item in ir["files"]}
+    assert status == {"app.py": "parsed", "app.ts": "error"}
+    result = new_api(tmp_path).chunk_text("const a = 1;\n", "typescript")
+    assert result.metadata["fallback_reason"] == "tree_sitter_failed"
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx", "python", "javascript"])
+def test_required_grammars_do_not_need_the_language_pack(
+    tmp_path, monkeypatch, language
+):
+    monkeypatch.setattr(language_pack, "list_pack_languages", list)
+    assert parser_module.get_language_info(language).capabilities["grammar_source"]
+    assert language in parser_module.list_languages()
+    (tmp_path / "app.ts").write_text("function f() {}\n", encoding="utf-8")
+    ir = extract_boundary_ir(
+        tmp_path, incremental=True, cache_dir=tmp_path / ".cache", fail_fast=True
+    )
+    assert [item["status"] for item in ir["files"]] == ["parsed"]
 
 
 def test_required_grammars_match_the_declared_dependencies():
-    from chunker._internal.language_pack import REQUIRED_GRAMMARS
-
     root = Path(__file__).resolve().parents[1]
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     declared = set(project["project"]["dependencies"])
-    for grammar in REQUIRED_GRAMMARS.values():
+    for grammar in language_pack.REQUIRED_GRAMMARS.values():
         assert f"{grammar.distribution}=={grammar.version}" in declared
