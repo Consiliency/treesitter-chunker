@@ -108,7 +108,7 @@
           "items": { "type": "string" }
         },
         "skipped_spans": {
-          "description": "Only for PostgreSQL files: the psql commands, psql variables and COPY data in the file, in file order. They are not SQL and have no diagnostic.",
+          "description": "Only for PostgreSQL files: the psql commands, psql variables and COPY data in the file, in file order. They are not SQL. Only \\gexec and a variable that can stand for a name also have a diagnostic.",
           "type": "array",
           "items": {
             "type": "object",

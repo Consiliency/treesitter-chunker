@@ -543,9 +543,10 @@ Some uses are never an edge, also not with `true`:
 `details.owner` is the node of a body, and `details.language` its language.
 `reader_failed` has no location.
 
-`files[].skipped_spans` lists what is not SQL and is therefore no diagnostic: `psql`
-commands (`command`, with the name of the command in `command`, such as `"i"` for
-`\i other.sql`), `psql` variables (`variable`) and the data lines of `COPY`
+`files[].skipped_spans` lists what is not SQL. Only `\gexec` and the variables under
+`psql_variable` also have a diagnostic. The list has the `psql` commands (`command`, with
+the name of the command in `command`, such as `"i"` for `\i other.sql`), the `psql`
+variables (`variable`) and the data lines of `COPY`
 (`copy_data`). Text that `psql` never runs, such as all after `\q`, is part of the span
 of its command. A variable counts as a value if it is quoted as `:'name'` or stands alone
 where a value can be, as in `WHERE id = :id`. Then it is only in this list, although it
