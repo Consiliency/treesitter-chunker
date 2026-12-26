@@ -35,8 +35,7 @@ without a named language still use the generic `sql` grammar.
 `tsc boundary --lang postgres` also lists which tables and functions the bodies of
 functions, procedures and `DO` blocks use, and says what it did not read. The
 [Boundary IR specification](interface-boundary-spec.md#postgresql-extension) describes
-this. PL/pgSQL bodies need the package `treesitter-chunker-plpgsql-grammar`, which is not
-published yet.
+this. PL/pgSQL bodies need the package `treesitter-chunker-plpgsql-grammar`.
 
 ## Headline
 

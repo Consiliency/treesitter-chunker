@@ -205,6 +205,9 @@ _NUMBER_IN = frozenset(
 )
 _STRING_AFTER = frozenset({b"password", b"until"})
 _JSON_OBJECT = frozenset({b"json_object", b"json_objectagg"})
+# After these tokens, a string can still be a part of the E'...' string before them. A
+# variable can hold such a part.
+_KEEPS_AFTER_E = frozenset({"string", "comment", "variable"})
 # These run another file.
 _FILE_COMMANDS = frozenset({"i", "include", "ir", "include_relative"})
 # No expression ends with these words. The first two can also be names.
@@ -306,6 +309,9 @@ class _Statement(NamedTuple):
     # Whether that text has what no other field shows: a statement before "\\;", or a
     # variable that can hold any SQL.
     more: bool = False
+    # Whether the last token can be an E'...' string or a later part of one, on any path
+    # to here.
+    after_e: bool = False
 
     @property
     def nested(self) -> bool:
@@ -377,6 +383,7 @@ class _Paths(NamedTuple):
     depth: tuple[int, int] | None
     routine: bool | tuple[bytes, ...]
     maybe_routine: bool
+    after_e: bool
 
     def or_paths(self, other: _Paths) -> _Paths:
         return _Paths(
@@ -389,6 +396,7 @@ class _Paths(NamedTuple):
             self.depth if self.depth == other.depth else None,
             self.routine,
             self.maybe_routine or other.maybe_routine or self.routine != other.routine,
+            self.after_e or other.after_e,
         )
 
 
@@ -405,6 +413,10 @@ class _Condition(NamedTuple):
     branch_start: int
     # `_Scan.sent` before it.
     sent: _Counts
+    # Whether a string right before it can go on in a branch, and whether one of the
+    # branches so far has a comment there, after which it cannot.
+    can_go_on: bool
+    commented: bool = False
     # After the branches so far, without those where psql quits.
     paths: _Paths | None = None
     # Whether a branch where it quits sent the text before the condition. The other
@@ -498,6 +510,8 @@ class _Scan:
                 self.statement = self.statement._replace(maybe_empty=False)
             if self.last.now:
                 self.last = _Last(later=self.last.either())
+            if self.statement.after_e and kind not in _KEEPS_AFTER_E:
+                self.statement = self.statement._replace(after_e=False)
             if kind == "word":
                 self.word(token.group().lower(), start)
             elif kind == "variable":
@@ -667,6 +681,10 @@ class _Scan:
             content_end = end - 1 if end else 0
         if end is None:
             return self.unterminated(start)
+        after_e = kind in {b"'", b":"} and self.statement.after_e
+        if after_e:
+            # The server can read this as a part of a string with E.
+            self.compare_ends(start, content_start, end, read_as_e=False)
         string = _String(
             kind=b"'" if kind == b":" else kind,
             start=start,
@@ -686,8 +704,18 @@ class _Scan:
             previous.escape = string
         else:
             self.strings.append(string)
-        self.statement = self.statement._replace(previous=_OPERAND, string=string)
+        self.statement = self.statement._replace(
+            previous=_OPERAND, string=string, after_e=after_e or kind == b"e"
+        )
         return end
+
+    def compare_ends(
+        self, start: int, content_start: int, end: int, *, read_as_e: bool
+    ) -> None:
+        """Report a string if it ends elsewhere with the other rule for backslashes."""
+        other = _STRING_STOP if read_as_e else _STRING_STOPS[b"e"]
+        if self.psql and _quote_end(self.source, other, content_start) != end:
+            self.maybe_data.append((start, end))
 
     def goes_on(self, string: _String, start: int) -> bool:
         """Say whether the quote at ``start`` opens the next part of a string.
@@ -706,9 +734,9 @@ class _Scan:
             return self.unterminated(string.start)
         if opener != b"'" or self.has_copy_data(start, end):
             string.known = False
-        if self.psql and string.kind == b"e":
-            if _quote_end(self.source, _STRING_STOP, content_start) != end:
-                self.maybe_data.append((start, end))
+        if self.statement.after_e:
+            read_as_e = string.kind == b"e"
+            self.compare_ends(start, content_start, end, read_as_e=read_as_e)
         string.parts.append(self.source[content_start : end - 1])
         # The grammar reads each part as a string of its own.
         self.blank(string.end - 1, content_start)
@@ -1022,15 +1050,19 @@ class _Scan:
         """
         self.skip("command", start, end, command=shown)
         after = self.source[end : end + 1]
-        if after in {b"", b"\r", b"\n"} or self.statement.sent_from is None:
+        if after in {b"", b"\r", b"\n"}:
+            return
+        if self.statement.sent_from is None and not self.conditions:
             return
         if name in _BUFFER_COMMANDS:
             return
         self.statement = self.statement._replace(string=None)
         if not after.isspace() and after != b"\\":
-            # In "a\echo\\b" this gives the server the name "ab". Nobody writes
-            # that, so leave a syntax error instead of reading two names.
+            # In "a\echo\\b" this gives the server the name "ab". It can also open a
+            # comment or a string there that psql does not see. Nobody writes that, so
+            # leave a syntax error instead of reading two names.
             self.text[end - 2 : end] = b"\\\\"
+            self.lose(start, end)
 
     def next_newline(self, position: int) -> int:
         if self.newline < position:
@@ -1134,8 +1166,17 @@ class _Scan:
             self.lose(start, start + 1 + len(name))
         self.looked_ahead = False
         if name == b"if":
+            string = self.statement.string
             self.conditions.append(
-                _Condition(self.statement, self.last, _Last(), False, end, self.sent)
+                _Condition(
+                    self.statement,
+                    self.last,
+                    _Last(),
+                    False,
+                    end,
+                    self.sent,
+                    bool(string and string.can_go_on),
+                )
             )
             return
         if not self.conditions:
@@ -1152,6 +1193,12 @@ class _Scan:
             self.statement = self.end_alternative(self.alternative, start)
         last_after = last_after.or_last(self.last)
         self.last = last
+        if string := before.string:
+            commented = open_condition.commented or not string.can_go_on
+            open_condition = open_condition._replace(commented=commented)
+            string.can_go_on = open_condition.can_go_on and not (
+                commented and name == b"endif"
+            )
         if name == b"endif":
             self.conditions.pop()
             # Without an \else, psql can have skipped every branch.
@@ -1162,6 +1209,8 @@ class _Scan:
                 )
             if paths := open_condition.paths:
                 self.sent = paths.sent
+                if paths.after_e != self.statement.after_e:
+                    self.statement = self.statement._replace(after_e=paths.after_e)
                 if paths.depth != self.statement.depth() and not self.quit:
                     # Where the statement ends depends on the branch.
                     self.lose(start, start + len(b"\\endif"))
@@ -1211,6 +1260,7 @@ class _Scan:
             statement.depth(),
             statement.routine(),
             statement.maybe_routine,
+            statement.after_e,
         )
         if condition.paths:
             paths = condition.paths.or_paths(paths)

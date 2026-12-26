@@ -702,6 +702,32 @@ def test_places_that_can_be_a_variable_or_sql_are_listed(
             [b"'b\\' || '"],
         ),
         (b"SELECT E'a'\n'b\\'c';\nSELECT 1; -- '", [b"'b\\'c'"]),
+        # A string can also be such a part on only some paths, or after a command.
+        (
+            b"SELECT E'a'\n\\if x\n/* c */\n\\endif\n'b\\' \\;\nSELECT 1; -- '",
+            [b"'b\\'"],
+        ),
+        (
+            b"SELECT E'a'\n\\if x\n'x';\n\\else\n'b\\' \\;\n\\endif\nSELECT 1; -- '",
+            [b"'b\\'"],
+        ),
+        (
+            b"SELECT\n\\if x\nE'a'\n\\else\n1,\n\\endif\n'b\\' \\;\nSELECT 1; -- '",
+            [b"'b\\' \\;\nSELECT 1; -- '"],
+        ),
+        (b"SELECT E'a'\n  \\echo x\\\\ 'b\\' \\;\nSELECT 1; -- '", [b"'b\\'"]),
+        (
+            b"SELECT E'a'\n  \\echo x\\\\ 'b'\n'c\\' \\;\nSELECT 1; -- '",
+            [b"'c\\'"],
+        ),
+        (b"SELECT E'a', 'b\\';\nSELECT 1; -- '", []),
+        (b"SELECT E'a';\n\\if x\nSELECT\n'b\\';\n\\endif\nSELECT 1; -- '", []),
+        # A command can join the text around it to a comment or a string.
+        (b"SELECT 1 /\\echo x\\\\* \\;\nSELECT 1; -- */", [b"\\echo x\\\\"]),
+        (
+            b"SELECT 1 /\n\\if x\n;\n\\else\\\\* \\;\n\\endif\nSELECT 1; -- */",
+            [b"\\else\\\\"],
+        ),
         # A COPY can be put together from parts, or hold other words.
         (b"COPY t\n\\if x\n(a)\n\\endif\nFROM STDIN;\n", [b";"]),
         (b"COPY t\n\\if x\n(a)\n\\endif\nTO STDOUT;\n", []),
@@ -712,6 +738,11 @@ def test_places_where_data_depends_on_a_branch_are_listed(
     source: bytes, found: list[bytes]
 ) -> None:
     assert [source[start:end] for start, end in _mask(source).maybe_data] == found
+
+
+def test_a_comment_in_a_branch_does_not_end_a_string_in_the_next() -> None:
+    masked = _mask(b"DO 'a'\n\\if x\n/* c */\n\\else\n'b'\n\\endif\n;")
+    assert [literal.value for literal in masked.literals.values()] == [b"ab"]
 
 
 def test_variable_spans_cover_the_whole_reference() -> None:

@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and functions the bodies of functions, procedures and `DO` blocks use. What was not
   read is a `boundary.sql_unread` diagnostic, and `metadata.sql.references_read` tells
   for each statement whether its list is complete. PL/pgSQL bodies need the package
-  `treesitter-chunker-plpgsql-grammar`, which is not published yet. See the
+  `treesitter-chunker-plpgsql-grammar`. See the
   [specification](docs/interface-boundary-spec.md#postgresql-extension)
   (treesitter-chunker#1019).
 

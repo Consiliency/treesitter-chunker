@@ -426,6 +426,7 @@ def test_a_body_that_needs_a_missing_package_is_a_diagnostic(
         "CREATE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT 1 FROM t; END;",
         "\\i a.sql\n" + _function() + "\n\\i b.sql\n",
         "SELECT 1;" + _function() + "SELECT 2;",
+        ":v; SELECT :v;" + _function() + ":v;",
     ],
 )
 def test_references_read_is_true_if_the_body_is_all_that_can_use_something(
@@ -465,6 +466,9 @@ def test_references_read_is_true_if_the_body_is_all_that_can_use_something(
         _function(after="GARBAGE"),
         _function(after="\n\\i options.sql\n"),
         _function().replace("AS", "\n\\i options.sql\nAS"),
+        ":v " + _function(),
+        "SELECT 1; :v /* ; */ " + _function(),
+        "\\if x\n:v\n\\endif\n" + _function(),
         "SELECT ( " + _function(),
         "CREATE VIEW v AS SELECT 1 FROM t;",
         "CREATE TABLE t (a int);",

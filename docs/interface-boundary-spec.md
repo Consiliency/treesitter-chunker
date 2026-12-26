@@ -513,10 +513,12 @@ to call a function: a default value of a parameter must be a constant, `SUPPORT`
 `TRANSFORM` may not be there, and the modifiers of a type, as in `numeric(9, 2)`, must
 be constants or names. `1::int` counts as a constant, but `-1` and `CAST(1 AS int)` do
 not. It is also `false` if a syntax error or a `psql` command or variable touches the
-statement, and in all of the file after a place where it depends on a branch of an `\if`
-whether text is `COPY` data or whether a statement ends, or after a string that ends
-elsewhere for `psql`, or nowhere. For all other statements it is `false`, also if they use nothing. So "no edge" means "not used" only for a node with
-`true`.
+statement, or a variable comes right before it, as in `:prefix CREATE FUNCTION`, and in
+all of the file after a place where it depends on a branch of an `\if` whether text is
+`COPY` data or whether a statement ends, or after a string that ends elsewhere for
+`psql`, or nowhere, or after a command inside a word or symbol. For all other statements
+it is `false`, also if they use nothing. So "no edge" means "not used" only for a node
+with `true`.
 
 Some uses are never an edge, also not with `true`:
 
@@ -543,7 +545,7 @@ and one of these in `details.reason`:
 
 | `details.reason` | What was not read |
 | --- | --- |
-| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a place where it depends on the branch that `psql` runs whether a statement ends, or whether the lines after it are `COPY` data or SQL. And a later part of an `E'...'` string that ends elsewhere for `psql` than for the server, or nowhere, as in `E'a'` and `'b\'c'` on the next line |
+| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a place where it depends on the branch that `psql` runs whether a statement ends, or whether the lines after it are `COPY` data or SQL. And a later part of an `E'...'` string that ends elsewhere for `psql` than for the server, or nowhere, as in `E'a'` and `'b\'c'` on the next line, also if that is so in only one branch. And a command inside a word or symbol, as in `a\echo x\\b`, because `psql` then joins the text around it |
 | `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
 | `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed |
 | `body_missing` | A function, procedure or `DO` block without a body |
@@ -560,19 +562,20 @@ and one of these in `details.reason`:
 `reader_failed` has no location.
 
 `files[].skipped_spans` lists what is not SQL. An entry can have its own diagnostic for
-`\gexec`, a variable under `psql_variable`, or a command where it depends on a
-branch what is `COPY` data or where a statement ends. A variable in a body can also be
-why that body has a `body_syntax_error` or `inexact_offsets`, as in `BEGIN ATOMIC SELECT
-:v; END` and `AS :'body'`. The list has the `psql` commands (`command`,
-with the name of the command in `command`, such as `"i"` for `\i other.sql`), the `psql`
-variables (`variable`) and the data lines of `COPY` (`copy_data`). Text that `psql`
-never runs, such as all after `\q` and the statement before `\r`, is part of the span of
-its command. An `\i` before that `\r` can run, so it keeps its own entry, and the span
-around it is split. In a branch of an `\if` that was not read, only `\i` and similar
-commands and what comes before its first SQL keep their own entries. A variable counts as a
-value if it is quoted as `:'name'` or stands alone where a value can be, as in `WHERE id
-= :id`. Then it is only in this list, although it can hold any SQL. In `ORDER BY`,
-`GROUP BY`, `PARTITION BY` and `DISTINCT ON` only the quoted form counts as a value.
+`\gexec`, a variable under `psql_variable`, or a command where it depends on a branch
+what is `COPY` data or where a statement ends, or that is inside a word or symbol. A
+variable in a body can also be why that body has a `body_syntax_error` or
+`inexact_offsets`, as in `BEGIN ATOMIC SELECT :v; END` and `AS :'body'`. The list has
+the `psql` commands (`command`, with the name of the command in `command`, such as `"i"`
+for `\i other.sql`), the `psql` variables (`variable`) and the data lines of `COPY`
+(`copy_data`). Text that `psql` never runs, such as all after `\q` and the statement
+before `\r`, is part of the span of its command. An `\i` before that `\r` can run, so it
+keeps its own entry, and the span around it is split. In a branch of an `\if` that was
+not read, only `\i` and similar commands and what comes before its first SQL keep their
+own entries. A variable counts as a value if it is quoted as `:'name'` or stands alone
+where a value can be, as in `WHERE id = :id`. Then it is only in this list, although it
+can hold any SQL. In `ORDER BY`, `GROUP BY`, `PARTITION BY` and `DISTINCT ON` only the
+quoted form counts as a value.
 
 **Grammars.** `run.grammars.postgres` names the grammars and their versions, as in the
 cache key. It ends the PL/pgSQL part with `plpgsql=missing` without that package. The
