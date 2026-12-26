@@ -43,14 +43,18 @@ Some forms parse without an error but are misread. Upstream misreads these too:
   with a template, `` a < typeof f(x) > `b` ``, is an error upstream.
 - `await f<T>(x)` reads as `(await f)<T>(x)`, and `!f<T>(x)` as `(!f)<T>(x)`.
 
-This package also misreads two kinds of code that upstream reads correctly:
+This package also misreads some code that upstream reads correctly. Known kinds:
 
 - **Some comparisons with an import between `<` and `>`.** `f<import("x")>(b)` is a
-  call, but `a++ < import("x") > (b)`, `a as T < import("x") > (b)` and
+  call, but `a++ < import("x") > (b)`, `a as number < import("x") > (b)` and
   `a < typeof import("x").T<U> & y > -b` are comparisons. This package reads type
   arguments in all of them. These are examples, not a complete list. Upstream makes
-  the same mistake with other types, as in `a as T < U > (b)`. Real code should
+  the same mistake with other types, as in `a as number < U > (b)`. Real code should
   rarely compare an import with `<`, because the result has no use.
+- **Some comparisons with a template after `>`.** TypeScript reads
+  ``f(a < b[0], c > `d`)`` as one tagged template with type arguments. With a line
+  break before `[0]`, it reads two comparisons. This package reads a tagged template
+  in both.
 - **Type arguments without a call, before `/` or before `[` on the next line.**
   `f<T> / b / (c)` reads as a comparison with a regular expression, and `f<T>`
   followed by a line that starts with `[` reads as a comparison with an array.
