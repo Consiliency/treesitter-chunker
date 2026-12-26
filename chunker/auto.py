@@ -18,7 +18,13 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from .chunker import chunk_file_with_token_limit, chunk_text_with_token_limit
 from ._internal.registry import baml_companion_available
 from .contracts.auto_contract import AutoChunkResult, ZeroConfigContract
-from .core import chunk_file, chunk_text, ensure_regular_file, resolve_chunk_predicates
+from .core import (
+    _decode_errors,
+    chunk_file,
+    chunk_text,
+    ensure_regular_file,
+    resolve_chunk_predicates,
+)
 from .exceptions import (
     BamlExtraRequiredError,
     ChunkerError,
@@ -301,7 +307,7 @@ class ZeroConfigAPI(ZeroConfigContract):
                 if not _has_chunk_rules(language):
                     unruled_source = file_path.read_text(
                         encoding="utf-8",
-                        errors="replace",
+                        errors=_decode_errors(language),
                         newline="",
                     )
                     if token_limit:
@@ -317,6 +323,11 @@ class ZeroConfigAPI(ZeroConfigContract):
                         extracted = chunk_text(
                             unruled_source, language, file_path=str(file_path)
                         )
+                    if language == "postgres":
+                        # Plain-text chunks show U+FFFD for bytes that are not UTF-8.
+                        unruled_source = unruled_source.encode(
+                            errors="surrogateescape"
+                        ).decode(errors="replace")
                 elif token_limit:
                     extracted = chunk_file_with_token_limit(
                         file_path,
