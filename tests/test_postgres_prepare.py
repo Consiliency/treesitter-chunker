@@ -378,9 +378,50 @@ def test_a_file_that_runs_inside_dropped_text_keeps_its_span(end: str) -> None:
     assert all(a[1] == b[0] and b[0] < b[1] for a, b in itertools.pairwise(places))
     assert masked.text.replace(b";", b" ").split() == [b"SELECT", b"3"]
 
-    # After \\q in a branch, psql does not run it.
-    quits = b"\\if x\n\\q\nSELECT 1 \\i a.sql\n;\n\\endif\n"
-    assert "i" not in [span.command for span in _mask(quits).spans]
+
+@pytest.mark.parametrize("dropped", ["", "SELECT 1\n", "SELECT 1 + ("])
+@pytest.mark.parametrize("end", ["", "\\r\n", ";\n", "\\gdesc\n", "\\g\n"])
+def test_no_file_runs_after_quit_in_a_branch(dropped: str, end: str) -> None:
+    dead = f"{dropped}\\i a.sql\n\\if y\n\\ir a.sql\n\\else\n\\q\n\\i a.sql\n\\endif\n{end}"
+    sql = f"\\if x\n\\quit\n{dead}\\i a.sql\n\\else\n\\i b.sql\n\\endif\n\\i c.sql\n"
+    source = sql.encode()
+    spans = _mask(source).spans
+    files = [span for span in spans if span.command in {"i", "ir"}]
+    assert [source[span.start : span.end] for span in files] == [
+        b"\\i b.sql",
+        b"\\i c.sql",
+    ]
+    # Each command that does not run has the name of the one that is why.
+    names = {span.command for span in spans if span.end <= sql.index("\\else\n\\i b")}
+    assert names <= {"if", "quit", None}
+
+
+@pytest.mark.parametrize("end", ["\\r", "\\gdesc", ";"])
+def test_a_file_that_runs_beside_an_alternative_keeps_its_span(end: str) -> None:
+    source = (
+        "SELECT 1\n\\i a.sql\n\\if x\n+ 3\n\\else\n"
+        f"+ 2 \\i b.sql\n \\ir c.sql\n + 4\n\\endif\n{end}\n"
+    ).encode()
+    spans = _mask(source).spans
+    assert [span.command for span in spans if span.command in {"i", "ir"}] == [
+        "i",
+        "i",
+        "ir",
+    ]
+    skipped = b"".join(
+        source[span.start : span.end] for span in spans if span.kind == "alternative"
+    )
+    assert b"+ 2" in skipped
+    assert b"+ 4" in skipped
+    assert all(a.end <= b.start for a, b in itertools.pairwise(spans))
+    assert all(source[span.start : span.end].strip() for span in spans)
+
+
+def test_a_file_can_run_where_two_skipped_texts_meet() -> None:
+    source = b"SELECT 1 \\if x\n+ 1\n\\else\n+ 2 ; \\i a.sql\n\\endif\n+ 2 \\r\n"
+    spans = _mask(source).spans
+    assert all(a.end <= b.start for a, b in itertools.pairwise(spans))
+    assert b"\\i a.sql" in [source[s.start : s.end] for s in spans if s.command == "i"]
 
 
 def test_nothing_runs_after_quit() -> None:

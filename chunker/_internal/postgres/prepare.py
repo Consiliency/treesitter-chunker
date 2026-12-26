@@ -328,6 +328,15 @@ class _Condition(NamedTuple):
     branch_start: int
 
 
+class _Quit(NamedTuple):
+    r"""A ``\q`` in a branch of an ``\if``. psql runs nothing after it there."""
+
+    # As written, "q" or "quit".
+    command: str
+    # How many conditions are open.
+    depth: int
+
+
 class _Alternative(NamedTuple):
     r"""Text in a branch of an ``\if`` that is not read."""
 
@@ -338,12 +347,6 @@ class _Alternative(NamedTuple):
     whole_branch: bool
     # How many conditions are open.
     depth: int
-    # The same for a branch in this text that quits, until that branch ends.
-    quit_depth: int | None = None
-
-    @property
-    def ends_with_statement(self) -> bool:
-        return not self.whole_branch and self.quit_depth is None
 
 
 class _Scan:
@@ -361,6 +364,8 @@ class _Scan:
         self.statement = _Statement()
         self.conditions: list[_Condition] = []
         self.alternative: _Alternative | None = None
+        # Until the branch with the first one ends.
+        self.quit: _Quit | None = None
         # The COPY ... FROM STDIN statements in the text sent last.
         self.sent_copies = 0
         # Every statement that psql describes, in order.
@@ -438,24 +443,34 @@ class _Scan:
     def outer_spans(self) -> tuple[SkippedSpan, ...]:
         r"""Put the spans in order, without the parts that lie inside another.
 
-        Only a command such as ``\i`` stays. psql has run that file, even if it then
-        drops the text before and after the command.
+        Only a command such as ``\i`` stays. psql can run that file, even if it then
+        drops the text before and after the command, or if that text is not read.
         """
         self.spans.sort(key=lambda span: (span.start, -span.end))
+        files = [span for span in self.spans if span.command in _FILE_COMMANDS]
         spans: list[SkippedSpan] = []
         end = 0
         for span in self.spans:
-            if span.end > end:
+            if span.end > end and span.command not in _FILE_COMMANDS:
                 spans.append(replace(span, start=max(span.start, end)))
                 end = span.end
-            elif span.command in _FILE_COMMANDS and spans[-1].kind == "command":
-                around = spans.pop()
-                if around.start < span.start:
-                    spans.append(replace(around, end=span.start))
-                spans.append(span)
-                if span.end < around.end:
-                    spans.append(replace(around, start=span.end))
-        return tuple(spans)
+        if not files:
+            return tuple(spans)
+
+        # Cut each of the files out of the span that it lies in, if any.
+        cut: list[SkippedSpan] = []
+        files.reverse()
+        for span in spans:
+            start = span.start
+            while files and files[-1].end <= span.end:
+                file = files.pop()
+                if self.source[start : file.start].strip():
+                    cut.append(replace(span, start=start, end=file.start))
+                cut.append(file)
+                start = max(start, file.end)
+            if start == span.start or self.source[start : span.end].strip():
+                cut.append(replace(span, start=start))
+        return (*cut, *reversed(files))
 
     def skip(
         self,
@@ -797,8 +812,7 @@ class _Scan:
             self.remember(b"")
         else:
             copies, sent_from = self.copies(), self.statement.sent_from
-            if self.alternative and self.alternative.ends_with_statement:
-                self.end_alternative(self.alternative, end)
+            self.end_statement(end)
             self.statement = _Statement(sent_from=sent_from, copies=copies)
 
     def command(self, start: int, position: int) -> int:
@@ -812,6 +826,9 @@ class _Scan:
         if name.lower() == b"copy":
             name = b"copy"
         shown = name.decode(errors="replace")
+        ends_branch = name in _CONDITION_COMMANDS and name != b"if"
+        if self.quit and not (ends_branch and self.quit.depth == len(self.conditions)):
+            shown = self.quit.command
         if name in {b"q", b"quit"} and not self.conditions:
             # psql sends what it has read and stops.
             self.skip("command", start, len(text), command=shown)
@@ -831,7 +848,7 @@ class _Scan:
         )
         if text.startswith(b"\\\\", end, line_end):
             end += 2
-            self.sql_after_command(name, start, end)
+            self.sql_after_command(name, start, end, shown)
         else:
             self.skip("command", start, end, command=shown)
 
@@ -862,17 +879,17 @@ class _Scan:
         elif name in _CONDITION_COMMANDS:
             self.condition(name, start, end)
         elif name in {b"q", b"quit"}:
-            self.quit_branch(start, end)
+            self.quit_branch(start, end, shown)
         elif reads_data:
             self.copy_data(end)
         return end
 
-    def sql_after_command(self, name: bytes, start: int, end: int) -> None:
+    def sql_after_command(self, name: bytes, start: int, end: int, shown: str) -> None:
         r"""Mask a command that ``\\`` ends, with more text on its line.
 
         psql joins the text before and after it without the line break.
         """
-        self.skip("command", start, end, command=name.decode(errors="replace"))
+        self.skip("command", start, end, command=shown)
         after = self.source[end : end + 1]
         if after in {b"", b"\r", b"\n"} or self.statement.sent_from is None:
             return
@@ -892,8 +909,7 @@ class _Scan:
 
     def send(self, end: int, position: int, copies: int) -> None:
         """End the statement at ``end`` and mask the data of each COPY in it."""
-        if self.alternative and self.alternative.ends_with_statement:
-            self.end_alternative(self.alternative, end)
+        self.end_statement(end)
         if self.psql:
             for _ in range(copies):
                 if self.copy_end >= len(self.text):
@@ -903,7 +919,7 @@ class _Scan:
         self.sent_end = position
         self.statement = _Statement()
 
-    def quit_branch(self, start: int, end: int) -> None:
+    def quit_branch(self, start: int, end: int, command: str) -> None:
         r"""Handle ``\q``, after which psql reads nothing of this branch."""
         if not self.alternative:
             if self.statement is not self.conditions[-1].before:
@@ -911,10 +927,8 @@ class _Scan:
                 self.send(start, end, 0)
                 self.text[start : start + 1] = b";"
             self.skip_branch(end, self.statement, whole=True)
-        elif self.alternative.quit_depth is None:
-            self.alternative = self.alternative._replace(
-                quit_depth=len(self.conditions)
-            )
+        if not self.quit:
+            self.quit = _Quit(command, len(self.conditions))
         # Text from before the branch was sent too, so nothing later can drop it.
         self.sent_end = end
         # No path leads from here to the \endif.
@@ -922,8 +936,7 @@ class _Scan:
 
     def drop_statement(self, start: int, end: int, command: str) -> None:
         r"""Handle ``\r``, after which psql never sends the text before it."""
-        if self.alternative and self.alternative.ends_with_statement:
-            self.end_alternative(self.alternative, start)
+        self.end_statement(start)
         self.last = _Last(self.last.either())
         dropped = self.statement.sent_from
         own = self.own_text(end, command)
@@ -987,8 +1000,8 @@ class _Scan:
         inside = self.alternative and self.alternative.depth < len(self.conditions)
         if self.alternative and not inside:
             self.statement = self.end_alternative(self.alternative, start)
-        elif self.alternative and self.alternative.quit_depth == len(self.conditions):
-            self.alternative = self.alternative._replace(quit_depth=None)
+        if self.quit and self.quit.depth == len(self.conditions):
+            self.quit = None
         last_after = last_after.or_last(self.last)
         self.last = last
         if name == b"endif":
@@ -1010,6 +1023,11 @@ class _Scan:
         self.alternative = _Alternative(start, resume, whole, depth)
         # A string in the text read before cannot go on here.
         self.statement = self.statement._replace(string=None)
+
+    def end_statement(self, end: int) -> None:
+        """Read on after a statement, if only the rest of it was to be skipped."""
+        if self.alternative and not self.alternative.whole_branch and not self.quit:
+            self.end_alternative(self.alternative, end)
 
     def end_alternative(self, alternative: _Alternative, end: int) -> _Statement:
         self.alternative = None
