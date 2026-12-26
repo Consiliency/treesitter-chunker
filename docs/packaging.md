@@ -42,6 +42,13 @@ before offline BAML parsing, which then needs no network or compiler.
   are retained with the artifacts and verified before publication. Installed-wheel
   verification runs on Python 3.14.
 
+The PL/pgSQL grammar for PostgreSQL function bodies has its own companion source at
+`packages/plpgsql-grammar`, `treesitter-chunker-plpgsql-grammar`
+(treesitter-chunker#1019). It is **not published**, and `treesitter-chunker` does
+not use it yet. `.github/workflows/plpgsql-grammar-wheels.yml` builds and tests an
+sdist and `cp314-abi3` wheels for the same five native targets as the BAML
+companion, and has no publishing job.
+
 ### Native package status
 
 The owner approved **PyPI-only v5 distribution on 2026-09-11**. Debian, RPM and
