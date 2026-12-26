@@ -154,11 +154,12 @@ def postgres_report(source: bytes, *, fail_fast: bool = False) -> dict[str, Any]
     for index, span in enumerate(spans):
         symbol = symbols.get(span)
         sql: dict[str, Any] = _symbol_metadata(symbol) if symbol else {}
+        sql["references_read"] = index in complete
         statements.append(
             {
                 "span": [span.start, span.end],
                 "kind": symbol.kind if symbol else others[span],
-                "sql": {**sql, "references_read": index in complete},
+                "sql": sql,
             }
         )
     return {

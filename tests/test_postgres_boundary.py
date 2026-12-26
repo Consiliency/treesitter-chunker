@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from chunker._internal.postgres import bodies, report
+from chunker._internal.postgres.chunks import postgres_chunks
 from chunker.boundary import adapter, extract_boundary_ir
 from chunker.boundary.serialization import dumps_boundary_ir, parity_digest
 from chunker.symbol_graph import extract_symbol_graph
@@ -656,6 +657,10 @@ def test_changed_input_never_raises_and_never_hides_an_error() -> None:
     for index, piece in itertools.product(range(0, len(source), 37), pieces):
         data = source[:index] + piece + source[index:]
         found = report.postgres_report(data)
+        # Boundary IR pairs these with the chunks.
+        assert [statement["span"] for statement in found["statements"]] == [
+            [chunk.byte_start, chunk.byte_end] for chunk in postgres_chunks(data)
+        ]
         for item in found["references"]:
             assert 0 <= item["statement"] < len(found["statements"])
         if piece in (b"\x00", b"\xff"):
