@@ -7,14 +7,15 @@ import tomllib
 from collections import Counter
 from dataclasses import asdict, replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import tree_sitter_language_pack as pack
 
 from chunker import chunk_file, chunk_text, get_parser
 from chunker import parser as parser_module
+from chunker._internal import registry as registry_module
 from chunker._internal.cache import ASTCache, chunk_cache_identity
-from chunker._internal.language_pack import REQUIRED_GRAMMARS
 from chunker.boundary import extract_boundary_ir
 from chunker.exceptions import ParserInitError
 from chunker.parallel import chunk_files_parallel
@@ -185,7 +186,36 @@ def test_missing_package_is_a_clear_error(tmp_path, monkeypatch, language, suffi
     assert "boundary.parse_error" in {item["code"] for item in ir["diagnostics"]}
 
 
+@pytest.mark.parametrize("error", [SyntaxError("bad"), RuntimeError("bad")])
+def test_a_package_that_fails_in_any_way_is_a_clear_error(tmp_path, monkeypatch, error):
+    def broken():
+        raise error
+
+    monkeypatch.setitem(
+        sys.modules, MODULE, SimpleNamespace(language_typescript=broken)
+    )
+    (tmp_path / "app.ts").write_text("const a = 1;\n", encoding="utf-8")
+    (tmp_path / "app.py").write_text("def f():\n    pass\n", encoding="utf-8")
+
+    with pytest.raises(ParserInitError, match=PIN):
+        parser_module.get_language_info("typescript")
+    ir = extract_boundary_ir(
+        tmp_path, incremental=True, cache_dir=tmp_path / ".cache", fail_fast=False
+    )
+    status = {item["path"]: item["status"] for item in ir["files"]}
+    assert status == {"app.py": "parsed", "app.ts": "error"}
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx", "python", "javascript"])
+def test_a_package_without_a_version_gives_no_identity(monkeypatch, language):
+    monkeypatch.setattr(registry_module, "version", lambda name: None)
+    with pytest.raises(ParserInitError, match="has no version in its metadata"):
+        parser_module.get_language_info(language)
+
+
 def test_required_grammars_match_the_declared_dependencies():
+    from chunker._internal.language_pack import REQUIRED_GRAMMARS
+
     root = Path(__file__).resolve().parents[1]
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     declared = set(project["project"]["dependencies"])

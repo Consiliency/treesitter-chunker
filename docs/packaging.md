@@ -108,7 +108,8 @@ such as musl Linux and Windows arm64, its sdist needs a C compiler. These
 installed grammars replace those of `tree-sitter-language-pack`: the pack 1.20
 grammars remain affected by treesitter-chunker#492 (Python and JavaScript) and
 treesitter-chunker#1017 (TypeScript and TSX). A missing or broken required
-grammar is an error; the pack grammar is not used instead. Explicit compiled
+grammar is an error; the pack grammar is not used instead. (`ZeroConfigAPI` then
+falls back to line chunks.) Explicit compiled
 custom grammars still take priority and remain under the caller's artifact and
 ABI custody.
 

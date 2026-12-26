@@ -974,7 +974,15 @@ class LanguageRegistry:
             source = None
             if (required := REQUIRED_GRAMMARS.get(name)) is not None:
                 distribution = required.distribution
-                source = f"official:{distribution}@{version(distribution)}"
+                installed = version(distribution)
+                if not installed:
+                    # Without it, caches could mix the output of two grammars.
+                    raise ParserInitError(
+                        name,
+                        f"Required {distribution}=={required.version} has no version "
+                        "in its metadata; reinstall the declared grammar distribution.",
+                    )
+                source = f"official:{distribution}@{installed}"
             logger.info("Loaded '%s' from packaged grammar provider", name)
             return language, source
         except ImportError:

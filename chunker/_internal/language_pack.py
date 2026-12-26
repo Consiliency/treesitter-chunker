@@ -148,7 +148,8 @@ def get_language_from_pack(name: str) -> Language | None:
             language = Language(getattr(module, required.function)())
             Parser(language)
             return language
-        except (ImportError, OSError, AttributeError, TypeError, ValueError) as exc:
+        except Exception as exc:
+            # A damaged module can raise anything on import.
             raise ParserInitError(
                 name,
                 f"Required {required.distribution}=={required.version} could not be "

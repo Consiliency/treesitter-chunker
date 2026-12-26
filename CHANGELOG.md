@@ -28,10 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - TypeScript and TSX now load from the new required dependency
   `treesitter-chunker-typescript-grammar==0.1.0` instead of the language pack.
-  A missing or broken package is an error. Platforms without a wheel for it,
-  such as musl Linux and Windows arm64, need a C compiler to install chunker.
-  A custom compiled grammar with an approved pin still takes priority; if a
-  pinned TypeScript or TSX library fails to load, that is now an error too. The
+  A missing or broken package is an error; only `ZeroConfigAPI` still returns
+  the text in line chunks, with `fallback_reason="tree_sitter_failed"`. Platforms
+  without a wheel for the package, such as musl Linux and Windows arm64, need a C
+  compiler to install chunker. A custom compiled grammar with an approved pin
+  still takes priority. If it passes admission but its TypeScript or TSX grammar
+  then cannot be used, that is now an error too. The
   first incremental Boundary IR run re-extracts TypeScript and TSX files. The
   parallel chunk cache now also stores chunks for both dialects
   (treesitter-chunker#1017, part of treesitter-chunker#543).

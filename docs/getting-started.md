@@ -17,7 +17,8 @@ Tree-sitter Chunker intelligently splits source code into semantic chunks like f
   3.13 are no longer supported from 7.0.0 (treesitter-chunker#599).
 - Basic command line familiarity
 - Network access for first-use parser downloads, or a cache prefetched while online
-- A C compiler only when building custom grammars or installing a BAML source distribution
+- A C compiler only for custom grammars, a BAML source distribution, or platforms without
+  a wheel for the TypeScript grammar, such as musl Linux and Windows arm64
 
 ## Installation
 
