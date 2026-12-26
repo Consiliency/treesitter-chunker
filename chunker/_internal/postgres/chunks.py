@@ -22,7 +22,8 @@ if TYPE_CHECKING:
 def postgres_chunks(source: bytes, extract_metadata: bool = True) -> list[CodeChunk]:
     """Return the chunks of a PostgreSQL file, without a file path.
 
-    Text that the grammar cannot read is in no chunk, and bad SQL never raises.
+    Text that the grammar cannot read gets no chunk of its own, and bad SQL never
+    raises.
     An empty file, a file with only comments and a file without any readable
     statement therefore give an empty list.
 

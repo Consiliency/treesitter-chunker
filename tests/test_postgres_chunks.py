@@ -234,7 +234,9 @@ def test_the_automatic_api_keeps_text_that_gave_no_chunks(tmp_path):
     path.write_bytes(b"not sql \xff\n")
     result = api.auto_chunk_file(path, "postgres")
     assert [chunk["content"] for chunk in result.chunks] == ["not sql \ufffd\n"]
-    path.write_bytes(SHOP.encode() + b"SELECT '\xff', '\xc3\xa9';")
+    # Both dollar tags would become the same one if their bytes were replaced.
+    tags = b"SELECT $\xe9$a $\xf1$;\nSELECT 99;\nSELECT $\xf1$b $\xe9$;\nSELECT 1;"
+    path.write_bytes(SHOP.encode() + b"SELECT '\xff', '\xc3\xa9';\n" + tags)
     for limit in (None, 5):
         result = api.auto_chunk_file(path, "postgres", token_limit=limit)
         expected = (
@@ -242,9 +244,9 @@ def test_the_automatic_api_keeps_text_that_gave_no_chunks(tmp_path):
             if limit
             else chunk_file(path, "postgres")
         )
-        assert [chunk["content"] for chunk in result.chunks] == [
-            chunk.content for chunk in expected
-        ]
+        assert [
+            (c["content"], c["start_line"], c["end_line"]) for c in result.chunks
+        ] == [(chunk.content, chunk.start_line, chunk.end_line) for chunk in expected]
 
 
 @pytest.mark.parametrize("source", [SHOP.encode(), MIXED])
