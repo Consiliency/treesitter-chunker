@@ -9,7 +9,7 @@ description = "Pinned TypeScript and TSX Tree-sitter grammars for treesitter-chu
 readme = "README.md"
 requires-python = ">=3.14"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "LICENSE.tree-sitter", "LICENSE.tree-sitter-javascript"]
 dependencies = ["tree-sitter>=0.26,<0.27"]
 classifiers = [
     "Programming Language :: Python :: 3.14",

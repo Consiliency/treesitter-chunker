@@ -32,7 +32,8 @@ jobs:
         working-directory: packages/typescript-grammar
         run: |
           npm ci --ignore-scripts
-          node node_modules/tree-sitter-cli/install.js
+          # install.js writes the executable to the current folder.
+          (cd node_modules/tree-sitter-cli && node install.js)
       - name: Check generated parsers and node inventories
         run: >-
           python packages/typescript-grammar/scripts/check_typescript_grammar.py

@@ -69,11 +69,13 @@ module.exports = function defineGrammar(dialect) {
     ]),
 
     conflicts: ($, previous) => previous.concat([
-      // These two pairs are conflicts, not precedences: a reduce/reduce conflict is
+      // The type-side call pairs are conflicts, not precedences: a reduce/reduce conflict is
       // settled by precedence first, which discarded the type reading of
       // `import(...)` as the first type argument of a call.
       [$.call_expression, $._type_query_call_expression],
       [$.call_expression, $._type_query_call_expression_in_type_annotation],
+      [$.call_expression, $._import_type_call],
+      [$.primary_expression, $._import_type_arguments],
       [$.expression, $._typed_template_call],
       [$.call_expression, $.instantiation_expression, $.binary_expression],
       [$.call_expression, $.instantiation_expression, $.binary_expression, $.unary_expression],
@@ -715,6 +717,7 @@ module.exports = function defineGrammar(dialect) {
           $.import,
           alias($._type_query_member_expression_in_type_annotation, $.member_expression),
           alias($._type_query_call_expression_in_type_annotation, $.call_expression),
+          alias($._import_type_call, $.call_expression),
         )),
         '.',
         field('property', choice(
@@ -722,10 +725,25 @@ module.exports = function defineGrammar(dialect) {
           alias($.identifier, $.property_identifier),
         )),
       ),
-      // The dynamic precedence of both type-side calls equals that of `call_expression`.
-      // Without it, `f<import('m')>(x)` ties with the comparison `(f < import('m')) > (x)`,
-      // because the inner `import('m')` scores only as an expression.
-      _type_query_call_expression_in_type_annotation: $ => prec.dynamic(2, seq(
+      // An import type, `import('m')` or `import('m', { with: { ... } })`. Its dynamic
+      // precedence equals that of `call_expression`. Without it, `f<import('m')>(x)`
+      // ties with the comparison `(f < import('m')) > (x)`, because the inner
+      // `import('m')` scores only as an expression.
+      _import_type_call: $ => prec.dynamic(2, seq(
+        field('function', $.import),
+        field('arguments', alias($._import_type_arguments, $.arguments)),
+      )),
+      _import_type_arguments: $ => seq(
+        '(',
+        $.string,
+        optional(seq(',', $.object)),
+        optional(','),
+        ')',
+      ),
+
+      // Any other call on the type side is not valid TypeScript. The grammar accepts it,
+      // but the negative precedence keeps `a < import(path()) > (b)` a comparison.
+      _type_query_call_expression_in_type_annotation: $ => prec.dynamic(-1, seq(
         field('function', choice(
           $.import,
           alias($._type_query_member_expression_in_type_annotation, $.member_expression),
@@ -750,6 +768,7 @@ module.exports = function defineGrammar(dialect) {
         $.infer_type,
         prec(-1, alias($._type_query_member_expression_in_type_annotation, $.member_expression)),
         prec(-1, alias($._type_query_call_expression_in_type_annotation, $.call_expression)),
+        prec(-1, alias($._import_type_call, $.call_expression)),
       ),
 
       tuple_parameter: $ => seq(
@@ -871,6 +890,7 @@ module.exports = function defineGrammar(dialect) {
           alias($._type_query_subscript_expression, $.subscript_expression),
           alias($._type_query_member_expression, $.member_expression),
           alias($._type_query_call_expression, $.call_expression),
+          alias($._import_type_call, $.call_expression),
         )),
         choice('.', '?.'),
         field('property', choice(
@@ -885,11 +905,12 @@ module.exports = function defineGrammar(dialect) {
           alias($._type_query_subscript_expression, $.subscript_expression),
           alias($._type_query_member_expression, $.member_expression),
           alias($._type_query_call_expression, $.call_expression),
+          alias($._import_type_call, $.call_expression),
         )),
         optional('?.'),
         '[', field('index', choice($.predefined_type, $.string, $.number)), ']',
       ),
-      _type_query_call_expression: $ => prec.dynamic(2, seq(
+      _type_query_call_expression: $ => prec.dynamic(-1, seq(
         field('function', choice(
           $.import,
           $.identifier,
@@ -913,6 +934,7 @@ module.exports = function defineGrammar(dialect) {
           alias($._type_query_subscript_expression, $.subscript_expression),
           alias($._type_query_member_expression, $.member_expression),
           alias($._type_query_call_expression, $.call_expression),
+          alias($._import_type_call, $.call_expression),
           alias($._type_query_instantiation_expression, $.instantiation_expression),
           $.identifier,
           $.this,

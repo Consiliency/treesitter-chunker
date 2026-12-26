@@ -1,4 +1,4 @@
-include LICENSE README.md pin.json overlay.patch package.json package-lock.json
+include LICENSE LICENSE.tree-sitter LICENSE.tree-sitter-javascript README.md pin.json overlay.patch package.json package-lock.json
 recursive-include grammar *.c *.h *.js *.json
 recursive-include src *.c
 recursive-include scripts *.py

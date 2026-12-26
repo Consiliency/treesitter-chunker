@@ -94,6 +94,7 @@ def test_upstream_corpus(dialect, source, expected):
         'const a = f<import("x")>(y);',
         'const a = f<import("x").T>(y);',
         'const a = f<typeof import("x")>;',
+        'const a = f<import("x", { with: { type: "json" } }).T>(y);',
     ],
 )
 def test_import_type_is_the_first_type_argument(dialect, source):
@@ -122,6 +123,13 @@ def test_tagged_template_with_type_arguments_is_a_call(dialect, type_text):
     [
         ("a < b > c;", "binary_expression"),
         ('a < typeof import("x");', "binary_expression"),
+        ("a < typeof import(getPath()) > (b);", "binary_expression"),
+        ("a < import(getPath()) > (b);", "binary_expression"),
+        ('a < typeof import("x" + y) > (b);', "binary_expression"),
+        ('a < typeof import("x", options) > (b);', "binary_expression"),
+        ('a < typeof import("x").f(y) > (b);', "binary_expression"),
+        ('a < import("x").f(y) > (b);', "binary_expression"),
+        ("a < typeof import(getPath()) > `b`;", "binary_expression"),
         ("a<b>(c);", "call_expression"),
         ("a<b>;", "instantiation_expression"),
         ("tx`select 1`;", "call_expression"),

@@ -42,10 +42,16 @@ def verify() -> dict:
         **pin["upstream"]["files"],
         **pin["overlay"]["files"],
         **pin["generated"]["files"],
+        **{
+            name: digest
+            for package in pin["npm"].values()
+            for name, digest in package["license"].items()
+        },
     }
     vendored = {
         path.relative_to(ROOT).as_posix()
-        for path in (ROOT / "grammar").rglob("*")
+        for folder in ("grammar", "tests/corpus")
+        for path in (ROOT / folder).rglob("*")
         if path.is_file()
     }
     unpinned = sorted(vendored - set(recorded))

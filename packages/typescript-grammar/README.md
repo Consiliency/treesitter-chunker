@@ -1,8 +1,8 @@
 # TypeScript grammar companion for treesitter-chunker
 
 This package provides pinned Tree-sitter grammars for TypeScript and TSX. They
-are the upstream grammars plus two fixes that upstream has not released
-(treesitter-chunker#1017). It is separate from the universal
+are the upstream grammars plus two fixes that upstream has not released and one
+rule of our own (treesitter-chunker#1017). It is separate from the universal
 `treesitter-chunker` wheel because it is a native extension.
 
 ```python
@@ -23,35 +23,46 @@ assert not tree.root_node.has_error
   [tree-sitter-typescript 383](https://github.com/tree-sitter/tree-sitter-typescript/pull/383).
 - **The same calls with arguments.** `f<typeof import("x")>("y")` parsed without an
   error, but as the comparison `(f < ...) > ("y")`. It is now a `call_expression`.
-  This addition gives both type-side call rules the dynamic precedence that 382
-  gives `call_expression`. Neither upstream proposal contains it.
+  This package adds a rule for an import type, `import("x")` with an optional
+  options object, and gives it the dynamic precedence that 382 gives
+  `call_expression`. Any other call on the type side, such as
+  `a < import(path()) > (b)`, stays a comparison. Neither upstream proposal
+  contains this.
 - **Type arguments on a tagged template.** ``tx<Row[]>`select 1` `` now parses.
   ``tx<Row>`select 1` `` already parsed, but as the comparison `(tx < Row) > ...`.
   It is now a `call_expression` with `type_arguments`. The change comes from
   [tree-sitter-typescript 382](https://github.com/tree-sitter/tree-sitter-typescript/pull/382).
 
 Some valid TypeScript still fails to parse, as it does upstream: arrays of an
-import type (`import("x").T[]`) and `export type * from "x"`.
+import type (`import("x").T[]`), type arguments on one (`import("x").T<U>`) and
+`export type * from "x"`. A call such as `f<import("x").T<U>>("y")` still reads as
+a comparison, without an error.
 
 Retire this package once a `tree-sitter-language-pack` release that
-`treesitter-chunker` adopts contains both fixes.
+`treesitter-chunker` adopts reads all of these forms.
 
 ## Provenance
 
 `pin.json` records the upstream commit, the two proposed fixes, the generator and
-the SHA-256 of every vendored and generated file. The parsers keep ABI 14, as in
-the language pack. `tests/corpus` is the upstream corpus with the cases that both
-fixes add.
+the SHA-256 of every file under `grammar/` and `tests/corpus/`, plus the license
+files and `overlay.patch`. The parsers keep ABI 14, as in the language pack.
+`tests/corpus` is the upstream corpus with the cases that both fixes add.
 
 ```bash
-# Offline: check every hash, and that the grammar without the overlay is upstream's
+# Offline: check the recorded hashes, and that the grammar without the overlay is upstream's
 python scripts/check_typescript_grammar.py
 
 # Linux x86_64: also regenerate both parsers and compare them byte for byte
 npm ci --ignore-scripts
-node node_modules/tree-sitter-cli/install.js
+(cd node_modules/tree-sitter-cli && node install.js)
 python scripts/check_typescript_grammar.py --regenerate node_modules
 ```
+
+## Licenses
+
+`LICENSE` covers the upstream TypeScript grammar. The generated parsers also contain
+C headers from the Tree-sitter CLI (`LICENSE.tree-sitter`) and rules from
+tree-sitter-javascript (`LICENSE.tree-sitter-javascript`). All three are MIT.
 
 ## Builds
 
