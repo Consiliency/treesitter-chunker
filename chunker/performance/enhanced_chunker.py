@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from chunker._internal.chunk_parse import parse_chunk_source
-from chunker.core import _walk
+from chunker.core import _walk, chunk_file
 from chunker.parser import get_parser
 from chunker.types import CodeChunk
 
@@ -70,6 +70,10 @@ class EnhancedChunker:
         Returns:
             List of code chunks
         """
+        if language == "postgres":
+            # Its chunks do not come from the tree that is cached and edited here.
+            return chunk_file(path, language)
+
         file_path = str(path)
 
         with self._monitor.measure("enhanced_chunk_file"):
@@ -178,9 +182,6 @@ class EnhancedChunker:
             ):
                 # The CRLF workaround edits the LF tree back to physical spans.
                 # Incremental edits require a tree parsed directly from its source.
-                return self.chunk_file(path, language, force_reparse=True)
-            if language == "postgres":
-                # Its chunks do not come from the tree that would be edited.
                 return self.chunk_file(path, language, force_reparse=True)
             old_tree = old_state["tree"]
 

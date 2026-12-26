@@ -396,7 +396,7 @@ def test_sql_files_without_a_named_language_are_read_as_before(tmp_path):
     assert VFSChunker(LocalFileSystem(tmp_path)).chunk_file("shop.sql") == generic
 
 
-def test_many_statements_and_hostile_input():
+def test_many_statements_and_hostile_input(tmp_path):
     # Repeated scans of the file would take minutes here.
     count = 20_000
     assert len(_routes("SELECT 1;" * count)) == count
@@ -407,3 +407,9 @@ def test_many_statements_and_hostile_input():
     assert len(_routes("INSERT INTO t VALUES " + "(1)," * count + "(1)")) == 1
     for text in (";" * count, "a )" * count, "SELECT " + "(" * count, "'" * 9_999):
         _routes(text)
+    # The grammar alone is quadratic here, so no entry point may parse raw text.
+    path = tmp_path / "a.sql"
+    path.write_text("/* " * 10 * count)
+    assert EnhancedChunker().chunk_file(path, "postgres") == []
+    assert list(chunk_file_streaming(path, "postgres")) == []
+    assert VFSChunker(LocalFileSystem(tmp_path)).chunk_file("a.sql", "postgres") == []
