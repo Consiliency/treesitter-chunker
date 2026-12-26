@@ -83,11 +83,11 @@ class PgReference:
       list of an aggregate, operator, type or text search object, after
       ``HANDLER``, ``INLINE``, ``VALIDATOR`` or ``SUPPORT``, and after ``FROM`` in
       CREATE CONVERSION.
-    - Indexes in a statement about their table: ``CREATE INDEX i ON t``,
-      ``CLUSTER t USING i``, and ``CLUSTER ON i`` or ``USING INDEX i`` in ALTER
-      TABLE.
-    - New names: after ``RENAME TO`` or ``SEQUENCE NAME``, and of the function or
-      aggregate that a CREATE statement makes.
+    - Indexes in a statement about their table or materialized view: ``CREATE
+      INDEX i ON t``, ``CLUSTER t USING i``, ``CLUSTER i ON t``, and ``CLUSTER ON
+      i`` or ``USING INDEX i`` after ALTER.
+    - New names: after ``RENAME TO`` or ``SEQUENCE NAME``, and of the function,
+      procedure or aggregate that a CREATE statement makes.
     """
 
     # The body in PgStructure.bodies that holds the reference, even if it lies in
@@ -175,9 +175,10 @@ _FUNCTIONS = frozenset({"func_name", "function_with_argtypes"})
 # function with one of these names needs quotes.
 _NOT_FUNCTIONS = frozenset({b"any", b"all", b"some", b"select", b"values", b"with"})
 # The grammar does not know these words before a subquery. Without the word, the rest
-# has the same names. After a dot, the word is a name.
+# has the same names. The group is for other uses of the word: as a name after a
+# dot, and in GRANT ALL (column).
 _ARRAY_QUERY = re.compile(
-    rb"\.\s*+\w++|(?<![\w$\x80-\xff])(?:any|all|some)"
+    rb"(\.\s*+\w++|\b(?:grant|revoke|for)\s++all\b)|(?<![\w$\x80-\xff])(?:any|all|some)"
     rb"(?=\s*+\([\s(]*+(?:select|table|values|with)\b)",
     re.IGNORECASE,
 )
@@ -445,8 +446,7 @@ class _Reader:
         """
 
         def blank(match: re.Match[bytes]) -> bytes:
-            word = match.group()
-            return word if word.startswith(b".") else b" " * len(word)
+            return match.group(1) or b" " * len(match.group())
 
         # The second is for the few statements that need the word to parse.
         for code in dict.fromkeys((_ARRAY_QUERY.sub(blank, sql), sql)):
@@ -618,20 +618,25 @@ def _simplify(prepared: PreparedSql) -> bytes:
 def _find_into(piece: bytes, statement: str) -> tuple[int, int] | None:
     """Find the INTO clause that PL/pgSQL takes out of a statement.
 
-    Like PostgreSQL, take the first INTO, wherever it is. Outside EXECUTE, skip those
-    of INSERT, MERGE and IMPORT FOREIGN SCHEMA. PostgreSQL knows INSERT and MERGE
-    only by the word before INTO, so ``SELECT merge INTO t`` makes a table. It does
-    not if a variable has that name, which is not checked here.
+    Like PostgreSQL, take the first INTO: in EXECUTE the first outside parentheses,
+    and elsewhere the first that does not belong to INSERT, MERGE or IMPORT FOREIGN
+    SCHEMA. PostgreSQL knows INSERT and MERGE only by the word before INTO, so
+    ``SELECT merge INTO t`` makes a table. It does not if a variable has that name,
+    which is not checked here.
     """
     piece = piece.lower()
-    any_into = statement == "stmt_dynexecute"
-    if b"into" not in piece or (not any_into and re.match(rb"import\b", piece)):
+    execute = statement == "stmt_dynexecute"
+    if b"into" not in piece or (not execute and re.match(rb"import\b", piece)):
         return None
+    depth = 0
     before = previous = b""
     for token in _TOKEN.finditer(piece):
         word = token.group()
+        depth += (word in {b"(", b"["}) - (word in {b")", b"]"})
         if word == b"into" and (
-            any_into or before == b"." or previous not in {b"insert", b"merge"}
+            depth == 0
+            if execute
+            else before == b"." or previous not in {b"insert", b"merge"}
         ):
             into = _INTO.match(piece, token.start())
             return into.span() if into else None
