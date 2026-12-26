@@ -93,6 +93,9 @@ class PgBody:
     # As in SqlLiteral. When False, offsets found by parsing the string's value
     # would point at the wrong place in the file.
     exact: bool
+    # Whether nothing in the statement but this body can call a function. False if
+    # that is not certain.
+    only_code: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +122,12 @@ class PgStructure:
     # Every other statement that the grammar found. CREATE SCHEMA is left out if
     # it holds a CREATE that is in `symbols`.
     statements: tuple[PgStatement, ...]
+    # Each CREATE SCHEMA left out of `statements`. Its name, and what it holds
+    # besides those CREATE statements, is in no other record.
+    schemas: tuple[PgSpan, ...] = ()
+    # The psql variables that can stand for a name, or for any other part of a
+    # statement that is not one value.
+    unknown_names: tuple[PgSpan, ...] = ()
 
 
 # Statement node -> (keyword child that must be present, kind). The keyword
@@ -163,6 +172,22 @@ _OPTION_LISTS = frozenset(
     {"opt_createfunc_opt_list", "createfunc_opt_list", "dostmt_opt_list"}
 )
 
+# The first word of each option that names no function. SUPPORT and TRANSFORM are
+# not here, and neither is an option that a later grammar may add.
+_PLAIN_OPTIONS = frozenset(
+    {"kw_as", "kw_called", "kw_cost", "kw_external", "kw_immutable", "kw_language"}
+    | {"kw_leakproof", "kw_not", "kw_parallel", "kw_returns", "kw_rows"}
+    | {"kw_security", "kw_stable", "kw_strict", "kw_volatile", "kw_window"}
+    | {"FunctionSetResetClause"}
+)
+
+# A psql variable that is all of one of these nodes is taken for a value.
+_VALUES = frozenset({"columnref", "var_value", "zone_value"})
+# But not in these, where a constant makes no sense and a column does.
+_COLUMN_LISTS = frozenset(
+    {"sort_clause", "group_clause", "distinct_clause", "opt_partition_clause"}
+)
+
 _NAME_NODES = frozenset(
     {"qualified_name", "any_name", "func_name", "name", "opt_single_name"}
 )
@@ -188,6 +213,7 @@ def read_structure(prepared: PreparedSql) -> PgStructure:
     symbols: list[PgSymbol] = []
     bodies: list[PgBody] = []
     statements: list[PgStatement] = []
+    schemas: list[PgSpan] = []
     errors = [
         PgSpan(span.start, span.end)
         for span in prepared.spans
@@ -205,7 +231,9 @@ def read_structure(prepared: PreparedSql) -> PgStructure:
             symbols.append(symbol)
         # The last entry may be the statement that this node is in.
         if statements and statements[-1].span.end >= node.end_byte:
-            statements.pop()
+            around = statements.pop().span
+            if around != _span(node):
+                schemas.append(around)
         if symbol is None:
             statements.append(PgStatement(_span(node), is_do_block=True))
         elif symbol.kind not in ("function", "procedure"):
@@ -216,7 +244,14 @@ def read_structure(prepared: PreparedSql) -> PgStructure:
         errors.extend(unread)
     errors.extend(_errors(root))
     errors.sort(key=lambda span: span.start)
-    return PgStructure(tuple(symbols), tuple(bodies), tuple(errors), tuple(statements))
+    return PgStructure(
+        tuple(symbols),
+        tuple(bodies),
+        tuple(errors),
+        tuple(statements),
+        tuple(schemas),
+        tuple(_unknown_names(root, prepared)),
+    )
 
 
 def _statements(root: Node) -> Iterator[Node]:
@@ -244,6 +279,43 @@ def _errors(root: Node) -> Iterator[PgSpan]:
             yield _span(node)
         if node.has_error:
             stack.extend(reversed(node.children))
+
+
+def _unknown_names(root: Node, prepared: PreparedSql) -> Iterator[PgSpan]:
+    """Yield the variables that prepare_sql did not replace with a value.
+
+    It puts a string for :'name', and a name for most others. The tree shows where
+    such a name is a whole expression, so that it can be a value just as well.
+    """
+    source, text = prepared.source, prepared.text
+    names = {}
+    for span in prepared.spans:
+        if span.kind == "variable" and source[span.start + 1] not in b"'{":
+            # Digits or quotes in its place are a value too. Spaces are not.
+            if text[span.start] not in b"1'":
+                names[span.start] = span.end
+    starts = list(names)
+    values = set()
+    stack = [(root, False)] if names else []
+    while stack:
+        node, in_columns = stack.pop()
+        start = node.start_byte
+        index = bisect_left(starts, start)
+        if index == len(starts) or starts[index] >= node.end_byte:
+            continue
+        if (
+            node.type in _VALUES
+            and names.get(start) == node.end_byte
+            and text[start] == ord("_")
+            and not in_columns
+        ):
+            values.add(start)
+            continue
+        in_columns = in_columns or node.type in _COLUMN_LISTS
+        stack.extend((child, in_columns) for child in node.children)
+    for start, end in names.items():
+        if start not in values:
+            yield PgSpan(start, end)
 
 
 def _read_symbol(node: Node, prepared: PreparedSql) -> PgSymbol | None:
@@ -421,7 +493,9 @@ def _read_body(
             continue
         literal = prepared.literals.get(string.start_byte)
         if body is None and literal and string.end_byte == literal.end:
-            body = _string_body(literal, symbol, language, prepared.source)
+            body = _string_body(
+                literal, symbol, language, prepared.source, _is_only_code(node)
+            )
         else:
             unread.append(_span(string))
     if body is not None or unread:
@@ -433,12 +507,48 @@ def _read_body(
         if _language_node(node) is None:
             # PostgreSQL takes a body written this way as SQL.
             language = "sql"
-        body = PgBody(symbol, language, span, "atomic", True)
+        body = PgBody(symbol, language, span, "atomic", True, _is_only_code(node))
     return body, unread
 
 
+def _is_only_code(node: Node) -> bool:
+    """Say whether nothing but the body of a routine or DO block calls a function.
+
+    True only if each option is a known one, and each default value a constant.
+    """
+    for option in _options(node):
+        word = option.children[0]
+        if word.type == "common_func_opt_item":
+            word = word.children[0]
+        if option.type == "createfunc_opt_item" and word.type not in _PLAIN_OPTIONS:
+            return False
+    arguments = _child(node.children, "func_args_with_defaults")
+    if arguments is None:
+        return True
+    return all(
+        argument.child_count == 1 or _is_constant(argument.children[-1])
+        for argument in _descend(arguments, _ARGUMENT_LISTS)
+        if argument.type == "func_arg_with_default"
+    )
+
+
+def _is_constant(value: Node) -> bool:
+    """Say whether an expression is one constant, with or without a cast."""
+    while value.type != "AexprConst":
+        children = value.children
+        is_cast = len(children) == 3 and children[1].type == "::"
+        if len(children) != 1 and not is_cast:
+            return False
+        value = children[0]
+    return True
+
+
 def _string_body(
-    literal: SqlLiteral, symbol: PgSymbol | None, language: str | None, source: bytes
+    literal: SqlLiteral,
+    symbol: PgSymbol | None,
+    language: str | None,
+    source: bytes,
+    only_code: bool,
 ) -> PgBody:
     dollar = source[literal.start : literal.start + 1] == b"$"
     return PgBody(
@@ -447,6 +557,7 @@ def _string_body(
         PgSpan(literal.content_start, literal.content_end),
         "dollar" if dollar else "quoted",
         literal.exact,
+        only_code,
     )
 
 

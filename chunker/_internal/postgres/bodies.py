@@ -289,11 +289,17 @@ def _start(entry: PgReference | PgDynamicSql | PgUnread) -> int:
 
 
 def _plpgsql_parser() -> Parser | None:
+    language = plpgsql_language()
+    return Parser(language) if language else None
+
+
+def plpgsql_language() -> Language | None:
+    """Return the PL/pgSQL grammar, or None if its package is not installed."""
     try:
         from treesitter_chunker_plpgsql_grammar import language_plpgsql
     except ImportError:
         return None
-    return Parser(Language(language_plpgsql()))
+    return Language(language_plpgsql())
 
 
 class _Reader:

@@ -73,6 +73,9 @@ def _candidate_extensions(language: str | None) -> set[str]:
             extensions.discard(".baml")
         return extensions
     normalized = language.lower()
+    if normalized == "postgres":
+        # The file name does not tell the dialect, so no extension maps to it.
+        return {".sql"}
     return {ext for ext, lang in extension_map.items() if lang == normalized}
 
 
@@ -335,6 +338,9 @@ def _build_resolution_indexes(
     by_qualified: defaultdict[str, set[str]] = defaultdict(set)
     by_name: defaultdict[str, set[str]] = defaultdict(set)
     for symbol_id, symbol in symbol_lookup.items():
+        if symbol.get("language") == "postgres":
+            # A call in another language never means a function in the database.
+            continue
         qualified_name = symbol.get("qualified_name")
         if qualified_name:
             by_qualified[str(qualified_name)].add(symbol_id)
