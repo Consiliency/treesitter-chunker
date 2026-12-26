@@ -80,7 +80,7 @@ def test_issue_forms_are_calls_in_chunks(tmp_path, language, suffix, form):
         ), chunk
 
     path = tmp_path / f"app.{suffix}"
-    path.write_text(source, encoding="utf-8")
+    path.write_bytes(source.encode())  # Windows text mode would change the offsets.
     spans = [(chunk.node_type, chunk.byte_start, chunk.byte_end) for chunk in chunks]
     streamed = chunk_file_streaming(path, language)
     assert sorted(
