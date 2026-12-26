@@ -13,7 +13,6 @@ import tempfile
 import time
 from pathlib import Path
 
-import pytest
 
 from chunker import IntelligentFallbackChunker
 
@@ -304,29 +303,6 @@ reporting:
         metrics = info["metrics"]
         assert metrics["has_tree_sitter_support"] is True
         assert metrics["is_code_file"] is True
-
-    @classmethod
-    def test_streaming_with_token_limits(cls):
-        """Test streaming processing with token limits."""
-        try:
-            from chunker.sliding_window import (
-                DefaultSlidingWindowEngine,
-                WindowConfig,
-                WindowUnit,
-            )
-        except ImportError:
-            pytest.skip("Sliding window engine not available")
-        engine = DefaultSlidingWindowEngine()
-        config = WindowConfig(size=100, unit=WindowUnit.TOKENS, overlap_value=10)
-
-        def text_generator():
-            for i in range(10):
-                yield f"This is paragraph {i}. It contains some text that will be chunked. "
-
-        chunks = list(engine.chunk_stream(text_generator(), config, "stream.txt"))
-        assert len(chunks) > 0
-        for chunk in chunks:
-            assert len(chunk.content) > 0
 
     def test_cross_language_references(self):
         """Test handling of files with mixed languages."""

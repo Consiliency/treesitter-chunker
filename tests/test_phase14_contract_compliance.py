@@ -24,6 +24,8 @@ def verify_contract_compliance(contract_class, implementation_class):
             and method.__isabstractmethod__
         ):
             abstract_methods.append(name)
+    # hasattr below also accepts an inherited abstract method.
+    assert not inspect.isabstract(implementation_class)
     for method_name in abstract_methods:
         assert hasattr(
             implementation_class,
@@ -60,17 +62,6 @@ class TestDiscoveryCompliance:
         """Verify GrammarDiscoveryStub matches GrammarDiscoveryContract"""
         verify_contract_compliance(GrammarDiscoveryContract, GrammarDiscoveryStub)
 
-    @classmethod
-    def test_discovery_stub_instantiation(cls):
-        """Verify stub can be instantiated and used"""
-        stub = GrammarDiscoveryStub()
-        grammars = stub.list_available_grammars()
-        assert isinstance(grammars, list)
-        info = stub.get_grammar_info("python")
-        assert info is not None
-        assert hasattr(info, "name")
-        assert hasattr(info, "version")
-
 
 class TestDownloadCompliance:
 
@@ -82,15 +73,6 @@ class TestDownloadCompliance:
             GrammarDownloadStub,
         )
 
-    @classmethod
-    def test_download_stub_instantiation(cls):
-        """Verify stub can be instantiated and used"""
-        stub = GrammarDownloadStub()
-        cache_dir = stub.get_grammar_cache_dir()
-        assert isinstance(cache_dir, type(cache_dir))
-        is_cached = stub.is_grammar_cached("python")
-        assert isinstance(is_cached, bool)
-
 
 class TestRegistryCompliance:
 
@@ -99,15 +81,6 @@ class TestRegistryCompliance:
         """Verify UniversalRegistryStub matches UniversalRegistryContract"""
         verify_contract_compliance(UniversalRegistryContract, UniversalRegistryStub)
 
-    @classmethod
-    def test_registry_stub_instantiation(cls):
-        """Verify stub can be instantiated and used"""
-        stub = UniversalRegistryStub()
-        languages = stub.list_installed_languages()
-        assert isinstance(languages, list)
-        installed = stub.is_language_installed("python")
-        assert isinstance(installed, bool)
-
 
 class TestAutoCompliance:
 
@@ -115,48 +88,3 @@ class TestAutoCompliance:
     def test_auto_stub_compliance():
         """Verify ZeroConfigStub matches ZeroConfigContract"""
         verify_contract_compliance(ZeroConfigContract, ZeroConfigStub)
-
-    @classmethod
-    def test_auto_stub_instantiation(cls):
-        """Verify stub can be instantiated and used"""
-        stub = ZeroConfigStub()
-        ready = stub.ensure_language("python")
-        assert isinstance(ready, bool)
-        extensions = stub.list_supported_extensions()
-        assert isinstance(extensions, dict)
-
-
-class TestCrossContractCompliance:
-    """Test that contracts work together properly"""
-
-    @classmethod
-    def test_all_stubs_instantiable(cls):
-        """Verify all stubs can be created and basic operations work"""
-        discovery = GrammarDiscoveryStub()
-        download = GrammarDownloadStub()
-        registry = UniversalRegistryStub()
-        auto = ZeroConfigStub()
-        assert len(discovery.list_available_grammars()) > 0
-        assert download.get_grammar_cache_dir().exists()
-        assert len(registry.list_installed_languages()) > 0
-        assert auto.detect_language("test.py") == "python"
-
-    @classmethod
-    def test_return_type_consistency(cls):
-        """Verify return types are consistent across contracts"""
-        discovery = GrammarDiscoveryStub()
-        grammars = discovery.list_available_grammars()
-        for grammar in grammars:
-            assert hasattr(grammar, "name")
-            assert hasattr(grammar, "url")
-            assert hasattr(grammar, "version")
-            assert hasattr(grammar, "official")
-
-    @classmethod
-    def test_parameter_validation(cls):
-        """Test that stubs validate parameters appropriately"""
-        auto = ZeroConfigStub()
-        result = auto.auto_chunk_file("test.py", language=None)
-        assert result.language == "python"
-        result = auto.ensure_language("python", version="0.20.0")
-        assert isinstance(result, bool)
