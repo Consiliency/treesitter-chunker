@@ -272,6 +272,9 @@ class ParallelChunker:
             # C and C++ share headers even though automatic detection picks C.
             if self.language == "cpp":
                 known_extensions.add(".h")
+            # Automatic detection reads .sql files as generic SQL.
+            if self.language == "postgres":
+                known_extensions.add(".sql")
             if not known_extensions:
                 raise ValueError(
                     f"No default extensions for {self.language!r}; supply extensions"

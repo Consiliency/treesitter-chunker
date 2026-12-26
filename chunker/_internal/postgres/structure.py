@@ -96,6 +96,15 @@ class PgBody:
 
 
 @dataclass(frozen=True, slots=True)
+class PgStatement:
+    """One statement that creates none of the objects in `PgStructure.symbols`."""
+
+    # The statement, without its semicolon.
+    span: PgSpan
+    is_do_block: bool
+
+
+@dataclass(frozen=True, slots=True)
 class PgStructure:
     """What one file creates, in file order."""
 
@@ -107,6 +116,9 @@ class PgStructure:
     # grammar accepts some statements that PostgreSQL rejects, such as a DO
     # without a body, and those have no span here.
     errors: tuple[PgSpan, ...]
+    # Every other statement that the grammar found. CREATE SCHEMA is left out if
+    # it holds a CREATE that is in `symbols`.
+    statements: tuple[PgStatement, ...]
 
 
 # Statement node -> (keyword child that must be present, kind). The keyword
@@ -175,37 +187,55 @@ def read_structure(prepared: PreparedSql) -> PgStructure:
 
     symbols: list[PgSymbol] = []
     bodies: list[PgBody] = []
+    statements: list[PgStatement] = []
     errors = [
         PgSpan(span.start, span.end)
         for span in prepared.spans
         if span.kind in ("alternative", "unterminated")
     ]
     for node in _statements(root):
+        # The last entry may be the statement that this node is in.
+        inside = bool(statements) and statements[-1].span.end >= node.end_byte
+        if node.type in ("toplevel_stmt", "stmt"):
+            if not inside:
+                statements.append(PgStatement(_span(node), is_do_block=False))
+            continue
         symbol = None
         if node.type != "DoStmt":
             symbol = _read_symbol(node, prepared)
             if symbol is None:
                 continue
             symbols.append(symbol)
-            if symbol.kind not in ("function", "procedure"):
-                continue
+        if inside:
+            statements.pop()
+        if symbol is None:
+            statements.append(PgStatement(_span(node), is_do_block=True))
+        elif symbol.kind not in ("function", "procedure"):
+            continue
         body, unread = _read_body(node, symbol, prepared)
         if body is not None:
             bodies.append(body)
         errors.extend(unread)
     errors.extend(_errors(root))
     errors.sort(key=lambda span: span.start)
-    return PgStructure(tuple(symbols), tuple(bodies), tuple(errors))
+    return PgStructure(tuple(symbols), tuple(bodies), tuple(errors), tuple(statements))
 
 
 def _statements(root: Node) -> Iterator[Node]:
-    """Yield the CREATE and DO statements that run when the file runs."""
+    """Yield the CREATE and DO statements that run when the file runs.
+
+    Before them come the `toplevel_stmt` and `stmt` nodes that they are in. A
+    statement of another kind has only those. Near a syntax error, one of the two
+    can be missing.
+    """
     stack = [root]
     while stack:
         node = stack.pop()
         if node.type == "DoStmt" or node.type in _STATEMENTS:
             yield node
         elif node.type in _CONTAINERS:
+            if node.type in ("toplevel_stmt", "stmt"):
+                yield node
             stack.extend(reversed(node.children))
 
 

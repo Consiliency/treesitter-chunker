@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lists the `input` and `ctx` fields that validation errors already returned.
   Applies to source-checkout deployments run with `uv run --locked`.
 
+### Added
+
+- PostgreSQL files can be chunked by statement: name the language `postgres`, as
+  in `tsc chunk schema.sql --lang postgres` or `chunk_file(path, "postgres")`.
+  Each function, table, trigger, `DO` block or other statement is one chunk.
+  Before, this language gave no chunks. `.sql` files without a named language still use
+  the generic `sql` grammar, and Boundary IR does not read `postgres` files yet
+  (treesitter-chunker#1019).
+
 ### Fixed
 
 - `TypeScriptMetadataExtractor.extract_signature` now reads `method_signature`

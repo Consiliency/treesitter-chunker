@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 # Import the core functions from the new module
-from .core import chunk_text
+from .core import _decode_errors, chunk_text
 from .token.chunker import TreeSitterTokenAwareChunker
 from .token.counter import TiktokenCounter
 
@@ -107,12 +107,14 @@ def chunk_file_with_token_limit(
     """
     if max_tokens <= 0:
         raise ValueError("max_tokens must be positive")
-    # errors="replace" so a file with invalid UTF-8 bytes chunks instead of
-    # crashing the token-limited path (matches core.chunk_file; COREFIX).
+    # A file with invalid UTF-8 bytes must chunk instead of crashing the
+    # token-limited path (matches core.chunk_file; COREFIX).
     if language == "baml":
         src = Path(path).read_bytes().decode("utf-8")
     else:
-        src = Path(path).read_text(encoding="utf-8", errors="replace", newline="")
+        src = Path(path).read_text(
+            encoding="utf-8", errors=_decode_errors(language), newline=""
+        )
     return chunk_text_with_token_limit(
         src,
         language,

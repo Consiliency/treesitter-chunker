@@ -307,7 +307,7 @@ def test_a_statement_inside_an_error_is_kept():
 
 @pytest.mark.parametrize("source", [b"", b" \r\n\t", b"-- only a comment", b";;"])
 def test_files_without_statements(source):
-    assert read_structure(source) == PgStructure((), (), ())
+    assert read_structure(source) == PgStructure((), (), (), ())
 
 
 def test_bytes_that_are_not_text():
@@ -531,3 +531,27 @@ def test_long_input():
     gaps = b"x" + b"--''--\n" * count + b"x"
     for source in (gaps, b"SELECT 'a'\n" + gaps, b"SELECT '" + gaps, b"'a'\n" * count):
         read_structure(source)
+
+
+def test_other_statements_are_listed_once():
+    sql = (
+        "CREATE TABLE a (); GRANT x TO y; DO $$ x $$; CREATE EXTENSION e;"
+        " CREATE SCHEMA s CREATE TABLE b (); CREATE SCHEMA empty; COMMIT"
+    )
+    structure = _read(sql)
+    assert [symbol.name for symbol in structure.symbols] == ["a", "b"]
+    assert [(_cut(sql, s.span), s.is_do_block) for s in structure.statements] == [
+        ("GRANT x TO y", False),
+        ("DO $$ x $$", True),
+        ("CREATE EXTENSION e", False),
+        ("CREATE SCHEMA empty", False),
+        ("COMMIT", False),
+    ]
+
+
+@pytest.mark.parametrize("statement", ["EXPLAIN UPDATE x SET y=1", "UPDATE x SET y=1"])
+def test_other_statements_inside_an_error_are_listed(statement):
+    sql = f"bad\n{statement}\nGRANT T 1;"
+    structure = read_structure(sql.encode())
+    assert structure.errors
+    assert [_cut(sql, s.span) for s in structure.statements] == [statement]

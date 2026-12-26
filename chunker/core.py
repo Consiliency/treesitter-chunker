@@ -666,6 +666,13 @@ def _walk(
     syntax: _MetadataSyntax | None = None,
 ) -> list[CodeChunk]:
     """Walk the AST and extract chunks based on language configuration."""
+    if language == "postgres":
+        from ._internal.postgres.chunks import postgres_chunks
+
+        # Its reader parses the whole file itself, so a part of it cannot work.
+        if node.parent is not None:
+            raise ValueError("PostgreSQL is chunked by file: pass the root node")
+        return postgres_chunks(source, extract_metadata=extractor is not None)
     if depth >= 900:
         raise RecursionError("chunk tree exceeds safe traversal depth")
     # Get language configuration + the chunk/ignore predicates (shared with the
@@ -1243,6 +1250,14 @@ def chunk_text(
     Returns:
         List of CodeChunk objects with optional metadata
     """
+    if language == "postgres":
+        # Undoes the decoding in _decode_errors, so offsets fit the file.
+        return _chunk_postgres(
+            text.encode(errors="surrogateescape"),
+            file_path,
+            extract_metadata,
+            include_retrieval_metadata,
+        )
     parser = get_parser(language)
     src = text.encode()
     # Parse a CR->LF copy for CR-only Python; walk and slice the raw bytes.
@@ -1281,6 +1296,33 @@ def chunk_text(
         from .fallback.sliding_window_fallback import SlidingWindowFallback
 
         chunks = SlidingWindowFallback().chunk_text(text, file_path)
+    return _finish_chunks(chunks, language, file_path, include_retrieval_metadata)
+
+
+def _chunk_postgres(
+    source: bytes,
+    file_path: str,
+    extract_metadata: bool = True,
+    include_retrieval_metadata: bool = False,
+) -> list[CodeChunk]:
+    """Return what `chunk_file` returns for a PostgreSQL file with these bytes."""
+    from ._internal.postgres.chunks import postgres_chunks  # it imports this module
+
+    return _finish_chunks(
+        postgres_chunks(source, extract_metadata),
+        "postgres",
+        file_path,
+        include_retrieval_metadata,
+    )
+
+
+def _finish_chunks(
+    chunks: list[CodeChunk],
+    language: str,
+    file_path: str,
+    include_retrieval_metadata: bool,
+) -> list[CodeChunk]:
+    """Give the chunks of one file their path, final IDs and retrieval metadata."""
 
     def _effective_route(c: CodeChunk) -> list[str]:
         # Fallback chunks (line/window/csv) carry NO qualified/parent route, so a
@@ -1344,6 +1386,15 @@ def _non_regular_kind(mode: int) -> str:
     return "special file"
 
 
+def _decode_errors(language: str) -> str:
+    """Return how to decode a file in this language that is not valid UTF-8."""
+    if language == "baml":
+        return "strict"
+    # Replacing a byte moves every offset after it. In PostgreSQL files the
+    # offsets are those of the original bytes.
+    return "surrogateescape" if language == "postgres" else "replace"
+
+
 def ensure_regular_file(path: str | Path) -> None:
     """Reject ``path`` unless it resolves to a regular file, without opening it.
 
@@ -1402,8 +1453,8 @@ def chunk_file(
             with p.open("r", encoding="utf-8", newline="") as file:
                 src = file.read()
         except UnicodeDecodeError:
-            # Fallback: replace invalid bytes to avoid crashing on bad encodings
-            src = p.read_bytes().decode("utf-8", errors="replace")
+            # Fallback: avoid crashing on bad encodings
+            src = p.read_bytes().decode("utf-8", errors=_decode_errors(language))
 
     return _chunk_file_text(
         src,
@@ -1424,7 +1475,7 @@ def _chunk_file_snapshot(
         raw = source.read()
         mtime = os.fstat(source.fileno()).st_mtime
     metadata = FileMetadata(path, len(raw), hashlib.sha256(raw).hexdigest(), mtime)
-    src = raw.decode("utf-8", errors="strict" if language == "baml" else "replace")
+    src = raw.decode("utf-8", errors=_decode_errors(language))
     del raw
     return _chunk_file_text(src, path, language, str(path), True, False), metadata
 

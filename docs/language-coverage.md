@@ -25,6 +25,14 @@ The companion uses BoundaryML's pinned official grammar plus a one-rule
 temporary overlay for BAML 0.20.1 backtick prompts. The companion distribution
 remains necessary until a reviewed language-pack migration includes BAML.
 
+## PostgreSQL
+
+Name the language `postgres` to chunk a PostgreSQL file by statement, for
+example `tsc chunk schema.sql --lang postgres`.
+[Chunk identity](chunk-identity.md#postgresql) describes the chunks. `.sql` files without a named language still use the generic
+`sql` grammar. The table below measures Boundary IR, which does not read
+`postgres` files yet, so it lists the language as `load_only`.
+
 ## Headline
 
 - **370 / 371** pack languages **LOAD** (grammar loads + parses a trivial input under the pinned runtime); **1** fail to load.
