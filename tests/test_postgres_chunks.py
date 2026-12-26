@@ -259,6 +259,8 @@ def test_entry_points_agree(tmp_path, source):
         "chunk_text": chunk_text(text, "postgres", str(path)),
         "snapshot": _chunk_file_snapshot(path, "postgres")[0],
         "streaming": chunk_file_streaming(path, "postgres"),
+        "enhanced": EnhancedChunker().chunk_file(path, "postgres"),
+        "incremental": EnhancedChunker().chunk_file_incremental(path, "postgres"),
     }
     if source:
         results["streaming snapshot"] = _streaming_snapshot(path, "postgres")[0]
@@ -286,13 +288,10 @@ def test_entry_points_agree(tmp_path, source):
         return [(c.node_type, c.byte_start, c.byte_end, c.content) for c in chunks]
 
     tree = get_parser("postgres").parse(source)
-    enhanced = EnhancedChunker()
     for chunks in (
         chunk_file_with_token_limit(path, "postgres", 10_000),
         chunk_text_with_token_limit(text, "postgres", 10_000),
         TreeSitterTokenAwareChunker().chunk(tree.root_node, source, "a", "postgres"),
-        enhanced.chunk_file(path, "postgres"),
-        enhanced.chunk_file_incremental(path, "postgres"),
     ):
         assert spans(chunks) == spans(chunk_file(path, "postgres"))
     assert [row["content"] for row in process_file(path, "postgres")] == [
