@@ -279,13 +279,13 @@ module.exports = function defineGrammar(dialect) {
       ),
 
       // This rule is only referenced by expression when the dialect is 'tsx'
-      jsx_opening_element: $ => prec.dynamic(-1, seq(
+      jsx_opening_element: $ => prec.dynamic(-9, seq(
         $._jsx_start_opening_element,
         '>',
       )),
 
       // tsx only. See jsx_opening_element.
-      jsx_self_closing_element: $ => prec.dynamic(-1, seq(
+      jsx_self_closing_element: $ => prec.dynamic(-9, seq(
         $._jsx_start_opening_element,
         '/>',
       )),
@@ -516,10 +516,11 @@ module.exports = function defineGrammar(dialect) {
         $.type,
       )),
 
-      instantiation_expression: $ => prec('instantiation', seq(
+      // TypeScript never reads `a < b > [c]` as an instantiation followed by `[c]`.
+      instantiation_expression: $ => prec.dynamic(-3, prec('instantiation', seq(
         $.expression,
         field('type_arguments', $.type_arguments),
-      )),
+      ))),
 
       class_heritage: $ => choice(
         seq($.extends_clause, optional($.implements_clause)),
@@ -725,10 +726,13 @@ module.exports = function defineGrammar(dialect) {
           alias($.identifier, $.property_identifier),
         )),
       ),
-      // An import type, `import('m')` or `import('m', { with: { ... } })`. Its dynamic
-      // precedence equals that of `call_expression`. Without it, `f<import('m')>(x)`
-      // ties with the comparison `(f < import('m')) > (x)`, because the inner
-      // `import('m')` scores only as an expression.
+      // An import type, `import('m')` or `import('m', { with: { type: 'json' } })`.
+      //
+      // `f<import('m')>(x)` can be a call or the comparison `(f < import('m')) > (x)`,
+      // and the reading with the higher dynamic precedence wins. `import('m')` has to
+      // score the same in both, so this equals the precedence of `call_expression`.
+      // The -9 on other rules marks forms that TypeScript does not allow in a type.
+      // They still parse, but a reading as an expression wins.
       _import_type_call: $ => prec.dynamic(2, seq(
         field('function', $.import),
         field('arguments', alias($._import_type_arguments, $.arguments)),
@@ -736,14 +740,29 @@ module.exports = function defineGrammar(dialect) {
       _import_type_arguments: $ => seq(
         '(',
         $.string,
-        optional(seq(',', $.object)),
-        optional(','),
+        optional(seq(',', alias($._import_options, $.object))),
         ')',
       ),
+      _import_options: $ => seq('{', alias($._import_with, $.pair), optional(','), '}'),
+      _import_with: $ => seq(
+        field('key', alias($.identifier, $.property_identifier)),
+        ':',
+        field('value', alias($._import_attributes, $.object)),
+      ),
+      _import_attributes: $ => seq(
+        '{',
+        commaSep(alias($._import_attribute, $.pair)),
+        optional(','),
+        '}',
+      ),
+      _import_attribute: $ => seq(
+        field('key', choice(alias($.identifier, $.property_identifier), $.string)),
+        ':',
+        field('value', $.string),
+      ),
 
-      // Any other call on the type side is not valid TypeScript. The grammar accepts it,
-      // but the negative precedence keeps `a < import(path()) > (b)` a comparison.
-      _type_query_call_expression_in_type_annotation: $ => prec.dynamic(-1, seq(
+      // Any other call, as in `a < import(path()) > (b)`.
+      _type_query_call_expression_in_type_annotation: $ => prec.dynamic(-9, seq(
         field('function', choice(
           $.import,
           alias($._type_query_member_expression_in_type_annotation, $.member_expression),
@@ -883,34 +902,40 @@ module.exports = function defineGrammar(dialect) {
       ),
 
       // Type query expressions are more restrictive than regular expressions
-      _type_query_member_expression: $ => seq(
-        field('object', choice(
+      _type_query_member_expression: $ => {
+        const object = field('object', choice(
           $.identifier,
           $.this,
           alias($._type_query_subscript_expression, $.subscript_expression),
           alias($._type_query_member_expression, $.member_expression),
           alias($._type_query_call_expression, $.call_expression),
           alias($._import_type_call, $.call_expression),
-        )),
-        choice('.', '?.'),
-        field('property', choice(
+        ));
+        const property = field('property', choice(
           $.private_property_identifier,
           alias($.identifier, $.property_identifier),
-        )),
-      ),
-      _type_query_subscript_expression: $ => seq(
-        field('object', choice(
+        ));
+        return choice(
+          seq(object, '.', property),
+          prec.dynamic(-9, seq(object, '?.', property)),
+        );
+      },
+      _type_query_subscript_expression: $ => {
+        const object = field('object', choice(
           $.identifier,
           $.this,
           alias($._type_query_subscript_expression, $.subscript_expression),
           alias($._type_query_member_expression, $.member_expression),
           alias($._type_query_call_expression, $.call_expression),
           alias($._import_type_call, $.call_expression),
-        )),
-        optional('?.'),
-        '[', field('index', choice($.predefined_type, $.string, $.number)), ']',
-      ),
-      _type_query_call_expression: $ => prec.dynamic(-1, seq(
+        ));
+        const index = ['[', field('index', choice($.predefined_type, $.string, $.number)), ']'];
+        return choice(
+          seq(object, ...index),
+          prec.dynamic(-9, seq(object, '?.', ...index)),
+        );
+      },
+      _type_query_call_expression: $ => prec.dynamic(-9, seq(
         field('function', choice(
           $.import,
           $.identifier,
@@ -1105,8 +1130,15 @@ module.exports = function defineGrammar(dialect) {
       ),
       readonly_type: $ => seq('readonly', $.type),
 
-      union_type: $ => prec.left(seq(optional($.type), '|', $.type)),
-      intersection_type: $ => prec.left(seq(optional($.type), '&', $.type)),
+      // The -9 is for `a < b && c > (d)`, which could read as the type `b & (& c)`.
+      union_type: $ => prec.left(choice(
+        seq($.type, '|', $.type),
+        prec.dynamic(-9, seq('|', $.type)),
+      )),
+      intersection_type: $ => prec.left(choice(
+        seq($.type, '&', $.type),
+        prec.dynamic(-9, seq('&', $.type)),
+      )),
 
       function_type: $ => prec.left(seq(
         field('type_parameters', optional($.type_parameters)),

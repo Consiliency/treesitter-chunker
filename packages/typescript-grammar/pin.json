@@ -14,7 +14,7 @@
     }
   },
   "overlay": {
-    "description": "Parse import types as the first type argument of a call, and type arguments on tagged templates. The import type rule and the precedence of the type-side calls are additions of this package.",
+    "description": "Parse import types as type arguments of a call, and type arguments on tagged templates. The dynamic precedence of import types, and of forms that TypeScript does not allow in a type, is an addition of this package.",
     "sources": [
       {
         "pull_request": "https://github.com/tree-sitter/tree-sitter-typescript/pull/382",
@@ -27,8 +27,8 @@
     ],
     "upstream_grammar_sha256": "c2ac6894e0db6164f56dc339788d9da2da60ce1f81d888e6b74a74fc81db818f",
     "files": {
-      "grammar/common/define-grammar.js": "90847014e43183f299c7640be087569ccb556dee9868e3e3f8259e8a501eee26",
-      "overlay.patch": "bd63037843981860f59f19b62874a98563a86a73fa45dc7cd639096e8f1d9aa1",
+      "grammar/common/define-grammar.js": "c5e71538b3564997554af30b6d3e52c3da213c811c2e2e6c4ce03f4cb1a4ca55",
+      "overlay.patch": "1d60b3494da7d117d16d62858503bc6f67c4a22a02a6775196b6b2d064efab07",
       "tests/corpus/expressions.txt": "4b3782991bd4f055d557381c3889d946789aac4a53c475e4efed32e8972df670",
       "tests/corpus/types.txt": "659a0e54bdd407b653ff769259c62335cad89600b1fff9d653ae78cd7668cf78"
     }
@@ -53,13 +53,13 @@
   "generated": {
     "abi": 14,
     "files": {
-      "grammar/typescript/src/node-types.json": "de71ecb2ba44b125adc55c22a2d6083e01372708ec0d074598bc6ce4fc2e9c6f",
-      "grammar/typescript/src/parser.c": "7e36e5cb903cbb0bd2c59036fb68561b76bf63dd5f49c838e62b27f7abd834cc",
+      "grammar/typescript/src/node-types.json": "a757cd4fddae157718c4977e6bffec64f4f8eae13027d407155b0dea57546e33",
+      "grammar/typescript/src/parser.c": "69df53b07aa12d3ed1df7be55b711649f2726b40d11ff667255c4a237b120a23",
       "grammar/typescript/src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
       "grammar/typescript/src/tree_sitter/array.h": "5bdf6ed1a78e3409fd443e085ca967a64c188a5d082aaf7f819bccd53a471c94",
       "grammar/typescript/src/tree_sitter/parser.h": "a1f6ef161fbaf48a0e10fca90ef5290a062462b307b3898aa562993853b9f80a",
-      "grammar/tsx/src/node-types.json": "f9a41f4deae80262466946117e675f8c6bc9acfac1ec7c71cb1e8aaef5ac4787",
-      "grammar/tsx/src/parser.c": "daa01bacec2a12b6bb52b443ebcf56a35c18758795637f1ae4a57b5e699fadc5",
+      "grammar/tsx/src/node-types.json": "1dd04e7bf17422c236bd434ee7cdf9051d5081cc65f32c32fa1079e39cf0b543",
+      "grammar/tsx/src/parser.c": "324dba14e311b6167c5bec79bc1aa3befdc622be733af81b2a36763bdde3dda8",
       "grammar/tsx/src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
       "grammar/tsx/src/tree_sitter/array.h": "5bdf6ed1a78e3409fd443e085ca967a64c188a5d082aaf7f819bccd53a471c94",
       "grammar/tsx/src/tree_sitter/parser.h": "a1f6ef161fbaf48a0e10fca90ef5290a062462b307b3898aa562993853b9f80a"

@@ -4069,6 +4069,14 @@
           {
             "type": "expression",
             "named": true
+          },
+          {
+            "type": "object",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
           }
         ]
       }

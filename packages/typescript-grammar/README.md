@@ -1,8 +1,8 @@
 # TypeScript grammar companion for treesitter-chunker
 
 This package provides pinned Tree-sitter grammars for TypeScript and TSX. They
-are the upstream grammars plus two fixes that upstream has not released and one
-rule of our own (treesitter-chunker#1017). It is separate from the universal
+are the upstream grammars plus two fixes that upstream has not released and an
+addition of our own (treesitter-chunker#1017). It is separate from the universal
 `treesitter-chunker` wheel because it is a native extension.
 
 ```python
@@ -23,11 +23,10 @@ assert not tree.root_node.has_error
   [tree-sitter-typescript 383](https://github.com/tree-sitter/tree-sitter-typescript/pull/383).
 - **The same calls with arguments.** `f<typeof import("x")>("y")` parsed without an
   error, but as the comparison `(f < ...) > ("y")`. It is now a `call_expression`.
-  This package adds a rule for an import type, `import("x")` with an optional
-  options object, and gives it the dynamic precedence that 382 gives
-  `call_expression`. Any other call on the type side, such as
-  `a < import(path()) > (b)`, stays a comparison. Neither upstream proposal
-  contains this.
+  This package gives an import type the dynamic precedence that 382 gives
+  `call_expression`. It also ranks forms that TypeScript does not allow in a type
+  below the comparison, so `a < import(path()) > (b)` and
+  `` a < b && c > `d` `` stay comparisons. Neither upstream proposal contains this.
 - **Type arguments on a tagged template.** ``tx<Row[]>`select 1` `` now parses.
   ``tx<Row>`select 1` `` already parsed, but as the comparison `(tx < Row) > ...`.
   It is now a `call_expression` with `type_arguments`. The change comes from
@@ -35,8 +34,16 @@ assert not tree.root_node.has_error
 
 Some valid TypeScript still fails to parse, as it does upstream: arrays of an
 import type (`import("x").T[]`), type arguments on one (`import("x").T<U>`) and
-`export type * from "x"`. A call such as `f<import("x").T<U>>("y")` still reads as
-a comparison, without an error.
+`export type * from "x"`.
+
+Some forms parse without an error but are misread, for example:
+
+- `f<import("x").T<U>>("y")` is a call that reads as a comparison, as upstream.
+- `a < typeof f(x) > (b)` is a comparison that reads as a call, as upstream. The same
+  comparison with a template, `` a < typeof f(x) > `b` ``, is an error upstream.
+- `a++ < import("x") > (b)` is a comparison that reads as a call. Upstream reads it
+  correctly, but misreads `a++ < T > (b)` in the same way.
+- `await f<T>(x)` reads as `(await f)<T>(x)`, as upstream.
 
 Retire this package once a `tree-sitter-language-pack` release that
 `treesitter-chunker` adopts reads all of these forms.

@@ -1,4 +1,4 @@
-LICENSE -text
+LICENSE* -text
 overlay.patch -text whitespace=-trailing-space,-space-before-tab
 grammar/** -text
 grammar/*/src/parser.c linguist-generated
