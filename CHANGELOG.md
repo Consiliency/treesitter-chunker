@@ -43,21 +43,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TypeScript and TSX files with an import type as the first type argument of a
   call, as in `f<typeof import("x")>()` or `f<import("x").T>()`, or with type
   arguments on a tagged template, as in ``tx<Row[]>`select 1` ``, now parse
-  without an error. Both forms are read as calls, so chunk `calls` metadata now
-  includes them, and so do Boundary IR call edges if the call is inside a
-  function. An import type with its own type arguments, as in
-  `f<import("x").T<number>>()`, and an array of an import type still give an
-  error. An arrow function whose body is such a template, as in
-  ``(tx) => tx<Row[]>`select 1` ``, used to end before the template, also in files
-  that parsed without an error. Its chunk ID and span change, and so do its
-  Boundary IR span and call edges (treesitter-chunker#1017).
+  without an error. Both forms are read as calls. In a function declaration, as in
+  `function g() { return f<typeof import("x")>(); }`, the chunk's `calls` metadata
+  and the Boundary IR call edges now include them. A call with type arguments
+  directly after `await`, as in `await f<T>()`, is still in neither. An import type
+  with its own type arguments, as in `f<import("x").T<number>>()`, and an array of
+  an import type still give an error. An arrow function whose body is such a
+  template, as in ``(tx) => tx<Row[]>`select 1` ``, used to end before the
+  template, also in files that parsed without an error. Its chunk ID and span
+  change, and so do its Boundary IR span and call edges (treesitter-chunker#1017).
 
 - `list_languages()` and `get_language_info()` now know the required grammars
   (Python, JavaScript, TypeScript and TSX) also when the language pack cannot be
-  imported. A damaged language pack is treated as a missing one, with a warning in
-  the log. Damaged metadata of the required packages, or metadata without a valid
-  version, is now a `ParserInitError` instead of another exception or a wrong
-  cache identity (treesitter-chunker#1017).
+  imported. A language pack that raises an error other than `ImportError` on
+  import is now treated like a missing one, with a warning in the log. Damaged
+  metadata of the required packages, or metadata without a valid version, is now a
+  `ParserInitError` instead of another exception or a wrong cache identity
+  (treesitter-chunker#1017).
 
 - A type assertion to a qualified generic type, as in `x as a.b.C<D>`, no longer
   loses the type's own name from chunk `dependencies`

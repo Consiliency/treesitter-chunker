@@ -1427,13 +1427,14 @@ behavior (a cold pack cache can require network):
   (Rust and Go; it currently swallows errors), and the real custom-library
   tests `test_492_real_custom_grammar_takes_priority` and
   `test_492_invalid_individual_does_not_poison_valid_combined` (direct pack
-  Python/JavaScript binaries, unlike the official-wheel wrapper).
+  Python, JavaScript, TypeScript and TSX binaries, unlike the official-wheel
+  wrapper).
 - `test_boundary_ir_incremental_runtime.py`: the mixed Go-file cases
   `test_492_provider_failure_preserves_cache_and_mixed_file_continuation`,
   `test_492_known_version_incompatible_custom_fails_before_cache_identity`, and
   `test_492_null_custom_export_is_typed_and_preserves_mixed_cache`; the latter
   two plus `test_492_incremental_tracks_actual_official_and_custom_sources`
-  copy real Python/JavaScript libraries from the pack cache.
+  copy real Python, JavaScript, TypeScript and TSX libraries from the pack cache.
 - `test_call_reference_guard.py::CallReferenceGuard`: C/C++ cases
   `test_c_and_cpp_pointer_members_keep_simple_resolution` and
   `test_scope_and_multiline_simple_chains_keep_resolution`.
