@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import random
 import time
 
@@ -152,7 +153,8 @@ def test_commands_that_send_the_statement_end_it(command: bytes) -> None:
     masked = _mask(source)
     blank = b" " * (len(command) - 1)
     assert masked.text == b"SELECT 1 AS a ;" + blank + b"\nSELECT 2;"
-    assert masked.spans == (SkippedSpan("command", 14, 14 + len(command)),)
+    name = command[1:].split()[0].decode()
+    assert masked.spans == (SkippedSpan("command", 14, 14 + len(command), name),)
     assert not _has_error(masked.text)
 
 
@@ -162,7 +164,8 @@ def test_a_reset_drops_the_text_that_was_not_sent(command: bytes) -> None:
     source = b"SELECT 1;\n" + dropped + b"\nSELECT 2;"
     masked = _mask(source)
     assert masked.text.split() == b"SELECT 1; SELECT 2;".split()
-    assert masked.spans == (SkippedSpan("command", 10, 10 + len(dropped)),)
+    name = command[1:].split()[0].decode()
+    assert masked.spans == (SkippedSpan("command", 10, 10 + len(dropped), name),)
     assert masked.literals == {}
 
 
@@ -320,10 +323,10 @@ def test_text_that_is_only_described_is_part_of_the_spans() -> None:
     source = b"SELECT 'a', :b \\gdesc\nSELECT 'c';"
     masked = _mask(source)
     assert masked.text == b"               ;     \nSELECT 'c';"
-    assert [(s.kind, s.start, s.end) for s in masked.spans] == [
-        ("command", 0, 15),
-        ("command", 15, 21),
-    ]
+    assert masked.spans == (
+        SkippedSpan("command", 0, 15, "gdesc"),
+        SkippedSpan("command", 15, 21, "gdesc"),
+    )
     assert list(masked.literals) == [29]
 
 
@@ -341,10 +344,90 @@ def test_text_that_never_runs_does_not_hide_an_alternative(source: bytes) -> Non
     assert b"CREATE TABLE a ();" in source[skipped.start : skipped.end]
 
 
+@pytest.mark.parametrize(
+    ("source", "commands"),
+    [
+        (b"\\i other.sql\n\\ir a\\\\ SELECT 1;", ["i", "ir"]),
+        (b"\\COPY t FROM 'f'\n\\quit\nSELECT 1;", ["copy", "quit"]),
+        (b"SELECT 1\\; SELECT 2\\:\\:int \\gset p_", [";", ":", "gset"]),
+        (b"\\if :x\nSELECT :y;\n\\endif", ["if", None, "endif"]),
+        (b"\\\xe9\n\\", ["\ufffd", ""]),
+        (b"SELECT 1\n\\if x\n, 2 \\r\n\\endif\n;", ["if", "r", "endif"]),
+    ],
+)
+def test_a_skipped_command_has_its_name(
+    source: bytes, commands: list[str | None]
+) -> None:
+    assert [span.command for span in _mask(source).spans] == commands
+
+
+@pytest.mark.parametrize("end", ["r", "gdesc"])
+def test_a_file_that_runs_inside_dropped_text_keeps_its_span(end: str) -> None:
+    source = (
+        f"SELECT 1\n\\i a.sql\n+ \\echo x\n\\ir b.sql\n2 \\{end}\nSELECT 3;".encode()
+    )
+    masked = _mask(source)
+    drop = source.index(f"\\{end}".encode())
+    first, second = source.index(b"\\i "), source.index(b"\\ir ")
+    files = [(first, first + 8, "i"), (second, second + 9, "ir")]
+    places = [(span.start, span.end, span.command) for span in masked.spans]
+    assert [place for place in places if place[2] != end] == files
+    # The rest is as before: all of the text, in order and without gaps.
+    assert places[0][0] == 0
+    assert places[-1][1] == drop + len(end) + 1
+    assert all(a[1] == b[0] and b[0] < b[1] for a, b in itertools.pairwise(places))
+    assert masked.text.replace(b";", b" ").split() == [b"SELECT", b"3"]
+
+
+@pytest.mark.parametrize("dropped", ["", "SELECT 1\n", "SELECT 1 + ("])
+@pytest.mark.parametrize("end", ["", "\\r\n", ";\n", "\\gdesc\n", "\\g\n"])
+def test_no_file_runs_after_quit_in_a_branch(dropped: str, end: str) -> None:
+    dead = f"{dropped}\\i a.sql\n\\if y\n\\ir a.sql\n\\else\n\\q\n\\i a.sql\n\\endif\n{end}"
+    sql = f"\\if x\n\\quit\n{dead}\\i a.sql\n\\else\n\\i b.sql\n\\endif\n\\i c.sql\n"
+    source = sql.encode()
+    spans = _mask(source).spans
+    files = [span for span in spans if span.command in {"i", "ir"}]
+    assert [source[span.start : span.end] for span in files] == [
+        b"\\i b.sql",
+        b"\\i c.sql",
+    ]
+    # Each command that does not run has the name of the one that is why.
+    names = {span.command for span in spans if span.end <= sql.index("\\else\n\\i b")}
+    assert names <= {"if", "quit", None}
+
+
+@pytest.mark.parametrize("end", ["\\r", "\\gdesc", ";"])
+def test_a_file_that_runs_beside_an_alternative_keeps_its_span(end: str) -> None:
+    source = (
+        "SELECT 1\n\\i a.sql\n\\if x\n+ 3\n\\else\n"
+        f"+ 2 \\i b.sql\n \\ir c.sql\n + 4\n\\endif\n{end}\n"
+    ).encode()
+    spans = _mask(source).spans
+    assert [span.command for span in spans if span.command in {"i", "ir"}] == [
+        "i",
+        "i",
+        "ir",
+    ]
+    skipped = b"".join(
+        source[span.start : span.end] for span in spans if span.kind == "alternative"
+    )
+    assert b"+ 2" in skipped
+    assert b"+ 4" in skipped
+    assert all(a.end <= b.start for a, b in itertools.pairwise(spans))
+    assert all(source[span.start : span.end].strip() for span in spans)
+
+
+def test_a_file_can_run_where_two_skipped_texts_meet() -> None:
+    source = b"SELECT 1 \\if x\n+ 1\n\\else\n+ 2 ; \\i a.sql\n\\endif\n+ 2 \\r\n"
+    spans = _mask(source).spans
+    assert all(a.end <= b.start for a, b in itertools.pairwise(spans))
+    assert b"\\i a.sql" in [source[s.start : s.end] for s in spans if s.command == "i"]
+
+
 def test_nothing_runs_after_quit() -> None:
     source = b"CREATE TABLE a ()\n\\q\nCREATE TABLE fake (); '"
     masked = _mask(source)
-    assert masked.spans == (SkippedSpan("command", 18, len(source)),)
+    assert masked.spans == (SkippedSpan("command", 18, len(source), "q"),)
     assert _tables(masked.text) == [b"CREATE TABLE a ()"]
 
     branch = b"\\if x\n\\q\nCREATE TABLE fake ();\n\\else\nCREATE TABLE a ();\n\\endif"
@@ -504,6 +587,205 @@ def test_variables_become_sql_that_parses(source: bytes, text: bytes) -> None:
     assert not _has_error(masked.text)
 
 
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        (
+            b"SELECT a[1:n], a[:n], a[:'n'], a[:\"n\"()], a[1:2], a[f(1):n];",
+            [b":n", b":n", b":'n'", b':"n"', b":2", b":n"],
+        ),
+        (b"SELECT JSON_OBJECT('k':v), JSON_OBJECTAGG(k:f());", [b":v", b":f"]),
+        # Always a variable, or never one.
+        (b"SELECT :v, a[1:n + :m], ARRAY[:v];", [b":n"]),
+        (b"SELECT a[1: n], a[:], a[1::n], a[1\\:n], 'a[:n]' /* a[:n] */;", []),
+        # psql does not run the text around it.
+        (b"SELECT a[:n]\n\\r\nSELECT 1;", []),
+        (b"SELECT 1;\n\\q\nSELECT a[:n];", []),
+        (b"SELECT a[:n] \\gdesc\n", []),
+        (b"SELECT 1\n\\if x\n;\n\\else\n+ a[:n];\n\\endif\nSELECT 2;", []),
+    ],
+)
+def test_places_that_can_be_a_variable_or_sql_are_listed(
+    source: bytes, found: list[bytes]
+) -> None:
+    prepared = _mask(source)
+    assert [source[start:end] for start, end in prepared.maybe_variables] == found
+    assert prepare_sql(source, psql=False).maybe_variables == ()
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        # Only a CREATE FUNCTION goes on after the ";" in its body.
+        (
+            b"CREATE\n\\if x\nTABLE\n\\else\nFUNCTION\n\\endif\n"
+            b"f() BEGIN ATOMIC SELECT 1; END;",
+            [b"BEGIN"],
+        ),
+        (
+            b"CREATE\n\\if x\nOR\n\\endif\nREPLACE FUNCTION f() BEGIN ATOMIC\n"
+            b"SELECT 1; END;",
+            [b"BEGIN"],
+        ),
+        (
+            b"CREATE\n\\if x\nOR REPLACE\n\\endif\nFUNCTION f() RETURNS int\n"
+            b"RETURN 1;\nCOPY t FROM STDIN;\n1\n\\.\n",
+            [],
+        ),
+        # A comment does not change a COPY, but "\\g" sends it instead of the COPY.
+        (b"\\if x\n/* a */\n\\endif\nCOPY t FROM STDIN;\n1\n\\.\n", []),
+        (b"COPY t FROM STDIN;\n\\.\n\\if x\n/* a */\n\\endif\n\\g\n", [b"\\g"]),
+        (
+            b"COPY t FROM STDIN;\n\\.\n\\if x\n/* a */\n\\else\n\\q\n\\endif\n\\g\n",
+            [b"\\g"],
+        ),
+        (
+            b"COPY t FROM STDIN;\n\\.\n\\if x\n/* a */\n\\if x\nSELECT 1;\n\\endif\n"
+            b"\\endif\n\\g\n",
+            [b"\\g"],
+        ),
+        # A variable can hold any SQL.
+        (b"\\if x\n:a\n\\endif\nCOPY t FROM STDIN;\n", [b";"]),
+        # psql finds only the last command if it skips the first branch.
+        (
+            b"SELECT 1;\n\\if x\nCOPY t FROM STDIN;\n'\n\\.\n\\else\n"
+            b"COPY t FROM STDIN;\n\\.\n-- '\n\\endif\n\\g\nSELECT 2;",
+            [b"\\else", b";", b"\\g"],
+        ),
+        # The same if the branch ends with "\\q".
+        (
+            b"\\if x\nCOPY t FROM STDIN;\n'\n\\.\n\\q\n\\endif\n-- '\n\\endif\n"
+            b"SELECT 1;",
+            [b"\\endif"],
+        ),
+        # The second COPY is not in the branch, but psql can still skip its text.
+        (
+            b"\\if x\nCOPY t FROM STDIN;\nit's\n\\.\n\\endif\nCOPY t FROM STDIN;\n"
+            b"'; \\endif\nSELECT 1;\n\\.\n",
+            [b"\\endif", b";"],
+        ),
+        (
+            b"CREATE\n\\if x\nUNLOGGED\n\\endif\nTABLE t (a int);\n"
+            b"COPY t FROM STDIN;\n1\n\\.\n",
+            [],
+        ),
+        # The two paths no longer agree where a statement starts.
+        (
+            b"SELECT (1\n\\if x\n)\n\\endif\n;\nCOPY t FROM STDIN;\n1\n\\.\n",
+            [b"\\endif", b";"],
+        ),
+        # The same if psql quits in the branch that closes the bracket.
+        (b"SELECT (1\n\\if x\n);\n\\q\n\\endif\n, 2;\nSELECT 1;", [b"\\endif"]),
+        (
+            b"CREATE FUNCTION f() RETURNS int BEGIN ATOMIC\n\\if x\nRETURN 1; END\n"
+            b"\\q\n\\endif\nSELECT 1;",
+            [b"\\endif"],
+        ),
+        # psql forgets the E on the next line, so it runs the \\endif.
+        (
+            b"\\if x\nSELECT E'a'\n'b\\' || '\n';\n\\endif\nSELECT 1;\n-- ';",
+            [b"'b\\' || '"],
+        ),
+        (b"\\echo a\nSELECT E'a'\n'b\\'';\nSELECT 1; -- '", [b"'b\\''"]),
+        (b"SELECT E'a'\n'b\\'';\nCOPY t FROM STDIN;\n1\n'", [b"'b\\''"]),
+        # Also if the string has no end for psql.
+        (b"\\echo a\nSELECT E'a'\n'b\\'';\nSELECT 1;", [b"'b\\''"]),
+        # Such a part is no problem if both read the same.
+        (b"\\echo a\nSELECT E'a'\n'b\\n''c';\nSELECT 1; -- '", []),
+        # Also if the scan sees a command or a statement only as a part of a string.
+        (
+            b"SELECT E'a'\n'b\\' || ';\nSELECT '\n\\r\nCREATE TABLE t();\n-- ';\n",
+            [b"'b\\' || '"],
+        ),
+        (
+            b"SELECT E'a'\n'b\\' || ';\nSELECT ';\nCREATE TABLE t();\n-- ';\n",
+            [b"'b\\' || '"],
+        ),
+        (b"SELECT E'a'\n'b\\'c';\nSELECT 1; -- '", [b"'b\\'c'"]),
+        # A string can also be such a part on only some paths, or after a command.
+        (
+            b"SELECT E'a'\n\\if x\n/* c */\n\\endif\n'b\\' \\;\nSELECT 1; -- '",
+            [b"'b\\'"],
+        ),
+        (
+            b"SELECT E'a'\n\\if x\n'x';\n\\else\n'b\\' \\;\n\\endif\nSELECT 1; -- '",
+            [b"'b\\'"],
+        ),
+        (
+            b"SELECT\n\\if x\nE'a'\n\\else\n1,\n\\endif\n'b\\' \\;\nSELECT 1; -- '",
+            [b"'b\\' \\;\nSELECT 1; -- '"],
+        ),
+        (b"SELECT E'a'\n  \\echo x\\\\ 'b\\' \\;\nSELECT 1; -- '", [b"'b\\'"]),
+        (
+            b"SELECT E'a'\n  \\echo x\\\\ 'b'\n'c\\' \\;\nSELECT 1; -- '",
+            [b"'c\\'"],
+        ),
+        (b"SELECT E'a', 'b\\';\nSELECT 1; -- '", []),
+        (b"SELECT E'a';\n\\if x\nSELECT\n'b\\';\n\\endif\nSELECT 1; -- '", []),
+        # A command can join the text around it to a comment or a string.
+        (b"SELECT 1 /\\echo x\\\\* \\;\nSELECT 1; -- */", [b"\\echo x\\\\"]),
+        (
+            b"SELECT 1 /\n\\if x\n;\n\\else\\\\* \\;\n\\endif\nSELECT 1; -- */",
+            [b"\\else\\\\"],
+        ),
+        # Or to a "--" comment, also on only one path.
+        (b"SELECT 1 -- c\n\\echo x\\\\ '\n; SELECT 2; -- '", [b"\\echo x\\\\"]),
+        (b"SELECT 1 -- c\n\\echo x\\\\\\; SELECT '\n'; -- '", [b"\\echo x\\\\"]),
+        (
+            b"SELECT 1 -- c\n\\echo x\n\\echo y\\\\ '\n; SELECT 2; -- '",
+            [b"\\echo y\\\\"],
+        ),
+        (
+            b"SELECT 1 -- c\n\\if x\n+ 1\n\\endif\n\\echo x\\\\ '\n; SELECT 2; -- '",
+            [b"\\echo x\\\\"],
+        ),
+        (
+            b"SELECT 1\n\\if x\n-- c\n\\else\n+ 1\n\\endif\\\\ '\n; SELECT 2; -- '",
+            [b"\\endif\\\\"],
+        ),
+        (
+            b"SELECT 1 -- c\n\\if x\n+ 1\n\\else\\\\ '\n; SELECT 2; -- '\n\\endif\n;",
+            [b"\\else\\\\"],
+        ),
+        (
+            b"SELECT 1\n\\if x\n\\if y\n-- c\n\\endif\n\\endif\n\\echo x\\\\ '\n;-- '",
+            [b"\\echo x\\\\"],
+        ),
+        (
+            b"\\if x\nSELECT 1 \\; -- c\n\\else\n;\n\\endif\n"
+            b"\\echo x\\\\ SELECT '\n; SELECT 2; -- '",
+            [b"\\echo x\\\\"],
+        ),
+        # But not if psql has sent or dropped the comment, or has no text before it.
+        (b"-- c\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1; -- c\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n;\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n\\g\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n\\r\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n\\g\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n+ 1 \\echo x\\\\ ;", []),
+        (b"\\if x\nSELECT 1; -- c\n\\endif\n\\echo x\\\\ SELECT 2;", []),
+        (b"\\if x\nSELECT 1 -- c\n;\n\\endif\n\\echo x\\\\ SELECT 2;", []),
+        # A command at the start of a statement joins nothing, also in a branch.
+        (b"\\if x\n\\echo x\\\\SELECT 1;\n\\endif", []),
+        (b"\\if x\n:v\n\\else\n;\n\\endif\n\\echo x\\\\* \\;", [b"\\echo x\\\\"]),
+        # A COPY can be put together from parts, or hold other words.
+        (b"COPY t\n\\if x\n(a)\n\\endif\nFROM STDIN;\n", [b";"]),
+        (b"COPY t\n\\if x\n(a)\n\\endif\nTO STDOUT;\n", []),
+        (b"SELECT 1\n\\if x\n, 2\n\\endif\n;\n\\g\n", []),
+    ],
+)
+def test_places_where_data_depends_on_a_branch_are_listed(
+    source: bytes, found: list[bytes]
+) -> None:
+    assert [source[start:end] for start, end in _mask(source).maybe_data] == found
+
+
+def test_a_comment_in_a_branch_does_not_end_a_string_in_the_next() -> None:
+    masked = _mask(b"DO 'a'\n\\if x\n/* c */\n\\else\n'b'\n\\endif\n;")
+    assert [literal.value for literal in masked.literals.values()] == [b"ab"]
+
+
 def test_variable_spans_cover_the_whole_reference() -> None:
     assert _skipped(b"SELECT :a, :'b', :\"c\", :{?d}, :'e;") == [
         ("variable", b":a"),
@@ -527,7 +809,6 @@ def test_variable_spans_cover_the_whole_reference() -> None:
         b"COPY t FROM STDIN;\n\\.\n\\g",
         b"COPY t FROM STDIN;\n\\.\nSELECT 1 \\watch 1\n-- a\n\\gx",
         b"COPY t FROM STDIN \\gdesc\n\\g",
-        b"\\if a\nSELECT 1 \\; COPY t\n\\else\n\\endif\nFROM STDIN;",
         b"SELECT 1\\; COPY t FROM STDIN;",
         b"\\copy t from stdin",
         b'\\COPY "a b" . t (a, "c)") FROM STDIN csv',
@@ -755,8 +1036,17 @@ def test_long_input_takes_linear_time(unit: bytes) -> None:
         b"a" + b"\\if a\nb\n\\else\nc\n" * 20_000 + b"\\endif\n" * 20_000,
         b"DO" + b"\\if a\n'b'\n\\else\n'c'\n\\endif\n" * 20_000,
         b"U&'a'" + b"\n\\p\n" * 60_000 + b"'a'" + b" /**/" * 60_000 + b"UESCAPE",
+        # COPY data that psql reads like SQL if it skips the branch.
+        b"\\if a\nCOPY t FROM STDIN;\nit's\n\\.\n\\endif\n" * 20_000,
+        b"\\if a \\\\ COPY t FROM STDIN; " * 20_000,
+        b"\\if a\nCOPY t FROM STDIN;\n\\endif\n" * 20_000,
+        b"".join(
+            b"\\if a\nCOPY t FROM STDIN;\n$a%d$\n\\.\n\\endif\n" % number
+            for number in range(20_000)
+        ),
     ],
-    ids=["brackets", "alternatives", "copies", "nested", "string", "clause"],
+    ids=["brackets", "alternatives", "copies", "nested", "string", "clause"]
+    + ["skipped quotes", "skipped line", "no data", "skipped dollar quotes"],
 )
 def test_repeated_states_take_linear_time(source: bytes) -> None:
     started = time.perf_counter()

@@ -475,6 +475,114 @@ the collected-through-symlink input in every mode. Scoped keys also record
 the mode. The cache stores file-local observations. Assembly reevaluates
 targets against current files, exports, layouts and writers on every run.
 
+### PostgreSQL extension
+
+With the language `postgres`, `.sql` files are read as PostgreSQL. The fields below are
+only in the output for such files, so `schema_version` stays `"3.0"`. Without a named
+language, `.sql` files are read as generic `sql`, as before.
+
+**Nodes.** Each statement is one node, with the kind `function`, `procedure`, `table`,
+`view`, `materialized_view`, `trigger`, `policy`, `type`, `domain`, `index`,
+`do_statement` or `statement`. The last is any statement that creates none of the
+others, such as `INSERT` or `CREATE SEQUENCE`. So is one that creates a table in another
+way than `CREATE TABLE`, such as `SELECT INTO`. `metadata.sql` has the fields `schema`,
+`name`, `name_span` (start and end byte), `argument_types`, `return_type`, `language`,
+`table` and `function`, but not for `do_statement` and `statement`. Names and types are
+as written, with quotes and letter case.
+
+**Edges.** What the body of a function, procedure or `DO` block uses is an edge from its
+node. The body can be in the language `sql` or `plpgsql`.
+
+| `type` | What is in the body |
+| --- | --- |
+| `reads` | The name of a table or view that is read |
+| `writes` | The name of a table that is written, or of a table, view, sequence or index that a statement such as `ALTER` or `DROP` names |
+| `calls` | The name of a function or procedure |
+| `executes` | `EXECUTE` of a prepared statement, or of SQL that is not one plain string. `reference` is the name or the expression, and what that SQL uses is unknown |
+
+These edges are always `unresolved`, and symbols of `postgres` files are never targets
+of calls in other languages. `location` is the place of the name, for calls too.
+`metadata.sql` has `schema` and `name` apart, because a quoted name can contain a dot.
+It is not on `executes` edges. The symbol graph has the functions and types of
+`postgres` files, but none of these edges.
+
+**`metadata.sql.references_read`** is on every node. It is `true` only if the edges of
+the node list every use of the four kinds in the statement. That needs a function,
+procedure or `DO` block whose whole body was read. Outside the body, nothing may be able
+to call a function: a default value of a parameter must be a constant, `SUPPORT` and
+`TRANSFORM` may not be there, and the modifiers of a type, as in `numeric(9, 2)`, must
+be constants or names. `1::int` counts as a constant, but `-1` and `CAST(1 AS int)` do
+not. It is also `false` if a syntax error or a `psql` command or variable touches the
+statement, or a variable can come right before it, as in `:prefix CREATE FUNCTION`, also
+on only one path through an `\if`, and in all of the file after a place where it depends
+on a branch of an `\if` whether text is `COPY` data or whether a statement ends, or
+after a string that ends elsewhere for `psql`, or nowhere, or after a command inside a
+word or symbol. For all other statements it is `false`, also if they use nothing. So "no
+edge" means "not used" only for a node with `true`.
+
+Some uses are never an edge, also not with `true`:
+
+- types, and a table that is named only as a type, as in `t%ROWTYPE`
+- names in a string, as in `nextval('s')` or `'t'::regclass`
+- functions behind an operator or cast, or called like a column, as in `t.f`
+- syntax that never calls a function by its name, such as `COALESCE(a, b)`,
+  `EXTRACT(year FROM d)`, `SUBSTRING(s FROM 1)` and `JSON_OBJECT(...)`. PostgreSQL
+  always uses what is built in. This follows PostgreSQL 18: a server before version 16
+  can call your own function `json_object`. `SUBSTRING` and `OVERLAY` with a plain list
+  of arguments, as in `SUBSTRING(s, 1)`, are `calls`
+- functions that a statement gives to an object that it defines or alters, as in
+  `CREATE AGGREGATE a (int) (SFUNC = f, ...)`, `CREATE OPERATOR` or `HANDLER f`
+- indexes in a statement about their table, as in `CREATE INDEX i ON t`
+- new names after `RENAME TO` or `SEQUENCE NAME`, and the name of a function, procedure
+  or aggregate that the body creates
+- objects that a statement does not name, as in `DROP SCHEMA s CASCADE`
+
+**Not read in full.** A file was read in full only if its `status` is `parsed` and its
+`diagnostics` is empty. A file that cannot be opened has the status `error`, an empty
+`content_hash` and a `boundary.parse_error`. In a file that was read, each part that was
+not read has a diagnostic with the code `boundary.sql_unread`, the severity `warning`,
+and one of these in `details.reason`:
+
+| `details.reason` | What was not read |
+| --- | --- |
+| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a place where it depends on the branch that `psql` runs whether a statement ends, or whether the lines after it are `COPY` data or SQL. And a later part of an `E'...'` string that ends elsewhere for `psql` than for the server, or nowhere, as in `E'a'` and `'b\'c'` on the next line, also if that is so in only one branch. And a command inside a word or symbol, as in `a\echo x\\b`, because `psql` then joins the text around it. And a command with more on its line after `\\`, if the statement before it can end in a `--` comment, because `psql` then adds that text to the comment |
+| `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
+| `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed |
+| `body_missing` | A function, procedure or `DO` block without a body |
+| `body_syntax_error`, `embedded_sql_error` | A body, or SQL in a PL/pgSQL body, that the grammar cannot read, or with a `psql` variable |
+| `inexact_offsets` | A body in a string with escapes |
+| `too_large` | Code in strings that lie in each other more than eight times |
+| `schema_elements` | The rest of a `CREATE SCHEMA` in which a `CREATE` has a node of its own. Without such a `CREATE`, the whole statement is one `statement` node and has no `schema_elements` |
+| `psql_variable` | A `psql` variable that can stand for a name or for a part of a statement. Also text that was read as SQL, but is a variable if `psql` knows one with that name: `:n` in `a[1:n]` and in `JSON_OBJECT('k':n)` |
+| `psql_gexec` | `\gexec`, which runs the result of a query as SQL |
+| `invalid_utf8` | Nothing, but names in the file can have bytes that are not UTF-8. They are U+FFFD in the output |
+| `reader_failed` | All bodies of the file, because of an error in the reader. `details.exception` is its type |
+
+`details.owner` is the node of a body, and `details.language` its language.
+`reader_failed` has no location.
+
+`files[].skipped_spans` lists what is not SQL. An entry can have its own diagnostic for
+`\gexec`, a variable under `psql_variable`, or a command where it depends on a branch
+what is `COPY` data or where a statement ends, or that is inside a word or symbol, or
+after which `psql` adds text to a comment. A
+variable in a body can also be why that body has a `body_syntax_error` or
+`inexact_offsets`, as in `BEGIN ATOMIC SELECT :v; END` and `AS :'body'`. The list has
+the `psql` commands (`command`, with the name of the command in `command`, such as `"i"`
+for `\i other.sql`), the `psql` variables (`variable`) and the data lines of `COPY`
+(`copy_data`). Text that `psql` never runs, such as all after `\q` and the statement
+before `\r`, is part of the span of its command. An `\i` before that `\r` can run, so it
+keeps its own entry, and the span around it is split. In a branch of an `\if` that was
+not read, only `\i` and similar commands and what comes before its first SQL keep their
+own entries. A variable counts as a value if it is quoted as `:'name'` or stands alone
+where a value can be, as in `WHERE id = :id`. Then it is only in this list, although it
+can hold any SQL. In `ORDER BY`, `GROUP BY`, `PARTITION BY` and `DISTINCT ON` only the
+quoted form counts as a value.
+
+**Grammars.** `run.grammars.postgres` names the grammars and their versions, as in the
+cache key. It ends the PL/pgSQL part with `plpgsql=missing` without that package. The
+parity view leaves `run.grammars` out. A cached record is not used after the package is
+added, removed or changes its version, nor if it has a `reader_failed`.
+
 ### Observability extension
 
 Deterministic metrics keys, fixed `run.timings` keys, structured diagnostics,

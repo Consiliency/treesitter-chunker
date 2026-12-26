@@ -86,7 +86,7 @@ python -c "from importlib.metadata import version; print(version('treesitter-chu
 The pinned language pack contains 371 parsers: 370 pass the bounded load
 gate, while COBOL is disabled after a native parser hang. Loading a parser
 does not establish useful chunk extraction. The committed coverage report
-records 28 extraction-verified languages and 12 languages with deterministic
+records 29 extraction-verified languages and 12 languages with deterministic
 Boundary IR golden fixtures.
 
 See the [language coverage report](docs/language-coverage.md) for the

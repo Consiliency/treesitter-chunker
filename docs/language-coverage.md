@@ -37,16 +37,20 @@ package.
 
 Name the language `postgres` to chunk a PostgreSQL file by statement, for
 example `tsc chunk schema.sql --lang postgres`.
-[Chunk identity](chunk-identity.md#postgresql) describes the chunks. `.sql` files without a named language still use the generic
-`sql` grammar. The table below measures Boundary IR, which does not read
-`postgres` files yet, so it lists the language as `load_only`.
+[Chunk identity](chunk-identity.md#postgresql) describes the chunks. `.sql` files
+without a named language still use the generic `sql` grammar.
+
+`tsc boundary --lang postgres` also lists which tables and functions the bodies of
+functions, procedures and `DO` blocks use, and says what it did not read. The
+[Boundary IR specification](interface-boundary-spec.md#postgresql-extension) describes
+this. PL/pgSQL bodies need the package `treesitter-chunker-plpgsql-grammar`.
 
 ## Headline
 
 - **370 / 371** pack languages **LOAD** (grammar loads + parses a trivial input under the pinned runtime); **1** fail to load.
-- **20 RICH** (>= 2 distinct boundary kinds) + **8 SPARSE** (exactly 1 kind) extraction-verified on a curated valid sample.
+- **21 RICH** (>= 2 distinct boundary kinds) + **8 SPARSE** (exactly 1 kind) extraction-verified on a curated valid sample.
 - **17 EMPTY** (parse clean, 0 boundaries) and **1 EXTRACTION-GAP** (chunker advertises the extension but no parser resolves -- a real, fixable bug surfaced here).
-- **325 LOAD-ONLY** -- the long tail with no curated sample, honestly *not* extraction-tested rather than guessed.
+- **324 LOAD-ONLY** -- the long tail with no curated sample, honestly *not* extraction-tested rather than guessed.
 
 ## Honest tiers
 
@@ -299,7 +303,7 @@ example `tsc chunk schema.sql --lang postgres`.
 | `po` | yes | load_only | - | - |
 | `poe_filter` | yes | load_only | - | - |
 | `pony` | yes | load_only | - | - |
-| `postgres` | yes | load_only | - | - |
+| `postgres` | yes | rich | 8 | `do_statement`, `function`, `index`, `statement`, `table`, `trigger`, `type`, `view` |
 | `postscript` | yes | load_only | - | - |
 | `powershell` | yes | empty | 0 | - |
 | `printf` | yes | load_only | - | - |
