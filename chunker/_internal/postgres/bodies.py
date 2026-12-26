@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from tree_sitter import Node
 
-    from chunker._internal.postgres.prepare import PreparedSql
+    from chunker._internal.postgres.prepare import PreparedSql, SkippedSpan
 
 ReferenceKind = Literal["read", "write", "call"]
 UnreadReason = Literal[
@@ -57,11 +57,11 @@ class PgReference:
     nothing here says which object they stand for, or whether there is one.
 
     - ``read``: a table or view in a query, in ``COPY ... TO``, after ``LIKE`` in
-      CREATE TABLE, or after ``REFERENCES``.
+      CREATE TABLE, after ``REFERENCES``, or after ``FROM`` in CREATE STATISTICS.
     - ``write``: the target of INSERT, UPDATE, DELETE, MERGE, TRUNCATE, ``COPY ...
       FROM`` or SELECT INTO. Also a table, view, sequence or index that any other
       statement names, such as ``CREATE TABLE t``, ``ALTER TABLE t``, ``LOCK t`` or
-      ``CREATE INDEX i ON t``.
+      ``DROP INDEX i``.
     - ``call``: a function or procedure that is called, or that any other
       statement names, such as ``DROP FUNCTION f`` or ``CREATE TRIGGER``.
 
@@ -79,8 +79,15 @@ class PgReference:
       SUBSTRING.
     - Names in a string, as in ``nextval('s')`` or ``'t'::regclass``, unless the
       string is the whole SQL of an EXECUTE.
-    - Functions in the option list of CREATE AGGREGATE, OPERATOR or TYPE, and
-      handlers of languages and foreign data wrappers.
+    - Functions that a statement gives to the object it defines: in the option
+      list of an aggregate, operator, type or text search object, after
+      ``HANDLER``, ``INLINE``, ``VALIDATOR`` or ``SUPPORT``, and after ``FROM`` in
+      CREATE CONVERSION.
+    - Indexes in a statement about their table: ``CREATE INDEX i ON t``,
+      ``CLUSTER t USING i``, and ``CLUSTER ON i`` or ``USING INDEX i`` in ALTER
+      TABLE.
+    - New names: after ``RENAME TO`` or ``SEQUENCE NAME``, and of the function or
+      aggregate that a CREATE statement makes.
     """
 
     # The body in PgStructure.bodies that holds the reference, even if it lies in
@@ -162,11 +169,18 @@ _NOT_USED = frozenset(
 _RELATION_HOLDERS = frozenset(
     {"relation_expr", "extended_relation_expr", "qualified_name_list"},
 )
-_RELATIONS = frozenset({"qualified_name", "PublicationObjSpec"})
+_RELATIONS = frozenset({"qualified_name"})
 _FUNCTIONS = frozenset({"func_name", "function_with_argtypes"})
-# The grammar takes ``= ANY (array)`` for a call. A real function with one of these
-# names needs quotes.
-_ARRAY_WORDS = frozenset({b"any", b"all", b"some"})
+# The grammar takes ``= ANY (array)`` for a call, and ``SELECT (a)`` in it too. A real
+# function with one of these names needs quotes.
+_NOT_FUNCTIONS = frozenset({b"any", b"all", b"some", b"select", b"values", b"with"})
+# The grammar does not know these words before a subquery. Without the word, the rest
+# has the same names. After a dot, the word is a name.
+_ARRAY_QUERY = re.compile(
+    rb"\.\s*+\w++|(?<![\w$\x80-\xff])(?:any|all|some)"
+    rb"(?=\s*+\([\s(]*+(?:select|table|values|with)\b)",
+    re.IGNORECASE,
+)
 # An any_name after one of these is a relation, and after the last two a column.
 _COLUMN_WORDS = frozenset({"kw_column", "kw_by"})
 _RELATION_WORDS = _COLUMN_WORDS | {
@@ -304,18 +318,11 @@ class _Reader:
             self.skip(text.span(start, end), "unsupported_language")
         else:
             code = text.prepared.text[start:end].rstrip()
-            # Each statement in BEGIN ATOMIC ends with a semicolon. The expression
-            # after RETURN cannot.
-            is_block = not code or code.endswith(b";")
-            self.read_sql(text, start, code, _ATOMIC if is_block else _EXPRESSION)
-            # Unlike the strings around other bodies, psql reads this text.
-            spans = text.prepared.spans
-            index = bisect_left(spans, start, key=lambda span: span.start)
-            while index < len(spans) and spans[index].start < end:
-                span = spans[index]
-                if span.kind != "command":
-                    self.skip(text.span(span.start, span.end), "body_syntax_error")
-                index += 1
+            is_block = text.prepared.text[start - 6 : start].lower() == b"atomic"
+            if self.read_sql(text, start, code, _ATOMIC if is_block else _EXPRESSION):
+                # Unlike the strings around other bodies, psql reads this text.
+                for gap in _gaps(text.prepared, start, end):
+                    self.skip(text.span(gap.start, gap.end), "body_syntax_error")
 
     def read_string(
         self,
@@ -394,7 +401,8 @@ class _Reader:
             end = start + len(sql)
             if word == "kw_execute":
                 literal = text.prepared.literals.get(start)
-                if literal and literal.end == end:
+                is_name = text.prepared.text[start : start + 1] == b'"'
+                if literal and literal.end == end and not is_name:
                     self.read_string(
                         text,
                         literal.content_start,
@@ -405,7 +413,9 @@ class _Reader:
                     )
                     continue
                 self.dynamic.append(PgDynamicSql(self.owner, text.span(start, end)))
-            if node.type in _WITH_INTO and (into := _find_into(code[start:end])):
+            if node.type in _WITH_INTO and (
+                into := _find_into(code[start:end], node.type)
+            ):
                 # PostgreSQL also puts spaces here before it parses the SQL.
                 sql[slice(*into)] = b" " * (into[1] - into[0])
             if (
@@ -428,17 +438,25 @@ class _Reader:
 
     def read_sql(
         self, text: _Text, start: int, sql: bytes, *forms: _Form, one: bool = False
-    ) -> None:
+    ) -> bool:
         """Read SQL from `start` in the text, in the first form that parses.
 
-        With `one`, it must be one statement.
+        With `one`, it must be one statement. Return whether a form does.
         """
-        for form in forms:
-            root = _parse(self.sql_parser, form.before + sql + form.after)
-            if root and not (one and _statement_count(root) != 1):
-                self.walk(root, text, start - len(form.before), form)
-                return
+
+        def blank(match: re.Match[bytes]) -> bytes:
+            word = match.group()
+            return word if word.startswith(b".") else b" " * len(word)
+
+        # The second is for the few statements that need the word to parse.
+        for code in dict.fromkeys((_ARRAY_QUERY.sub(blank, sql), sql)):
+            for form in forms:
+                root = _parse(self.sql_parser, form.before + code + form.after)
+                if root and not (one and _statement_count(root) != 1):
+                    self.walk(root, text, start - len(form.before), form)
+                    return True
         self.skip(text.span(start, start + len(sql)), text.reason)
+        return False
 
     def read_routine(self, text: _Text, start: int, end: int) -> None:
         """Read the body of a DO or CREATE FUNCTION statement inside a body."""
@@ -472,7 +490,10 @@ class _Reader:
                 return
             start, name = base + parts[0].start_byte, base + parts[-1].start_byte
             end = base + parts[-1].end_byte
-            if kind == "call" and source[start:end].lower() in _ARRAY_WORDS:
+            if kind == "call" and source[start:end].lower() in _NOT_FUNCTIONS:
+                return
+            if next(_gaps(text.prepared, start, end), None):
+                # The name has a psql variable, which is in `unread`.
                 return
             schema = (
                 _decode(source[start : base + parts[-2].end_byte])
@@ -492,6 +513,9 @@ class _Reader:
         # Each node with the kind of a relation there, or None if a name there is
         # not used.
         todo: list[tuple[Node, ReferenceKind | None] | _Bind] = [(root, None)]
+        # Whether the last word in the list of a publication was TABLES IN SCHEMA.
+        # A name without a word of its own continues what is before it.
+        in_schemas = False
         while todo:
             step = todo.pop()
             if isinstance(step, _Bind):
@@ -500,13 +524,20 @@ class _Reader:
             node, kind = step
             if node.type in _RELATIONS:
                 add(kind, _name_parts(node))
+            elif node.type == "PublicationObjSpec":
+                if node.children[0].type.startswith("kw_"):
+                    in_schemas = node.children[0].type == "kw_tables"
+                if not in_schemas:
+                    add(kind, _name_parts(node))
             elif node.type in _FUNCTIONS:
                 add(kind and "call", _name_parts(node))
             elif node.type == "ExecuteStmt":
                 name = _child(node.children, "name")
                 if name:
-                    span = text.span(base + name.start_byte, base + name.end_byte)
-                    self.dynamic.append(PgDynamicSql(self.owner, span))
+                    start, end = base + name.start_byte, base + name.end_byte
+                    if not next(_gaps(text.prepared, start, end), None):
+                        span = text.span(start, end)
+                        self.dynamic.append(PgDynamicSql(self.owner, span))
             elif node.type == "DoStmt" or (
                 node.type == "CreateFunctionStmt"
                 and not _child(node.children, "opt_routine_body")
@@ -557,6 +588,16 @@ def _value(prepared: PreparedSql, content_start: int) -> bytes | None:
     return None
 
 
+def _gaps(prepared: PreparedSql, start: int, end: int) -> Iterator[SkippedSpan]:
+    """Yield what psql replaces or leaves out between two offsets."""
+    spans = prepared.spans
+    index = bisect_left(spans, start, key=lambda span: span.start)
+    while index < len(spans) and spans[index].start < end:
+        if spans[index].kind != "command":
+            yield spans[index]
+        index += 1
+
+
 def _simplify(prepared: PreparedSql) -> bytes:
     """Replace what the PL/pgSQL grammar misreads with the same number of bytes.
 
@@ -574,21 +615,27 @@ def _simplify(prepared: PreparedSql) -> bytes:
     return _DOLLAR_IN_NAME.sub(b"_", code).translate(_SPACES)
 
 
-def _find_into(piece: bytes) -> tuple[int, int] | None:
+def _find_into(piece: bytes, statement: str) -> tuple[int, int] | None:
     """Find the INTO clause that PL/pgSQL takes out of a statement.
 
-    Like PostgreSQL, take the first INTO, wherever it is, that does not belong to
-    INSERT, MERGE or IMPORT FOREIGN SCHEMA.
+    Like PostgreSQL, take the first INTO, wherever it is. Outside EXECUTE, skip those
+    of INSERT, MERGE and IMPORT FOREIGN SCHEMA. PostgreSQL knows INSERT and MERGE
+    only by the word before INTO, so ``SELECT merge INTO t`` makes a table. It does
+    not if a variable has that name, which is not checked here.
     """
     piece = piece.lower()
-    if b"into" not in piece or re.match(rb"import\b", piece):
+    any_into = statement == "stmt_dynexecute"
+    if b"into" not in piece or (not any_into and re.match(rb"import\b", piece)):
         return None
-    previous = b""
+    before = previous = b""
     for token in _TOKEN.finditer(piece):
-        if token.group() == b"into" and previous not in {b"insert", b"merge"}:
+        word = token.group()
+        if word == b"into" and (
+            any_into or before == b"." or previous not in {b"insert", b"merge"}
+        ):
             into = _INTO.match(piece, token.start())
             return into.span() if into else None
-        previous = token.group()
+        before, previous = previous, word
     return None
 
 
@@ -597,14 +644,20 @@ def _statement_count(root: Node) -> int:
 
 
 def _lookup_key(prepared: PreparedSql, start: int, end: int) -> bytes:
-    """Return a name as PostgreSQL compares it, but not cut to 63 bytes."""
+    """Return a name as PostgreSQL compares it."""
     literal = prepared.literals.get(start)
-    if literal and literal.value is not None:
-        return literal.value
     name = prepared.source[start:end]
-    if name.startswith(b'"'):
-        return name[1:-1].replace(b'""', b'"')
-    return name.lower()
+    if literal and literal.value is not None:
+        name = literal.value
+    elif name.startswith(b'"'):
+        name = name[1:-1].replace(b'""', b'"')
+    else:
+        name = name.lower()
+    size = 63
+    while 60 < size < len(name) and 0x80 <= name[size] < 0xC0:
+        # PostgreSQL does not cut a character in two.
+        size -= 1
+    return name[:size]
 
 
 def _kind_below(node: Node, kind: ReferenceKind | None) -> ReferenceKind | None:

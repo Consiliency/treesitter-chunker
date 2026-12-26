@@ -121,6 +121,13 @@ SQL = [
         "CREATE RULE r AS ON INSERT TO a DO ALSO (DELETE FROM b; DELETE FROM c)",
         "write a, write b, write c",
     ),
+    # A name without a word of its own continues what is before it.
+    (
+        "CREATE PUBLICATION p FOR TABLES IN SCHEMA s, u, TABLE a, s.b, ONLY c",
+        "write a, write s.b, write c",
+    ),
+    ("ALTER PUBLICATION p ADD TABLE a, TABLES IN SCHEMA s, u", "write a"),
+    ("CREATE STATISTICS s ON a, b FROM t", "read t"),
     ("PREPARE q AS SELECT * FROM t", "read t"),
     ("EXPLAIN SELECT * FROM t", "read t"),
     # What looks like a table or function and is not
@@ -132,10 +139,40 @@ SQL = [
         'SELECT 1 = ANY (a), 1 < all(f(2)), a LIKE SOME (b), 1 = "any"(3)',
         'call f, call "any"',
     ),
+    # The grammar alone reads none of these right.
+    ("SELECT 1 = ANY (SELECT a FROM t); SELECT f(1)", "read t, call f"),
+    ("SELECT 1 = ANY (SELECT (f(1))), 'a' = SOME (SELECT 'a')", "call f"),
+    ("SELECT 1 < all((TABLE t)), 1 = ANY (VALUES (f(1)))", "read t, call f"),
+    (
+        "SELECT 1 = ANY (WITH a AS (TABLE t) TABLE a) UNION ALL (TABLE u)",
+        "read t, read u",
+    ),
+    ("GRANT ALL (values) ON t TO x; SELECT f(1)", "write t, call f"),
+    ("SELECT 1 IN (1, 2) = ANY (SELECT (f(1)))", "call f"),
+    ("CREATE TABLE éany (values int)", "write éany"),
+    ("INSERT INTO s . some (values) SELECT 1", "write s . some"),
     ("SELECT EXTRACT(day FROM a), SUBSTRING('a' FROM 1)", ""),
     ("SET CONSTRAINTS a, s.b DEFERRED", ""),
     ("DROP TYPE a", ""),
+    # Functions given to an object, indexes of a named table, and new names
     ("CREATE AGGREGATE a(int) (sfunc = f, stype = int)", ""),
+    ("CREATE TYPE a (input = f, output = g); ALTER TYPE a SET (receive = f)", ""),
+    ("CREATE OPERATOR + (function = f); ALTER OPERATOR + (a, b) SET (join = f)", ""),
+    ("CREATE TEXT SEARCH TEMPLATE a (lexize = f)", ""),
+    ("CREATE TEXT SEARCH PARSER a (start = f, gettoken = g)", ""),
+    ("CREATE LANGUAGE a HANDLER f INLINE g VALIDATOR h", ""),
+    ("CREATE FOREIGN DATA WRAPPER a HANDLER f VALIDATOR g", ""),
+    ("CREATE ACCESS METHOD a TYPE INDEX HANDLER f", ""),
+    ("CREATE CONVERSION a FOR 'UTF8' TO 'LATIN1' FROM f", ""),
+    ("ALTER FUNCTION f(int) SUPPORT g", "call f"),
+    ("CLUSTER t USING i; CLUSTER i ON t", "write t, write t"),
+    ("ALTER TABLE t CLUSTER ON i, REPLICA IDENTITY USING INDEX i", "write t"),
+    ("ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY USING INDEX i", "write t"),
+    ("ALTER TABLE t RENAME TO u; ALTER FUNCTION f(int) RENAME TO g", "write t, call f"),
+    (
+        "CREATE TABLE t (a int GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME q))",
+        "write t",
+    ),
     ("COMMENT ON CONSTRAINT c ON DOMAIN d IS 'x'", ""),
     ("SELECT a COLLATE s.c", ""),
     ("INSERT INTO t VALUES (1) ON CONFLICT ON CONSTRAINT k DO NOTHING", "write t"),
@@ -188,6 +225,10 @@ def test_references_in_sql(body: str, expected: str) -> None:
         # Names are compared as PostgreSQL does.
         ('WITH Ab AS (SELECT 1) SELECT * FROM aB, "ab", "Ab"', 'read "Ab"'),
         ('WITH "a""b" AS (SELECT 1) SELECT * FROM U&"a\\0022b"', ""),
+        # It cuts them to 63 bytes, but no character in two.
+        (f"WITH {'a' * 64} AS (SELECT 1) TABLE {'a' * 63}", ""),
+        (f"WITH {'a' * 62}é AS (SELECT 1) TABLE {'a' * 62}", ""),
+        (f"WITH {'a' * 63} AS (SELECT 1) TABLE {'a' * 62}", f"read {'a' * 62}"),
     ],
 )
 def test_a_cte_is_not_a_table_where_it_is_in_scope(body: str, expected: str) -> None:
@@ -274,6 +315,14 @@ def test_a_body_with_escapes_is_not_read(string: str) -> None:
         (_sql("SELECT 1; 'a"), ("body_syntax_error", "SELECT 1; 'a")),
         (_sql("SELECT 1; /* a"), ("body_syntax_error", "SELECT 1; /* a")),
         (
+            "CREATE FUNCTION x() RETURNS int BEGIN ATOMIC 1 FROM t END;",
+            ("body_syntax_error", " 1 FROM t"),
+        ),
+        (
+            "CREATE FUNCTION x() RETURNS int BEGIN ATOMIC SELECT :v FROM; END;",
+            ("body_syntax_error", " SELECT :v FROM;"),
+        ),
+        (
             "CREATE FUNCTION x() RETURNS int BEGIN ATOMIC SELECT 1 \x00; END;",
             ("body_syntax_error", " SELECT 1 \x00;"),
         ),
@@ -292,6 +341,14 @@ def test_psql_leaves_gaps_in_an_atomic_body() -> None:
     )
     assert _listed(source, _read(source)) == ["read t"]
     assert _unread(source) == [("body_syntax_error", ":v")]
+    # A name with a variable in it is not reported.
+    source = (
+        "CREATE FUNCTION x() RETURNS int BEGIN ATOMIC "
+        "SELECT :f(1), g(:v) FROM :t, s:u, s.:w, t; EXECUTE :q; EXECUTE q; END;"
+    )
+    assert _listed(source, _read(source)) == ["call g", "read t"]
+    assert [part for _, part in _unread(source)] == [":f", ":v", ":t", ":u", ":w", ":q"]
+    assert [_cut(source, item.span) for item in _read(source).dynamic] == ["q"]
     source = (
         "CREATE FUNCTION x() RETURNS int BEGIN ATOMIC\n"
         "\\if :v\nSELECT 1 FROM a;\n\\else\nSELECT 1 FROM b;\n\\endif\nEND;"
@@ -423,6 +480,13 @@ def test_declarations() -> None:
             "write t",
         ),
         ("SELECT 'a into b' INTO v FROM t", "read t"),
+        # PostgreSQL makes the table v here, because of the word before INTO.
+        ("SELECT merge INTO v FROM t", "write v, read t"),
+        ("SELECT t.merge INTO STRICT v FROM t", "read t"),
+        ("INSERT INTO t VALUES (1) RETURNING t . insert INTO v", "write t"),
+        ("SELECT éinsert INTO größe, v FROM t", "read t"),
+        ("EXECUTE 'TABLE t' USING import INTO v", "read t"),
+        ("EXECUTE 'TABLE t' USING merge INTO STRICT v", "read t"),
         ('SELECT "into".a INTO v FROM t AS "into"', "read t"),
         ("EXECUTE 'TABLE t' INTO v USING f(1)", "read t, call f"),
         ("EXECUTE 'TABLE t' USING f(1) INTO STRICT v", "read t, call f"),
@@ -544,6 +608,8 @@ def test_what_is_not_read_in_plpgsql(
         ),
         ("EXECUTE format('TABLE %I', a)", "format('TABLE %I', a)", "call format"),
         ("EXECUTE (SELECT s FROM t) /* a */", "(SELECT s FROM t)", "read t"),
+        ('EXECUTE "TABLE a"', '"TABLE a"', ""),
+        ('EXECUTE U&"TABLE a"', 'U&"TABLE a"', ""),
         ("OPEN c FOR EXECUTE q || 'x' USING f(1)", "q || 'x'", "call f"),
         ("FOR r IN EXECUTE q LOOP END LOOP", "q", ""),
         ("RETURN QUERY EXECUTE q USING f(1)", "q", "call f"),
