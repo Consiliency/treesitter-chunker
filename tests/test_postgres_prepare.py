@@ -674,6 +674,24 @@ def test_places_that_can_be_a_variable_or_sql_are_listed(
             b"SELECT (1\n\\if x\n)\n\\endif\n;\nCOPY t FROM STDIN;\n1\n\\.\n",
             [b"\\endif", b";"],
         ),
+        # The same if psql quits in the branch that closes the bracket.
+        (b"SELECT (1\n\\if x\n);\n\\q\n\\endif\n, 2;\nSELECT 1;", [b"\\endif"]),
+        (
+            b"CREATE FUNCTION f() RETURNS int BEGIN ATOMIC\n\\if x\nRETURN 1; END\n"
+            b"\\q\n\\endif\nSELECT 1;",
+            [b"\\endif"],
+        ),
+        # psql forgets the E on the next line, so it runs the \\endif.
+        (
+            b"\\if x\nSELECT E'a'\n'b\\' || '\n';\n\\endif\nSELECT 1;\n-- ';",
+            [b"'b\\' || '"],
+        ),
+        (b"\\echo a\nSELECT E'a'\n'b\\'';\nSELECT 1; -- '", [b"'b\\''"]),
+        (b"SELECT E'a'\n'b\\'';\nCOPY t FROM STDIN;\n1\n'", [b"'b\\''"]),
+        # For psql the string has no end, so it runs nothing after it.
+        (b"\\echo a\nSELECT E'a'\n'b\\'';\nSELECT 1;", []),
+        # No psql script, so only the server reads it.
+        (b"SELECT E'a'\n'b\\'c';\nSELECT 1;", []),
         # A COPY can be put together from parts, or hold other words.
         (b"COPY t\n\\if x\n(a)\n\\endif\nFROM STDIN;\n", [b";"]),
         (b"COPY t\n\\if x\n(a)\n\\endif\nTO STDOUT;\n", []),

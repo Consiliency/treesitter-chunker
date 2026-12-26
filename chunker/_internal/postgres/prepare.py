@@ -76,8 +76,9 @@ class PreparedSql:
     # The start and end of each ":n" that is read as SQL, as in "a[1:n]", although
     # psql puts a value there if it has a variable of that name.
     maybe_variables: tuple[tuple[int, int], ...] = ()
-    # The start and end of each place where it depends on the branch of an "\if" that
-    # psql runs whether the lines after it are COPY data, or a statement ends.
+    # The start and end of each place after which psql can read the file differently. It
+    # depends on the branch of an "\if" that psql runs whether the lines after it are
+    # COPY data, or a statement ends. Or a string ends elsewhere for the server.
     maybe_data: tuple[tuple[int, int], ...] = ()
 
 
@@ -459,6 +460,10 @@ class _Scan:
         self.looked_ahead = False
         # How many bytes were read to find those commands.
         self.read_ahead = 0
+        # Each part of an E'...' string on a later line that ends elsewhere in psql.
+        self.odd_parts: list[tuple[int, int]] = []
+        # Whether what psql reads outside of such a string has a backslash.
+        self.maybe_script = False
         # Whether the branches differ too much to say what is COPY data.
         self.lost = False
         # Every statement that psql describes, in order.
@@ -518,6 +523,9 @@ class _Scan:
         if self.alternative:
             self.end_alternative(self.alternative, len(text))
         self.pass_wakes(len(text) + 1)
+        only_psql = {"command", "copy_data"}
+        if self.maybe_script or any(span.kind in only_psql for span in self.spans):
+            self.maybe_data += self.odd_parts
         literals = {}
         not_run = [d.statement for d in self.described if d.statement and not d.run]
         for string in self.strings:
@@ -639,8 +647,9 @@ class _Scan:
         """Read a string constant, a U&"..." name, or a part of one.
 
         psql scans line by line and forgets on the next line that a string began
-        with E. The server does not. Follow the server: a file that depends on
-        the difference does not work in psql anyway.
+        with E. The server does not. Follow the server: SQL that depends on the
+        difference does not work in psql anyway. But then psql can read a command
+        where the scan sees a string, so in a psql script report such a part.
         """
         kind = b'"' if opener[-1:] == b'"' else opener[:1].lower()
         previous = self.statement.string
@@ -704,6 +713,12 @@ class _Scan:
             return self.unterminated(string.start)
         if opener != b"'" or self.has_copy_data(start, end):
             string.known = False
+        if self.psql and string.kind == b"e":
+            in_psql = _quote_end(self.source, _STRING_STOP, content_start)
+            if in_psql and in_psql != end:
+                self.odd_parts.append((start, end))
+                if b"\\" in self.source[min(in_psql, end) : max(in_psql, end)]:
+                    self.maybe_script = True
         string.parts.append(self.source[content_start : end - 1])
         # The grammar reads each part as a string of its own.
         self.blank(string.end - 1, content_start)
@@ -1157,7 +1172,7 @@ class _Scan:
                 )
             if paths := open_condition.paths:
                 self.sent = paths.sent
-                if paths.depth is None and not self.quit:
+                if paths.depth != self.statement.depth() and not self.quit:
                     # Where the statement ends depends on the branch.
                     self.lose(start, start + len(b"\\endif"))
                 changed = paths.changed or open_condition.cut
@@ -1336,7 +1351,9 @@ def _comment_end(text: bytearray, start: int) -> int | None:
     return None
 
 
-def _quote_end(text: bytearray, stop: re.Pattern[bytes], position: int) -> int | None:
+def _quote_end(
+    text: bytes | bytearray, stop: re.Pattern[bytes], position: int
+) -> int | None:
     for found in stop.finditer(text, position):
         if len(found.group()) == 1:
             return found.end()

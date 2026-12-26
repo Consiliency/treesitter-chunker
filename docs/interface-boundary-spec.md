@@ -514,8 +514,8 @@ to call a function: a default value of a parameter must be a constant, `SUPPORT`
 be constants or names. `1::int` counts as a constant, but `-1` and `CAST(1 AS int)` do
 not. It is also `false` if a syntax error or a `psql` command or variable touches the
 statement, and in all of the file after a place where it depends on a branch of an `\if`
-whether text is `COPY` data or whether a statement ends. For all other statements it is
-`false`, also if they use nothing. So "no edge" means "not used" only for a node with
+whether text is `COPY` data or whether a statement ends, or after a string that ends
+elsewhere for `psql`. For all other statements it is `false`, also if they use nothing. So "no edge" means "not used" only for a node with
 `true`.
 
 Some uses are never an edge, also not with `true`:
@@ -543,7 +543,7 @@ and one of these in `details.reason`:
 
 | `details.reason` | What was not read |
 | --- | --- |
-| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a place where it depends on the branch that `psql` runs whether a statement ends, or whether the lines after it are `COPY` data or SQL |
+| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a place where it depends on the branch that `psql` runs whether a statement ends, or whether the lines after it are `COPY` data or SQL. And, in a `psql` script, a later part of an `E'...'` string that ends elsewhere for `psql` than for the server, as in `E'a'` and `'b\'c'` on the next line |
 | `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
 | `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed |
 | `body_missing` | A function, procedure or `DO` block without a body |
