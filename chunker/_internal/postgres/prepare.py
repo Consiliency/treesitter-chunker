@@ -330,6 +330,12 @@ class _Alternative(NamedTuple):
     whole_branch: bool
     # How many conditions are open.
     depth: int
+    # The same for a branch in this text that quits, until that branch ends.
+    quit_depth: int | None = None
+
+    @property
+    def ends_with_statement(self) -> bool:
+        return not self.whole_branch and self.quit_depth is None
 
 
 class _Scan:
@@ -759,7 +765,7 @@ class _Scan:
             self.remember(b"")
         else:
             copies, sent_from = self.copies(), self.statement.sent_from
-            if self.alternative and not self.alternative.whole_branch:
+            if self.alternative and self.alternative.ends_with_statement:
                 self.end_alternative(self.alternative, end)
             self.statement = _Statement(sent_from=sent_from, copies=copies)
 
@@ -853,7 +859,7 @@ class _Scan:
 
     def send(self, end: int, position: int, copies: int) -> None:
         """End the statement at ``end`` and mask the data of each COPY in it."""
-        if self.alternative and not self.alternative.whole_branch:
+        if self.alternative and self.alternative.ends_with_statement:
             self.end_alternative(self.alternative, end)
         if self.psql:
             for _ in range(copies):
@@ -872,8 +878,10 @@ class _Scan:
                 self.send(start, end, 0)
                 self.text[start : start + 1] = b";"
             self.skip_branch(end, self.statement, whole=True)
-        else:
-            self.alternative = self.alternative._replace(whole_branch=True)
+        elif self.alternative.quit_depth is None:
+            self.alternative = self.alternative._replace(
+                quit_depth=len(self.conditions)
+            )
         # Text from before the branch was sent too, so nothing later can drop it.
         self.sent_end = end
         # No path leads from here to the \endif.
@@ -881,7 +889,7 @@ class _Scan:
 
     def drop_statement(self, start: int, end: int) -> None:
         r"""Handle ``\r``, after which psql never sends the text before it."""
-        if self.alternative and not self.alternative.whole_branch:
+        if self.alternative and self.alternative.ends_with_statement:
             self.end_alternative(self.alternative, start)
         self.last = _Last(self.last.either())
         dropped = self.statement.sent_from
@@ -944,6 +952,8 @@ class _Scan:
         inside = self.alternative and self.alternative.depth < len(self.conditions)
         if self.alternative and not inside:
             self.statement = self.end_alternative(self.alternative, start)
+        elif self.alternative and self.alternative.quit_depth == len(self.conditions):
+            self.alternative = self.alternative._replace(quit_depth=None)
         last_after = last_after.or_last(self.last)
         self.last = last
         if name == b"endif":

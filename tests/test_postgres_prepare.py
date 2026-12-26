@@ -306,6 +306,16 @@ def test_nothing_of_an_alternative_is_read_after_it_quits() -> None:
     assert [s.kind for s in masked.spans if s.kind != "command"] == ["alternative"]
 
 
+def test_only_the_branch_that_quits_is_not_read() -> None:
+    source = (
+        b"SELECT 1\n\\if x\n\\gset\n\\else\n\\if y\n\\q\n;CREATE TABLE p ();\n\\endif\n"
+        b"\\gx\nCREATE TABLE a ();\n\\endif\n"
+    )
+    masked = _mask(source)
+    assert _tables(masked.text) == [b"CREATE TABLE a ()"]
+    assert [s.kind for s in masked.spans if s.kind != "command"] == ["alternative"]
+
+
 def test_text_that_is_only_described_is_part_of_the_spans() -> None:
     source = b"SELECT 'a', :b \\gdesc\nSELECT 'c';"
     masked = _mask(source)
