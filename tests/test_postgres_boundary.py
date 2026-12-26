@@ -450,6 +450,7 @@ def test_references_read_is_true_if_the_body_is_all_that_can_use_something(
         _function(args="a int DEFAULT (SELECT 1)"),
         _function(args="a text DEFAULT current_user"),
         _function(args="a int DEFAULT :v"),
+        _function(args="a int, b int DEFAULT a"),
         # Not valid, but the grammar takes a call there.
         _function(args="a int DEFAULT 1::numeric(g())"),
         _function(args="a int DEFAULT 1::numeric(2, 1 + 1)"),
