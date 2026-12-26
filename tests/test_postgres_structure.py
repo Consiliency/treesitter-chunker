@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from chunker._internal.postgres.grammar_text import to_grammar_text
-from chunker._internal.postgres.structure import PgSpan, PgStructure, read_structure
+from chunker._internal.postgres import structure as reader
+from chunker._internal.postgres.prepare import prepare_sql
+from chunker._internal.postgres.structure import PgSpan, PgStructure
+
+
+def read_structure(source: bytes) -> PgStructure:
+    return reader.read_structure(prepare_sql(source))
 
 
 def _read(sql: str) -> PgStructure:
@@ -204,7 +209,7 @@ def test_a_body_in_several_strings_is_whole_but_not_exact(start, clauses, body):
     if start == "DO":
         clauses = clauses.replace("AS ", "")
     sql = f"{start} {clauses}; SELECT 1;"
-    (found,) = read_structure(sql.encode()).bodies
+    (found,) = _read(sql).bodies
     assert (found.language, found.exact) == ("sql", False)
     assert _cut(sql, found.span) == (body or "a' -- it's\n -- more\n'b'\n'c")
 
@@ -302,18 +307,6 @@ def test_files_without_statements(source):
     assert read_structure(source) == PgStructure((), (), ())
 
 
-def test_grammar_text_keeps_length_and_lines():
-    source = "\ufeffSELECT é, U&'a\nb'\r\nUESCAPE '!', 'u&', \"U&'\" -- 表\n".encode()
-    text = to_grammar_text(source)
-    assert text.isascii()
-    assert len(text) == len(source)
-    assert [i for i, byte in enumerate(text) if byte in b"\r\n"] == [
-        i for i, byte in enumerate(source) if byte in b"\r\n"
-    ]
-    assert text.startswith(b"   SELECT _")
-    assert b"  'a\nb'\r\n           , '  '" in text
-
-
 def test_bytes_that_are_not_text():
     # A byte order mark still counts towards offsets.
     marked = read_structure(b"\xef\xbb\xbfCREATE TABLE t (id int);")
@@ -357,6 +350,103 @@ def test_broken_input_reports_errors_without_raising(source):
     assert structure.errors
 
 
+@pytest.mark.parametrize("tag", ["é", "α", "ϱ", "", "_P", "t" * 70])
+def test_text_in_a_body_does_not_end_it(tag):
+    # In ASCII, "$_P$" and "$é$" can look the same.
+    sql = (
+        f"DO ${tag}$BEGIN PERFORM '$_Q$; CREATE TABLE fake ();'; END${tag}$;"
+        " CREATE TABLE ok ();"
+    )
+    if tag in ("é", "α", "ϱ"):
+        sql = sql.replace("_Q", "_P")
+    structure = _read(sql)
+    assert [symbol.name for symbol in structure.symbols] == ["ok"]
+    (body,) = structure.bodies
+    text = _cut(sql, body.span)
+    assert text.startswith("BEGIN PERFORM")
+    assert text.endswith("; END")
+    assert (body.language, body.exact) == ("plpgsql", True)
+
+
+@pytest.mark.parametrize("prefix", ["", "E", "U&"])
+@pytest.mark.parametrize("parts", [2, 3])
+def test_every_part_of_a_body_belongs_to_its_statement(prefix, parts):
+    text = ["'SELECT 1'", "'; CREATE TABLE fake ();'", "'+3'"]
+    body = "\n".join(text[:parts])
+    sql = f"CREATE FUNCTION f() RETURNS int LANGUAGE sql AS {prefix}{body}"
+    structure = _read(f"{sql}; CREATE TABLE ok ();")
+    function, table = structure.symbols
+    assert (function.name, table.name) == ("f", "ok")
+    assert _cut(sql, function.span) == sql
+    (found,) = structure.bodies
+    assert _cut(sql, found.span) == body[1:-1]
+    assert found.exact is False
+
+
+def test_text_in_a_comment_or_string_is_not_a_prefix():
+    sql = (
+        "-- U&'\nCREATE FUNCTION f() RETURNS int LANGUAGE C AS 'UESCAPE','f';"
+        "SELECT 'U&'' UESCAPE ', $$ U&' $$;"
+    )
+    structure = _read(sql)
+    assert [symbol.name for symbol in structure.symbols] == ["f"]
+    (body,) = structure.bodies
+    assert (_cut(sql, body.span), body.language, body.exact) == ("UESCAPE", "c", True)
+
+
+@pytest.mark.parametrize(
+    "language",
+    [
+        "U&'plpgsql' /*c*/ UESCAPE '!'",
+        "U&'plpgsql' -- it's\n UESCAPE '!'",
+        "U&'plpg!0073ql' UESCAPE '!'",
+        r"U&'plpg\0073ql'",
+        r"E'plpg\x73ql'",
+        "'PLpg'\n'sql'",
+        "$l$plpgsql$l$",
+        r'U&"plpg\0073ql"',
+    ],
+)
+def test_the_language_is_the_value_of_its_string(language):
+    sql = f"DO LANGUAGE {language} $$BEGIN END$$;"
+    (body,) = _read(sql).bodies
+    assert (body.language, _cut(sql, body.span)) == ("plpgsql", "BEGIN END")
+
+
+@pytest.mark.parametrize("language", [r"E'\u12'", ":'lang'"])
+def test_a_language_without_a_value_is_unknown(language):
+    # It must not become the default of a DO block.
+    (body,) = _read(f"DO LANGUAGE {language} $$BEGIN END$$;").bodies
+    assert body.language is None
+
+
+@pytest.mark.parametrize(
+    ("schema", "name"),
+    [
+        ("app", r'U&"d\0061t"'),
+        (r'u&"\0061pp"', '"T"'),
+        ("app", 'U&"d!0061t" /*"*/ UESCAPE \'!\''),
+        (":schema", ':"name"'),
+    ],
+)
+def test_names_stay_as_written(schema, name):
+    sql = f"CREATE TABLE {schema}.{name} (id int);"
+    (symbol,) = _read(sql).symbols
+    assert (symbol.schema, symbol.name) == (schema, name)
+    assert _cut(sql, symbol.name_span) == name
+
+
+def test_psql_syntax_is_not_an_error():
+    sql = (
+        "\\set lang plpgsql\n:x CREATE TABLE a (id int) \\g\n"
+        "COPY a FROM STDIN;\n1'\n\\.\nDO :'body';\nCREATE TABLE b (id int);"
+    )
+    structure = _read(sql)
+    assert [symbol.name for symbol in structure.symbols] == ["a", "b"]
+    (body,) = structure.bodies
+    assert (_cut(sql, body.span), body.exact) == ("body", False)
+
+
 def test_long_input():
     # The grammar nests a list one level deeper for each item, so recursion
     # would fail here, and repeated scans would take minutes.
@@ -375,3 +465,8 @@ def test_long_input():
     parts = "a." * count
     (dotted,) = _read(f"CREATE TABLE {parts}t (id int)").symbols
     assert (dotted.name, dotted.schema) == ("t", parts[:-1])
+
+    # Continuing a string must not go over the text after it again and again.
+    gaps = b"x" + b"--''--\n" * count + b"x"
+    for source in (gaps, b"SELECT 'a'\n" + gaps, b"SELECT '" + gaps, b"'a'\n" * count):
+        read_structure(source)

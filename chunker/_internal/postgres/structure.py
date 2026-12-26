@@ -10,17 +10,17 @@ Every span is a pair of byte offsets into the original file.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from chunker._internal.postgres.grammar_text import to_grammar_text
 from chunker.parser import acquire_parser
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from tree_sitter import Node
+
+    from chunker._internal.postgres.prepare import PreparedSql, SqlLiteral
 
 SymbolKind = Literal[
     "function",
@@ -81,16 +81,14 @@ class PgBody:
     # None for a DO block, which has no name.
     symbol: PgSymbol | None
     # Lower case, without quotes. None when a routine needs a LANGUAGE clause
-    # and has none.
+    # and has none, or when the clause has no value, as in SqlLiteral.
     language: str | None
     # The text between the delimiters: quotes, dollar tags, BEGIN ATOMIC and
     # END, or the RETURN keyword (which leaves an expression).
     span: PgSpan
     delimiter: BodyDelimiter
-    # False when the bytes in `span` are not the body text itself, because the
-    # string has escapes or continues in a second literal. The span then covers
-    # all of it, quotes in the middle included. Offsets found by
-    # parsing the unescaped text would then point at the wrong place.
+    # As in SqlLiteral. When False, offsets found by parsing the string's value
+    # would point at the wrong place in the file.
     exact: bool
 
 
@@ -100,7 +98,8 @@ class PgStructure:
 
     symbols: tuple[PgSymbol, ...]
     bodies: tuple[PgBody, ...]
-    # One span for each ERROR or MISSING node; MISSING spans are empty. The
+    # One span for each ERROR or MISSING node, and one for text after a quote or
+    # comment that is never closed; MISSING spans are empty. The
     # grammar accepts some statements that PostgreSQL rejects, such as a DO
     # without a body, and those have no span here.
     errors: tuple[PgSpan, ...]
@@ -151,49 +150,46 @@ _OPTION_LISTS = frozenset(
 _NAME_NODES = frozenset(
     {"qualified_name", "any_name", "func_name", "name", "opt_single_name"}
 )
-_STRING_NODES = frozenset(
-    {"string_literal", "escape_string_literal", "dollar_quoted_string"}
-)
-
-# PostgreSQL joins two string literals when only whitespace with a newline, or
-# line comments, are between them. Possessive repeats keep this linear on text
-# such as "-- -- -- --".
-_GAP = rb"(?:[^\S\r\n]++|--[^\r\n]*+)*+[\r\n](?:\s++|--[^\r\n]*+)*+"
-_NEXT_PART = re.compile(_GAP + rb"'(?:[^']++|'')*+'")
-_NEXT_ESCAPED_PART = re.compile(_GAP + rb"'(?:[^'\\]++|\\.|'')*+'", re.DOTALL)
-_JOIN = re.compile(rb"'" + _GAP + rb"'")
 
 
-def read_structure(source: bytes) -> PgStructure:
+def read_structure(prepared: PreparedSql) -> PgStructure:
     """Read the objects, routine bodies and syntax errors in a PostgreSQL file.
 
     Bad SQL never raises: what could be read is returned, and `errors` shows
     where the grammar gave up. EXPLAIN ANALYZE CREATE TABLE and SELECT INTO are
     not reported, although both create a table.
 
+    Takes the result of prepare_sql, which tells where strings start and end. A
+    caller also needs its `spans` to know what was skipped.
+
     Raises:
         LanguageNotFoundError: If the `postgres` grammar is not available
         ParserError: If its parser cannot be created
     """
     with acquire_parser("postgres") as parser:
-        root = parser.parse(to_grammar_text(source)).root_node
+        root = parser.parse(prepared.text).root_node
 
     symbols: list[PgSymbol] = []
     bodies: list[PgBody] = []
     for node in _statements(root):
         if node.type == "DoStmt":
-            body = _read_body(node, None, source)
+            body = _read_body(node, None, prepared)
         else:
-            symbol = _read_symbol(node, source)
+            symbol = _read_symbol(node, prepared)
             if symbol is None:
                 continue
             symbols.append(symbol)
             if symbol.kind not in ("function", "procedure"):
                 continue
-            body = _read_body(node, symbol, source)
+            body = _read_body(node, symbol, prepared)
         if body is not None:
             bodies.append(body)
-    return PgStructure(tuple(symbols), tuple(bodies), tuple(_errors(root)))
+    errors = [
+        *_errors(root),
+        *(PgSpan(s.start, s.end) for s in prepared.spans if s.kind == "unterminated"),
+    ]
+    errors.sort(key=lambda span: span.start)
+    return PgStructure(tuple(symbols), tuple(bodies), tuple(errors))
 
 
 def _statements(root: Node) -> Iterator[Node]:
@@ -217,7 +213,8 @@ def _errors(root: Node) -> Iterator[PgSpan]:
             stack.extend(reversed(node.children))
 
 
-def _read_symbol(node: Node, source: bytes) -> PgSymbol | None:
+def _read_symbol(node: Node, prepared: PreparedSql) -> PgSymbol | None:
+    source = prepared.source
     children = node.children
     types = {child.type for child in children}
     kind = next((k for word, k in _STATEMENTS[node.type] if word in types), None)
@@ -242,7 +239,7 @@ def _read_symbol(node: Node, source: bytes) -> PgSymbol | None:
     if kind in ("function", "procedure"):
         argument_types = tuple(_argument_types(children, source))
         return_type = _return_type(children, source)
-        language = _declared_language(node, source)
+        language = _declared_language(node, prepared)
 
     return PgSymbol(
         kind=kind,
@@ -350,58 +347,33 @@ def _language_node(node: Node) -> Node | None:
     return None
 
 
-def _declared_language(node: Node, source: bytes) -> str | None:
+def _declared_language(node: Node, prepared: PreparedSql) -> str | None:
     word = _language_node(node)
     if word is None:
         return None
-    raw = source[word.start_byte : _string_end(word, source)]
-    if word.type == "dollar_quoted_string":
-        raw = raw.split(b"$", 2)[2].rsplit(b"$", 2)[0]
-    elif word.type in _STRING_NODES:
-        # A backslash escape stays as written: no language name needs one.
-        raw = _JOIN.sub(b"", raw[raw.index(b"'") + 1 : -1])
-    return _decode(raw).strip('"').lower() or None
+    literal = prepared.literals.get(word.start_byte)
+    if literal is None:
+        name = prepared.source[word.start_byte : word.end_byte]
+        return _decode(name).strip('"').lower() or None
+    return _decode(literal.value).lower() or None if literal.value else None
 
 
-def _string_end(literal: Node, source: bytes) -> int:
-    """Return where a string ends, with the parts that continue it.
-
-    The grammar sees each part as a string of its own.
-    """
-    end = literal.end_byte
-    if literal.type == "string_literal":
-        part = _NEXT_PART
-    elif literal.type == "escape_string_literal":
-        part = _NEXT_ESCAPED_PART
-    else:
-        return end
-    while (match := part.match(source, end)) is not None:
-        end = match.end()
-    return end
-
-
-def _read_body(node: Node, symbol: PgSymbol | None, source: bytes) -> PgBody | None:
-    language = _declared_language(node, source)
-    word = _language_node(node)
-    # The grammar may take the second part of the language for the body.
-    language_span = (
-        range(word.start_byte, _string_end(word, source)) if word is not None else ()
-    )
+def _read_body(
+    node: Node, symbol: PgSymbol | None, prepared: PreparedSql
+) -> PgBody | None:
+    language = _declared_language(node, prepared)
     for option in _options(node):
         # A DO block has its string directly in the option; a routine has AS.
         holder = _child(option.children, "func_as") or option
         string = _child(holder.children, "Sconst")
-        literal = string.children[0] if string and string.children else None
-        if (
-            literal is not None
-            and literal.type in _STRING_NODES
-            # The grammar puts an empty node where it expected a string.
-            and not literal.is_missing
-            and literal.start_byte not in language_span
-        ):
-            if language is None and node.type == "DoStmt":
-                language = "plpgsql"
-            return _string_body(literal, symbol, language, source)
+        # The grammar invents an empty string where it expected one. That is not
+        # in the file, so it is not in `literals`.
+        literal = prepared.literals.get(string.start_byte) if string else None
+        if string is None or literal is None or string.end_byte != literal.end:
+            continue
+        if node.type == "DoStmt" and _language_node(node) is None:
+            language = "plpgsql"
+        return _string_body(literal, symbol, language, prepared.source)
 
     routine = _child(node.children, "opt_routine_body")
     span = _atomic_span(routine) if routine is not None else None
@@ -412,25 +384,16 @@ def _read_body(node: Node, symbol: PgSymbol | None, source: bytes) -> PgBody | N
 
 
 def _string_body(
-    literal: Node, symbol: PgSymbol | None, language: str | None, source: bytes
+    literal: SqlLiteral, symbol: PgSymbol | None, language: str | None, source: bytes
 ) -> PgBody:
-    start, end = literal.start_byte, literal.end_byte
-    if literal.type == "dollar_quoted_string":
-        tag = source.index(b"$", start + 1) + 1 - start
-        # Two different tags can look the same in the text that was parsed.
-        exact = source[start : start + tag] == source[end - tag : end]
-        span = PgSpan(start + tag, end - tag)
-        return PgBody(symbol, language, span, "dollar", exact)
-
-    end = _string_end(literal, source)
-    exact = end == literal.end_byte and source[start - 2 : start].upper() != b"U&"
-    escapes = [b"''"]
-    if literal.type == "escape_string_literal":
-        start += 1  # the E
-        escapes.append(b"\\")
-    start, end = start + 1, end - 1
-    exact = exact and all(source.find(escape, start, end) < 0 for escape in escapes)
-    return PgBody(symbol, language, PgSpan(start, end), "quoted", exact)
+    dollar = source[literal.start : literal.start + 1] == b"$"
+    return PgBody(
+        symbol,
+        language,
+        PgSpan(literal.content_start, literal.content_end),
+        "dollar" if dollar else "quoted",
+        literal.exact,
+    )
 
 
 def _atomic_span(routine: Node) -> PgSpan | None:

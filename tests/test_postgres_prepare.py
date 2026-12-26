@@ -1,4 +1,4 @@
-"""psql syntax is masked without moving a byte (treesitter-chunker#1019)."""
+"""SQL is prepared for the grammar without moving a byte (treesitter-chunker#1019)."""
 
 from __future__ import annotations
 
@@ -8,19 +8,34 @@ import time
 import pytest
 from tree_sitter_language_pack import get_parser
 
-from chunker._internal.postgres.psql import MaskedSource, SkippedSpan, mask_psql
+from chunker._internal.postgres.prepare import (
+    PreparedSql,
+    SkippedSpan,
+    SqlLiteral,
+    prepare_sql,
+)
 
 
-def _mask(source: bytes) -> MaskedSource:
+def _mask(source: bytes) -> PreparedSql:
     """Mask, and check what must hold for every input."""
-    masked = mask_psql(source)
+    masked = prepare_sql(source)
+    assert masked.source == source
     assert len(masked.text) == len(source)
+    assert masked.text.isascii()
     for newline in (b"\n", b"\r"):
         assert _positions(masked.text, newline) == _positions(source, newline)
     end = 0
     for span in masked.spans:
         assert end <= span.start < span.end <= len(source)
         end = span.end
+    end = 0
+    for start, literal in sorted(masked.literals.items()):
+        assert end <= start == literal.start < literal.content_start
+        assert literal.content_start <= literal.content_end < literal.end
+        if literal.exact:
+            content = source[literal.content_start : literal.content_end]
+            assert literal.value == content
+        end = literal.end
     return masked
 
 
@@ -57,21 +72,21 @@ def _tables(text: bytes) -> list[bytes]:
         b"SELECT JSON_OBJECT('a':b, 'c':1);",
         # psql leaves quoted text, comments and function bodies alone.
         b"""SELECT ':a \\g', ":b \\g" FROM t; -- :c \\g it's""",
-        b"""SELECT E'it\\'s :a', U&'\\0041 :b', U&"\\0041 :c", B'1', X'f';""",
-        b"SELECT E'a'\n  -- more\n  '\\' :a';",
+        b"""SELECT E'it\\'s :a', N':b', B'1', X'f';""",
+        # These strings do not continue: no newline, or something in between.
+        b"SELECT 'a' 'b', 'a' /*\n*/ 'b', 'a',\n'b', 'a'\nE'b', 'a' -- '\n;",
         rb"SELECT 'ends in a backslash\', ':a';",
         b"SELECT 'it''s :a', \"a\"\" :b\";",
         rb"/* :a \g ' */ SELECT 1; /* **/",
-        b"DO $$ BEGIN x := y[1:n]; END $$; SELECT $a$ $$ :b $b$ \\g $a$;",
+        b"DO $$$$;",
         # "$" can be part of a name, and then opens no quote.
         b"SELECT a$$b, c$$ FROM t;",
-        b"SELECT 1$$x;$$;",
-        b"\xef\xbb\xbfSELECT 1;",
-        b"SELECT '\xff\x00', \x00 \xff;",
+        b"SELECT 1$$$$;",
     ],
 )
 def test_sql_without_psql_syntax_is_unchanged(source: bytes) -> None:
-    assert _mask(source) == MaskedSource(source, ())
+    prepared = _mask(source)
+    assert (prepared.text, prepared.spans) == (source, ())
 
 
 @pytest.mark.parametrize(
@@ -132,6 +147,15 @@ def test_commands_that_send_the_statement_end_it(command: bytes) -> None:
     blank = b" " * (len(command) - 1)
     assert masked.text == b"SELECT 1 AS a ;" + blank + b"\nSELECT 2;"
     assert masked.spans == (SkippedSpan("command", 14, 14 + len(command)),)
+    assert not _has_error(masked.text)
+
+
+@pytest.mark.parametrize("command", [b"\\r", b"\\reset"])
+def test_a_reset_keeps_the_dropped_text_apart(command: bytes) -> None:
+    masked = _mask(b"SELECT 1 " + command + b"\nSELECT 2;")
+    blank = b" " * (len(command) - 1)
+    assert masked.text == b"SELECT 1 ;" + blank + b"\nSELECT 2;"
+    assert masked.spans == (SkippedSpan("command", 9, 9 + len(command)),)
     assert not _has_error(masked.text)
 
 
@@ -232,6 +256,7 @@ def test_copy_data(copy: bytes, newline: bytes) -> None:
     assert SkippedSpan("copy_data", start, end) in masked.spans
     assert masked.text[start:end].split() == []
     assert masked.text[end:] == source[end:]
+    assert not _has_error(masked.text)
 
 
 @pytest.mark.parametrize(
@@ -337,17 +362,226 @@ def test_many_open_tokens_mask_and_parse_quickly(source: bytes) -> None:
     [
         *(b"\\a ", b"\\;", b"\\echo '", b"\\if ( ", b"\\copy t from stdin\n"),
         *(b"COPY t FROM STDIN;", b"COPY t FROM STDIN;\n1\n\\.\n"),
-        *(b":a ", b":'a", b"$a ", b"$a", b"([", b"''", b"E'a'\n", b"- ", b"\x00", b"a"),
-        b"/* */ ",
+        *(
+            b":a ",
+            b":'a",
+            b"$a ",
+            b"$a",
+            b"([",
+            b"''",
+            b"E'a'\n",
+            b"'a'\n",
+            b"'\n",
+            b"- ",
+            b"\x00",
+            b"a",
+        ),
+        *(b"/* */ ", b"--''--\n", b"U&'a' ", b"U&'a' UESCAPE ", b"$a$ $a$ ", b"$a$"),
+        *(b"/*", b"E'\\\\u0061", b"'a'\n:'b'\n"),
     ],
 )
 def test_long_input_takes_linear_time(unit: bytes) -> None:
-    # A quadratic scan of 400 KB takes minutes, so this bound has much slack.
-    source = unit * (400_000 // len(unit))
+    # A quadratic scan of 200 KB takes minutes, so this bound has much slack.
+    source = unit * (200_000 // len(unit))
     started = time.perf_counter()
-    mask_psql(source)
-    mask_psql(b"\\copy t" + b" " * 400_000 + source)
+    prepare_sql(source)
+    for start in (b"\\copy t" + b" " * 200_000, b"SELECT U&'", b"SELECT E'", b"x"):
+        prepare_sql(start + source)
     assert time.perf_counter() - started < 10
+
+
+def _only_literal(source: bytes) -> tuple[SqlLiteral, bytes]:
+    """Return the one literal in ``SELECT <literal> ;`` and its prepared text."""
+    prepared = _mask(source)
+    (literal,) = prepared.literals.values()
+    assert not _has_error(prepared.text)
+    nodes = [get_parser("postgres").parse(prepared.text).root_node]
+    spans = set()
+    while nodes:
+        node = nodes.pop()
+        if node.type == "Sconst" or node.type.endswith("_literal"):
+            spans.add((node.start_byte, node.end_byte))
+        nodes.extend(node.children)
+    assert spans == {(literal.start, literal.end)}
+    return literal, prepared.text[literal.start : literal.end]
+
+
+@pytest.mark.parametrize(
+    ("literal", "text", "value"),
+    [
+        (rb"'a'", rb"'a'", b"a"),
+        (rb"'a\nb'", rb"'a\nb'", rb"a\nb"),
+        (rb"'a''b'", rb"'a''b'", b"a'b"),
+        (b"'\xc3\xa9'", b"'__'", b"\xc3\xa9"),
+        # A string goes on after a gap with a newline.
+        (b"'a'\n'b'\r\n'c'", b"'a \n b \r\n c'", b"abc"),
+        (b"'a' -- it's\n -- x\n 'b'", b"'a         \n     \n  b'", b"ab"),
+        (b"'a'''\n'''b'", b"'a'' \n ''b'", b"a''b"),
+        # "--''--" is a comment, and quotes in it do not count.
+        (b"'a'\n--''--\n'b'", b"'a \n      \n b'", b"ab"),
+        (rb"E'a\'b\\'", rb"E'a\'b\\'", b"a'b\\"),
+        (rb"E'\x41\101\u0041\U00000041'", None, b"AAAA"),
+        (rb"E'\b\f\n\r\t\v\q\''", None, b"\b\f\n\r\t\vq'"),
+        (rb"E'\xc3\251\ud83d\ude00'", None, "é😀".encode()),
+        (b"e'a\\''\n'\\'b'", b"e'a\\' \n \\'b'", b"a''b"),
+        # The grammar does not allow a backslash at the end of a line.
+        (b"E'a\\\nb\\\\\nc'", b"E'a \nb\\\\\nc'", b"a\nb\\\nc"),
+        (rb"U&'d\0061t\+000061\\'", rb"'  d\0061t\+000061\\'", b"data\\"),
+        (rb"u&'\D83D\DE00'", None, "😀".encode()),
+        # An escape in a U& string can lie in two parts.
+        (b"U&'\\00'\n'61'''", b"'  \\00 \n 61'''", b"a'"),
+        (b"U&'!0061' UESCAPE '!'", b"'  !0061            '", b"a"),
+        (b"U&'n0061' /*'*/uescape--'\nE'n'", b"'  n0061                 \n   '", b"a"),
+        (b"U&'!0061'UESCAPE $$!$$", b"'  !0061             '", b"a"),
+        (b"B'01'\n'10'", b"' 01 \n 10'", b"0110"),
+        (b"X'1f'\n'2e'", b"' 1f \n 2e'", b"1f2e"),
+        (b"$$ it's /* $$", b"$$         $$", b" it's /* "),
+        (b"$a$$b$ \n$a$", b"$$     \n $$", b"$b$ \n"),
+        # The two tags look the same in ASCII.
+        (b"$\xc3\xa9$$\xc3\xa8$$\xc3\xa9$", b"$$" + b" " * 8 + b"$$", b"$\xc3\xa8$"),
+        # The grammar allows 63 letters in a tag.
+        (b"$%b$a$%b$" % (b"t" * 64, b"t" * 64), None, b"a"),
+    ],
+)
+def test_a_string_is_one_literal_with_its_value(
+    literal: bytes,
+    text: bytes | None,
+    value: bytes,
+) -> None:
+    found, prepared = _only_literal(b"SELECT /* \xc3\xa9 */ " + literal + b" ;")
+    assert (found.start, found.end) == (16, 16 + len(literal))
+    assert found.value == value
+    if text is not None:
+        assert prepared == text
+
+
+@pytest.mark.parametrize(
+    ("literal", "content", "exact"),
+    [
+        (b"'ab'", b"ab", True),
+        (b"''", b"", True),
+        (b"'a''b'", b"a''b", False),
+        (b"'a'\n'b'", b"a'\n'b", False),
+        (b"E'ab'", b"ab", True),
+        (rb"E'a\\b'", rb"a\\b", False),
+        (b"U&'ab'", b"ab", False),
+        (b"U&'ab' UESCAPE '!'", b"ab", False),
+        (b"$x$ab$x$", b"ab", True),
+    ],
+)
+def test_the_content_is_exact_only_if_it_is_the_value(
+    literal: bytes,
+    content: bytes,
+    exact: bool,
+) -> None:
+    source = b"SELECT " + literal + b" ;"
+    found, _ = _only_literal(source)
+    assert source[found.content_start : found.content_end] == content
+    assert found.exact is exact
+
+
+@pytest.mark.parametrize(
+    "literal",
+    [
+        *(rb"E'\u12'", rb"E'\U0000006'", rb"E'\ud83d'", rb"E'\ud83dx'", rb"E'\ude00'"),
+        *(
+            rb"E'\ud83d\u0061'",
+            rb"E'\ud83d\n'",
+            rb"E'\u0000'",
+            rb"E'\000'",
+            rb"E'\xff'",
+        ),
+        *(rb"E'\400'", rb"E'\U00110000'"),
+        # An escape in an E string cannot lie in two parts.
+        b"E'\\ud83d'\n'\\ude00'",
+        *(rb"U&'\'", rb"U&'\6'", rb"U&'\+00006'", rb"U&'\D83D'", rb"U&'\DE00'"),
+        *(rb"U&'\0000'", rb"U&'\+110000'", rb"U&'\D83Dx\DE00'"),
+        *(b"U&'a' UESCAPE 'b'", b"U&'a' UESCAPE '+'", b"U&'a' UESCAPE ''"),
+        *(b"U&'a' UESCAPE '!!'", b"U&'a' UESCAPE '\xc3\xa9'", b"U&'a' UESCAPE ' '"),
+        # The file does not say what psql puts here.
+        *(b":'a'", b"'a'\n:'b'", b":'a'\n'b'"),
+    ],
+)
+def test_a_string_with_an_unknown_value_has_none(literal: bytes) -> None:
+    found, _ = _only_literal(b"SELECT " + literal + b" ;")
+    assert (found.start, found.end) == (7, 7 + len(literal))
+    assert (found.value, found.exact) == (None, False)
+
+
+def test_variables_can_be_parts_of_a_continued_string() -> None:
+    source = b"SELECT :'a'\n'b'\n:'c'\n'd', :e, f[1:'g'\n'h'];"
+    masked = _mask(source)
+    assert masked.text == b"SELECT ':a \n b \n :c \n d', _e, f[1:'g \n h'];"
+    assert _skipped(source) == [
+        ("variable", b":'a'"),
+        ("variable", b":'c'"),
+        ("variable", b":e"),
+    ]
+    assert [literal.value for literal in masked.literals.values()] == [None, b"gh"]
+    assert not _has_error(masked.text)
+
+
+def test_copy_data_inside_a_string_is_not_part_of_its_value() -> None:
+    source = b"COPY t FROM STDIN; SELECT 'x\n1\n\\.\ny', 'z';"
+    assert [literal.value for literal in _mask(source).literals.values()] == [
+        None,
+        b"z",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "value"),
+    [
+        (rb'U&"d\0061t"', rb'"  d\0061t"', b"dat"),
+        (b'u&"d!0061""" UESCAPE \'!\'', b'"  d!0061""            "', b'da"'),
+        (b'U&"a" /*"*/ UESCAPE\n\'!\'', b'"  a               \n  "', b"a"),
+        (rb'U&"\6"', rb'"  \6"', None),
+    ],
+)
+def test_unicode_names(name: bytes, text: bytes, value: bytes | None) -> None:
+    prepared = _mask(b"CREATE TABLE app." + name + b" (id int);")
+    assert prepared.text == b"CREATE TABLE app." + text + b" (id int);"
+    (literal,) = prepared.literals.values()
+    assert (literal.end, literal.value) == (17 + len(name), value)
+    assert not _has_error(prepared.text)
+
+
+def test_bytes_above_127_are_letters() -> None:
+    source = "SELECT tα.表, 'é' FROM größe\u00a0x; -- é".encode()
+    prepared = _mask(source)
+    assert prepared.text == b"SELECT t__.___, '__' FROM gr____e__x; -- __"
+    marked = _mask(b"\xef\xbb\xbfSELECT 1;")
+    assert (marked.text, marked.spans) == (b"   SELECT 1;", ())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        *(b"'a%b'", b"E'a%b'", b'"a%b"', b"$$a%b$$", b"$x$a%b$x$", b"/*a%b*/"),
+        *(b"--a%b\n", b"U&'%b'", b"'a'\n'%b'"),
+    ],
+)
+def test_sql_after_a_nul_in_quotes_stays_hidden(text: bytes) -> None:
+    source = b"SELECT 1, " + text % b"\x00; CREATE TABLE fake (); " + b";"
+    source += b"\nCREATE TABLE ok ();"
+    prepared = _mask(source)
+    assert _tables(prepared.text) == [b"CREATE TABLE ok ()"]
+    assert prepared.literals == {}
+    assert _has_error(prepared.text)
+
+
+def test_without_psql_only_sql_is_prepared() -> None:
+    source = (
+        b"COPY t FROM STDIN;\nSELECT :a, b[:c], \\g :'d' \\;\n"
+        b"/* /* */ */ SELECT U&'e'\n'f';\n\\.\n'"
+    )
+    prepared = prepare_sql(source, psql=False)
+    assert prepared.text == (
+        b"COPY t FROM STDIN;\nSELECT :a, b[:c], \\g :'d' \\;\n"
+        b"/*       */ SELECT '  e \n f';\n\\.\n "
+    )
+    assert [span.kind for span in prepared.spans] == ["unterminated"]
+    assert [literal.value for literal in prepared.literals.values()] == [b"d", b"ef"]
 
 
 def test_random_input_keeps_its_length_and_newlines() -> None:
@@ -390,4 +624,7 @@ def test_random_input_keeps_its_length_and_newlines() -> None:
     ]
     chosen = random.Random(1019)
     for _ in range(3000):
-        _mask(b"".join(chosen.choices(parts, k=chosen.randint(1, 20))))
+        source = b"".join(chosen.choices(parts, k=chosen.randint(1, 20)))
+        _mask(source)
+        kinds = {span.kind for span in prepare_sql(source, psql=False).spans}
+        assert kinds <= {"unterminated"}
