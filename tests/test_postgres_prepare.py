@@ -688,8 +688,10 @@ def test_places_that_can_be_a_variable_or_sql_are_listed(
         ),
         (b"\\echo a\nSELECT E'a'\n'b\\'';\nSELECT 1; -- '", [b"'b\\''"]),
         (b"SELECT E'a'\n'b\\'';\nCOPY t FROM STDIN;\n1\n'", [b"'b\\''"]),
-        # For psql the string has no end, so it runs nothing after it.
-        (b"\\echo a\nSELECT E'a'\n'b\\'';\nSELECT 1;", []),
+        # Also if the string has no end for psql.
+        (b"\\echo a\nSELECT E'a'\n'b\\'';\nSELECT 1;", [b"'b\\''"]),
+        # Such a part is no problem if both read the same.
+        (b"\\echo a\nSELECT E'a'\n'b\\n''c';\nSELECT 1; -- '", []),
         # Also if the scan sees a command or a statement only as a part of a string.
         (
             b"SELECT E'a'\n'b\\' || ';\nSELECT '\n\\r\nCREATE TABLE t();\n-- ';\n",

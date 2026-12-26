@@ -707,8 +707,7 @@ class _Scan:
         if opener != b"'" or self.has_copy_data(start, end):
             string.known = False
         if self.psql and string.kind == b"e":
-            in_psql = _quote_end(self.source, _STRING_STOP, content_start)
-            if in_psql and in_psql != end:
+            if _quote_end(self.source, _STRING_STOP, content_start) != end:
                 self.maybe_data.append((start, end))
         string.parts.append(self.source[content_start : end - 1])
         # The grammar reads each part as a string of its own.
