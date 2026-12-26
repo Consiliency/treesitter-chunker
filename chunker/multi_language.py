@@ -441,7 +441,6 @@ class ProjectAnalyzerImpl(ProjectAnalyzer):
         languages = analysis["languages"]
 
         # Check project types in priority order
-
         type_checks: list[tuple[Callable[[], bool], str]] = [
             # Fullstack first
             (
