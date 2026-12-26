@@ -32,10 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the text in line chunks, with `fallback_reason="tree_sitter_failed"`. Platforms
   without a wheel for the package, such as musl Linux and Windows arm64, need a C
   compiler to install chunker. A custom compiled grammar with an approved pin
-  still takes priority. If it passes admission but its TypeScript or TSX grammar
-  then cannot be used, that is now an error too. The
-  first incremental Boundary IR run re-extracts TypeScript and TSX files. The
-  parallel chunk cache now also stores chunks for both dialects
+  still takes priority. If its file loads but the grammar in it is then
+  rejected, for example for its ABI version, that is now an error too. The first
+  incremental Boundary IR run re-extracts TypeScript and TSX files. The parallel
+  chunk cache now also stores chunks for both dialects
   (treesitter-chunker#1017, part of treesitter-chunker#543).
 
 ### Fixed
@@ -43,10 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TypeScript and TSX files with an import type as the first type argument of a
   call, as in `f<typeof import("x")>()` or `f<import("x").T>()`, or with type
   arguments on a tagged template, as in ``tx<Row[]>`select 1` ``, now parse
-  without an error. Both forms are read as calls, so chunk `calls` metadata and
-  Boundary IR call edges now include them. An import type with its own type
-  arguments, as in `f<import("x").T<number>>()`, and an array of an import type
-  still give an error. An arrow function whose body is such a template, as in
+  without an error. Both forms are read as calls, so chunk `calls` metadata now
+  includes them, and so do Boundary IR call edges if the call is inside a
+  function. An import type with its own type arguments, as in
+  `f<import("x").T<number>>()`, and an array of an import type still give an
+  error. An arrow function whose body is such a template, as in
   ``(tx) => tx<Row[]>`select 1` ``, used to end before the template, also in files
   that parsed without an error. Its chunk ID and span change, and so do its
   Boundary IR span and call edges (treesitter-chunker#1017).

@@ -279,17 +279,21 @@ def test_damaged_metadata_is_an_error_for_that_language_only(tmp_path, monkeypat
 @pytest.mark.parametrize("language", ["typescript", "tsx", "python", "javascript"])
 @pytest.mark.parametrize(
     "damage",
-    ["raise ImportError('gone')", "def broken(:", "raise OSError('damaged')"],
-    ids=["missing", "syntax-error", "os-error"],
+    [None, "import no_such_native_part", "def broken(:", "raise OSError('damaged')"],
+    ids=["missing", "part-missing", "syntax-error", "os-error"],
 )
 def test_required_grammars_do_not_need_the_language_pack(
-    tmp_path, monkeypatch, language, damage
+    tmp_path, monkeypatch, caplog, language, damage
 ):
-    broken = tmp_path / "site"
-    broken.mkdir()
-    (broken / "tree_sitter_language_pack.py").write_text(damage, encoding="utf-8")
-    monkeypatch.syspath_prepend(broken)
-    monkeypatch.delitem(sys.modules, "tree_sitter_language_pack")
+    caplog.set_level("WARNING", logger=language_pack.__name__)
+    if damage is None:
+        monkeypatch.setitem(sys.modules, "tree_sitter_language_pack", None)
+    else:
+        broken = tmp_path / "site"
+        broken.mkdir()
+        (broken / "tree_sitter_language_pack.py").write_text(damage, encoding="utf-8")
+        monkeypatch.syspath_prepend(broken)
+        monkeypatch.delitem(sys.modules, "tree_sitter_language_pack")
     monkeypatch.setattr(language_pack, "_pack_available", None)
     monkeypatch.setattr(language_pack, "_pack_module", None)
 
@@ -305,6 +309,8 @@ def test_required_grammars_do_not_need_the_language_pack(
     assert [item["status"] for item in ir["files"]] == ["parsed"]
     with pytest.raises(LanguageNotFoundError):
         get_parser("rust")
+    warned = "tree-sitter-language-pack could not be imported" in caplog.text
+    assert warned is (damage is not None)
 
 
 def test_required_grammars_match_the_declared_dependencies():
