@@ -1,0 +1,141 @@
+name: PL/pgSQL grammar wheels
+
+on:
+  pull_request:
+    paths:
+      - 'packages/plpgsql-grammar/**'
+      - '.github/workflows/plpgsql-grammar-wheels.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  source:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14'
+      - name: Check vendored grammar hashes
+        run: python packages/plpgsql-grammar/scripts/check_plpgsql_grammar.py
+      - name: Install locked Tree-sitter generator
+        working-directory: packages/plpgsql-grammar
+        run: |
+          npm ci --ignore-scripts
+          # install.js writes the executable to the current folder.
+          (cd node_modules/tree-sitter-cli && node install.js)
+      - name: Check generated parser and node inventory
+        run: >-
+          python packages/plpgsql-grammar/scripts/check_plpgsql_grammar.py
+          --regenerate packages/plpgsql-grammar/node_modules
+      - name: Build and validate source distribution
+        run: |
+          python -m pip install build==1.6.1 twine==7.0.0 'tree-sitter>=0.26,<0.27' tree-sitter-language-pack==1.20.0 pytest==9.0.3
+          python -m build --sdist packages/plpgsql-grammar --outdir dist
+          python -m twine check dist/*.tar.gz
+          python -m pip wheel --no-deps dist/*.tar.gz --wheel-dir rebuilt
+          python -m pip install --no-deps rebuilt/*.whl
+          cd "$RUNNER_TEMP"
+          python -m pytest "$GITHUB_WORKSPACE/packages/plpgsql-grammar/tests" -q
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: plpgsql-sdist
+          path: dist/*.tar.gz
+
+  wheel:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-24.04
+            arch: x86_64
+          - target: linux-aarch64
+            runner: ubuntu-24.04-arm
+            arch: aarch64
+          - target: macos-x86_64
+            runner: macos-15-intel
+            arch: x86_64
+          - target: macos-arm64
+            runner: macos-15
+            arch: arm64
+          - target: windows-amd64
+            runner: windows-2022
+            arch: AMD64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14'
+      # The language pack's Linux wheel needs a newer glibc than the build image has,
+      # so only the source and test-wheel jobs run test_with_language_pack.py.
+      - name: Build and test cp314-abi3 wheel
+        env:
+          CIBW_BUILD: 'cp314-*'
+          CIBW_SKIP: '*-musllinux*'
+          CIBW_ARCHS: ${{ matrix.arch }}
+          CIBW_ENVIRONMENT_MACOS: ${{ matrix.target == 'macos-arm64' && 'MACOSX_DEPLOYMENT_TARGET=11.0' || '' }}
+          CIBW_TEST_REQUIRES: pytest==9.0.3
+          CIBW_TEST_COMMAND: python -m pytest {project}/packages/plpgsql-grammar/tests/test_grammar.py -q
+        run: |
+          python -m pip install cibuildwheel==4.2.1
+          python -m cibuildwheel packages/plpgsql-grammar --output-dir wheelhouse
+        shell: bash
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: plpgsql-wheel-${{ matrix.target }}
+          path: wheelhouse/*.whl
+
+  test-wheel:
+    permissions:
+      contents: read
+    needs: wheel
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-24.04
+          - target: linux-aarch64
+            runner: ubuntu-24.04-arm
+          - target: macos-x86_64
+            runner: macos-15-intel
+          - target: macos-arm64
+            runner: macos-15
+          - target: windows-amd64
+            runner: windows-2022
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14'
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: plpgsql-wheel-${{ matrix.target }}
+          path: wheelhouse
+      - name: Install wheel and parse outside checkout
+        shell: bash
+        run: |
+          python -m pip install 'tree-sitter>=0.26,<0.27' tree-sitter-language-pack==1.20.0 pytest==9.0.3
+          python -m pip install --no-index --no-deps --only-binary=:all: --find-links wheelhouse treesitter-chunker-plpgsql-grammar
+          python -m pip check
+          cd "$RUNNER_TEMP"
+          python -m pytest "$GITHUB_WORKSPACE/packages/plpgsql-grammar/tests" -q

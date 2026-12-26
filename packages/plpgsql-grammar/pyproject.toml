@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=77.0.3", "wheel>=0.44"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "treesitter-chunker-plpgsql-grammar"
+version = "0.1.0"
+description = "Pinned PL/pgSQL Tree-sitter grammar for treesitter-chunker"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MIT AND BSD-3-Clause AND PostgreSQL"
+license-files = [
+    "LICENSE",
+    "LICENSE.tree-sitter-postgres",
+    "LICENSE.postgresql",
+    "LICENSE.tree-sitter",
+]
+dependencies = ["tree-sitter>=0.26,<0.27"]
+classifiers = [
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: C",
+]
+
+[project.urls]
+Source = "https://github.com/Consiliency/treesitter-chunker"
+Grammar = "https://github.com/gmr/tree-sitter-postgres"
+
+[tool.setuptools]
+package-dir = {"" = "python"}
+
+[tool.setuptools.packages.find]
+where = ["python"]
+include = ["treesitter_chunker_plpgsql_grammar"]

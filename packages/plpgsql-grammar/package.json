@@ -1,0 +1,11 @@
+{
+  "name": "treesitter-chunker-plpgsql-grammar-build",
+  "private": true,
+  "version": "0.1.0",
+  "devDependencies": {
+    "tree-sitter-cli": "0.27.2"
+  },
+  "allowScripts": {
+    "tree-sitter-cli": true
+  }
+}
