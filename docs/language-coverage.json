@@ -1079,8 +1079,20 @@
       "load": "loads"
     },
     "postgres": {
-      "extraction": "load_only",
-      "load": "loads"
+      "extraction": "rich",
+      "kinds": [
+        "do_statement",
+        "function",
+        "index",
+        "statement",
+        "table",
+        "trigger",
+        "type",
+        "view"
+      ],
+      "load": "loads",
+      "node_count": 8,
+      "sample": "tests/fixtures/language_smoke/samples/sample.postgres.sql"
     },
     "postscript": {
       "extraction": "load_only",
@@ -1739,8 +1751,8 @@
     "extraction": {
       "empty": 17,
       "extraction_gap": 1,
-      "load_only": 325,
-      "rich": 20,
+      "load_only": 324,
+      "rich": 21,
       "sparse": 8
     },
     "fails_to_load": 1,

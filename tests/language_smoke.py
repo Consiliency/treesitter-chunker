@@ -141,6 +141,7 @@ SAMPLE_LANGUAGES: dict[str, str] = {
     "vim": "sample.vim",
     "zig": "sample.zig",
     "sql": "sample.sql",
+    "postgres": "sample.postgres.sql",
     "matlab": "sample.m",
     "cobol": "sample.cob",
     "fortran": "sample.f90",

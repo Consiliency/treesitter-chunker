@@ -99,6 +99,12 @@ def postgres_report(source: bytes, *, fail_fast: bool = False) -> dict[str, Any]
         }
         for item in found.unread
     ]
+    with_body = {statement_of(body.span) for body in structure.bodies}
+    unread += [
+        {"reason": "body_missing", "location": at(span), "statement": index}
+        for index, span in enumerate(spans)
+        if index not in with_body and _needs_body(symbols.get(span), others.get(span))
+    ]
     unread += [
         {"reason": "schema_elements", "location": at(span)}
         for span in structure.schemas
@@ -147,7 +153,7 @@ def postgres_report(source: bytes, *, fail_fast: bool = False) -> dict[str, Any]
     statements = []
     for index, span in enumerate(spans):
         symbol = symbols.get(span)
-        sql = _symbol_metadata(symbol) if symbol else {}
+        sql: dict[str, Any] = _symbol_metadata(symbol) if symbol else {}
         statements.append(
             {
                 "span": [span.start, span.end],
@@ -169,6 +175,12 @@ def postgres_report(source: bytes, *, fail_fast: bool = False) -> dict[str, Any]
             if span.kind in ("command", "variable", "copy_data")
         ],
     }
+
+
+def _needs_body(symbol: PgSymbol | None, other: str | None) -> bool:
+    if symbol:
+        return symbol.kind in ("function", "procedure")
+    return other == "do_statement"
 
 
 def _symbol_metadata(symbol: PgSymbol) -> dict[str, Any]:

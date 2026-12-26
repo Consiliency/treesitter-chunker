@@ -475,6 +475,87 @@ the collected-through-symlink input in every mode. Scoped keys also record
 the mode. The cache stores file-local observations. Assembly reevaluates
 targets against current files, exports, layouts and writers on every run.
 
+### PostgreSQL extension
+
+With the language `postgres`, `.sql` files are read as PostgreSQL. The fields below are
+only in the output for such files, so `schema_version` stays `"3.0"`. Without a named
+language, `.sql` files are read as generic `sql`, as before.
+
+**Nodes.** Each statement is one node, with the kind `function`, `procedure`, `table`,
+`view`, `materialized_view`, `trigger`, `policy`, `type`, `domain`, `index`,
+`do_statement` or `statement`. The last is any statement that creates none of the
+others, such as `INSERT` or `CREATE SEQUENCE`. So is one that creates a table in another
+way than `CREATE TABLE`, such as `SELECT INTO`. `metadata.sql` has the fields `schema`,
+`name`, `name_span` (start and end byte), `argument_types`, `return_type`, `language`,
+`table` and `function`, but not for `do_statement` and `statement`. Names and types are
+as written, with quotes and letter case.
+
+**Edges.** What the body of a function, procedure or `DO` block uses is an edge from its
+node. The body can be in the language `sql` or `plpgsql`.
+
+| `type` | What is in the body |
+| --- | --- |
+| `reads` | The name of a table or view that is read |
+| `writes` | The name of a table that is written, or of a table, view, sequence or index that a statement such as `ALTER` or `DROP` names |
+| `calls` | The name of a function or procedure |
+| `executes` | `EXECUTE` of a prepared statement, or of SQL that is not one plain string. `reference` is the name or the expression, and what that SQL uses is unknown |
+
+These edges are always `unresolved`, and symbols of `postgres` files are never targets
+of calls in other languages. `location` is the place of the name, for calls too.
+`metadata.sql` has `schema` and `name` apart, because a quoted name can contain a dot.
+It is not on `executes` edges.
+
+**`metadata.sql.references_read`** is on every node. It is `true` only if the edges of
+the node list every use of the four kinds in the statement. That needs a function,
+procedure or `DO` block whose whole body was read. Outside the body, nothing may be able
+to call a function: a default value of a parameter must be a constant, and `SUPPORT` and
+`TRANSFORM` may not be there. It is also `false` if a syntax error or a `psql` command
+or variable touches the statement. For all other statements it is `false`, also if they
+use nothing. So "no edge" means "not used" only for a node with `true`.
+
+Some uses are never an edge, also not with `true`:
+
+- types, and a table that is named only as a type, as in `t%ROWTYPE`
+- names in a string, as in `nextval('s')` or `'t'::regclass`
+- functions behind an operator or cast, or called like a column, as in `t.f`
+- objects that a statement does not name, as in `DROP SCHEMA s CASCADE`
+
+**Not read in full.** A file was read in full only if its `status` is `parsed` and its
+`diagnostics` is empty. Each part that was not read has a diagnostic with the code
+`boundary.sql_unread`, the severity `warning`, and one of these in `details.reason`:
+
+| `details.reason` | What was not read |
+| --- | --- |
+| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, or a branch of an `\if` that does not fit after the first |
+| `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
+| `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed |
+| `body_missing` | A function, procedure or `DO` block without a body |
+| `body_syntax_error`, `embedded_sql_error` | A body, or SQL in a PL/pgSQL body, that the grammar cannot read, or with a `psql` variable |
+| `inexact_offsets` | A body in a string with escapes |
+| `too_large` | Code in strings that lie in each other more than eight times |
+| `schema_elements` | A `CREATE SCHEMA` that creates other objects. Those of the kinds above are nodes, and the rest is not |
+| `psql_variable` | A `psql` variable that can stand for a name or for a part of a statement |
+| `psql_gexec` | `\gexec`, which runs the result of a query as SQL |
+| `invalid_utf8` | Nothing, but names in the file can have bytes that are not UTF-8. They are U+FFFD in the output |
+| `reader_failed` | All bodies of the file, because of an error in the reader. `details.exception` is its type |
+
+`details.owner` is the node of a body, and `details.language` its language.
+`reader_failed` has no location.
+
+`files[].skipped_spans` lists what is not SQL and is therefore no diagnostic: `psql`
+commands (`command`, with the name of the command in `command`, such as `"i"` for
+`\i other.sql`), `psql` variables (`variable`) and the data lines of `COPY`
+(`copy_data`). Text that `psql` never runs, such as all after `\q`, is part of the span
+of its command. A variable counts as a value if it is quoted as `:'name'` or stands alone
+where a value can be, as in `WHERE id = :id`. Then it is only in this list, although it
+can hold any SQL. In `ORDER BY`, `GROUP BY`, `PARTITION BY` and `DISTINCT ON` only the
+quoted form counts as a value.
+
+**Grammars.** `run.grammars.postgres` names the grammars and their versions, as in the
+cache key. It ends the PL/pgSQL part with `plpgsql=missing` without that package. The
+parity view leaves `run.grammars` out. A cached record is not used after the package is
+added, removed or changes its version, nor if it has a `reader_failed`.
+
 ### Observability extension
 
 Deterministic metrics keys, fixed `run.timings` keys, structured diagnostics,

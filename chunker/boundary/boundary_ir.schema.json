@@ -106,6 +106,25 @@
           "type": "array",
           "description": "Set-semantic list of diagnostic ids; sorted at construction.",
           "items": { "type": "string" }
+        },
+        "skipped_spans": {
+          "description": "Only for PostgreSQL files: the psql commands, psql variables and COPY data in the file, in file order. They are not SQL and have no diagnostic.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "byte_start", "byte_end", "start_line", "end_line"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["command", "variable", "copy_data"] },
+              "command": {
+                "description": "The name of a psql command, such as \"i\" for \\i other.sql.",
+                "type": "string"
+              },
+              "byte_start": { "type": "integer" },
+              "byte_end": { "type": "integer" },
+              "start_line": { "type": "integer" },
+              "end_line": { "type": "integer" }
+            }
+          }
         }
       }
     },
@@ -146,7 +165,22 @@
           "description": "Set-semantic list of related node ids; sorted at construction.",
           "items": { "type": "string" }
         },
-        "metadata": { "type": "object" },
+        "metadata": {
+          "type": "object",
+          "properties": {
+            "sql": {
+              "description": "Only for PostgreSQL files: the fields of the statement as they are written.",
+              "type": "object",
+              "required": ["references_read"],
+              "properties": {
+                "references_read": {
+                  "description": "True only if the edges of this node list every table that the statement reads or writes, every function that it calls and every EXECUTE. If false, a missing edge does not mean that something is not used.",
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
         "provenance": { "type": "object" }
       }
     },
@@ -332,6 +366,11 @@
         "created_at": {
           "description": "Wall-clock timestamp; volatile; excluded from the parity hash view.",
           "type": ["string", "null"]
+        },
+        "grammars": {
+          "description": "Only with PostgreSQL files: the grammars that read them, with versions. Excluded from the parity hash view.",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
         },
         "options": {
           "type": "object",
