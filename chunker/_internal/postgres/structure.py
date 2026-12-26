@@ -194,8 +194,11 @@ def read_structure(prepared: PreparedSql) -> PgStructure:
         if span.kind in ("alternative", "unterminated")
     ]
     for node in _statements(root):
-        if node.type == "toplevel_stmt":
-            statements.append(PgStatement(_span(node), is_do_block=False))
+        # The last entry may be the statement that this node is in.
+        inside = bool(statements) and statements[-1].span.end >= node.end_byte
+        if node.type in ("toplevel_stmt", "stmt"):
+            if not inside:
+                statements.append(PgStatement(_span(node), is_do_block=False))
             continue
         symbol = None
         if node.type != "DoStmt":
@@ -203,8 +206,7 @@ def read_structure(prepared: PreparedSql) -> PgStructure:
             if symbol is None:
                 continue
             symbols.append(symbol)
-        # The last entry may be the statement that this node is in.
-        if statements and statements[-1].span.end >= node.end_byte:
+        if inside:
             statements.pop()
         if symbol is None:
             statements.append(PgStatement(_span(node), is_do_block=True))
@@ -222,8 +224,9 @@ def read_structure(prepared: PreparedSql) -> PgStructure:
 def _statements(root: Node) -> Iterator[Node]:
     """Yield the CREATE and DO statements that run when the file runs.
 
-    Before them comes the `toplevel_stmt` node that they are in. A statement of
-    another kind has only that node.
+    Before them come the `toplevel_stmt` and `stmt` nodes that they are in. A
+    statement of another kind has only those. Near a syntax error, one of the two
+    can be missing.
     """
     stack = [root]
     while stack:
@@ -231,7 +234,7 @@ def _statements(root: Node) -> Iterator[Node]:
         if node.type == "DoStmt" or node.type in _STATEMENTS:
             yield node
         elif node.type in _CONTAINERS:
-            if node.type == "toplevel_stmt":
+            if node.type in ("toplevel_stmt", "stmt"):
                 yield node
             stack.extend(reversed(node.children))
 

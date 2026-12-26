@@ -151,7 +151,7 @@ class EnhancedChunker:
         Returns:
             List of code chunks
         """
-        if not self._incremental_parser:
+        if language == "postgres" or not self._incremental_parser:
             # Fall back to regular parsing
             return self.chunk_file(path, language)
 

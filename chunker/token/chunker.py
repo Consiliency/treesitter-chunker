@@ -184,12 +184,9 @@ class TreeSitterTokenAwareChunker(TokenAwareChunker):
         Returns:
             List of smaller chunks
         """
-        if (
-            chunk.language == "postgres"
-            and len(chunk.content.encode()) != chunk.byte_end - chunk.byte_start
-        ):
-            # Bytes that are not UTF-8 were replaced in the content, so the
-            # offsets of a part of it are unknown.
+        if chunk.language == "postgres" and "\ufffd" in chunk.content:
+            # It may stand for bytes that are not UTF-8, and then the offsets of
+            # a part of the content are unknown.
             chunk.metadata["token_limit_exceeded"] = True
             return [chunk]
         if chunk.node_type in {"class_definition", "class_declaration"}:
