@@ -1,0 +1,72 @@
+# PL/pgSQL grammar companion for treesitter-chunker
+
+This package provides a pinned Tree-sitter grammar for PL/pgSQL, the language of
+most PostgreSQL function bodies (treesitter-chunker#1019). The language pack has
+the matching `postgres` grammar for SQL files, but reads a function body as one
+string. This package is separate from the universal `treesitter-chunker` wheel
+because it is a native extension.
+
+```python
+from tree_sitter import Language, Parser
+from treesitter_chunker_plpgsql_grammar import language_plpgsql
+
+parser = Parser(Language(language_plpgsql()))
+tree = parser.parse(b"BEGIN RETURN 1; END;")
+assert not tree.root_node.has_error
+```
+
+Pass the text between the dollar quotes, not the whole `CREATE FUNCTION`
+statement. Spans are byte offsets into that text.
+
+## Limits
+
+- **SQL is not checked.** Each SQL statement or expression in a body is one
+  `sql_expression` node, so `SELEC 1` parses without an error. Parse those nodes
+  with the `postgres` grammar to find such mistakes.
+- **Some malformed bodies are slow.** Many unexpected characters in a row before
+  the first `BEGIN`, such as a long run of `#`, take time that grows with the square
+  of the length: about 0.2 seconds for 64 KB. Set a limit when parsing untrusted
+  input. Valid bodies take linear time.
+
+Retire this package once a `tree-sitter-language-pack` release that
+`treesitter-chunker` adopts contains this grammar.
+
+## Provenance
+
+The grammar is the `plpgsql` half of
+[gmr/tree-sitter-postgres](https://github.com/gmr/tree-sitter-postgres) v19.0.0,
+without changes. `pin.json` records the upstream commit, the generator, and the
+SHA-256 of every file under `grammar/` and `tests/corpus/` and of the three
+third-party license files. The parser uses ABI 15, as upstream does.
+
+```bash
+# Offline: check the recorded hashes
+python scripts/check_plpgsql_grammar.py
+
+# Linux x86_64: also regenerate the parser and compare it byte for byte
+npm ci --ignore-scripts
+(cd node_modules/tree-sitter-cli && node install.js)
+python scripts/check_plpgsql_grammar.py --regenerate node_modules
+```
+
+## Licenses
+
+- `LICENSE` (MIT) covers the Python binding and the scripts.
+- `LICENSE.tree-sitter-postgres` (BSD-3-Clause) covers the upstream grammar, its
+  scanner and its test corpus.
+- `LICENSE.postgresql` (PostgreSQL License) is included because upstream wrote the
+  grammar from PostgreSQL's own `pl_gram.y` and generated its keywords from
+  PostgreSQL's keyword lists. Upstream does not ship this notice; it comes from
+  PostgreSQL 19.0.
+- `LICENSE.tree-sitter` (MIT) covers the C headers and parser code that the
+  Tree-sitter CLI generates.
+
+## Builds
+
+The workflow builds `cp314-abi3` wheels for Linux glibc x86_64 and aarch64, macOS
+x86_64 and arm64, and Windows x86_64. It then installs and tests each one outside
+the checkout. Other platforms build the source distribution, which needs a C
+compiler. The package needs Python 3.14 or later, like `treesitter-chunker`.
+
+To build locally, name the interpreter, for example `uv build --python 3.14`.
+Otherwise `uv` may pick a different Python, and the extension may not load.
