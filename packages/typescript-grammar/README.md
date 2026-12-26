@@ -45,11 +45,15 @@ Some forms parse without an error but are misread. Upstream misreads these too:
 
 Upstream reads these correctly, but this package does not:
 
-- **A comparison of `++` or `--` with an import:** `a++ < import("x") > (b)` and
-  `a.b-- < import("x") > (b)` read as calls. Upstream misreads `a++ < T > (b)` in
-  the same way.
-- **An import with an unknown option:** `a < import("x", { k: { l: "m" } }) > (b)`
-  reads as a call for every `k`, not only for `with` and `assert`.
+- **A comparison whose left side ends in `++` or `--`, with an import:**
+  `a++ < import("x") > (b)` and `a.b-- < import("x") > (b)` read as calls. Upstream
+  misreads `a++ < T > (b)` in the same way.
+- **A comparison with a generic import member:** in
+  `a < typeof import("x").T<U> & y > -b`, the part after `a` reads as type
+  arguments. The same happens before `+`, `[` or `<c>(d)`.
+- **A comparison with an unknown import option:**
+  `a < import("x", { k: { l: "m" } }) > (b)` reads as a call for every `k`, not only
+  for `with` and `assert`.
 - **Type arguments without a call, before `/` or before `[` on the next line:**
   `f<T> / b / (c)` reads as a comparison with a regular expression, and `f<T>`
   followed by a line that starts with `[` reads as a comparison with an array.
