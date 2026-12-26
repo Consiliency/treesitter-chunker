@@ -80,7 +80,8 @@ def _route_name(symbol: PgSymbol) -> str | None:
     name = f"{symbol.schema}.{symbol.name}" if symbol.schema else symbol.name
     if symbol.kind in ("function", "procedure"):
         return f"{name}({', '.join(symbol.argument_types)})"
-    if symbol.kind in ("trigger", "policy"):
+    # A statement with a syntax error can lack its table.
+    if symbol.kind in ("trigger", "policy") and symbol.table:
         return f"{name} ON {symbol.table}"
     return name
 

@@ -547,3 +547,11 @@ def test_other_statements_are_listed_once():
         ("CREATE SCHEMA empty", False),
         ("COMMIT", False),
     ]
+
+
+@pytest.mark.parametrize("statement", ["EXPLAIN UPDATE x SET y=1", "UPDATE x SET y=1"])
+def test_other_statements_inside_an_error_are_listed(statement):
+    sql = f"bad\n{statement}\nGRANT T 1;"
+    structure = read_structure(sql.encode())
+    assert structure.errors
+    assert [_cut(sql, s.span) for s in structure.statements] == [statement]

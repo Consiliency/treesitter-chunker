@@ -18,9 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - PostgreSQL files can be chunked by statement: name the language `postgres`, as
-  in `chunk schema.sql --lang postgres` or `chunk_file(path, "postgres")`. Each
-  function, table, trigger, `DO` block or other statement is one chunk. Before,
-  this language gave no chunks. `.sql` files without a named language still use
+  in `tsc chunk schema.sql --lang postgres` or `chunk_file(path, "postgres")`.
+  Each function, table, trigger, `DO` block or other statement is one chunk.
+  Before, this language gave no chunks. `.sql` files without a named language still use
   the generic `sql` grammar, and Boundary IR does not read `postgres` files yet
   (treesitter-chunker#1019).
 

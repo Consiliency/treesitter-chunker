@@ -191,6 +191,11 @@ def test_routes(sql, routes):
     assert _routes(sql) == routes
 
 
+def test_a_policy_without_its_table_does_not_get_a_made_up_one():
+    (chunk,) = chunk_text("CREATE POLICY p ON ;", "postgres", "a.sql")
+    assert chunk.qualified_route == ["create_policy_statement:p"]
+
+
 def test_a_repeated_definition_keeps_its_definition_id():
     once = "CREATE OR REPLACE FUNCTION f() RETURNS int LANGUAGE sql AS '1';\n"
     first, second = chunk_text(once * 2, "postgres", "a.sql")
@@ -226,11 +231,20 @@ def test_the_automatic_api_keeps_text_that_gave_no_chunks(tmp_path):
     path.write_text("this is not sql at all\n", newline="")
     result = api.auto_chunk_file(path, "postgres")
     assert [chunk["content"] for chunk in result.chunks] == ["this is not sql at all\n"]
-    path.write_text(SHOP, newline="")
+    path.write_bytes(b"not sql \xff\n")
     result = api.auto_chunk_file(path, "postgres")
-    assert [chunk["content"] for chunk in result.chunks] == [
-        chunk.content for chunk in chunk_file(path, "postgres")
-    ]
+    assert [chunk["content"] for chunk in result.chunks] == ["not sql \ufffd\n"]
+    path.write_bytes(SHOP.encode() + b"SELECT '\xff', '\xc3\xa9';")
+    for limit in (None, 5):
+        result = api.auto_chunk_file(path, "postgres", token_limit=limit)
+        expected = (
+            chunk_file_with_token_limit(path, "postgres", limit)
+            if limit
+            else chunk_file(path, "postgres")
+        )
+        assert [chunk["content"] for chunk in result.chunks] == [
+            chunk.content for chunk in expected
+        ]
 
 
 @pytest.mark.parametrize("source", [SHOP.encode(), MIXED])
@@ -322,6 +336,11 @@ def test_an_edited_file_is_read_again(tmp_path):
         (chunk.start_line, chunk.content)
         for chunk in chunker.chunk_file_incremental(path, "postgres")
     ] == [(1, "SELECT 0"), (2, "CREATE TABLE a (id int)"), (3, "SELECT 1")]
+    # Chunks kept from reading the same file as generic SQL are not reused.
+    chunker.chunk_file(path, "sql")
+    assert chunker.chunk_file_incremental(path, "postgres") == chunk_file(
+        path, "postgres"
+    )
 
 
 def test_an_edited_function_is_a_modification():
@@ -342,10 +361,12 @@ def test_a_part_of_a_tree_is_refused():
         TreeSitterTokenAwareChunker().chunk(part, source, "a.sql", "postgres")
 
 
-def test_token_limit_keeps_offsets(tmp_path):
+# The second is one U+FFFD, which is as long as the three bytes that it replaces.
+@pytest.mark.parametrize("bad", [b"\xe9", b"\xf0\x9f\x92"])
+def test_token_limit_keeps_offsets(tmp_path, bad):
     path = tmp_path / "a.sql"
     valid = b"SELECT 'a', 'b', 'c', 'd', '\xc3\xa9', 'f', 'g'"
-    invalid = valid.replace(b"\xc3\xa9", b"\xe9")
+    invalid = valid.replace(b"\xc3\xa9", bad)
     source = valid + b";\n" + invalid + b";\n" + valid
     path.write_bytes(source)
     chunks = chunk_file_with_token_limit(path, "postgres", 5)

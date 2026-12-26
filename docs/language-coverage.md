@@ -28,8 +28,8 @@ remains necessary until a reviewed language-pack migration includes BAML.
 ## PostgreSQL
 
 Name the language `postgres` to chunk a PostgreSQL file by statement, for
-example `chunk schema.sql --lang postgres`. [Chunk identity](chunk-identity.md#postgresql)
-describes the chunks. `.sql` files without a named language still use the generic
+example `tsc chunk schema.sql --lang postgres`.
+[Chunk identity](chunk-identity.md#postgresql) describes the chunks. `.sql` files without a named language still use the generic
 `sql` grammar. The table below measures Boundary IR, which does not read
 `postgres` files yet, so it lists the language as `load_only`.
 

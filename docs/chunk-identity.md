@@ -40,16 +40,19 @@ with `CREATE OR REPLACE`, both chunks have one `definition_id` and different
 `chunk_id` values.
 
 Offsets are those of the original bytes, also if the file is not valid UTF-8. In
-the content, invalid bytes become U+FFFD. Token-limited chunking does not split a
-statement with such bytes. It returns the whole statement with
-`token_limit_exceeded` in its metadata.
+the content, invalid bytes become U+FFFD. Token-limited chunking splits a
+statement that is over the limit, but not if U+FFFD is in it. It returns such a
+statement whole, with `token_limit_exceeded` in its metadata.
 
-This text is in no chunk: comments between statements, `psql` commands, the data
-lines of `COPY ... FROM stdin`, and text that the grammar cannot read. The same
-goes for the rest of a `CREATE SCHEMA` that creates such an object itself. An
-empty file, a file with only comments and a file that cannot be read at all give
-an empty list, not an error. `ZeroConfigAPI` returns the lines of the last two as
-plain text instead.
+Comments, `psql` commands, the data lines of `COPY ... FROM stdin` and text that
+the grammar cannot read get no chunk of their own. A chunk holds all text from the
+start to the end of its statement, so it can include some of these. If a
+`CREATE SCHEMA` creates objects of the kinds in the table, those objects are
+chunks and the rest of the statement is not. Otherwise it is one `statement`.
+
+A file without a readable statement gives an empty list, not an error.
+`ZeroConfigAPI` returns the lines of such a file as plain text instead, unless it
+is blank or has a NUL byte.
 
 ## Raw file newlines and the 6.0.0 migration
 
