@@ -35,6 +35,10 @@ PARSER_PINS = {
     "tree-sitter-language-pack": ("grammar_pack_dependency", ">=1.20,<1.21"),
     "tree-sitter-python": ("python_grammar_dependency", "==0.25.0"),
     "tree-sitter-javascript": ("javascript_grammar_dependency", "==0.25.0"),
+    "treesitter-chunker-typescript-grammar": (
+        "typescript_grammar_dependency",
+        "==0.1.0",
+    ),
 }
 
 

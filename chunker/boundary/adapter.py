@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from chunker.auto import ZeroConfigAPI
+from chunker._internal.language_pack import REQUIRED_GRAMMARS
 from chunker._internal.registry import baml_companion_available
 from chunker.call_resolution.facts import fact_version
 from chunker.core import _LONE_CR, _chunk_postgres, chunk_file, ensure_regular_file
@@ -575,7 +576,7 @@ def _grammar_version(language: str | None) -> str | None:
     if not language:
         return None
     source = ""
-    if language in {"python", "javascript"}:
+    if language in REQUIRED_GRAMMARS:
         source = f"source={get_language_info(language).capabilities['grammar_source']}:"
     elif language == "postgres":
         from chunker._internal.postgres.report import postgres_grammar_versions

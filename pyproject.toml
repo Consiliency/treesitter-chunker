@@ -38,6 +38,7 @@ dependencies = [
     "tree-sitter-language-pack>=1.20,<1.21",  # Pre-compiled grammars; ABI-paired with tree_sitter above
     "tree-sitter-python==0.25.0",
     "tree-sitter-javascript==0.25.0",
+    "treesitter-chunker-typescript-grammar==0.1.0",
     "packaging>=25.0",
     "truststore>=0.10.4",  # Platform TLS verification for explicit grammar prewarm
     "certifi",  # Bundled Mozilla roots for the pack's webpki mode

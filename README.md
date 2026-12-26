@@ -24,7 +24,8 @@ pip install treesitter-chunker
 ```
 
 The default parser stack uses Tree-sitter 0.26 and language-pack 1.20.
-Parser libraries download on first use and are cached by pack version and
+Python, JavaScript, TypeScript and TSX grammars are installed with the package.
+Other parser libraries download on first use and are cached by pack version and
 platform. The supported Linux wheel path requires glibc 2.34 or newer.
 For offline parsing with the language pack, cache its verified platform bundle while online:
 

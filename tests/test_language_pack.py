@@ -7,6 +7,13 @@ import ast
 import pytest
 from tree_sitter import Parser
 
+# The distribution that each required grammar loads from, and its exact pin.
+REQUIRED_PINS = {
+    "python": ("tree-sitter-python", "0.25.0"),
+    "javascript": ("tree-sitter-javascript", "0.25.0"),
+    "typescript": ("treesitter-chunker-typescript-grammar", "0.1.0"),
+    "tsx": ("treesitter-chunker-typescript-grammar", "0.1.0"),
+}
 
 _UNICODE_492_CASES = [
     (language, template.format(char=char), f"{kind}-{ord(char):04x}")
@@ -53,7 +60,7 @@ def _isolate_default_492(monkeypatch, tmp_path):
         lambda self, name: (
             None
             if self._library_path == state.default_library_path
-            and name in {"python", "javascript"}
+            and name in REQUIRED_PINS
             else original_load(self, name)
         ),
     )
@@ -91,7 +98,7 @@ def test_492_unicode_grammar_bytes(language, source, case):
     )
 
 
-@pytest.mark.parametrize("language", ["python", "javascript"])
+@pytest.mark.parametrize("language", REQUIRED_PINS)
 def test_492_default_provider_does_not_use_pack(monkeypatch, tmp_path, language):
     import tree_sitter_language_pack as pack
 
@@ -105,10 +112,9 @@ def test_492_default_provider_does_not_use_pack(monkeypatch, tmp_path, language)
         pack, "get_parser", lambda *args, **kwargs: pytest.fail("pack parser used")
     )
     assert not get_parser(language).parse(b"x").root_node.has_error
-    assert (
-        get_language_info(language).capabilities["grammar_source"]
-        == f"official:tree-sitter-{language}@0.25.0"
-    )
+    assert get_language_info(language).capabilities[
+        "grammar_source"
+    ] == "official:{}@{}".format(*REQUIRED_PINS[language])
 
 
 class TestLanguagePackProvider:
