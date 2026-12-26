@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import random
 import time
 
@@ -360,6 +361,28 @@ def test_a_skipped_command_has_its_name(
     assert [span.command for span in _mask(source).spans] == commands
 
 
+@pytest.mark.parametrize("end", ["r", "gdesc"])
+def test_a_file_that_runs_inside_dropped_text_keeps_its_span(end: str) -> None:
+    source = (
+        f"SELECT 1\n\\i a.sql\n+ \\echo x\n\\ir b.sql\n2 \\{end}\nSELECT 3;".encode()
+    )
+    masked = _mask(source)
+    drop = source.index(f"\\{end}".encode())
+    first, second = source.index(b"\\i "), source.index(b"\\ir ")
+    files = [(first, first + 8, "i"), (second, second + 9, "ir")]
+    places = [(span.start, span.end, span.command) for span in masked.spans]
+    assert [place for place in places if place[2] != end] == files
+    # The rest is as before: all of the text, in order and without gaps.
+    assert places[0][0] == 0
+    assert places[-1][1] == drop + len(end) + 1
+    assert all(a[1] == b[0] and b[0] < b[1] for a, b in itertools.pairwise(places))
+    assert masked.text.replace(b";", b" ").split() == [b"SELECT", b"3"]
+
+    # After \\q in a branch, psql does not run it.
+    quits = b"\\if x\n\\q\nSELECT 1 \\i a.sql\n;\n\\endif\n"
+    assert "i" not in [span.command for span in _mask(quits).spans]
+
+
 def test_nothing_runs_after_quit() -> None:
     source = b"CREATE TABLE a ()\n\\q\nCREATE TABLE fake (); '"
     masked = _mask(source)
@@ -521,6 +544,32 @@ def test_variables_become_sql_that_parses(source: bytes, text: bytes) -> None:
     assert masked.text == text
     assert {span.kind for span in masked.spans} == {"variable"}
     assert not _has_error(masked.text)
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        (
+            b"SELECT a[1:n], a[:n], a[:'n'], a[:\"n\"()], a[1:2], a[f(1):n];",
+            [b":n", b":n", b":'n'", b':"n"', b":2", b":n"],
+        ),
+        (b"SELECT JSON_OBJECT('k':v), JSON_OBJECTAGG(k:f());", [b":v", b":f"]),
+        # Always a variable, or never one.
+        (b"SELECT :v, a[1:n + :m], ARRAY[:v];", [b":n"]),
+        (b"SELECT a[1: n], a[:], a[1::n], a[1\\:n], 'a[:n]' /* a[:n] */;", []),
+        # psql does not run the text around it.
+        (b"SELECT a[:n]\n\\r\nSELECT 1;", []),
+        (b"SELECT 1;\n\\q\nSELECT a[:n];", []),
+        (b"SELECT a[:n] \\gdesc\n", []),
+        (b"SELECT 1\n\\if x\n;\n\\else\n+ a[:n];\n\\endif\nSELECT 2;", []),
+    ],
+)
+def test_places_that_can_be_a_variable_or_sql_are_listed(
+    source: bytes, found: list[bytes]
+) -> None:
+    prepared = _mask(source)
+    assert [source[start:end] for start, end in prepared.maybe_variables] == found
+    assert prepare_sql(source, psql=False).maybe_variables == ()
 
 
 def test_variable_spans_cover_the_whole_reference() -> None:

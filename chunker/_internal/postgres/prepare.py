@@ -73,6 +73,9 @@ class PreparedSql:
     # Every closed string constant and U&"..." name that was not skipped, by its
     # start. The grammar's node for it has the same start and end.
     literals: Mapping[int, SqlLiteral]
+    # The start and end of each ":n" that is read as SQL, as in "a[1:n]", although
+    # psql puts a value there if it has a variable of that name.
+    maybe_variables: tuple[tuple[int, int], ...] = ()
 
 
 # In every pattern a repeat that could backtrack is possessive ("++", "*+"),
@@ -198,6 +201,8 @@ _NUMBER_IN = frozenset(
 )
 _STRING_AFTER = frozenset({b"password", b"until"})
 _JSON_OBJECT = frozenset({b"json_object", b"json_objectagg"})
+# These run another file.
+_FILE_COMMANDS = frozenset({"i", "include", "ir", "include_relative"})
 # No expression ends with these words. The first two can also be names.
 _OPERATORS = frozenset(
     {b"between", b"escape", b"and", b"case", b"distinct", b"else", b"from", b"ilike"}
@@ -352,6 +357,7 @@ class _Scan:
         # In the order of their starts.
         self.strings: list[_String] = []
         self.spans: list[SkippedSpan] = []
+        self.maybe_variables: list[tuple[int, int]] = []
         self.statement = _Statement()
         self.conditions: list[_Condition] = []
         self.alternative: _Alternative | None = None
@@ -421,17 +427,34 @@ class _Scan:
             self.blank(span.start, span.end)
         self.spans += not_run
         prepared = bytes(text.translate(_ASCII))
-        return PreparedSql(self.source, prepared, self.outer_spans(), literals)
+        return PreparedSql(
+            self.source,
+            prepared,
+            self.outer_spans(),
+            literals,
+            tuple(m for m in self.maybe_variables if not _is_inside(m[0], not_run)),
+        )
 
     def outer_spans(self) -> tuple[SkippedSpan, ...]:
-        """Put the spans in order, without the parts that lie inside another."""
+        r"""Put the spans in order, without the parts that lie inside another.
+
+        Only a command such as ``\i`` stays. psql has run that file, even if it then
+        drops the text before and after the command.
+        """
         self.spans.sort(key=lambda span: (span.start, -span.end))
-        spans = []
+        spans: list[SkippedSpan] = []
         end = 0
         for span in self.spans:
             if span.end > end:
                 spans.append(replace(span, start=max(span.start, end)))
                 end = span.end
+            elif span.command in _FILE_COMMANDS and spans[-1].kind == "command":
+                around = spans.pop()
+                if around.start < span.start:
+                    spans.append(replace(around, end=span.start))
+                spans.append(span)
+                if span.end < around.end:
+                    spans.append(replace(around, start=span.end))
         return tuple(spans)
 
     def skip(
@@ -447,6 +470,8 @@ class _Scan:
             self.blank(start, end)
             while self.strings and self.strings[-1].start >= start:
                 self.strings.pop()
+            while self.maybe_variables and self.maybe_variables[-1][0] >= start:
+                self.maybe_variables.pop()
             if self.strings:
                 # Only the clause after this string can lie in the span.
                 last = self.strings[-1]
@@ -711,12 +736,14 @@ class _Scan:
         kind = statement.bracket.kind if statement.bracket else ""
         # psql reads the ":n" in "a[1:n]" as a variable only when n is set, and
         # a file does not say which variables are set. Leave it: it is a slice
-        # far more often. The same goes for "a[:n]" and JSON_OBJECT('k':v).
+        # far more often. The same goes for "a[:n]" and JSON_OBJECT('k':v). As
+        # the value can hold any SQL, say that this can be wrong.
         # In "a[1:n + :m]" the ":m" cannot be a slice, so it is a variable.
         after_value = _comes_after_value(previous)
         if (kind == "subscript[" and (after_value or previous == b"[")) or (
             kind == "json(" and after_value and previous != b"value"
         ):
+            self.maybe_variables.append((start, start + len(reference)))
             self.remember(b":")
             return start + 1
         size = len(reference)
