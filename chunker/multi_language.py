@@ -4,9 +4,11 @@ import json
 import os
 import re
 from collections import defaultdict
+from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
+from ._internal.sql_setting import SqlSetting
 from .core import (
     chunk_file,
     chunk_text,
@@ -176,7 +178,9 @@ class LanguageDetectorImpl(LanguageDetector):
         ],
     }
 
-    def detect_from_file(self, file_path: str) -> tuple[str, float]:  # type: ignore[override]
+    def detect_from_file(  # type: ignore[override]
+        self, file_path: str, *, _sql: SqlSetting | None = None
+    ) -> tuple[str, float]:
         """Detect language from file_path path and content."""
         path = Path(file_path)
         confidence = 0.0
@@ -185,6 +189,9 @@ class LanguageDetectorImpl(LanguageDetector):
         if ext in self.EXTENSIONS:
             language = self.EXTENSIONS[ext]
             confidence = 0.8
+        if language == "sql" and (_sql or SqlSetting()).language(path) == "postgres":
+            # The setting is no guess, so the content cannot change it.
+            return "postgres", 0.95
         try:
             with Path(file_path).open(encoding="utf-8", errors="ignore") as f:
                 content = f.read(4096)
@@ -341,6 +348,9 @@ class ProjectAnalyzerImpl(ProjectAnalyzer):
             "docker-compose.yml": ["docker"],
             ".gitignore": ["git"],
         }
+        detect = self.detector.detect_from_file
+        if type(self.detector) is LanguageDetectorImpl:
+            detect = partial(detect, _sql=SqlSetting())
         for root, dirs, files in os.walk(project_root):
             dirs[:] = [
                 d
@@ -371,7 +381,7 @@ class ProjectAnalyzerImpl(ProjectAnalyzer):
                     ):
                         analysis["structure"]["has_frontend"] = True
                 try:
-                    lang, confidence = self.detector.detect_from_file(str(file_path))
+                    lang, confidence = detect(str(file_path))
                     if confidence > 0.5:
                         analysis["languages"][lang] += 1
                     try:
@@ -663,7 +673,7 @@ class MultiLanguageProcessorImpl(MultiLanguageProcessor):
             regions.extend(self._identify_markdown_regions(content))
         elif file_path.endswith(".ipynb"):
             regions.extend(self._identify_notebook_regions(content))
-        else:
+        elif primary_lang != "postgres":
             regions.extend(self._identify_embedded_regions(content, primary_lang))
         if not regions and content.strip():
             regions.append(

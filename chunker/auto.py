@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from .chunker import chunk_file_with_token_limit, chunk_text_with_token_limit
 from ._internal.registry import baml_companion_available
+from ._internal.sql_setting import sql_language
 from .contracts.auto_contract import AutoChunkResult, ZeroConfigContract
 from .core import (
     _decode_errors,
@@ -400,7 +401,8 @@ class ZeroConfigAPI(ZeroConfigContract):
         suffix = file_path.suffix.lower()
         if suffix == ".baml":
             return "baml" if baml_companion_available() else None
-        return self.EXTENSION_MAP.get(suffix)
+        language = self.EXTENSION_MAP.get(suffix)
+        return sql_language(file_path) if language == "sql" else language
 
     def _detect_by_shebang(self, file_path: Path) -> str | None:
         """Detect language by shebang line."""

@@ -26,10 +26,11 @@ from pydantic import BaseModel, Field
 # Import the simplified chunker API
 from chunker import __version__, chunk_file, chunk_text, list_languages
 from chunker.auto import ZeroConfigAPI
-from chunker.exceptions import LanguageNotFoundError
+from chunker.exceptions import ConfigurationError, LanguageNotFoundError
 from chunker.graph.cut import graph_cut
 from chunker.graph.xref import build_xref
 from chunker._internal.path_confinement import resolve_within_root
+from chunker._internal.sql_setting import sql_language
 
 DEFAULT_HOST = "127.0.0.1"
 MAX_REQUEST_BODY_BYTES = 1_048_576
@@ -62,9 +63,17 @@ _API_ONLY_EXTENSIONS: dict[str, str] = {
 }
 
 
-def _detect_file_language(path: Path) -> str | None:
+def _detect_file_language(path: Path, requested: str) -> str | None:
     suffix = path.suffix.lower()
-    return ZeroConfigAPI.EXTENSION_MAP.get(suffix) or _API_ONLY_EXTENSIONS.get(suffix)
+    language = ZeroConfigAPI.EXTENSION_MAP.get(suffix)
+    if language == "sql":
+        # The folder of a link decides, not that of its target, as everywhere else.
+        root = _api_root()
+        try:
+            return sql_language(root / requested, root)
+        except ConfigurationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return language or _API_ONLY_EXTENSIONS.get(suffix)
 
 
 def _resolve_api_path(path: str) -> Path:
@@ -377,7 +386,7 @@ async def chunk_file_endpoint(
             detail=f"Not a file: {request.file_path}",
         )
 
-    language = request.language or _detect_file_language(file_path)
+    language = request.language or _detect_file_language(file_path, request.file_path)
     if not language:
         raise HTTPException(
             status_code=400,
@@ -449,11 +458,11 @@ async def graph_xref_endpoint(
     request: GraphXrefRequest,
     _: None = Depends(require_api_token),
 ):
-    paths = [_resolve_api_path(path) for path in request.paths]
+    paths = [(path, _resolve_api_path(path)) for path in request.paths]
     files = []
-    for path in paths:
+    for requested, path in paths:
         if path.is_file():
-            language = _detect_file_language(path)
+            language = _detect_file_language(path, requested)
             if language is None:
                 raise HTTPException(
                     status_code=400,
