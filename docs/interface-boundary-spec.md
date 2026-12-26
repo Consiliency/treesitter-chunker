@@ -541,7 +541,7 @@ and one of these in `details.reason`:
 
 | `details.reason` | What was not read |
 | --- | --- |
-| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine |
+| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a command after which the lines are `COPY` data or SQL, depending on which branch `psql` runs |
 | `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
 | `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed |
 | `body_missing` | A function, procedure or `DO` block without a body |
@@ -565,11 +565,11 @@ with the name of the command in `command`, such as `"i"` for `\i other.sql`), th
 variables (`variable`) and the data lines of `COPY` (`copy_data`). Text that `psql`
 never runs, such as all after `\q` and the statement before `\r`, is part of the span of
 its command. An `\i` before that `\r` can run, so it keeps its own entry, and the span
-around it is split. Of a branch of an `\if` that was not read, the list has only `\i`
-and similar commands. A variable counts as a value if it is quoted as `:'name'` or
-stands alone where a value can be, as in `WHERE id = :id`. Then it is only in this list,
-although it can hold any SQL. In `ORDER BY`, `GROUP BY`, `PARTITION BY` and `DISTINCT
-ON` only the quoted form counts as a value.
+around it is split. In a branch of an `\if` that was not read, only `\i` and similar
+commands and those before its first SQL keep their own entries. A variable counts as a
+value if it is quoted as `:'name'` or stands alone where a value can be, as in `WHERE id
+= :id`. Then it is only in this list, although it can hold any SQL. In `ORDER BY`,
+`GROUP BY`, `PARTITION BY` and `DISTINCT ON` only the quoted form counts as a value.
 
 **Grammars.** `run.grammars.postgres` names the grammars and their versions, as in the
 cache key. It ends the PL/pgSQL part with `plpgsql=missing` without that package. The

@@ -509,6 +509,65 @@ def test_a_routine_with_two_bodies_in_a_body_is_not_read(
     assert _is_read(ir) == [False]
 
 
+@pytest.mark.parametrize(
+    ("script", "place"),
+    [
+        # psql never sends a COPY after \q.
+        ("\\if x\n\\q\n\\copy t FROM stdin\n\\else\n\\i a.sql\n\\endif\n", None),
+        ("\\if x\n\\q\nCOPY t FROM stdin;\n\\endif\n\\i a.sql\n", "COPY t FROM stdin;"),
+        # The data is all in one branch.
+        ("\\if x\nCOPY t FROM stdin;\n\\\\endif\n\\.\n\\endif\n\\i a.sql\n", None),
+        # If psql sends the COPY, the rest of the file is data.
+        ("\\if x\nCOPY t FROM stdin;\n\\else\n\\i a.sql\n\\endif\n", "\\else"),
+        ("\\if x\n\\copy t FROM stdin\n1\n\\endif\n\\i a.sql\n", "\\endif"),
+        ("\\if x\nCOPY t FROM stdin; \\endif\n\\i a.sql\n", "\\endif"),
+        (
+            "\\if x\nCOPY t FROM stdin;\n\\if y\n\\elif z\n\\endif\n\\elif z\n"
+            "\\i a.sql\n\\endif\n",
+            "\\if",
+        ),
+        (
+            "\\if x\nCOPY t FROM stdin;\n\\if y\n\\.\n\\endif\n\\else\n"
+            "\\i a.sql\n\\endif\n",
+            "\\if",
+        ),
+        ("\\if x\nCOPY t FROM stdin\n\\endif\n;\n\\i a.sql\n", ";"),
+        ("\\if x\nCOPY t FROM stdin\\;\n\\endif\nSELECT 1 \\g\n\\i a.sql\n", "\\g"),
+        ("\\if x\nCOPY t FROM stdin;\n1\n\\.\n\\endif\n\\g\n\\i a.sql\n", "\\g"),
+        (
+            "\\if x\nCOPY t FROM stdin;\n1\n\\.\n\\else\nSELECT 1;\n\\endif\n\\g\n"
+            "\\i a.sql\n",
+            "\\g",
+        ),
+    ],
+)
+def test_copy_data_does_not_hide_what_another_branch_runs(
+    tmp_path: Path, script: str, place: str | None
+) -> None:
+    sql = script + _function("SELECT g()")
+    ir = _one(tmp_path, sql)
+    (record,) = ir["files"]
+    assert "i" in [span.get("command") for span in record["skipped_spans"]]
+    assert "function" in [node["kind"] for node in ir["nodes"]]
+    assert [edge["type"] for edge in ir["edges"]] == ["calls"]
+    assert _unread(ir, sql) == ([("syntax_error", place)] if place else [])
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "\\if x\nCOPY t\n\\endif\n",
+        "SELECT 1\n\\if x\n\\r\n\\endif\nCOPY t ",
+        "COPY t FROM stdin\\;\n\\if x\n\\r\n\\else\n\\endif\nSELECT 1 ",
+    ],
+)
+def test_copy_data_after_a_branch_is_reported(tmp_path: Path, script: str) -> None:
+    # In each, another branch makes this text no COPY. Then psql runs the rest.
+    sql = f"{script}FROM stdin;\n1\n\\.\n" + _function()
+    ir = _one(tmp_path, sql)
+    assert ("syntax_error", ";") in _unread(ir, sql)
+
+
 def test_routines_with_two_bodies_in_each_other_are_parsed_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -784,9 +843,15 @@ def test_a_grammar_that_cannot_be_loaded_is_reported(
     ]
 
 
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 @pytest.mark.parametrize(
     ("version", "shown"),
-    [(b"Version: 7.8.9\n", "7.8.9"), (b"Version: \xff\n", "unknown")],
+    [
+        (b"Version: 7.8.9\n", "7.8.9"),
+        (b"Version: \xff\n", "unknown"),
+        (b"Version:\n", "unknown"),
+        (b"", "unknown"),
+    ],
 )
 def test_a_package_that_fails_to_import_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: bytes, shown: str
@@ -811,6 +876,22 @@ def test_a_package_that_fails_to_import_is_reported(
         "exception": "RuntimeError",
     }
     assert _is_read(ir) == [False, False]
+
+
+def test_a_package_that_hides_its_place_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Broken:
+        def __getattr__(self, name: str) -> Any:
+            raise RuntimeError(name)
+
+    monkeypatch.setitem(sys.modules, PACKAGE, Broken())
+    ir = _one(tmp_path, "DO $$ BEGIN PERFORM f(); END $$;")
+    versions = ir["run"]["grammars"]["postgres"]
+    assert ":plpgsql=unknown:plpgsql-grammar=unusable:" in versions
+    assert [item["details"]["reason"] for item in ir["diagnostics"]] == [
+        "reader_failed"
+    ]
 
 
 # Other languages

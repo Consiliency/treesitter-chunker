@@ -115,8 +115,8 @@ class PgStructure:
     bodies: tuple[PgBody, ...]
     # Where the file was not read in full: one span for each ERROR or MISSING
     # node (empty if MISSING), each `alternative` or `unterminated` span of the
-    # prepared text, and each body that is not in `bodies`, such as a second one
-    # of the same routine. The grammar accepts some statements that PostgreSQL
+    # prepared text, each of its `maybe_data`, and each body that is not in
+    # `bodies`, such as a second one of the same routine. The grammar accepts some statements that PostgreSQL
     # rejects, such as a DO without a body, and those have no span here.
     errors: tuple[PgSpan, ...]
     # Every other statement that the grammar found. CREATE SCHEMA is left out if
@@ -225,6 +225,7 @@ def read_structure(prepared: PreparedSql) -> PgStructure:
         for span in prepared.spans
         if span.kind in ("alternative", "unterminated")
     ]
+    errors += [PgSpan(start, end) for start, end in prepared.maybe_data]
     for node in _statements(root):
         # The last entry may be the statement that this node is in.
         inside = bool(statements) and statements[-1].span.end >= node.end_byte

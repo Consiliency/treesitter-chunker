@@ -76,6 +76,9 @@ class PreparedSql:
     # The start and end of each ":n" that is read as SQL, as in "a[1:n]", although
     # psql puts a value there if it has a variable of that name.
     maybe_variables: tuple[tuple[int, int], ...] = ()
+    # The start and end of each command where the lines after it are COPY data or not,
+    # depending on which branch of an "\if" psql runs.
+    maybe_data: tuple[tuple[int, int], ...] = ()
 
 
 # In every pattern a repeat that could backtrack is possessive ("++", "*+"),
@@ -185,6 +188,11 @@ _COPY_COMMAND_FROM_STDIN = re.compile(
 # psql stops at the first such line in every format. In CSV that holds even
 # inside a quoted field.
 _COPY_END = re.compile(rb"^\\\.(?=\r?(?:\n|\Z))", re.MULTILINE)
+# The same, or a command that psql runs if it is in a branch that skips the COPY.
+_COPY_OR_BRANCH = re.compile(
+    rb"(?P<end>^\\\.(?=\r?(?:\n|\Z)))|\\(?:(?P<branch>if|elif|else|endif)(?![^\s\\])|.)",
+    re.MULTILINE,
+)
 
 # The grammar takes only a number after these words, or in the parentheses
 # after these types. It takes only a string after _STRING_AFTER.
@@ -273,6 +281,9 @@ class _Statement(NamedTuple):
     sent_from: int | None = None
     # The COPY ... FROM STDIN statements before this one in that text.
     copies: int = 0
+    # If that text depends on the branch that psql ran: what `copies` was with this
+    # one when that branch ended.
+    branch_copies: int | None = None
 
     @property
     def nested(self) -> bool:
@@ -326,6 +337,10 @@ class _Condition(NamedTuple):
     has_else: bool
     # Where the current branch starts, after its command.
     branch_start: int
+    # Whether the text that one of the branches so far sent last has a COPY.
+    copied: bool = False
+    # Whether one of them added to the text before it, or sent or dropped that.
+    changed: bool = False
 
 
 class _Quit(NamedTuple):
@@ -361,13 +376,15 @@ class _Scan:
         self.strings: list[_String] = []
         self.spans: list[SkippedSpan] = []
         self.maybe_variables: list[tuple[int, int]] = []
+        self.maybe_data: list[tuple[int, int]] = []
         self.statement = _Statement()
         self.conditions: list[_Condition] = []
         self.alternative: _Alternative | None = None
         # Until the branch with the first one ends.
         self.quit: _Quit | None = None
-        # The COPY ... FROM STDIN statements in the text sent last.
-        self.sent_copies = 0
+        # The COPY ... FROM STDIN statements in the text sent last. None if that
+        # depends on the branch that psql ran.
+        self.sent_copies: int | None = 0
         # Every statement that psql describes, in order.
         self.described: list[_Described] = []
         self.last = _Last()
@@ -438,6 +455,7 @@ class _Scan:
             self.outer_spans(),
             literals,
             tuple(m for m in self.maybe_variables if not _is_inside(m[0], not_run)),
+            tuple(self.maybe_data),
         )
 
     def outer_spans(self) -> tuple[SkippedSpan, ...]:
@@ -656,7 +674,7 @@ class _Scan:
 
     def word(self, word: bytes) -> None:
         statement = self.statement
-        bracket, previous, words, blocks, string, sent_from, copies = statement
+        bracket, previous, words, blocks, string, *_ = statement
         if (
             word == b"uescape"
             and string
@@ -689,8 +707,8 @@ class _Scan:
             b"increment",
         }:
             previous = word
-        self.statement = _Statement(
-            bracket, previous, words, blocks, None, sent_from, copies
+        self.statement = statement._replace(
+            bracket=bracket, previous=previous, words=words, blocks=blocks, string=None
         )
 
     def punctuation(self, char: bytes, position: int) -> None:
@@ -702,7 +720,7 @@ class _Scan:
                 self.remember(b"")
             else:
                 self.last = _Last()
-                self.send(position, position, self.copies())
+                self.send(position, position, self.copies_to_send())
             return
         if char == b"(":
             kind: Literal["(", "number(", "json("] = "("
@@ -738,6 +756,10 @@ class _Scan:
             # The server reads "FROM STDOUT" as "FROM STDIN".
             return self.statement.copies + (source in {b"stdin", b"stdout"})
         return self.statement.copies
+
+    def copies_to_send(self) -> int | None:
+        """Do the same, but return None if a branch that has ended has one of them."""
+        return None if self.statement.branch_copies else self.copies()
 
     def quoted_variable(self, start: int, reference: bytes) -> None:
         """Turn :'name' into ':name', and :"name" into ":name"."""
@@ -812,8 +834,11 @@ class _Scan:
             self.remember(b"")
         else:
             copies, sent_from = self.copies(), self.statement.sent_from
+            branch_copies = self.statement.branch_copies
             self.end_statement(end)
-            self.statement = _Statement(sent_from=sent_from, copies=copies)
+            self.statement = _Statement(
+                sent_from=sent_from, copies=copies, branch_copies=branch_copies
+            )
 
     def command(self, start: int, position: int) -> int:
         """Mask one backslash command and return where the SQL goes on."""
@@ -854,7 +879,7 @@ class _Scan:
 
         if name in _SENDING_COMMANDS or name in _ENDING_COMMANDS:
             again = self.statement.sent_from is None
-            copies = self.sent_copies if again else self.copies()
+            copies = self.sent_copies if again else self.copies_to_send()
             if self.statement.nested:
                 # The server refuses this text.
                 copies = 0
@@ -907,14 +932,17 @@ class _Scan:
             self.newline = len(self.text) if found < 0 else found
         return self.newline
 
-    def send(self, end: int, position: int, copies: int) -> None:
+    def send(self, end: int, position: int, copies: int | None) -> None:
         """End the statement at ``end`` and mask the data of each COPY in it."""
         self.end_statement(end)
         if self.psql:
-            for _ in range(copies):
-                if self.copy_end >= len(self.text):
+            depends = copies and self.statement.branch_copies is not None
+            if (copies is None or depends) and not self.quit:
+                # The command, or the ";".
+                self.maybe_data.append((min(end, position - 1), position))
+            for _ in range(copies or 0):
+                if self.copy_end >= len(self.text) or not self.copy_data(position):
                     break
-                self.copy_data(position)
         self.sent_copies = copies
         self.sent_end = position
         self.statement = _Statement()
@@ -996,20 +1024,30 @@ class _Scan:
             return
         if not self.conditions:
             return
-        before, last, last_after, has_else, _ = self.conditions[-1]
+        before, last, last_after, has_else, _, copied, changed = self.conditions[-1]
         inside = self.alternative and self.alternative.depth < len(self.conditions)
         if self.alternative and not inside:
             self.statement = self.end_alternative(self.alternative, start)
         if self.quit and self.quit.depth == len(self.conditions):
             self.quit = None
+        copied = copied or self.sent_copies != 0
+        if copied:
+            self.sent_copies = None
+        starts = {self.statement.sent_from, before.sent_from}
+        changed = changed or (self.statement is not before and starts != {None})
         last_after = last_after.or_last(self.last)
         self.last = last
         if name == b"endif":
             self.conditions.pop()
             # Without an \else, psql can have skipped every branch.
             self.last = last_after if has_else else last_after.or_last(last)
+            if changed:
+                self.statement = self.statement._replace(branch_copies=self.copies())
             return
-        self.conditions[-1] = _Condition(before, last, last_after, name == b"else", end)
+        has_else = name == b"else"
+        self.conditions[-1] = _Condition(
+            before, last, last_after, has_else, end, copied, changed
+        )
         read = self.statement
         # Every branch continues the text before the \if.
         self.statement = before
@@ -1039,23 +1077,50 @@ class _Scan:
             self.skip("alternative", start, end)
         return alternative.resume
 
-    def copy_data(self, position: int) -> None:
+    def copy_data(self, position: int) -> bool:
         r"""Mask the lines after this one, up to and including ``\.``.
 
         psql reads the data as soon as it sends the COPY, before it goes on
         with the rest of the line. So a second COPY on the line finds its data
         after that of the first.
+
+        Return False if this can be wrong. If psql does not run this branch, it does
+        run each command for a branch, even if that looks like data. Then the rest
+        of the file must not be hidden, so go on at the first one.
         """
+        if self.quit:
+            # psql never sends this COPY.
+            return False
         text = self.text
         start = max(self.next_newline(position) + 1, self.copy_end)
-        marker = _COPY_END.search(text, start)
+        if self.conditions:
+            marker = self.data_end(max(position, self.copy_end), start)
+            if marker and marker["branch"]:
+                self.maybe_data.append(marker.span())
+                if start < marker.start():
+                    self.skip_data(start, marker.start())
+                self.copy_end = max(start, marker.start())
+                return False
+        else:
+            marker = _COPY_END.search(text, start)
         end = marker.end() if marker else len(text)
         if start < end:
-            self.blank(start, end)
-            self.spans.append(SkippedSpan("copy_data", start, end))
-            self.copy_start = start
+            self.skip_data(start, end)
         newline = text.find(b"\n", end)
         self.copy_end = len(text) if newline < 0 else newline + 1
+        return True
+
+    def skip_data(self, start: int, end: int) -> None:
+        self.blank(start, end)
+        self.spans.append(SkippedSpan("copy_data", start, end))
+        self.copy_start = start
+
+    def data_end(self, position: int, data_start: int) -> re.Match[bytes] | None:
+        """Find the end of the data, or before that a command for a branch."""
+        for marker in _COPY_OR_BRANCH.finditer(self.text, position):
+            if marker["branch"] or (marker["end"] and marker.start() >= data_start):
+                return marker
+        return None
 
 
 def _string_value(string: _String) -> bytes | None:
