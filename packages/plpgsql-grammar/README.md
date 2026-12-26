@@ -20,19 +20,28 @@ statement. Spans are byte offsets into that text.
 
 ## Limits
 
-- **SQL is not checked.** Each SQL statement or expression in a body is one
-  `sql_expression` node, so `SELEC 1` parses without an error. The `postgres`
+- **SQL is captured, not checked.** The SQL in a body becomes `sql_expression`
+  nodes without any structure, so `SELEC 1` parses without an error. The `postgres`
   grammar can check these nodes after some preparation: an expression such as `1`
   must become `SELECT 1`, and PL/pgSQL `INTO` targets must be removed.
-- **Some valid SQL is cut short.** An `sql_expression` can end at a keyword inside
-  it. In `IF CASE WHEN a THEN b ELSE c END THEN`, the condition ends at the first
-  `THEN`, and the tree has no error.
-- **Nested comments are errors.** PostgreSQL allows `/* /* */ */`, but the grammar
-  ends the comment at the first `*/`.
+- **Escape strings are not supported.** In `E'it\'s'`, the grammar ends the string at
+  the first `'` after `it`. Valid code can then give an error, but it can also parse
+  without one, with statements joined or text from the string read as code.
+  `RAISE NOTICE E'hi'` is always an error.
+- **Nested comments can end too early.** `/* /* */ */` ends at the first `*/`, except
+  after the first word of an `sql_expression`. The rest of the comment can then be
+  read as code, sometimes without an error.
+- **A condition can be cut short.** In `IF CASE WHEN a THEN b ELSE c END THEN`, the
+  condition ends at the first `THEN`, without an error. With parentheses around the
+  `CASE`, it is read correctly.
 - **Some bodies take very long.** After a syntax error, the time can grow with the
   square of the length. 64 KB of `#` followed by `BEGIN RETURN 1; END;` takes about
   10 seconds. Valid bodies with nested comments can be slow too. Limit the size or
   the time when parsing untrusted input.
+
+To avoid wrong results from strings and comments, first replace each string with a
+plain `'...'` string of spaces and each comment with spaces, all of the same length.
+Then check that each `sql_expression` holds exactly one statement or expression.
 
 Retire this package once a `tree-sitter-language-pack` release that
 `treesitter-chunker` adopts contains this grammar.
