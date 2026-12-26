@@ -412,6 +412,8 @@ def test_neither_config_nor_home_counts(
         ("*/a.sql", ["x/a.sql"]),
         ("x/**", ["x/a.sql", "x/y/a.sql", "x/y/B.sql"]),
         ("**/y/**", ["x/y/a.sql", "x/y/B.sql"]),
+        ("*/**", ["x/a.sql", "x/y/a.sql", "x/y/B.sql"]),
+        ("a.sql/**", []),
         ("x/**/**/a.sql", ["x/a.sql", "x/y/a.sql"]),
         ("**/[!a].sql", ["x/y/B.sql"]),
         ("**/?.SQL", []),
@@ -837,3 +839,9 @@ def test_a_cached_run_keeps_the_bytes_of_one_file(
         assert len(most) == list(LANGUAGES.values()).count("postgres")
         # The file before is freed when the next one was read.
         assert max(most) <= 2
+
+
+def test_a_folder_without_files_is_an_error_as_before(tmp_path: Path) -> None:
+    root = _write(tmp_path / "r", {".chunkerrc": POSTGRES})
+    ir = _same(root, tmp_path / "cache")
+    assert [item["code"] for item in ir["diagnostics"]] == ["boundary.graph_error"]

@@ -199,7 +199,8 @@ def _parse_pattern(value: Any, where: str) -> list[str]:
             segment in ("", ".", "..") or ("**" in segment and segment != "**")
             for segment in pattern
         ):
-            return pattern
+            # At the end, `**` stands for files, so for at least one name.
+            return [*pattern, "*"] if pattern[-1] == "**" else pattern
     msg = (
         f"path of {where} must be relative to the folder of this file, with / between "
         f'names and ** only as a whole name, as in "old/**", not {value!r:.60}'
