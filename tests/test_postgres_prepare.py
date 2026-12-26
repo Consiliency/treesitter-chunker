@@ -613,6 +613,42 @@ def test_places_that_can_be_a_variable_or_sql_are_listed(
     assert prepare_sql(source, psql=False).maybe_variables == ()
 
 
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        # Only a CREATE FUNCTION goes on after the ";" in its body.
+        (
+            b"CREATE\n\\if x\nTABLE\n\\else\nFUNCTION\n\\endif\n"
+            b"f() BEGIN ATOMIC SELECT 1; END;",
+            [b"BEGIN"],
+        ),
+        (
+            b"CREATE\n\\if x\nOR REPLACE\n\\endif\nFUNCTION f() BEGIN ATOMIC\n"
+            b"SELECT 1; END;\nCOPY t FROM STDIN;\n1\n\\.\n",
+            [],
+        ),
+        (
+            b"CREATE\n\\if x\nUNLOGGED\n\\endif\nTABLE t (a int);\n"
+            b"COPY t FROM STDIN;\n1\n\\.\n",
+            [],
+        ),
+        # The two paths no longer agree where a statement starts.
+        (
+            b"SELECT (1\n\\if x\n)\n\\endif\n;\nCOPY t FROM STDIN;\n1\n\\.\n",
+            [b"\\endif", b";"],
+        ),
+        # A COPY can be put together from parts, or hold other words.
+        (b"COPY t\n\\if x\n(a)\n\\endif\nFROM STDIN;\n", [b";"]),
+        (b"COPY t\n\\if x\n(a)\n\\endif\nTO STDOUT;\n", []),
+        (b"SELECT 1\n\\if x\n, 2\n\\endif\n;\n\\g\n", []),
+    ],
+)
+def test_places_where_data_depends_on_a_branch_are_listed(
+    source: bytes, found: list[bytes]
+) -> None:
+    assert [source[start:end] for start, end in _mask(source).maybe_data] == found
+
+
 def test_variable_spans_cover_the_whole_reference() -> None:
     assert _skipped(b"SELECT :a, :'b', :\"c\", :{?d}, :'e;") == [
         ("variable", b":a"),
@@ -636,7 +672,6 @@ def test_variable_spans_cover_the_whole_reference() -> None:
         b"COPY t FROM STDIN;\n\\.\n\\g",
         b"COPY t FROM STDIN;\n\\.\nSELECT 1 \\watch 1\n-- a\n\\gx",
         b"COPY t FROM STDIN \\gdesc\n\\g",
-        b"\\if a\nSELECT 1 \\; COPY t\n\\else\n\\endif\nFROM STDIN;",
         b"SELECT 1\\; COPY t FROM STDIN;",
         b"\\copy t from stdin",
         b'\\COPY "a b" . t (a, "c)") FROM STDIN csv',
@@ -864,8 +899,16 @@ def test_long_input_takes_linear_time(unit: bytes) -> None:
         b"a" + b"\\if a\nb\n\\else\nc\n" * 20_000 + b"\\endif\n" * 20_000,
         b"DO" + b"\\if a\n'b'\n\\else\n'c'\n\\endif\n" * 20_000,
         b"U&'a'" + b"\n\\p\n" * 60_000 + b"'a'" + b" /**/" * 60_000 + b"UESCAPE",
+        # COPY data that psql reads like SQL if it skips the branch.
+        b"\\if a\nCOPY t FROM STDIN;\nit's\n\\.\n\\endif\n" * 20_000,
+        b"\\if a \\\\ COPY t FROM STDIN; " * 20_000,
+        b"".join(
+            b"\\if a\nCOPY t FROM STDIN;\n$a%d$\n\\.\n\\endif\n" % number
+            for number in range(20_000)
+        ),
     ],
-    ids=["brackets", "alternatives", "copies", "nested", "string", "clause"],
+    ids=["brackets", "alternatives", "copies", "nested", "string", "clause"]
+    + ["skipped quotes", "skipped line", "skipped dollar quotes"],
 )
 def test_repeated_states_take_linear_time(source: bytes) -> None:
     started = time.perf_counter()

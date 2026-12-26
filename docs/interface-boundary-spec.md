@@ -541,7 +541,7 @@ and one of these in `details.reason`:
 
 | `details.reason` | What was not read |
 | --- | --- |
-| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a command after which the lines are `COPY` data or SQL, depending on which branch `psql` runs |
+| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a place where it depends on the branch that `psql` runs whether a statement ends, or whether the lines after it are `COPY` data or SQL |
 | `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
 | `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed |
 | `body_missing` | A function, procedure or `DO` block without a body |
@@ -557,10 +557,11 @@ and one of these in `details.reason`:
 `details.owner` is the node of a body, and `details.language` its language.
 `reader_failed` has no location.
 
-`files[].skipped_spans` lists what is not SQL. An entry has no diagnostic of its own,
-except `\gexec` and the variables under `psql_variable`. But a variable in a body can
-also be why that body has a `body_syntax_error` or `inexact_offsets`, as in `BEGIN
-ATOMIC SELECT :v; END` and `AS :'body'`. The list has the `psql` commands (`command`,
+`files[].skipped_spans` lists what is not SQL. An entry can have its own diagnostic for
+`\gexec`, a variable under `psql_variable`, or a command where the interpretation of
+the following lines as `COPY` data depends on a branch. A variable in a body can also be
+why that body has a `body_syntax_error` or `inexact_offsets`, as in `BEGIN ATOMIC SELECT
+:v; END` and `AS :'body'`. The list has the `psql` commands (`command`,
 with the name of the command in `command`, such as `"i"` for `\i other.sql`), the `psql`
 variables (`variable`) and the data lines of `COPY` (`copy_data`). Text that `psql`
 never runs, such as all after `\q` and the statement before `\r`, is part of the span of
