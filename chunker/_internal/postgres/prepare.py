@@ -22,7 +22,6 @@ from __future__ import annotations
 import re
 from bisect import bisect_right
 from dataclasses import dataclass, replace
-from heapq import heappop, heappush
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 if TYPE_CHECKING:
@@ -299,10 +298,13 @@ class _Statement(NamedTuple):
     copy_words: int = 0
     # Whether that text depends on the branch that psql ran.
     mixed: bool = False
-    # If so, whether there can be none, and whether only some branches make it a
+    # Whether there can be none, and whether only some branches make the statement a
     # CREATE FUNCTION.
     maybe_empty: bool = False
     maybe_routine: bool = False
+    # Whether that text has what no other field shows: a statement before "\\;", or a
+    # variable that can hold any SQL.
+    more: bool = False
 
     @property
     def nested(self) -> bool:
@@ -317,11 +319,15 @@ class _Statement(NamedTuple):
         """Return what decides whether the next semicolon ends the statement."""
         return self.bracket.parens if self.bracket else 0, self.blocks
 
-    def is_routine(self) -> bool | None:
-        """Say whether a BEGIN opens a block. None if that can still change."""
+    def routine(self) -> bool | tuple[bytes, ...]:
+        """Say whether a BEGIN opens a block, or return the words that decide it."""
         if self.words in _ROUTINE_STARTS:
-            return None
+            return self.words
         return _creates_routine(self.words)
+
+    def blank(self) -> bool:
+        """Say whether there is no text to send, or only a comment."""
+        return not (self.begun or self.more or self.mixed)
 
 
 @dataclass(slots=True)
@@ -361,19 +367,21 @@ class _Paths(NamedTuple):
     sent: _Counts
     # Whether the text to send is another than before the condition.
     changed: bool
-    # Whether every path has no text to send, or some path.
+    # Whether every path has only a comment to send, or not even that, or some path.
+    blank: bool
     empty: bool
     maybe_empty: bool
     copy_words: int
     # `_Statement.depth()`, or None if they differ.
     depth: tuple[int, int] | None
-    routine: bool | None
+    routine: bool | tuple[bytes, ...]
     maybe_routine: bool
 
     def or_paths(self, other: _Paths) -> _Paths:
         return _Paths(
             self.sent.or_counts(other.sent),
             self.changed or other.changed,
+            self.blank and other.blank,
             self.empty and other.empty,
             self.maybe_empty or other.maybe_empty,
             self.copy_words | other.copy_words,
@@ -445,13 +453,10 @@ class _Scan:
         # The COPY ... FROM STDIN statements in the text sent last.
         self.sent = _Counts()
         # Where psql finds the next command for a branch if it skips a branch with
-        # COPY data, which it then reads like SQL. A heap, by the start.
+        # COPY data, which it then reads like SQL. At most one.
         self.wakes: list[tuple[int, int]] = []
         # Whether that was looked up since the last command for a branch.
         self.looked_ahead = False
-        # Whether psql can still skip text where no condition is open here, because
-        # a quote in COPY data hid a command from it.
-        self.drifted = False
         # How many bytes were read to find those commands.
         self.read_ahead = 0
         # Whether the branches differ too much to say what is COPY data.
@@ -768,7 +773,7 @@ class _Scan:
                 words = (*words, word)
             if bit := _COPY_WORDS.get(word, 0):
                 statement = statement._replace(copy_words=statement.copy_words | bit)
-            if word == b"begin" and statement.maybe_routine:
+            if word == b"begin" and statement.maybe_routine and not self.quit:
                 self.lose(start, start + len(word))
             if _creates_routine(words):
                 # Semicolons in a BEGIN ATOMIC body do not end the statement.
@@ -836,14 +841,15 @@ class _Scan:
     def counts(self, if_empty: _Counts) -> _Counts:
         """Do the same on every path to here."""
         statement = self.statement
-        if statement.mixed:
-            # Even if each path has a COPY, the server can refuse one of them.
-            counts = _Counts(0, int(statement.copy_words == _ALL_COPY_WORDS))
-            return counts.or_counts(if_empty) if statement.maybe_empty else counts
-        if statement.sent_from is None:
-            return if_empty
         copies = self.copies()
-        return _Counts(copies, copies)
+        counts = _Counts(copies, copies)
+        if statement.mixed:
+            # Even if each path has a COPY, the server can refuse one of them. Then
+            # psql reads its data or not, depending on the version of psql.
+            counts = _Counts(0, int(statement.copy_words == _ALL_COPY_WORDS))
+        elif statement.sent_from is None and not statement.maybe_empty:
+            return if_empty
+        return counts.or_counts(if_empty) if statement.maybe_empty else counts
 
     def quoted_variable(self, start: int, reference: bytes) -> None:
         """Turn :'name' into ':name', and :"name" into ":name"."""
@@ -883,6 +889,7 @@ class _Scan:
             # No statement starts with a name. The variable holds a prefix such
             # as EXPLAIN or a whole statement, so leave a gap.
             self.skip("variable", start, end, b" " * size)
+            self.statement = statement._replace(more=True)
             return end
         elif previous in _NUMBER_AFTER or kind == "number(":
             masked = b"1" * size
@@ -925,6 +932,7 @@ class _Scan:
                 copy_words=statement.copy_words,
                 mixed=statement.mixed,
                 maybe_routine=statement.maybe_routine,
+                more=True,
             )
 
     def command(self, start: int, position: int) -> int:
@@ -1114,9 +1122,11 @@ class _Scan:
         statements. Otherwise two branches would run into each other. Then the
         scan reads the first, and skips what does not fit after it.
         """
-        # A path that skips text and finds its next command only later does not see
-        # this one, so it can count the open conditions differently.
-        self.drifted = self.drifted or bool(self.wakes)
+        if self.wakes:
+            # If psql skips this text, a quote in COPY data hides this command from
+            # it. Then it can run any of the text after its next one.
+            self.wakes.clear()
+            self.lose(start, start + 1 + len(name))
         self.looked_ahead = False
         if name == b"if":
             self.conditions.append(
@@ -1147,11 +1157,15 @@ class _Scan:
                 )
             if paths := open_condition.paths:
                 self.sent = paths.sent
-                if paths.depth is None:
+                if paths.depth is None and not self.quit:
                     # Where the statement ends depends on the branch.
                     self.lose(start, start + len(b"\\endif"))
                 changed = paths.changed or open_condition.cut
-                if changed and not paths.empty:
+                if changed and paths.blank and not paths.empty:
+                    # The scan can go on with no text although there is a comment.
+                    maybe_empty = paths.maybe_empty or self.statement.sent_from is None
+                    self.statement = self.statement._replace(maybe_empty=maybe_empty)
+                elif changed and not paths.empty:
                     self.statement = self.statement._replace(
                         copy_words=paths.copy_words,
                         mixed=True,
@@ -1175,8 +1189,7 @@ class _Scan:
     def lose(self, start: int, end: int) -> None:
         """Report that from here on the scan can take SQL for COPY data."""
         self.lost = True
-        if not self.quit:
-            self.maybe_data.append((start, end))
+        self.maybe_data.append((start, end))
 
     def add_path(
         self, condition: _Condition, statement: _Statement, sent: _Counts
@@ -1186,11 +1199,12 @@ class _Scan:
         paths = _Paths(
             sent,
             statement is not condition.before,
-            empty and not statement.mixed,
+            statement.blank(),
+            empty and not (statement.mixed or statement.maybe_empty),
             empty or statement.maybe_empty,
             statement.copy_words,
             statement.depth(),
-            statement.is_routine(),
+            statement.routine(),
             statement.maybe_routine,
         )
         if condition.paths:
@@ -1233,18 +1247,20 @@ class _Scan:
             # psql never sends this COPY.
             return False
         text = self.text
-        if (self.conditions or self.drifted) and not self.looked_ahead:
+        if self.conditions and not (self.looked_ahead or self.lost):
             self.looked_ahead = True
             if wake := self.next_wake(position):
-                heappush(self.wakes, wake)
+                self.wakes.append(wake)
         if self.lost:
             self.maybe_data.append((command, position))
             return False
         start = max(self.next_newline(position) + 1, self.copy_end)
-        marker = _COPY_END.search(text, start)
+        # Look no further than that command, to keep the time linear.
+        limit = self.wakes[0][1] if self.wakes else len(text)
+        marker = _COPY_END.search(text, start, limit)
         end = marker.end() if marker else len(text)
         if self.wakes and self.wakes[0][0] < end:
-            wake = heappop(self.wakes)
+            wake = self.wakes.pop()
             self.maybe_data.append(wake)
             self.copy_end = max(start, wake[0])
             if start < wake[0]:
@@ -1262,11 +1278,11 @@ class _Scan:
         self.copy_start = start
 
     def pass_wakes(self, start: int) -> None:
-        """Report each command before ``start`` that only a skipping psql sees."""
-        while self.wakes and self.wakes[0][0] <= start:
-            wake = heappop(self.wakes)
+        """Report a command before ``start`` that only a skipping psql sees."""
+        if self.wakes and self.wakes[0][0] <= start:
+            wake = self.wakes.pop()
             if wake[0] < start:
-                self.maybe_data.append(wake)
+                self.lose(*wake)
 
     def next_wake(self, position: int) -> tuple[int, int] | None:
         """Find the next command for a branch if psql skips the text from here on.

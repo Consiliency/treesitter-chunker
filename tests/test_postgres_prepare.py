@@ -623,9 +623,46 @@ def test_places_that_can_be_a_variable_or_sql_are_listed(
             [b"BEGIN"],
         ),
         (
-            b"CREATE\n\\if x\nOR REPLACE\n\\endif\nFUNCTION f() BEGIN ATOMIC\n"
-            b"SELECT 1; END;\nCOPY t FROM STDIN;\n1\n\\.\n",
+            b"CREATE\n\\if x\nOR\n\\endif\nREPLACE FUNCTION f() BEGIN ATOMIC\n"
+            b"SELECT 1; END;",
+            [b"BEGIN"],
+        ),
+        (
+            b"CREATE\n\\if x\nOR REPLACE\n\\endif\nFUNCTION f() RETURNS int\n"
+            b"RETURN 1;\nCOPY t FROM STDIN;\n1\n\\.\n",
             [],
+        ),
+        # A comment does not change a COPY, but "\\g" sends it instead of the COPY.
+        (b"\\if x\n/* a */\n\\endif\nCOPY t FROM STDIN;\n1\n\\.\n", []),
+        (b"COPY t FROM STDIN;\n\\.\n\\if x\n/* a */\n\\endif\n\\g\n", [b"\\g"]),
+        (
+            b"COPY t FROM STDIN;\n\\.\n\\if x\n/* a */\n\\else\n\\q\n\\endif\n\\g\n",
+            [b"\\g"],
+        ),
+        (
+            b"COPY t FROM STDIN;\n\\.\n\\if x\n/* a */\n\\if x\nSELECT 1;\n\\endif\n"
+            b"\\endif\n\\g\n",
+            [b"\\g"],
+        ),
+        # A variable can hold any SQL.
+        (b"\\if x\n:a\n\\endif\nCOPY t FROM STDIN;\n", [b";"]),
+        # psql finds only the last command if it skips the first branch.
+        (
+            b"SELECT 1;\n\\if x\nCOPY t FROM STDIN;\n'\n\\.\n\\else\n"
+            b"COPY t FROM STDIN;\n\\.\n-- '\n\\endif\n\\g\nSELECT 2;",
+            [b"\\else", b";", b"\\g"],
+        ),
+        # The same if the branch ends with "\\q".
+        (
+            b"\\if x\nCOPY t FROM STDIN;\n'\n\\.\n\\q\n\\endif\n-- '\n\\endif\n"
+            b"SELECT 1;",
+            [b"\\endif"],
+        ),
+        # The second COPY is not in the branch, but psql can still skip its text.
+        (
+            b"\\if x\nCOPY t FROM STDIN;\nit's\n\\.\n\\endif\nCOPY t FROM STDIN;\n"
+            b"'; \\endif\nSELECT 1;\n\\.\n",
+            [b"\\endif", b";"],
         ),
         (
             b"CREATE\n\\if x\nUNLOGGED\n\\endif\nTABLE t (a int);\n"
@@ -902,13 +939,14 @@ def test_long_input_takes_linear_time(unit: bytes) -> None:
         # COPY data that psql reads like SQL if it skips the branch.
         b"\\if a\nCOPY t FROM STDIN;\nit's\n\\.\n\\endif\n" * 20_000,
         b"\\if a \\\\ COPY t FROM STDIN; " * 20_000,
+        b"\\if a\nCOPY t FROM STDIN;\n\\endif\n" * 20_000,
         b"".join(
             b"\\if a\nCOPY t FROM STDIN;\n$a%d$\n\\.\n\\endif\n" % number
             for number in range(20_000)
         ),
     ],
     ids=["brackets", "alternatives", "copies", "nested", "string", "clause"]
-    + ["skipped quotes", "skipped line", "skipped dollar quotes"],
+    + ["skipped quotes", "skipped line", "no data", "skipped dollar quotes"],
 )
 def test_repeated_states_take_linear_time(source: bytes) -> None:
     started = time.perf_counter()

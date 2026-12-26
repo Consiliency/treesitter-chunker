@@ -584,12 +584,6 @@ def test_a_routine_with_two_bodies_in_a_body_is_not_read(
             "\\i a.sql\n\\.\n\\endif\n",
             "\\endif",
         ),
-        # That one is not in the branch, but psql can still skip its text.
-        (
-            "\\if x\nCOPY t FROM stdin;\nit's\n\\.\n\\endif\nCOPY t FROM stdin;\n"
-            "'; \\endif\n\\i a.sql\n\\.\n",
-            "\\endif",
-        ),
     ],
 )
 def test_copy_data_does_not_hide_what_another_branch_runs(
