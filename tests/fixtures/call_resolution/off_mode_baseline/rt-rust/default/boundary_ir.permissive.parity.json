@@ -110,34 +110,6 @@
    "type": "dependencies"
   },
   {
-   "call_site_id": "call:59d5834275131d9d81d8e529f88a19ba2b95809b",
-   "candidates": [
-    "ab531746a5283e46f3888f4ec7890e506015a202"
-   ],
-   "file": "k.rs",
-   "id": "call:59d5834275131d9d81d8e529f88a19ba2b95809b",
-   "location": {
-    "byte_end": 225,
-    "byte_start": 210,
-    "end_line": 15,
-    "start_line": 15
-   },
-   "metadata": {
-    "file": "k.rs",
-    "is_internal": true
-   },
-   "provenance": {
-    "resolution_mode": "permissive",
-    "resolver": "extract_symbol_graph",
-    "source": "syntax"
-   },
-   "reference": "super::only_b",
-   "resolution": "resolved",
-   "source": "dc6af57dbe61747a1e4a87c4c07a248f324c63b8",
-   "target": "ab531746a5283e46f3888f4ec7890e506015a202",
-   "type": "calls"
-  },
-  {
    "candidates": [
     "ab531746a5283e46f3888f4ec7890e506015a202"
    ],
@@ -162,6 +134,32 @@
    "source": "dc6af57dbe61747a1e4a87c4c07a248f324c63b8",
    "target": "ab531746a5283e46f3888f4ec7890e506015a202",
    "type": "dependencies"
+  },
+  {
+   "call_site_id": "call:59d5834275131d9d81d8e529f88a19ba2b95809b",
+   "candidates": [],
+   "file": "k.rs",
+   "id": "call:59d5834275131d9d81d8e529f88a19ba2b95809b",
+   "location": {
+    "byte_end": 225,
+    "byte_start": 210,
+    "end_line": 15,
+    "start_line": 15
+   },
+   "metadata": {
+    "file": "k.rs",
+    "is_internal": false
+   },
+   "provenance": {
+    "resolution_mode": "permissive",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "super::only_b",
+   "resolution": "unresolved",
+   "source": "dc6af57dbe61747a1e4a87c4c07a248f324c63b8",
+   "target": "super::only_b",
+   "type": "calls"
   }
  ],
  "files": [
@@ -189,9 +187,9 @@
   "metadata_failures": 0,
   "nodes_total": 9,
   "parse_failures": 0,
-  "resolved_edges": 6,
+  "resolved_edges": 5,
   "serialization_failures": 0,
-  "unresolved_edges": 0
+  "unresolved_edges": 1
  },
  "nodes": [
   {

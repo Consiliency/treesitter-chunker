@@ -1,8 +1,9 @@
 {
  "files": {
   "a.js": {
-   "cache_key": "boundary:v3:ab343772d2e311a932133f038db5b60e44365a8fb83d310d6f4fc78cfde0979c",
+   "cache_key": "boundary:v4:506c33ec69bed6e07c8e2bef5722a748accd971893e119562c3f194c99801ca6",
    "key_payload": {
+    "call_resolution_version": "34",
     "content_hash": "sha1:7bbd78250b2046b43bd1c2176c69b9e71c300077",
     "fail_fast": false,
     "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -15,12 +16,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "b.js": {
-   "cache_key": "boundary:v3:b78382eca1ce04ef7254432e7e268847eaab870195d03c2f9c9ccbc262fef172",
+   "cache_key": "boundary:v4:13367ed2063a25afb2ed70b142287cbdc20cacd985ff1e993fe10511da25806f",
    "key_payload": {
+    "call_resolution_version": "34",
     "content_hash": "sha1:7cbac3ea26fa9e6738307007e2094e88a09db81c",
     "fail_fast": false,
     "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -33,12 +35,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "c.js": {
-   "cache_key": "boundary:v3:f8c6e8e9de7b92a5aac10451dbeebf0816c53384d996951f8d091b1e9c4d2d7a",
+   "cache_key": "boundary:v4:68515d7aa652c25478f32ecf44c57d4e61c7d83052199b2f298b38a1ed0e3004",
    "key_payload": {
+    "call_resolution_version": "34",
     "content_hash": "sha1:de0fdf30cd10dc5ea66c41d4b32a369e0e6dacb6",
     "fail_fast": false,
     "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -51,7 +54,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

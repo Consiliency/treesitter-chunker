@@ -3,6 +3,31 @@
   "edges": [
     {
       "candidates": [],
+      "id": "edge:33a074628a9e1117",
+      "location": {
+        "byte_end": null,
+        "byte_start": null,
+        "end_line": 1,
+        "start_line": 1
+      },
+      "metadata": {
+        "file": "format.ts",
+        "is_internal": false
+      },
+      "provenance": {
+        "enforcement_grade": "strict",
+        "resolution_mode": "strict",
+        "resolver": "extract_symbol_graph",
+        "source": "syntax"
+      },
+      "reference": "Formatter",
+      "resolution": "unresolved",
+      "source": "2e1372fe03ebe0e96ca1ae4d2ee38bce8fd89b57",
+      "target": "Formatter",
+      "type": "dependencies"
+    },
+    {
+      "candidates": [],
       "id": "edge:b56face9b188cb68",
       "location": {
         "byte_end": null,
@@ -182,6 +207,31 @@
       "resolution": "resolved",
       "source": "5c480181dd47eb87dfa3b365d0a727d9a86005cc",
       "target": "4076e180add4e87f607c3bbff92f58f255d1e04e",
+      "type": "dependencies"
+    },
+    {
+      "candidates": [],
+      "id": "edge:b38a4f24646cc574",
+      "location": {
+        "byte_end": null,
+        "byte_start": null,
+        "end_line": 4,
+        "start_line": 4
+      },
+      "metadata": {
+        "file": "service.ts",
+        "is_internal": false
+      },
+      "provenance": {
+        "enforcement_grade": "strict",
+        "resolution_mode": "strict",
+        "resolver": "extract_symbol_graph",
+        "source": "syntax"
+      },
+      "reference": "Renderer",
+      "resolution": "unresolved",
+      "source": "5c480181dd47eb87dfa3b365d0a727d9a86005cc",
+      "target": "Renderer",
       "type": "dependencies"
     },
     {
@@ -600,7 +650,7 @@
   "metrics": {
     "ambiguous_edges": 2,
     "diagnostics_total": 0,
-    "edges_total": 21,
+    "edges_total": 23,
     "failure_buckets": {},
     "files_failed": 0,
     "files_parsed": 4,
@@ -613,7 +663,7 @@
     "parse_failures": 0,
     "resolved_edges": 6,
     "serialization_failures": 0,
-    "unresolved_edges": 13
+    "unresolved_edges": 15
   },
   "nodes": [
     {
@@ -647,6 +697,7 @@
       },
       "qualified_name": "Formatter",
       "relationships": [
+        "edge:33a074628a9e1117",
         "edge:b56face9b188cb68"
       ],
       "semantic_path": "format.ts::Formatter",
@@ -904,7 +955,8 @@
       "relationships": [
         "edge:05af752ab4af9945",
         "edge:14b7e5e8b499c4da",
-        "edge:1fb97e4a31ce4359"
+        "edge:1fb97e4a31ce4359",
+        "edge:b38a4f24646cc574"
       ],
       "semantic_path": "service.ts::Renderer",
       "signature": null,

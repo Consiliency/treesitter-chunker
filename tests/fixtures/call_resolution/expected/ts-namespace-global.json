@@ -57,24 +57,15 @@
      "pr": 1,
      "reference": "N.f",
      "structural": {
-      "candidates": [
-       "b.ts:1:N.f",
-       "a.ts:1:N.f"
-      ],
+      "candidates": [],
       "outcome": "none(non-callable)",
-      "resolution": "ambiguous",
+      "resolution": "unresolved",
       "rules": []
      },
      "today": {
-      "candidate_ids": [
-       "58017555b176ee877afad02b47ba5fe940bcea7c",
-       "b6973615c0c920e92f6124dca2b85b7b62159b3a"
-      ],
-      "candidates": [
-       "b.ts:1:N.f",
-       "a.ts:1:N.f"
-      ],
-      "resolution": "ambiguous"
+      "candidate_ids": [],
+      "candidates": [],
+      "resolution": "unresolved"
      }
     }
    ],

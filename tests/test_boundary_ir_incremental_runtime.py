@@ -18,8 +18,10 @@ from chunker.boundary.cache import (
     save_cache_index,
 )
 from chunker.exceptions import ParserInitError
+from tests.test_language_pack import REQUIRED_PINS
 
 
+_SUFFIXES = {"python": "py", "javascript": "js", "typescript": "ts", "tsx": "tsx"}
 _LIB_EXT = {"darwin": ".dylib", "win32": ".dll"}.get(sys.platform, ".so")
 
 
@@ -149,20 +151,42 @@ def service():
     assert (cache_dir / "index.json").exists()
 
 
-def test_496_anchor_genuine_v1_cache_reparses_then_reuses_v3(
-    tmp_path: Path, monkeypatch
+@pytest.mark.parametrize(
+    ("version", "schema", "record_hash", "index_hash"),
+    [
+        (
+            "1",
+            "2.0",
+            "ab4fe3e3a5960a39955ee7a1d543055c042f48833bcc3339832412168edfc80d",
+            "7a50134f77f20f988a3cc6842ec2becfd7d5ccc2d86375ea1caf37247ef25531",
+        ),
+        (
+            "3",
+            "3.0",
+            "3e0a1cfa27a2d66f9bcaa3c6bc49543c36ad75eba09970f7601e219cf16b2394",
+            "2957080d0873bb76789a811e1d2f95fa2c45523afc2b1f6cce848c9cd65f516a",
+        ),
+    ],
+    ids=["genuine_v1", "genuine_v3"],
+)
+def test_genuine_cache_reparses_then_reuses_v4(
+    tmp_path: Path, monkeypatch, version, schema, record_hash, index_hash
 ):
     source = tmp_path / "app.py"
     source.write_text("def run():\n    return sorted([])\n", encoding="utf-8")
     cache_dir = tmp_path / ".boundary-cache"
-    baseline_cache = Path(__file__).parent / "fixtures" / "boundary_cache" / "v1_python"
+    baseline_cache = (
+        Path(__file__).parent / "fixtures" / "boundary_cache" / f"v{version}_python"
+    )
     shutil.copytree(baseline_cache, cache_dir)
     raw_index = json.loads((cache_dir / "index.json").read_text(encoding="utf-8"))
-    assert raw_index["cache_version"] == "1"
-    assert raw_index["schema_version"] == "2.0"
+    assert raw_index["cache_version"] == version
+    assert raw_index["schema_version"] == schema
     baseline_key = raw_index["records"]["app.py"]
     baseline_record = cache_dir / _record_filename(baseline_key)
-    assert baseline_record.exists()
+    assert {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in cache_dir.iterdir()
+    } == {"index.json": index_hash, baseline_record.name: record_hash}
     fresh = extract_boundary_ir(tmp_path, "python")
 
     from chunker.boundary import adapter
@@ -179,9 +203,9 @@ def test_496_anchor_genuine_v1_cache_reparses_then_reuses_v3(
         tmp_path, "python", incremental=True, cache_dir=cache_dir
     )
     assert recomputed == ["app.py"]
-    assert baseline_record.exists()
+    assert hashlib.sha256(baseline_record.read_bytes()).hexdigest() == record_hash
     migrated_index = load_cache_index(cache_dir)
-    assert migrated_index.records["app.py"].startswith("boundary:v3:")
+    assert migrated_index.records["app.py"].startswith("boundary:v4:")
     migrated_record = load_cache_record(cache_dir, migrated_index.records["app.py"])
     assert migrated_record is not None
     assert migrated_record.symbol_facts["symbol_lookup"]
@@ -195,7 +219,7 @@ def test_496_anchor_genuine_v1_cache_reparses_then_reuses_v3(
     assert dumps_boundary_ir(cold) == dumps_boundary_ir(warm)
 
 
-def test_496_same_schema_v2_cache_reparses_then_reuses_v3(tmp_path: Path, monkeypatch):
+def test_496_same_schema_v2_cache_reparses_then_reuses_v4(tmp_path: Path, monkeypatch):
     source = tmp_path / "app.py"
     source.write_text("def run():\n    return sorted([])\n", encoding="utf-8")
     cache_dir = tmp_path / ".boundary-cache"
@@ -205,11 +229,12 @@ def test_496_same_schema_v2_cache_reparses_then_reuses_v3(tmp_path: Path, monkey
     current_key = current_index["records"][source.name]
     current_path = cache_dir / _record_filename(current_key)
     record = json.loads(current_path.read_text(encoding="utf-8"))
-    old_key = current_key.replace("boundary:v3:", "boundary:v2:")
+    old_key = current_key.replace("boundary:v4:", "boundary:v2:")
     record["cache_version"] = "2"
     record["cache_key"] = old_key
     old_path = cache_dir / _record_filename(old_key)
-    old_path.write_text(json.dumps(record), encoding="utf-8")
+    legacy_bytes = json.dumps(record).encode("utf-8")
+    old_path.write_bytes(legacy_bytes)
     current_path.unlink()
     current_index["cache_version"] = "2"
     current_index["records"][source.name] = old_key
@@ -231,9 +256,10 @@ def test_496_same_schema_v2_cache_reparses_then_reuses_v3(tmp_path: Path, monkey
         tmp_path, "python", incremental=True, cache_dir=cache_dir
     )
     assert recomputed == [source.name]
+    assert old_path.read_bytes() == legacy_bytes
     migrated_index = load_cache_index(cache_dir)
     migrated_key = migrated_index.records[source.name]
-    assert migrated_key.startswith("boundary:v3:")
+    assert migrated_key.startswith("boundary:v4:")
     migrated_record = load_cache_record(cache_dir, migrated_key)
     assert migrated_record is not None
     assert migrated_record.symbol_facts["call_facts"]
@@ -400,12 +426,12 @@ def test_transient_extraction_error_is_retried_without_source_change(
     assert recovered["nodes"]
 
 
-@pytest.mark.parametrize("language", ["python", "javascript"])
+@pytest.mark.parametrize("language", REQUIRED_PINS)
 def test_492_prefixed_cache_record_misses_and_reparses(tmp_path, monkeypatch, language):
     from chunker.boundary import adapter
     from chunker.boundary.cache import _record_filename
 
-    suffix = "py" if language == "python" else "js"
+    suffix = _SUFFIXES[language]
     source = tmp_path / f"app.{suffix}"
     source.write_text(
         (
@@ -426,7 +452,7 @@ def test_492_prefixed_cache_record_misses_and_reparses(tmp_path, monkeypatch, la
     assert current is not None
     old_payload = dict(current.key_payload)
     old_payload["grammar_version"] = old_payload["grammar_version"].replace(
-        f"source=official:tree-sitter-{language}@0.25.0:",
+        "source=official:{}@{}:".format(*REQUIRED_PINS[language]),
         "",
     )
     old_key = build_boundary_cache_key(old_payload)
@@ -464,11 +490,13 @@ def test_492_prefixed_cache_record_misses_and_reparses(tmp_path, monkeypatch, la
     assert recomputed == [source.name]
     assert repaired["files"][0]["status"] == "parsed"
     assert _cache_payload(cache_dir, source.name)["grammar_version"].startswith(
-        f"tree-sitter-{language}:source=official:tree-sitter-{language}@0.25.0:"
+        "tree-sitter-{}:source=official:{}@{}:".format(
+            language, *REQUIRED_PINS[language]
+        )
     )
 
 
-@pytest.mark.parametrize("language", ["python", "javascript"])
+@pytest.mark.parametrize("language", REQUIRED_PINS)
 def test_492_incremental_tracks_actual_official_and_custom_sources(
     tmp_path, monkeypatch, language
 ):
@@ -477,7 +505,7 @@ def test_492_incremental_tracks_actual_official_and_custom_sources(
     from chunker import parser
     from chunker.boundary import adapter
 
-    suffix = "py" if language == "python" else "js"
+    suffix = _SUFFIXES[language]
     source = tmp_path / f"app.{suffix}"
     source.write_text(
         (
@@ -580,13 +608,16 @@ def _inject_official_failure(monkeypatch, language: str, failure: str) -> None:
 
     from chunker._internal import language_pack
 
-    real_module = language_pack.import_module(f"tree_sitter_{language}")
+    real_module = language_pack.import_module(
+        language_pack.REQUIRED_GRAMMARS[language].module
+    )
     if failure == "module":
         injected = ImportError("missing official module")
     elif failure == "native":
         injected = OSError("official native load failed")
     elif failure == "capsule":
-        injected = types.SimpleNamespace(language=object)
+        function = language_pack.REQUIRED_GRAMMARS[language].function
+        injected = types.SimpleNamespace(**{function: object})
     else:
         injected = real_module
         monkeypatch.setattr(
@@ -606,13 +637,13 @@ def _inject_official_failure(monkeypatch, language: str, failure: str) -> None:
         monkeypatch.setattr(language_pack, "import_module", lambda name: injected)
 
 
-@pytest.mark.parametrize("language", ["python", "javascript"])
+@pytest.mark.parametrize("language", REQUIRED_PINS)
 @pytest.mark.parametrize("failure", ["module", "native", "capsule", "abi"])
 @pytest.mark.parametrize("previously_warm", [False, True], ids=("cold", "warm"))
 def test_492_provider_failure_preserves_cache_and_mixed_file_continuation(
     tmp_path, monkeypatch, language, failure, previously_warm
 ):
-    suffix = "py" if language == "python" else "js"
+    suffix = _SUFFIXES[language]
     affected = tmp_path / f"bad.{suffix}"
     affected.write_text(
         (
@@ -645,7 +676,7 @@ def test_492_provider_failure_preserves_cache_and_mixed_file_continuation(
             cache_dir=cache_dir,
             fail_fast=False,
         )
-        with pytest.raises(ParserInitError, match=f"tree-sitter-{language}==0.25.0"):
+        with pytest.raises(ParserInitError, match="==".join(REQUIRED_PINS[language])):
             extract_boundary_ir(
                 tmp_path,
                 None,
@@ -679,7 +710,7 @@ def test_492_provider_failure_preserves_cache_and_mixed_file_continuation(
     assert _cache_bytes(cache_dir) == stable
 
 
-@pytest.mark.parametrize("language", ["python", "javascript"])
+@pytest.mark.parametrize("language", REQUIRED_PINS)
 @pytest.mark.parametrize("previously_warm", [False, True], ids=("cold", "warm"))
 @pytest.mark.parametrize("custom_source", ["individual", "combined"])
 def test_492_known_version_incompatible_custom_fails_before_cache_identity(
@@ -691,7 +722,7 @@ def test_492_known_version_incompatible_custom_fails_before_cache_identity(
     from chunker._internal import registry as registry_module
     from chunker._internal.registry import LanguageRegistry
 
-    suffix = "py" if language == "python" else "js"
+    suffix = _SUFFIXES[language]
     affected = tmp_path / f"bad.{suffix}"
     affected.write_text(
         (
@@ -719,8 +750,12 @@ def test_492_known_version_incompatible_custom_fails_before_cache_identity(
             assert all(item["status"] == "parsed" for item in seeded["files"])
     before = _cache_bytes(cache_dir)
 
-    official_module = language_pack.import_module(f"tree_sitter_{language}")
-    official_language = Language(official_module.language())
+    official_module = language_pack.import_module(
+        language_pack.REQUIRED_GRAMMARS[language].module
+    )
+    official_language = Language(
+        getattr(official_module, language_pack.REQUIRED_GRAMMARS[language].function)()
+    )
     official_source = (
         "\u017f = 1\n" if language == "python" else "const \u212a = 1;\n"
     ).encode("utf-8")
@@ -813,7 +848,7 @@ def test_492_known_version_incompatible_custom_fails_before_cache_identity(
     assert _cache_bytes(cache_dir) == stable
 
 
-@pytest.mark.parametrize("language", ["python", "javascript"])
+@pytest.mark.parametrize("language", REQUIRED_PINS)
 @pytest.mark.parametrize("previously_warm", [False, True], ids=("cold", "warm"))
 @pytest.mark.parametrize(
     "custom_source",
@@ -825,7 +860,7 @@ def test_492_null_custom_export_is_typed_and_preserves_mixed_cache(
     from chunker._internal import language_pack
     from chunker._internal.registry import LanguageRegistry
 
-    suffix = "py" if language == "python" else "js"
+    suffix = _SUFFIXES[language]
     affected = tmp_path / f"bad.{suffix}"
     affected.write_text(
         (

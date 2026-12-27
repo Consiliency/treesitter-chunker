@@ -16,6 +16,11 @@ pytestmark = pytest.mark.usefixtures(
     "native_probe_lifetimes", "native_policy_environment"
 )
 
+from tests.native_barrier import (
+    publish_text,
+    published_signal,
+    read_published_text,
+)
 from tests.native_probe_lifetime import (
     remove_retained_probe_root,
     retain_probe_observer,
@@ -994,10 +999,18 @@ def test_analyzer_rejects_partial_inspection_and_preserves_failure_export(
     )
 
 
-def _wait_for_file(path, process=None, timeout=45):
+def _wait_for_file(path, process=None, timeout=45, *, deadline=None):
+    """Wait for a nonempty marker, supervising ``process`` when one is given.
+
+    ``deadline`` is an absolute monotonic time shared with the payload open of
+    the same phase; without one the phase lasts ``timeout`` seconds from here.
+    An exited controller is classified, with its own drain budget, before the
+    deadline is asserted.
+    """
     import time
 
-    deadline = time.monotonic() + timeout
+    if deadline is None:
+        deadline = time.monotonic() + timeout
     while not path.exists() or path.stat().st_size == 0:
         if process is not None and process.poll() is not None:
             if path.exists() and path.stat().st_size:
@@ -1012,22 +1025,36 @@ def _wait_for_file(path, process=None, timeout=45):
             raise AssertionError(
                 f"supervised controller exited before {path.name}: {(stdout, stderr)}"
             )
-        assert time.monotonic() < deadline, f"missing barrier: {path}"
-        time.sleep(0.01)
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, f"missing barrier: {path}"
+        time.sleep(min(0.01, remaining))
+
+
+def _observe_driver_record(path, controller, observer, deadline):
+    """Sample, await completion, read: in that order, within one phase.
+
+    The caller has seen ``path`` visible and nonempty. Worker liveness is
+    sampled at that observation, before the completion wait or any retried
+    open can let time pass. Returns ``(alive, record)``.
+    """
+    alive = observer.alive()
+    _wait_for_file(published_signal(path), controller, deadline=deadline)
+    return alive, json.loads(read_published_text(path, deadline=deadline))
 
 
 def test_native_marker_published_at_controller_exit_is_observed(tmp_path):
+    import time
+
     marker = tmp_path / "returned"
 
     class ExitingController:
         def poll(self):
-            pending = marker.with_suffix(".tmp")
-            pending.write_text('{"complete": true}', encoding="utf-8")
-            pending.replace(marker)
+            publish_text(marker, '{"complete": true}')
             return 0
 
-    _wait_for_file(marker, ExitingController())
-    assert json.loads(marker.read_text(encoding="utf-8")) == {"complete": True}
+    deadline = time.monotonic() + 45
+    _wait_for_file(published_signal(marker), ExitingController(), deadline=deadline)
+    assert read_published_text(marker, deadline=deadline) == '{"complete": true}'
 
 
 class _NativeObserver:
@@ -1100,13 +1127,13 @@ _CLEANUP_DRIVER = """import json, os, sys, time
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from chunker.grammar import integrity
+from tests.native_barrier import publish_text
 library, cleanup, release, returned, return_observed = map(Path, sys.argv[2:7])
 original = integrity.shutil.rmtree
 observed = {}
 def publish(path, record):
-    pending = path.with_name(path.name + ".tmp")
-    pending.write_text(json.dumps(record), encoding="utf-8")
-    pending.replace(path)
+    # Complete payload first, then its separate completion signal.
+    publish_text(path, json.dumps(record))
 def wait(path):
     deadline = time.monotonic() + 45
     while not path.exists():
@@ -1146,6 +1173,8 @@ def test_cleanup_driver_reports_probe_without_native_entry_unreleased(tmp_path):
     report its result (exit 77 for a denial) rather than wait for a release the
     test grants only after native entry.
     """
+    import time
+
     library = tmp_path / "invalid.dll"
     library.write_bytes(b"reviewed bytes that are not a native library")
     names = ("cleanup", "release", "returned", "return-observed")
@@ -1173,10 +1202,15 @@ def test_cleanup_driver_reports_probe_without_native_entry_unreleased(tmp_path):
         text=True,
     )
     try:
-        _wait_for_file(returned, controller)
+        deadline = time.monotonic() + 45
+        _wait_for_file(published_signal(returned), controller, deadline=deadline)
         assert not release.exists(), "the test granted no release"
-        assert json.loads(cleanup.read_text(encoding="utf-8"))["launcher_reaped"]
-        record = json.loads(returned.read_text(encoding="utf-8"))
+        assert published_signal(
+            cleanup
+        ).exists(), "cleanup publication completes before the result is reported"
+        cleanup_text = read_published_text(cleanup, deadline=deadline)
+        assert json.loads(cleanup_text)["launcher_reaped"]
+        record = json.loads(read_published_text(returned, deadline=deadline))
         assert record["reason"] == "load_failed" and record["digest"] is None
         return_observed.touch()
         stdout, stderr = controller.communicate(timeout=45)
@@ -1310,8 +1344,9 @@ __attribute__((constructor)) static void start(void) { enter(); }
     observer = None
     snapshot = None
     try:
-        _wait_for_file(published, controller)
-        lines = marker.read_text(encoding="utf-8").splitlines()
+        opened_deadline = time.monotonic() + 45
+        _wait_for_file(published, controller, deadline=opened_deadline)
+        lines = read_published_text(marker, deadline=opened_deadline).splitlines()
         pid, snapshot = int(lines[0]), Path(lines[1])
         assert snapshot != library and snapshot.parent.name.startswith(
             "chunker-native-probe-"
@@ -1332,18 +1367,17 @@ __attribute__((constructor)) static void start(void) { enter(); }
                 time.monotonic() < cleanup_deadline
             ), "controller did not reach cleanup or return"
             time.sleep(0.01)
-        before = (
-            observer.alive() if cleanup.exists() and cleanup.stat().st_size else None
-        )
-        cleanup_record = (
-            json.loads(cleanup.read_text(encoding="utf-8"))
-            if before is not None
-            else None
-        )
+        before = cleanup_record = None
+        if cleanup.exists() and cleanup.stat().st_size:
+            before, cleanup_record = _observe_driver_record(
+                cleanup, controller, observer, cleanup_deadline
+            )
         release.touch()
-        _wait_for_file(returned, controller)
-        return_record = json.loads(returned.read_text(encoding="utf-8"))
-        at_return = observer.alive()
+        return_deadline = time.monotonic() + 45
+        _wait_for_file(returned, controller, deadline=return_deadline)
+        at_return, return_record = _observe_driver_record(
+            returned, controller, observer, return_deadline
+        )
         return_observed.touch()
         stdout, stderr = controller.communicate(timeout=45)
         # Capture both oracle values before emergency cleanup, even on unlink failure.
@@ -1420,6 +1454,605 @@ __attribute__((constructor)) static void start(void) { enter(); }
         controller.communicate(timeout=10)
         if snapshot is not None and snapshot.parent.exists():
             remove_retained_probe_root(snapshot.parent)
+
+
+class _BarrierClock:
+    """Fake monotonic time for the barrier helper, in whole microseconds."""
+
+    def __init__(self, oversleep=0):
+        self.ticks, self.sleeps, self.oversleep = 5_000_000, [], oversleep
+
+    def now(self):
+        return self.ticks / 1_000_000
+
+    def after(self, microseconds):
+        return (self.ticks + microseconds) / 1_000_000
+
+    def sleep(self, seconds):
+        # Bounded, so a mutant that never gives up cannot spin.
+        assert len(self.sleeps) < 500, "barrier open retried without bound"
+        self.sleeps.append(round(seconds * 1_000_000))
+        self.ticks += self.sleeps[-1] + self.oversleep
+
+
+def _model_barrier(monkeypatch, *, windows=True, oversleep=0):
+    """Model Windows and time in the barrier helper alone."""
+    from tests import native_barrier
+
+    clock = _BarrierClock(oversleep)
+    monkeypatch.setattr(native_barrier, "_clock", clock.now)
+    monkeypatch.setattr(native_barrier, "_sleep", clock.sleep)
+    monkeypatch.setattr(native_barrier, "_is_windows", lambda: windows)
+    return clock
+
+
+def _open_denial(path, error_number, winerror=None, kind=PermissionError):
+    error = kind(error_number, "injected barrier fault", str(path))
+    if winerror is not None:
+        # POSIX discards a fourth constructor argument; assign and confirm.
+        error.winerror = winerror
+        assert error.winerror == winerror
+    return error
+
+
+def _fault_opens(monkeypatch, path, fault):
+    """Fault opens of exactly ``path``; ``fault(n)`` returns an error or None."""
+    real_open, attempts = Path.open, []
+
+    def controlled(self, *args, **kwargs):
+        if self != path:
+            return real_open(self, *args, **kwargs)
+        attempts.append(self)
+        error = fault(len(attempts))
+        if error is not None:
+            raise error
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", controlled)
+    return attempts
+
+
+def test_native_barrier_signals_only_after_replace_returns(tmp_path, monkeypatch):
+    import errno
+
+    path = tmp_path / "returned"
+    real_replace, inside = Path.replace, []
+
+    def replace(self, target):
+        result = real_replace(self, target)
+        # After the syscall and before the publisher regains control.
+        inside.append(
+            (
+                Path(target).read_bytes(),
+                self.exists(),
+                published_signal(path).exists(),
+            )
+        )
+        return result
+
+    monkeypatch.setattr(Path, "replace", replace)
+    publish_text(path, "complete é世")
+    assert inside == [(b"complete \xc3\xa9\xe4\xb8\x96", False, False)]
+    assert published_signal(path).read_bytes() == b"1"
+    assert published_signal(path).name == "returned-published"
+
+    failed = tmp_path / "cleanup"
+    injected = OSError(errno.EIO, "injected replace failure")
+
+    def failing_replace(self, target):
+        raise injected
+
+    monkeypatch.setattr(Path, "replace", failing_replace)
+    with pytest.raises(OSError) as caught:
+        publish_text(failed, "never published")
+    assert caught.value is injected
+    assert not failed.exists() and not published_signal(failed).exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "winerror", "denials"),
+    [
+        pytest.param("cleanup", 5, 1, id="cleanup-5"),
+        pytest.param("cleanup", 32, 2, id="cleanup-32"),
+        pytest.param("cleanup", None, 2, id="cleanup-crt"),
+        pytest.param("returned", 5, 2, id="returned-5"),
+        pytest.param("returned", 32, 1, id="returned-32"),
+        pytest.param("returned", None, 1, id="returned-crt"),
+    ],
+)
+def test_native_barrier_recovers_only_an_eligible_open(
+    tmp_path, monkeypatch, caplog, name, winerror, denials
+):
+    import errno
+    import logging
+    import warnings
+
+    path = tmp_path / name
+    publish_text(path, '{"text": "café 世界"}')
+    clock = _model_barrier(monkeypatch)
+    # An explicit code is isolated from the bare CRT errno 13 branch.
+    number = errno.EACCES if winerror is None else errno.EPERM
+    errors = [_open_denial(path, number, winerror) for _ in range(denials)]
+    first = repr(errors[0])
+    attempts = _fault_opens(
+        monkeypatch, path, lambda n: errors[n - 1] if n <= denials else None
+    )
+    with (
+        caplog.at_level(logging.WARNING, logger="tests.native_barrier"),
+        warnings.catch_warnings(record=True) as warned,
+    ):
+        warnings.simplefilter("always")
+        text = read_published_text(path, deadline=clock.after(45_000_000))
+    assert text == '{"text": "café 世界"}'
+    assert len(attempts) == denials + 1
+    assert clock.sleeps == [10_000] * denials
+    expected = (
+        f"recovered barrier open: path={path} first_error={first} "
+        f"denials={denials} elapsed=0.0{denials}0s"
+    )
+    logged = [r for r in caplog.records if r.name == "tests.native_barrier"]
+    assert [(r.levelno, r.getMessage()) for r in logged] == [
+        (logging.WARNING, expected)
+    ]
+    assert [(w.category, str(w.message)) for w in warned] == [
+        (RuntimeWarning, expected)
+    ]
+    assert Path(warned[0].filename) == Path(__file__)
+
+
+def test_native_barrier_persistent_denial_keeps_deadline_and_error(
+    tmp_path, monkeypatch
+):
+    import errno
+    import re
+
+    path = tmp_path / "returned"
+    publish_text(path, "{}")
+
+    def run(budget, oversleep=0):
+        raised, times = [], []
+        with monkeypatch.context() as patch:
+            clock = _model_barrier(patch, oversleep=oversleep)
+            start = clock.ticks
+
+            def deny(_attempt):
+                times.append(clock.ticks - start)
+                raised.append(_open_denial(path, errno.EACCES))
+                return raised[-1]
+
+            attempts = _fault_opens(patch, path, deny)
+            try:
+                read_published_text(path, deadline=clock.after(budget))
+            except (
+                BaseException
+            ) as error:  # noqa: BLE001 - exact identity is the contract
+                caught = error
+            else:
+                pytest.fail("a persistent denial was reported as a read")
+        return caught, raised, times, clock.sleeps, attempts
+
+    # An already-expired phase opens nothing.
+    caught, raised, times, sleeps, attempts = run(0)
+    assert type(caught) is AssertionError and re.search(
+        re.escape(str(path)), str(caught)
+    )
+    assert attempts == [] and raised == [] and sleeps == []
+
+    # 25 ms left: distinct denials, the last sleep clipped to the remainder.
+    caught, raised, times, sleeps, _ = run(25_000)
+    assert times == [0, 10_000, 20_000] and sleeps == [10_000, 10_000, 5_000]
+    assert caught is raised[-1] and len(set(map(id, raised))) == 3
+    assert caught.filename == str(path) and caught.errno == errno.EACCES
+    assert getattr(caught, "winerror", None) is None
+    assert caught.__notes__ == [
+        f"barrier open of {path} denied on 3 attempt(s) over 0.025s"
+    ]
+
+    # A long caller budget is capped one second after the first open.
+    caught, raised, times, sleeps, _ = run(45_000_000)
+    assert times == list(range(0, 1_000_000, 10_000)) and sum(sleeps) == 1_000_000
+    assert caught is raised[-1] and caught.filename == str(path)
+    assert caught.__notes__ == [
+        f"barrier open of {path} denied on 100 attempt(s) over 1.000s"
+    ]
+
+    # A sleeper that overslept past the cutoff triggers no late open.
+    caught, raised, times, sleeps, _ = run(45_000_000, oversleep=5_000_000)
+    assert times == [0] and sleeps == [10_000]
+    assert caught is raised[0] and caught.filename == str(path)
+
+
+class _FaultyStream:
+    """A real opened stream whose read or close raises one injected error."""
+
+    def __init__(self, stream, stage, error):
+        self.stream, self.stage, self.error = stream, stage, error
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exception):
+        self.close()
+        return False
+
+    def read(self):
+        if self.stage == "read":
+            raise self.error
+        return self.stream.read()
+
+    def close(self):
+        self.stream.close()
+        if self.stage == "close":
+            raise self.error
+
+
+@pytest.mark.parametrize(
+    ("windows", "stage", "number", "winerror"),
+    [
+        pytest.param(False, "open", "EACCES", None, id="linux-eacces"),
+        pytest.param(True, "open", "EPERM", None, id="windows-eperm"),
+        pytest.param(True, "open", "EACCES", 1224, id="windows-unrelated-code"),
+        pytest.param(True, "open", "EACCES", 33, id="windows-lock-violation"),
+        pytest.param(True, "open", "EACCES", True, id="windows-non-integer-code"),
+        pytest.param(True, "open", "EIO", None, id="windows-eio"),
+        pytest.param(True, "read", "EACCES", 33, id="read-lock-violation"),
+        pytest.param(True, "read", "EACCES", None, id="read-eligible-denial"),
+        pytest.param(True, "close", "EACCES", 32, id="close-eligible-denial"),
+    ],
+)
+def test_native_barrier_propagates_other_failures(
+    tmp_path, monkeypatch, recwarn, windows, stage, number, winerror
+):
+    import errno
+
+    path = tmp_path / "returned"
+    publish_text(path, "{}")
+    clock = _model_barrier(monkeypatch, windows=windows)
+    number = getattr(errno, number)
+    kind = PermissionError if number in {errno.EACCES, errno.EPERM} else OSError
+    injected = _open_denial(path, number, winerror, kind)
+    real_open, opened = Path.open, []
+
+    def controlled(self, *args, **kwargs):
+        if self != path:
+            return real_open(self, *args, **kwargs)
+        opened.append(None)
+        if stage == "open":
+            raise injected
+        opened[-1] = real_open(self, *args, **kwargs)
+        return _FaultyStream(opened[-1], stage, injected)
+
+    monkeypatch.setattr(Path, "open", controlled)
+    with pytest.raises(OSError) as caught:
+        read_published_text(path, deadline=clock.after(45_000_000))
+    assert caught.value is injected
+    assert len(opened) == 1 and clock.sleeps == [] and not recwarn.list
+    assert not hasattr(injected, "__notes__")
+    assert opened[0] is None or opened[0].closed
+
+
+def test_native_barrier_propagates_other_failures_on_first_consumption(
+    tmp_path, monkeypatch, recwarn
+):
+    """An acknowledged payload that is absent or unusable fails on first use."""
+    clock = _model_barrier(monkeypatch)
+    deadline = clock.after(45_000_000)
+
+    class Worker:
+        def alive(self):
+            return False
+
+    for name, payload, failure in (
+        ("cleanup", None, FileNotFoundError),
+        ("returned", b"\xff\xfe{}", UnicodeDecodeError),
+        ("opened", b'{"reason": ', json.JSONDecodeError),
+    ):
+        path = tmp_path / name
+        published_signal(path).write_bytes(b"1")
+        if payload is not None:
+            path.write_bytes(payload)
+        attempts = _fault_opens(monkeypatch, path, lambda _attempt: None)
+        with pytest.raises(failure):
+            _observe_driver_record(path, None, Worker(), deadline)
+        assert len(attempts) == 1, name
+    assert clock.sleeps == [] and not recwarn.list
+
+
+@pytest.mark.parametrize("policy", [True, False], ids=["policy-77", "ordinary-1"])
+def test_native_barrier_classifies_exit_at_deadline(tmp_path, policy):
+    import time
+
+    code = (
+        "import json, sys; print(json.dumps({'schema': "
+        "'native_test.policy_result.v1', 'reason': 'policy_blocked'})); "
+        "raise SystemExit(77)"
+        if policy
+        else "import sys; sys.stderr.write('barrier-exit-token-609'); "
+        "raise SystemExit(1)"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-I", "-c", code],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        # Exited, never drained, marker absent, phase already expired.
+        assert process.wait(timeout=30) == (77 if policy else 1)
+        real_communicate, drains = process.communicate, []
+
+        def communicate(input=None, timeout=None):  # noqa: A002 - Popen's signature
+            drains.append(timeout)
+            return real_communicate(input=input, timeout=timeout)
+
+        process.communicate = communicate
+        with pytest.raises(
+            pytest.skip.Exception if policy else AssertionError
+        ) as caught:
+            _wait_for_file(
+                tmp_path / "unpublished", process, deadline=time.monotonic() - 1
+            )
+        assert drains == [5]
+        if not policy:
+            assert "barrier-exit-token-609" in str(caught.value)
+            assert "supervised controller exited before unpublished" in str(
+                caught.value
+            )
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.communicate(timeout=10)
+
+
+@pytest.mark.parametrize("name", ["cleanup", "returned"])
+def test_native_barrier_observes_worker_before_waiting_for_payload(
+    tmp_path, monkeypatch, name
+):
+    import errno
+    import time
+
+    module = sys.modules[__name__]
+    real_wait, real_read = _wait_for_file, read_published_text
+    waits, reads = [], []
+
+    def wait(path, process=None, timeout=45, *, deadline=None):
+        waits.append((path.name, deadline))
+        return real_wait(path, process, timeout, deadline=deadline)
+
+    def read(path, *, deadline):
+        reads.append((path.name, deadline))
+        return real_read(path, deadline=deadline)
+
+    monkeypatch.setattr(module, "_wait_for_file", wait)
+    monkeypatch.setattr(module, "read_published_text", read)
+
+    class Worker:
+        def __init__(self):
+            self.state, self.samples = True, []
+
+        def alive(self):
+            self.samples.append(self.state)
+            return self.state
+
+    class Controller:
+        """Publishes the completion signal on its third poll, if ever."""
+
+        def __init__(self, path, worker, publishes):
+            self.path, self.worker, self.publishes, self.polls = (
+                path,
+                worker,
+                publishes,
+                0,
+            )
+
+        def poll(self):
+            self.polls += 1
+            if self.polls == 2:
+                self.worker.state = False
+            if self.polls == 3 and self.publishes:
+                published_signal(self.path).write_bytes(b"1")
+
+    def arrange(directory, publishes):
+        directory.mkdir()
+        path = directory / name
+        # Visible and nonempty, with its completion signal withheld.
+        path.write_text('{"phase": "café"}', encoding="utf-8")
+        worker = Worker()
+        opens = _fault_opens(
+            monkeypatch,
+            path,
+            lambda _attempt: (
+                None
+                if published_signal(path).exists()
+                else PermissionError(errno.EACCES, "still publishing", str(path))
+            ),
+        )
+        return path, worker, Controller(path, worker, publishes), opens
+
+    path, worker, controller, opens = arrange(tmp_path / "completed", True)
+    deadline = time.monotonic() + 45
+    alive, record = _observe_driver_record(path, controller, worker, deadline)
+    assert alive is True and worker.samples == [True] and worker.state is False
+    assert record == {"phase": "café"}
+    assert len(opens) == 1 and controller.polls == 3
+    assert waits == [(name + "-published", deadline)]
+    assert reads == [(name, deadline)]
+
+    del waits[:], reads[:]
+    path, worker, controller, opens = arrange(tmp_path / "withheld", False)
+    started = time.monotonic()
+    deadline = started + 0.2
+    with pytest.raises(AssertionError, match="missing barrier: .*-published"):
+        _observe_driver_record(path, controller, worker, deadline)
+    assert time.monotonic() - started < 5, "the missing-signal wait is bounded"
+    assert opens == [] and reads == [] and worker.samples == [True]
+    assert waits == [(name + "-published", deadline)]
+
+
+@pytest.mark.parametrize(
+    ("exercise", "environmental", "opened_denials"),
+    [
+        pytest.param("no_entry", 0, 0, id="no_entry"),
+        pytest.param("stdout_overflow", 0, 0, id="stdout_overflow"),
+        # A real sharing denial can follow the injected one. That recovery is
+        # valid too, so no exact open count is required.
+        pytest.param("no_entry", 1, 0, id="no_entry-environmental-denial"),
+        # The worker exercise also reads ``opened`` through the bounded open.
+        # A denial there is a third, equally valid, recovery.
+        pytest.param("stdout_overflow", 0, 1, id="stdout_overflow-opened-denial"),
+    ],
+)
+def test_native_barrier_driver_uses_both_published_records(
+    tmp_path, monkeypatch, caplog, exercise, environmental, opened_denials
+):
+    import errno
+    import logging
+    import re
+    import warnings
+    from tests import native_barrier
+
+    module = sys.modules[__name__]
+    monkeypatch.setattr(native_barrier, "_is_windows", lambda: True)
+    payloads = {tmp_path / "cleanup": 0, tmp_path / "returned": 0}
+    injected, reads = {}, dict(payloads)
+    opened, opened_attempts = tmp_path / "opened", []
+    # Every denial this process saw at an open, per path, as the reader's
+    # ``first_error`` field would show it. Injected or real, in order.
+    denied = {tmp_path / "cleanup": [], tmp_path / "returned": [], opened: []}
+
+    def deny(path, text):
+        error = PermissionError(errno.EACCES, text, str(path))
+        denied[path].append(repr(error))
+        return error
+
+    def really_open(path, *args, **kwargs):
+        try:
+            return real_open(path, *args, **kwargs)
+        except PermissionError as error:
+            denied[path].append(repr(error))
+            raise
+
+    return_observed = tmp_path / "return-observed"
+    events, recording = [], [True]
+    real_open, real_touch, real_wait = Path.open, Path.touch, _wait_for_file
+    real_init, real_alive = _NativeObserver.__init__, _NativeObserver.alive
+
+    def controlled_open(self, *args, **kwargs):
+        if self == opened:
+            opened_attempts.append(self)
+            if len(opened_attempts) <= opened_denials:
+                raise deny(self, "environmental sharing denial")
+            return really_open(self, *args, **kwargs)
+        if self in payloads:
+            assert published_signal(
+                self
+            ).exists(), f"{self.name} opened before its completion signal"
+            payloads[self] += 1
+            if payloads[self] == 1:
+                if recording[0]:
+                    events.append("open:" + self.name)
+                # Deny the first open of each parent payload; permit the next.
+                error = deny(self, "injected sharing denial")
+                assert self not in injected
+                injected[self] = repr(error)
+                raise error
+            if self.name == "returned" and payloads[self] <= 1 + environmental:
+                raise deny(self, "environmental sharing denial")
+            stream = really_open(self, *args, **kwargs)
+            reads[self] += 1
+            return stream
+        return real_open(self, *args, **kwargs)
+
+    def touch(self, *args, **kwargs):
+        if self == return_observed:
+            # Stop at the acknowledgment, before teardown.
+            recording[0] = False
+        return real_touch(self, *args, **kwargs)
+
+    def wait(path, process=None, timeout=45, *, deadline=None):
+        if recording[0] and path.name in {"cleanup-published", "returned-published"}:
+            events.append("wait:" + path.name)
+        return real_wait(path, process, timeout, deadline=deadline)
+
+    def init(self, *args, **kwargs):
+        real_init(self, *args, **kwargs)
+        # Start after observer construction.
+        del events[:]
+
+    def alive(self):
+        if recording[0]:
+            events.append("alive")
+        return real_alive(self)
+
+    monkeypatch.setattr(Path, "open", controlled_open)
+    monkeypatch.setattr(Path, "touch", touch)
+    monkeypatch.setattr(module, "_wait_for_file", wait)
+    monkeypatch.setattr(_NativeObserver, "__init__", init)
+    monkeypatch.setattr(_NativeObserver, "alive", alive)
+    with (
+        caplog.at_level(logging.WARNING, logger="tests.native_barrier"),
+        warnings.catch_warnings(record=True) as warned,
+    ):
+        warnings.simplefilter("always")
+        # Each exercise asserts that the driver's stdout equals the record
+        # read from ``returned``.
+        if exercise == "no_entry":
+            test_cleanup_driver_reports_probe_without_native_entry_unreleased(tmp_path)
+        else:
+            test_native_probe_worker_exits_before_snapshot_cleanup(tmp_path, exercise)
+    # The injected denial happened and each record was then read exactly once.
+    assert set(injected) == set(payloads) and set(reads.values()) == {1}
+    assert payloads[tmp_path / "returned"] >= 2 + environmental
+    recovered = [
+        r.getMessage() for r in caplog.records if r.name == "tests.native_barrier"
+    ]
+    assert [str(w.message) for w in warned if w.category is RuntimeWarning] == recovered
+    # Build the exact text each expected record must have, from the same path
+    # objects the reader was given and the denials this control saw, and
+    # compare whole records. Only the elapsed time is matched by shape.
+    cleanup, returned = tmp_path / "cleanup", tmp_path / "returned"
+    prefix = "recovered barrier open: path="
+    # ``opened`` is read once: one record if that read was denied, else none.
+    expected = [cleanup, returned] + ([opened] if denied[opened] else [])
+    heads = {
+        p: f"{prefix}{p} first_error={denied[p][0]} denials={len(denied[p])} elapsed="
+        for p in expected
+    }
+    positions = {p: [] for p in expected}
+    for position, message in enumerate(recovered):
+        owners = [
+            p
+            for p, head in heads.items()
+            if re.fullmatch(re.escape(head) + r"[0-9]+\.[0-9]{3}s", message)
+        ]
+        assert len(owners) == 1, f"unexpected recovery record: {message!r}"
+        positions[owners[0]].append(position)
+    assert all(len(positions[p]) == 1 for p in expected), recovered
+    assert positions[cleanup][0] < positions[returned][0], recovered
+    # ``cleanup`` and ``returned`` name the injected denial and count every
+    # denied attempt observed.
+    for p in (cleanup, returned):
+        assert injected[p] == denied[p][0]
+        assert len(denied[p]) == payloads[p] - 1
+    # ``opened`` is opened by the worker exercise alone.
+    if exercise == "no_entry":
+        assert opened_attempts == []
+    else:
+        assert len(denied[opened]) >= opened_denials
+        assert len(opened_attempts) == len(denied[opened]) + 1
+    if exercise == "no_entry":
+        assert events == ["wait:returned-published", "open:cleanup", "open:returned"]
+    else:
+        # The worker is sampled before the first completion wait and the first
+        # payload open of each phase.
+        assert events == [
+            "alive",
+            "wait:cleanup-published",
+            "open:cleanup",
+            "alive",
+            "wait:returned-published",
+            "open:returned",
+        ]
 
 
 @pytest.mark.parametrize("status", ["zero", "abnormal", "unavailable"])

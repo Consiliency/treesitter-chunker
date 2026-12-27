@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING
 
 from ._internal.chunk_parse import parse_chunk_source
 from ._internal.gc_tuning import get_memory_optimizer, optimized_gc
+from ._internal.sql_setting import SqlSetting
 from .chunker import chunk_text
-from .core import _lone_cr_parse_copy
+from .core import _chunk_postgres, _lone_cr_parse_copy
 from .exceptions import ParsingError
 from .languages import language_config_registry
 from .streaming import StreamingChunker
@@ -53,7 +54,8 @@ class VFSChunker:
         Args:
             path: Path to file in the VFS
             language: Programming language (auto-detected if not specified)
-            streaming: Whether to use streaming for large files
+            streaming: Force streaming for every file. Files over 10 MiB
+                use streaming automatically.
 
         Returns:
             List of chunks or iterator if streaming
@@ -63,7 +65,7 @@ class VFSChunker:
         if not self.vfs.is_file(path):
             raise ValueError(f"Path is not a file: {path}")
         if language is None:
-            language = self._detect_language(path)
+            language = self._language_of(path)
             if not language:
                 # Fallback: infer from simple extension map used elsewhere
                 try:
@@ -86,7 +88,9 @@ class VFSChunker:
 
     def _chunk_file_standard(self, path: str, language: str) -> list[CodeChunk]:
         """Standard chunking for smaller files."""
-        content = self.vfs.read_bytes(path).decode("utf-8")
+        # PostgreSQL files need not be UTF-8; other languages raise here.
+        errors = "surrogateescape" if language == "postgres" else "strict"
+        content = self.vfs.read_bytes(path).decode("utf-8", errors=errors)
         with optimized_gc("batch"):
             return chunk_text(content, file_path=path, language=language)
 
@@ -121,6 +125,9 @@ class VFSChunker:
             content = self.vfs.read_bytes(path)
             if not content:
                 return
+            if chunker.language == "postgres":
+                yield from _chunk_postgres(content, path)
+                return
             if chunker.language == "baml":
                 content.decode("utf-8")
             # CR-only Python parses a CR->LF copy with identical offsets; the
@@ -149,14 +156,17 @@ class VFSChunker:
             directory: Directory path in VFS
             recursive: Whether to process subdirectories
             file_patterns: File patterns to include (e.g., ['*.py', '*.js'])
-            streaming: Whether to use streaming for large files
+            streaming: Force streaming for every file. Files over 10 MiB
+                use streaming automatically.
 
         Yields:
             Tuples of (file_path, chunks)
         """
         if not self.vfs.is_dir(directory):
             raise ValueError(f"Path is not a directory: {directory}")
-        files_to_process = []
+        files_to_process: list[tuple[str, str]] = []
+        # Shared, so that it reads the setting of a folder once.
+        sql = self._sql_setting()
         for vf in self._walk_directory(directory, recursive):
             if vf.is_dir:
                 continue
@@ -164,22 +174,25 @@ class VFSChunker:
                 self._match_pattern(vf.path, pattern) for pattern in file_patterns
             ):
                 continue
-            if self._detect_language(vf.path):
-                files_to_process.append(vf.path)
+            language = self._language_of(vf.path, sql)
+            if language:
+                files_to_process.append((vf.path, language))
         self._memory_optimizer.optimize_for_file_processing(len(files_to_process))
         for batch in self._memory_optimizer.memory_efficient_batch(files_to_process):
-            for file_path in batch:
-                result = self._process_file_safe(file_path, streaming)
+            for file_path, language in batch:
+                result = self._process_file_safe(file_path, streaming, language)
                 if result is not None:
                     yield file_path, result
 
-    def _process_file_safe(self, file_path: str, streaming: bool) -> list | None:
+    def _process_file_safe(
+        self, file_path: str, streaming: bool, language: str | None = None
+    ) -> list[CodeChunk] | None:
         """Process a file safely, returning None on error."""
         try:
-            chunks = self.chunk_file(file_path, streaming=streaming)
-            if streaming:
-                chunks = list(chunks)
-            return chunks
+            chunks = self.chunk_file(file_path, language, streaming)
+            if isinstance(chunks, list):
+                return chunks
+            return list(chunks)
         except (FileNotFoundError, OSError, ParsingError, UnicodeDecodeError) as e:
             logger.error("Error processing %s: %s", file_path, e)
             return None
@@ -190,6 +203,22 @@ class VFSChunker:
             yield vf
             if recursive and vf.is_dir:
                 yield from self._walk_directory(vf.path, recursive)
+
+    def _sql_setting(self) -> SqlSetting | None:
+        """Return the setting, or None if there can be no `.chunkerrc`."""
+        if not isinstance(self.vfs, LocalFileSystem):
+            return None
+        root = self.vfs.root
+        # If the root is a file, the caller named one file and no folder to stay in.
+        return SqlSetting(None if root.is_file() else root)
+
+    def _language_of(self, path: str, sql: SqlSetting | None = None) -> str | None:
+        language = self._detect_language(path)
+        if language == "sql" and isinstance(self.vfs, LocalFileSystem):
+            sql = sql or self._sql_setting()
+            if sql is not None:
+                return sql.language(self.vfs.root / path)
+        return language
 
     @classmethod
     def _detect_language(cls, path: str) -> str | None:

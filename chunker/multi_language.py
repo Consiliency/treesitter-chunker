@@ -4,9 +4,12 @@ import json
 import os
 import re
 from collections import defaultdict
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
+from ._internal.sql_setting import SqlSetting
 from .core import (
     chunk_file,
     chunk_text,
@@ -176,7 +179,9 @@ class LanguageDetectorImpl(LanguageDetector):
         ],
     }
 
-    def detect_from_file(self, file_path: str) -> tuple[str, float]:  # type: ignore[override]
+    def detect_from_file(  # type: ignore[override]
+        self, file_path: str, *, _sql: SqlSetting | None = None
+    ) -> tuple[str, float]:
         """Detect language from file_path path and content."""
         path = Path(file_path)
         confidence = 0.0
@@ -185,6 +190,9 @@ class LanguageDetectorImpl(LanguageDetector):
         if ext in self.EXTENSIONS:
             language = self.EXTENSIONS[ext]
             confidence = 0.8
+        if language == "sql" and (_sql or SqlSetting()).language(path) == "postgres":
+            # The setting is no guess, so the content cannot change it.
+            return "postgres", 0.95
         try:
             with Path(file_path).open(encoding="utf-8", errors="ignore") as f:
                 content = f.read(4096)
@@ -341,6 +349,11 @@ class ProjectAnalyzerImpl(ProjectAnalyzer):
             "docker-compose.yml": ["docker"],
             ".gitignore": ["git"],
         }
+        detector = self.detector
+        detect: Callable[[str], tuple[str, float]] = detector.detect_from_file
+        if type(detector) is LanguageDetectorImpl:
+            # Shared, so that it reads the setting of a folder once.
+            detect = partial(detector.detect_from_file, _sql=SqlSetting())
         for root, dirs, files in os.walk(project_root):
             dirs[:] = [
                 d
@@ -371,7 +384,7 @@ class ProjectAnalyzerImpl(ProjectAnalyzer):
                     ):
                         analysis["structure"]["has_frontend"] = True
                 try:
-                    lang, confidence = self.detector.detect_from_file(str(file_path))
+                    lang, confidence = detect(str(file_path))
                     if confidence > 0.5:
                         analysis["languages"][lang] += 1
                     try:
@@ -428,8 +441,6 @@ class ProjectAnalyzerImpl(ProjectAnalyzer):
         languages = analysis["languages"]
 
         # Check project types in priority order
-        from typing import Callable
-
         type_checks: list[tuple[Callable[[], bool], str]] = [
             # Fullstack first
             (
@@ -650,11 +661,13 @@ class MultiLanguageProcessorImpl(MultiLanguageProcessor):
         self,
         file_path: str,
         content: str,
+        *,
+        _primary_language: str | None = None,
     ) -> list[LanguageRegion]:
         """Identify regions of different languages within a file_path."""
         regions = []
         lines = content.split("\n")
-        primary_lang, _ = self.detector.detect_from_file(file_path)
+        primary_lang = _primary_language or self.detector.detect_from_file(file_path)[0]
         if file_path.endswith((".jsx", ".tsx")):
             regions.extend(self._identify_jsx_regions(content, primary_lang))
         elif file_path.endswith((".html", ".htm")):
@@ -663,7 +676,7 @@ class MultiLanguageProcessorImpl(MultiLanguageProcessor):
             regions.extend(self._identify_markdown_regions(content))
         elif file_path.endswith(".ipynb"):
             regions.extend(self._identify_notebook_regions(content))
-        else:
+        elif primary_lang != "postgres":
             regions.extend(self._identify_embedded_regions(content, primary_lang))
         if not regions and content.strip():
             regions.append(
@@ -929,15 +942,29 @@ class MultiLanguageProcessorImpl(MultiLanguageProcessor):
     def process_mixed_file(  # type: ignore[override]
         self,
         file_path: str,
-        _primary_language: str,
+        primary_language: str,
         content: str | None = None,
     ) -> list[CodeChunk]:
-        """Process files with embedded languages."""
+        """Process files with embedded languages.
+
+        The primary language only matters for `.sql` files. If it is not empty, it wins
+        over the `[sql]` table of a `.chunkerrc` and over a guess from the content.
+        """
+        detected: dict[str, Any] = {}
+        if Path(file_path).suffix.lower() == ".sql":
+            language = primary_language or self.detector.detect_from_file(file_path)[0]
+            if language == "postgres":
+                # This reads the bytes itself. Reading the file as text would change
+                # its line ends, and so all places, and need not even be possible.
+                if content is None:
+                    return chunk_file(file_path, language)
+                return chunk_text(content, language, file_path=file_path)
+            detected["_primary_language"] = language
         if content is None:
             with Path(file_path).open(encoding="utf-8") as f:
                 content = f.read()
         chunks = []
-        regions = self.identify_language_regions(file_path, content)
+        regions = self.identify_language_regions(file_path, content, **detected)
         for region in regions:
             if region.language not in self._supported_languages:
                 continue

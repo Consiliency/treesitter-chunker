@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from chunker._internal.postgres_literal import postgres_json, postgres_literal
 from chunker.exceptions import ChunkerError
 from chunker.interfaces.export import (
     ChunkRelationship,
@@ -464,13 +465,13 @@ class PostgreSQLExporter(DatabaseExporter):
             f"INSERT INTO {self._metadata_table}",
             "(fmt, version, created_at, source_files, chunk_count, relationship_count, options)",
             "VALUES (",
-            f"    '{metadata.fmt.value}',",
-            f"    '{metadata.version}',",
-            f"    '{metadata.created_at}',",
-            f"    '{json.dumps(metadata.source_files)}'::jsonb,",
+            f"    {postgres_literal(metadata.fmt.value)},",
+            f"    {postgres_literal(metadata.version)},",
+            f"    {postgres_literal(metadata.created_at)},",
+            f"    {postgres_json(metadata.source_files)},",
             f"    {metadata.chunk_count},",
             f"    {metadata.relationship_count},",
-            f"    '{json.dumps(metadata.options)}'::jsonb",
+            f"    {postgres_json(metadata.options)}",
             ");",
         ]
 
@@ -490,20 +491,22 @@ class PostgreSQLExporter(DatabaseExporter):
             lines.append("VALUES")
             values = []
             for chunk in batch:
-                content = chunk.content.replace("'", "''")
-                parent_context = (
-                    chunk.parent_context.replace(
-                        "'",
-                        "''",
-                    )
-                    if chunk.parent_context
-                    else "NULL"
-                )
-                parent_chunk_id = (
-                    f"'{chunk.parent_chunk_id}'" if chunk.parent_chunk_id else "NULL"
-                )
-                value = f"('{chunk.chunk_id}', '{chunk.language}', '{chunk.file_path}', '{chunk.node_type}', {chunk.start_line}, {chunk.end_line}, {chunk.byte_start}, {chunk.byte_end}, '{parent_context}', '{content}', {parent_chunk_id}, '{json.dumps(chunk.references)}'::jsonb, '{json.dumps(chunk.dependencies)}'::jsonb)"
-                values.append(value)
+                fields = [
+                    postgres_literal(chunk.chunk_id),
+                    postgres_literal(chunk.language),
+                    postgres_literal(chunk.file_path),
+                    postgres_literal(chunk.node_type),
+                    str(chunk.start_line),
+                    str(chunk.end_line),
+                    str(chunk.byte_start),
+                    str(chunk.byte_end),
+                    postgres_literal(chunk.parent_context or None),
+                    postgres_literal(chunk.content),
+                    postgres_literal(chunk.parent_chunk_id or None),
+                    postgres_json(chunk.references),
+                    postgres_json(chunk.dependencies),
+                ]
+                values.append(f"({', '.join(fields)})")
             lines.append(",\n".join(values))
             lines.append("ON CONFLICT (chunk_id) DO UPDATE SET")
             lines.append("    content = EXCLUDED.content,")
@@ -527,11 +530,13 @@ class PostgreSQLExporter(DatabaseExporter):
             lines.append("VALUES")
             values = []
             for rel in batch:
-                metadata = (
-                    f"'{json.dumps(rel.metadata)}'::jsonb" if rel.metadata else "NULL"
-                )
-                value = f"('{rel.source_chunk_id}', '{rel.target_chunk_id}', '{rel.relationship_type.value}', {metadata})"
-                values.append(value)
+                fields = [
+                    postgres_literal(rel.source_chunk_id),
+                    postgres_literal(rel.target_chunk_id),
+                    postgres_literal(rel.relationship_type.value),
+                    postgres_json(rel.metadata) if rel.metadata else "NULL",
+                ]
+                values.append(f"({', '.join(fields)})")
             lines.append(",\n".join(values) + ";")
             lines.append("")
         return lines

@@ -283,6 +283,29 @@ prompt: |
 - Wait for batch to complete, then start next batch
 - Track successes and failures
 
+**Check each response before accepting it.** The agent runs on Haiku. A response fails if any of these is true:
+
+- The agent errored, or its output is empty
+- It is not valid TOON: unparseable, or an array's `[N]` count does not match its items
+- `meta` lacks `source`, `section`, `page`, `title`, `priority`, `source_url`, `content_hash` or
+  `summarized_at`, or `summary` lacks `purpose` or `key_concepts`
+- `source`, `section`, `page`, `source_url` or `content_hash` differs from the value you sent
+
+**Retry a failed page once, on Sonnet.** Use the same `subagent_type` and prompt, and add `model: "sonnet"`
+to the Task call. Apply the same checks to the result. Never retry a page a second time and never repair
+its output yourself. If the user cancelled the agent or the host stopped it, do not retry; treat the page
+as failed.
+
+**If the page still fails**, keep its new hash out of `.meta.json` so that the next run picks it up again:
+
+1. Leave its output out of `new_summaries`.
+2. Remove it from the `new` and `changed` lists in the `change_report` you pass to assembly.
+   - Page already in `.meta.json`: add it to `unchanged` with its **old** hash, so its old summary is kept.
+   - New page: leave it out of every list.
+3. Correct the report's counts, and list the page with both failure reasons under "Errors" in the summary report.
+
+If no page succeeded and none was deleted, skip assembly for this source.
+
 #### 2f. Assembly
 
 Once all summarization complete, **use Task tool**:
@@ -298,7 +321,7 @@ prompt: |
   - source_config: {JSON of registry config}
   - new_summaries:
       {Array of TOON content from summarization agents}
-  - change_report: {JSON from discovery agent}
+  - change_report: {JSON from discovery agent, corrected for failed pages (step 2e)}
   - output_base: ai-docs/libraries/{id}
 
   Action: Write all index files, page files, full-context.md, and .meta.json
@@ -372,7 +395,7 @@ Update library entries with new page counts and timestamps.
        - browser_crawl: Skipped (no browser available)
      ```
 - **Discovery failure (no fallback)**: Log, skip source, continue with others
-- **Summarization failure**: Log failed page, continue with others
+- **Summarization failure**: Retry once on Sonnet (step 2e). If that fails, report the page, do not record its new hash, and continue with others
 - **Assembly failure**: Report error, partial state may exist
 - Always report what succeeded and what failed, including successful fallbacks:
   ```

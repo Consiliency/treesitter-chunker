@@ -152,7 +152,7 @@
   "total_classes": 1,
   "total_functions": 8,
   "total_imports": 0,
-  "total_relationships": 25
+  "total_relationships": 26
  },
  "relationships": [
   {
@@ -172,6 +172,22 @@
    "type": "dependencies"
   },
   {
+   "candidates": [],
+   "file": "web/svc.ts",
+   "from": "756d54bbd6c24ce9d8b71ad308c01d93418b4013",
+   "is_internal": false,
+   "line": 3,
+   "provenance": {
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "A",
+   "resolution": "unresolved",
+   "resolution_mode": "strict",
+   "to": "A",
+   "type": "dependencies"
+  },
+  {
    "candidates": [
     "24ab644144b8abb52389efc2487b1ab5dde4f811",
     "44dbd9950abd55dbc08bd0d20d2a2dd87110dfb4"
@@ -277,10 +293,7 @@
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "6293f3f3d8657d9ba61cbcfc9de4a490bd2633c1",
-    "e7638304889e916fac8b421b2f875bae0f18f24c"
-   ],
+   "candidates": [],
    "file": "web/svc.ts",
    "from": "e7638304889e916fac8b421b2f875bae0f18f24c",
    "is_internal": false,
@@ -290,7 +303,7 @@
     "source": "syntax"
    },
    "reference": "d",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "strict",
    "to": "d",
    "type": "dependencies"

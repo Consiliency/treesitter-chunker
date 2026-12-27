@@ -291,11 +291,7 @@
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "3781c6a05965860ce40b1db576aba9b2815a4d87",
-    "7d1a9a3f20551c6ee83f3ceaafeae6e92dc7a655",
-    "ba8d5a3a8a6788603cc174d700a392e2de48d22e"
-   ],
+   "candidates": [],
    "id": "edge:f68e8b2e3dceefd6",
    "location": {
     "byte_end": null,
@@ -314,7 +310,7 @@
     "source": "syntax"
    },
    "reference": "f",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "3781c6a05965860ce40b1db576aba9b2815a4d87",
    "target": "f",
    "type": "dependencies"
@@ -459,10 +455,7 @@
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "5171768923b38fee5fd7c6f03db8f1abba4cea68",
-    "6da196e7e36d1706b08189602c995c3de1ca01f9"
-   ],
+   "candidates": [],
    "id": "edge:aeb63aabeb7d5beb",
    "location": {
     "byte_end": null,
@@ -481,7 +474,7 @@
     "source": "syntax"
    },
    "reference": "Box",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "5171768923b38fee5fd7c6f03db8f1abba4cea68",
    "target": "Box",
    "type": "dependencies"
@@ -537,10 +530,7 @@
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "5171768923b38fee5fd7c6f03db8f1abba4cea68",
-    "6da196e7e36d1706b08189602c995c3de1ca01f9"
-   ],
+   "candidates": [],
    "id": "edge:793b0da72be59444",
    "location": {
     "byte_end": null,
@@ -559,7 +549,7 @@
     "source": "syntax"
    },
    "reference": "Box",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "6da196e7e36d1706b08189602c995c3de1ca01f9",
    "target": "Box",
    "type": "dependencies"
@@ -623,11 +613,7 @@
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "3781c6a05965860ce40b1db576aba9b2815a4d87",
-    "7d1a9a3f20551c6ee83f3ceaafeae6e92dc7a655",
-    "ba8d5a3a8a6788603cc174d700a392e2de48d22e"
-   ],
+   "candidates": [],
    "id": "edge:03bc6bf659110dc0",
    "location": {
     "byte_end": null,
@@ -646,7 +632,7 @@
     "source": "syntax"
    },
    "reference": "f",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "7d1a9a3f20551c6ee83f3ceaafeae6e92dc7a655",
    "target": "f",
    "type": "dependencies"
@@ -878,7 +864,7 @@
   }
  ],
  "metrics": {
-  "ambiguous_edges": 19,
+  "ambiguous_edges": 15,
   "diagnostics_total": 0,
   "edges_total": 28,
   "failure_buckets": {},
@@ -893,7 +879,7 @@
   "parse_failures": 0,
   "resolved_edges": 2,
   "serialization_failures": 0,
-  "unresolved_edges": 7
+  "unresolved_edges": 11
  },
  "nodes": [
   {

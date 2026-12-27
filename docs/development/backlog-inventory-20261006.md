@@ -2,7 +2,7 @@
 
 > Maintainer/internal documentation. This page is intentionally omitted from public navigation.
 
-The [November reconciliation](traceability-matrix.md#current-main-records-reconciliation) updates the plan dispositions, streaming residuals and held coverage slices. The October snapshot follows.
+The [November reconciliation](traceability-matrix.md#current-main-records-reconciliation) updates the plan dispositions, streaming residuals and held coverage slices. The October snapshot follows. It is not a work queue: on 2026-12-26 only treesitter-chunker#69 and treesitter-chunker#357 of its 65 mapped issues are open, its four held draft PRs are closed unmerged, and [roadmap v5](https://github.com/Consiliency/treesitter-chunker/blob/main/specs/phase-plans-v5.md) replaces roadmap v3 and the recommended first action.
 
 ## Audit scope and evidence
 
@@ -192,7 +192,7 @@ Unqueued historical work now covered by treesitter-chunker#361 includes overload
 - [v5.2.0 release](https://github.com/Consiliency/treesitter-chunker/releases/tag/v5.2.0) is published. [dotfiles#52](https://github.com/Consiliency/dotfiles/pull/52) is merged and refreshes the consumer/tooling lock to chunker 5.2.0 and Harness 0.7.23; this audit makes no consumer changes.
 - agent-harness#1117 is closed; agent-harness#1211 is merged. Installed phase-loop command reports 0.7.23. Later supported human-publication adapter delivery is documented on agent-harness#1117; the old blocked plan status is stale, not an active blocker.
 - [agent-harness#730](https://github.com/Consiliency/agent-harness/issues/730) remains open for subscription-429 classification. Recent manual tool-enabled Opus review completed after reset; this external report is not a current reason to stop planning.
-- [BoundaryML/baml#5012](https://github.com/BoundaryML/baml/issues/5012) is open. [xberg-io/tree-sitter-language-pack#200](https://github.com/xberg-io/tree-sitter-language-pack/issues/200) is closed as completed: maintainer says BAML ships in 1.21.0 at ABI 14 but backtick prompts still fail until the BoundaryML fix. Keep our current 1.20.0 pin and companion overlay; pack migration requires explicit fixture/golden parity and review.
+- [BoundaryML/baml#5012](https://github.com/BoundaryML/baml/issues/5012) is open (closed on 2026-11-16). [xberg-io/tree-sitter-language-pack#200](https://github.com/xberg-io/tree-sitter-language-pack/issues/200) is closed as completed: maintainer says BAML ships in 1.21.0 at ABI 14 but backtick prompts still fail until the BoundaryML fix. Keep our current 1.20.0 pin and companion overlay; pack migration requires explicit fixture/golden parity and review.
 - Existing supplier admission requirements remain in force. This inventory is not a new evidence manifest, reviewer allowance or permission to edit preserved train state.
 
 ## Recommended first action

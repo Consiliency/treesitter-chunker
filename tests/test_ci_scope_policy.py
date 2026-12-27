@@ -5,8 +5,11 @@ from __future__ import annotations
 import ast
 import copy
 import importlib.util
+import json
+import os
 import py_compile
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -19,12 +22,16 @@ ROOT = Path(__file__).resolve().parents[1]
 def load_script(name):
     spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # Dataclasses look up the defining module while evaluating annotations.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(sys.modules, name, module)
+        spec.loader.exec_module(module)
     return module
 
 
 changes = load_script("ci_changes")
 gate = load_script("ci_gate")
+run_platform_core = load_script("run_platform_core")
 POLICIES = {
     "test_release_hygiene_policy.py",
     "test_workflow_permissions_policy.py",
@@ -370,6 +377,112 @@ def test_non_default_base_diff_joins_the_union(tmp_path, monkeypatch):
     assert changes.detect("pull_request", event)["code"] == "true"
 
 
+@pytest.fixture
+def pr_event():
+    return {
+        "repository": {"default_branch": "main"},
+        "pull_request": {
+            "base": {
+                "sha": "a" * 40,
+                "ref": "main",
+                "repo": {"full_name": "org/base"},
+            },
+            "head": {"sha": "b" * 40, "repo": {"full_name": "fork/head"}},
+        },
+    }
+
+
+def test_deleted_head_fork_fails_changes_without_outputs(tmp_path, pr_event):
+    pr_event["pull_request"]["head"]["repo"] = None
+    event_path = tmp_path / "event.json"
+    event_path.write_bytes(json.dumps(pr_event).encode("utf-8"))
+    output_path = tmp_path / "output"
+    summary_path = tmp_path / "summary"
+    output_seed = b"seeded-output=1\n"
+    summary_seed = b"seeded summary\n"
+    output_path.write_bytes(output_seed)
+    summary_path.write_bytes(summary_seed)
+
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/ci_changes.py")],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_EVENT_PATH": str(event_path),
+            "GITHUB_OUTPUT": str(output_path),
+            "GITHUB_STEP_SUMMARY": str(summary_path),
+            "GIT_ALLOW_PROTOCOL": "",
+            "PYTHON_COLORS": "0",
+        },
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="backslashreplace",
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert output_path.read_bytes() == output_seed
+    assert summary_path.read_bytes() == summary_seed
+    assert result.stderr.splitlines()[-1] == (
+        "ValueError: The PR head repository no longer exists. "
+        "Open a new PR from a live branch."
+    )
+
+
+def _drop_head_repo(head):
+    del head["repo"]
+
+
+def _empty_head_repo(head):
+    head["repo"] = {}
+
+
+def _bad_head_repo_name(head):
+    head["repo"] = {"full_name": "bad name"}
+
+
+@pytest.mark.parametrize(
+    ("mutate", "error", "args"),
+    [
+        (_drop_head_repo, KeyError, ("repo",)),
+        (_empty_head_repo, KeyError, ("full_name",)),
+        (_bad_head_repo_name, ValueError, ("invalid repository",)),
+    ],
+)
+def test_malformed_pr_repository_is_not_a_deleted_fork(
+    monkeypatch, pr_event, mutate, error, args
+):
+    mutate(pr_event["pull_request"]["head"])
+    monkeypatch.setattr(changes, "fetch_object", lambda _url, _sha: None)
+    with pytest.raises(error) as caught:
+        changes.detect("pull_request", pr_event)
+    assert type(caught.value) is error
+    assert caught.value.args == args
+
+
+def test_live_pr_fetches_head_sha_from_fork(monkeypatch, pr_event):
+    class HeadFetchStopError(Exception):
+        pass
+
+    calls = []
+
+    def fetch_object(url, sha):
+        calls.append((url, sha))
+        if len(calls) == 2:
+            raise HeadFetchStopError
+
+    monkeypatch.setattr(changes, "fetch_object", fetch_object)
+    with pytest.raises(HeadFetchStopError):
+        changes.pr_changes(pr_event)
+    assert calls == [
+        ("https://github.com/org/base.git", "a" * 40),
+        ("https://github.com/fork/head.git", "b" * 40),
+    ]
+
+
 @pytest.mark.parametrize(
     ("event", "full"),
     [
@@ -548,14 +661,29 @@ def assert_topology(ci):
         m["platform-family"]: m["pr-timeout"]
         for m in platform["strategy"]["matrix"]["include"]
     } == {"linux": 90, "macos": 45, "windows": 45}
-    assert "120" in platform["timeout-minutes"]
+    assert platform["timeout-minutes"] == (
+        "${{ needs.changes.outputs.full == 'true' && 120 || matrix.pr-timeout }}"
+    )
     assert "90 || 25" in jobs["test"]["timeout-minutes"]
-    for job in jobs.values():
+    exempt = 0
+    for name, job in jobs.items():
         assert "timeout-minutes" in job
         for step in job.get("steps", []):
             if "timeout-minutes" in step:
+                # The one exception: the Codecov upload, at exactly five minutes.
+                if (
+                    name == "platform"
+                    and step.get("name") == "Upload coverage"
+                    and step.get("uses")
+                    == "codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f"
+                    and type(step["timeout-minutes"]) is int
+                    and step["timeout-minutes"] == 5
+                ):
+                    exempt += 1
+                    continue
                 assert isinstance(job["timeout-minutes"], int)
                 assert step["timeout-minutes"] <= job["timeout-minutes"]
+    assert exempt == 1
     for job in jobs.values():
         for step in job.get("steps", []):
             if "matrix." in str(step.get("if", "")):
@@ -585,6 +713,456 @@ def test_topology_and_mutations():
     bad["jobs"]["test"]["if"] = "${{ needs.changes.outputs.code }}"
     with pytest.raises(AssertionError):
         assert_topology(bad)
+
+    def upload(data):
+        steps = data["jobs"]["platform"]["steps"]
+        return next(s for s in steps if s.get("name") == CODECOV_UPLOAD["name"])
+
+    def first(job, **values):
+        return lambda d: d["jobs"][job]["steps"][0].update(
+            {key.replace("_", "-"): value for key, value in values.items()}
+        )
+
+    def move_upload_to_test(data):
+        steps = data["jobs"]["platform"]["steps"]
+        data["jobs"]["test"]["steps"].append(steps.pop(steps.index(upload(data))))
+
+    timeout_mutations = {
+        "longer bound on a platform step": first("platform", timeout_minutes=46),
+        "bound on the platform checkout": first("platform", timeout_minutes=1),
+        "bound on a test step": first("test", timeout_minutes=1),
+        "shorter platform job": lambda d: d["jobs"]["platform"].update(
+            {
+                "timeout-minutes": "${{ needs.changes.outputs.full == 'true' && 120 || 1 }}"
+            }
+        ),
+        "upload name on a tag": lambda d: upload(d).update(
+            {"uses": "codecov/codecov-action@v5"}
+        ),
+        "upload moved into test": move_upload_to_test,
+        "second upload in platform": lambda d: d["jobs"]["platform"]["steps"].append(
+            copy.deepcopy(upload(d))
+        ),
+        "longer upload bound": lambda d: upload(d).update({"timeout-minutes": 46}),
+        "upload bound as text": lambda d: upload(d).update({"timeout-minutes": "5"}),
+        "upload name on another action": first(
+            "platform", name="Upload coverage", timeout_minutes=5
+        ),
+        "upload action under another name": lambda d: upload(d).update(
+            {"name": "Upload"}
+        ),
+        "step bound above a literal job bound": first(
+            "nightly-decision", timeout_minutes=6
+        ),
+    }
+    for name, mutate in timeout_mutations.items():
+        bad = copy.deepcopy(ci)
+        mutate(bad)
+        assert bad != ci, name
+        with pytest.raises(AssertionError):
+            assert_topology(bad)
+
+
+RECIPE_LANES = {
+    "platform": (
+        "Build grammars",
+        "Check controlled grammar recipes",
+        "Hosted platform mutations",
+    ),
+    "controlled-linux": (
+        "Install locked environment",
+        "Controlled builders on primary Python",
+        "Hosted Linux mutations",
+    ),
+}
+NON_LINUX = "runner.os != 'Linux'"
+BUILDER_FILES = (
+    "tests/test_reproducible_grammar_build.py",
+    "tests/test_remaining_builder_contract.py",
+)
+# Only these validator cases are needed. The full file requires prefetched grammars.
+VALIDATOR_CONTROLS = (
+    "tests/test_validator_admission_contract.py::test_build_without_pin_is_not_admitted_and_with_pin_is_probed",
+    "tests/test_validator_admission_contract.py::test_fallback_bytes_still_require_raw_pin",
+)
+RECIPE_POLICY_FILES = (
+    "tests/test_release_hygiene_policy.py",
+    "tests/test_ci_scope_policy.py",
+)
+LOCKED_PYTHON = "uv run --locked --all-extras python"
+
+
+def assert_controlled_recipe_gate(job, lane):
+    steps = job["steps"]
+    names = RECIPE_LANES[lane]
+    step_names = [step.get("name") for step in steps]
+    assert all(step_names.count(name) == 1 for name in names), f"{lane} recipe steps"
+    setup, baseline, mutation = (step_names.index(name) for name in names)
+    # The mutation runner treats test failures as kills. A green unmutated
+    # run in the same job must gate it before any source is changed.
+    assert setup < baseline < mutation, f"{lane} recipe order"
+    for key in ("if", "continue-on-error"):
+        assert key not in steps[setup], f"{lane} setup must gate"
+    if lane == "platform":
+        mac = step_names.index("Record macOS toolchain")
+        assert setup < mac < baseline, "macOS toolchain order"
+        assert steps[mac].get("if") == "runner.os == 'macOS'"
+        assert "continue-on-error" not in steps[mac]
+    for index in (baseline, mutation):
+        step = steps[index]
+        diagnostic = f"{lane} {step['name']}"
+        env = job.get("env", {}) | step.get("env", {})
+        assert env.get("CHUNKER_REQUIRE_INSTALLER_COMPILER") == "1", "compiler flag"
+        assert "PYTEST_ADDOPTS" not in env and "shell" not in step
+        assert len(step["run"].splitlines()) == 1
+        if lane == "platform":
+            assert step.get("if") == NON_LINUX, f"{diagnostic} condition"
+        else:
+            assert "if" not in step, f"{diagnostic} condition"
+        assert "continue-on-error" not in step, f"{diagnostic} must gate"
+    files = BUILDER_FILES
+    if lane == "platform":
+        files += RECIPE_POLICY_FILES
+        assert mutation < step_names.index(
+            "Run platform core tests"
+        ), "platform recipe order"
+    else:
+        files += VALIDATOR_CONTROLS
+    expected = f"{LOCKED_PYTHON} -m pytest -q -s -rs".split() + list(files)
+    assert steps[baseline]["run"].split() == expected, f"{lane} baseline tests"
+    assert steps[mutation]["run"].split() == (
+        f"{LOCKED_PYTHON} scripts/run_builder_mutations.py".split()
+    ), f"{lane} mutation command"
+
+
+def assert_controlled_recipe_coverage(jobs, linux_selectors):
+    policy_job = jobs["policy"]
+    policy = policy_job["steps"][-1]
+    assert set(RECIPE_POLICY_FILES) <= set(policy["run"].split()), "policy recipe files"
+    command = policy["run"]
+    prefix = [
+        "uv",
+        "run",
+        "--locked",
+        "--all-extras",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+    ]
+    assert "shell" not in policy and len(command.splitlines()) == 1, "policy command"
+    args = command.split()
+    assert args[: len(prefix)] == prefix, "policy command"
+    assert sorted(args[len(prefix) :]) == sorted(
+        f"tests/{p}" for p in POLICIES
+    ), "policy command"
+    assert "if" not in policy, "policy step must run"
+    assert "continue-on-error" not in policy, "policy step must gate"
+    assert "continue-on-error" not in policy_job, "policy job must gate"
+
+    core = next(
+        step for step in jobs["platform"]["steps"] if step.get("id") == "platform-core"
+    )
+    assert core["run"].strip() == (
+        f"{LOCKED_PYTHON} scripts/run_platform_core.py --platform ${{{{ matrix.platform-family }}}}"
+    )
+    assert "if" not in core, "Linux platform-core must run"
+    assert "continue-on-error" not in core, "Linux platform-core must gate"
+    assert set(BUILDER_FILES) <= set(
+        linux_selectors
+    ), "Linux platform-core builder files"
+
+
+@pytest.mark.parametrize("lane", RECIPE_LANES)
+def test_controlled_recipe_gates(lane):
+    assert_controlled_recipe_gate(workflow()["jobs"][lane], lane)
+
+
+def test_controlled_recipe_coverage():
+    assert_controlled_recipe_coverage(
+        workflow()["jobs"], run_platform_core.tests_for_platform("linux")
+    )
+
+
+@pytest.mark.parametrize("lane", RECIPE_LANES)
+@pytest.mark.parametrize(
+    ("mutation", "diagnostic"),
+    [
+        ("optional-setup", "setup must gate"),
+        ("compiler-disabled", "compiler flag"),
+        ("delete-baseline", "recipe steps"),
+        ("move-baseline-after-mutations", "recipe order"),
+        ("change-baseline-condition", "condition"),
+        ("allow-failing-baseline", "must gate"),
+        ("allow-mutations-after-failure", "condition"),
+        ("drop-first-builder", "baseline tests"),
+        ("drop-second-builder", "baseline tests"),
+    ],
+)
+def test_controlled_recipe_gate_mutations(lane, mutation, diagnostic):
+    job = workflow()["jobs"][lane]
+    steps = job["steps"]
+    _, baseline_name, mutation_name = RECIPE_LANES[lane]
+    baseline = next(step for step in steps if step.get("name") == baseline_name)
+    mutate = next(step for step in steps if step.get("name") == mutation_name)
+    match mutation:
+        case "optional-setup":
+            setup = next(s for s in steps if s.get("name") == RECIPE_LANES[lane][0])
+            setup["continue-on-error"] = True
+        case "compiler-disabled":
+            baseline.setdefault("env", {})["CHUNKER_REQUIRE_INSTALLER_COMPILER"] = "0"
+        case "delete-baseline":
+            steps.remove(baseline)
+        case "move-baseline-after-mutations":
+            steps.remove(baseline)
+            steps.insert(steps.index(mutate) + 1, baseline)
+        case "change-baseline-condition":
+            baseline["if"] = "runner.os == 'Windows'"
+        case "allow-failing-baseline":
+            baseline["continue-on-error"] = True
+        case "allow-mutations-after-failure":
+            mutate["if"] = "always()"
+        case "drop-first-builder":
+            baseline["run"] = baseline["run"].replace(f" {BUILDER_FILES[0]}", "")
+        case "drop-second-builder":
+            baseline["run"] = baseline["run"].replace(f" {BUILDER_FILES[1]}", "")
+    with pytest.raises(AssertionError, match=diagnostic):
+        assert_controlled_recipe_gate(job, lane)
+
+
+@pytest.mark.parametrize("path", RECIPE_POLICY_FILES)
+@pytest.mark.parametrize("lane", ["platform", "controlled-linux", "policy"])
+def test_controlled_recipe_policy_file_mutations(lane, path):
+    jobs = workflow()["jobs"]
+    job = jobs[lane]
+    steps = job["steps"]
+    if lane == "policy":
+        steps[-1]["run"] = steps[-1]["run"].replace(f" {path}", "")
+        with pytest.raises(AssertionError, match="policy recipe files"):
+            assert_controlled_recipe_coverage(
+                jobs, run_platform_core.tests_for_platform("linux")
+            )
+        return
+    step = next(step for step in steps if step.get("name") == RECIPE_LANES[lane][1])
+    if lane == "controlled-linux":
+        step["run"] += f" {path}"
+    else:
+        step["run"] = step["run"].replace(f" {path}", "")
+    with pytest.raises(AssertionError, match=f"{lane} baseline tests"):
+        assert_controlled_recipe_gate(job, lane)
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
+def test_mutation_targets_have_clean_controls(platform):
+    lane = "controlled-linux" if platform == "linux" else "platform"
+    steps = workflow()["jobs"][lane]["steps"]
+    baseline = next(s for s in steps if s.get("name") == RECIPE_LANES[lane][1])
+    selectors = set(baseline["run"].split())
+    # Build only the platform's table. Never invoke the hosted mutation runner.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys, "platform", platform)
+        mutations = load_script("run_builder_mutations").MUTATIONS
+    assert mutations
+    missing = []
+    for name, _, _, _, targets in mutations:
+        for target in [targets] if isinstance(targets, str) else targets:
+            function = target.partition("[")[0]
+            if not selectors.intersection(
+                {target, function, function.partition("::")[0]}
+            ):
+                missing.append((name, target))
+    assert not missing, f"Missing clean controls: {missing}"
+
+
+@pytest.mark.parametrize("selector", VALIDATOR_CONTROLS)
+def test_linux_validator_control_is_required(selector):
+    job = workflow()["jobs"]["controlled-linux"]
+    step = next(
+        s for s in job["steps"] if s.get("name") == RECIPE_LANES["controlled-linux"][1]
+    )
+    step["run"] = step["run"].replace(f" {selector}", "")
+    with pytest.raises(AssertionError, match="baseline tests"):
+        assert_controlled_recipe_gate(job, "controlled-linux")
+
+
+def test_mac_toolchain_record_precedes_baseline():
+    job = workflow()["jobs"]["platform"]
+    steps = job["steps"]
+    mac = next(s for s in steps if s.get("name") == "Record macOS toolchain")
+    steps.remove(mac)
+    steps.append(mac)
+    with pytest.raises(AssertionError, match="macOS toolchain order"):
+        assert_controlled_recipe_gate(job, "platform")
+
+
+@pytest.mark.parametrize("change", ["comment", "collect-only", "shell"])
+def test_policy_checks_must_execute(change):
+    jobs = workflow()["jobs"]
+    step = jobs["policy"]["steps"][-1]
+    if change == "shell":
+        step["shell"] = "custom {0}"
+    elif change == "comment":
+        step["run"] = step["run"].replace(" tests/", "\n# tests/", 1)
+    else:
+        step["run"] += " --collect-only"
+    with pytest.raises(AssertionError, match="policy command"):
+        assert_controlled_recipe_coverage(
+            jobs, run_platform_core.tests_for_platform("linux")
+        )
+
+
+def test_platform_recipe_gate_cannot_repeat_on_linux():
+    job = workflow()["jobs"]["platform"]
+    steps = job["steps"]
+    baseline = next(
+        step for step in steps if step.get("name") == RECIPE_LANES["platform"][1]
+    )
+    del baseline["if"]
+    with pytest.raises(
+        AssertionError, match="platform Check controlled grammar recipes condition"
+    ):
+        assert_controlled_recipe_gate(job, "platform")
+
+
+@pytest.mark.parametrize("path", BUILDER_FILES)
+def test_controlled_recipe_linux_platform_core_file_mutation(path):
+    selectors = run_platform_core.tests_for_platform("linux")
+    selectors.remove(path)
+    with pytest.raises(AssertionError, match="Linux platform-core builder files"):
+        assert_controlled_recipe_coverage(workflow()["jobs"], selectors)
+
+
+# The Codecov upload is tokenless by owner decision (treesitter-chunker#666):
+# no Codecov token for the CLI, telemetry and verbose logging off, a verified
+# uploader, and a bounded step whose failure does not fail the job.
+CODECOV_UPLOAD = {
+    "name": "Upload coverage",
+    "if": "runner.os == 'Linux'",
+    "continue-on-error": True,
+    "timeout-minutes": 5,
+    "uses": "codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f",
+    "with": {
+        "files": "./coverage.xml",
+        "disable_search": True,
+        "disable_telem": True,
+        "fail_ci_if_error": True,
+        "verbose": False,
+    },
+}
+CODECOV_CREDENTIAL_NAMES = (
+    "CODECOV_TOKEN",
+    "CODECOV_UPLOAD_TOKEN",
+    "CC_TOKEN",
+    "CC_TOKEN_VAR",
+)
+
+
+def same_literal(found, expected):
+    """Equality that keeps YAML true, 1 and "true" apart."""
+    if isinstance(expected, dict):
+        return (
+            isinstance(found, dict)
+            and set(found) == set(expected)
+            and all(same_literal(found[key], expected[key]) for key in expected)
+        )
+    return type(found) is type(expected) and found == expected
+
+
+def assert_codecov_upload(ci, raw):
+    assert "pull_request_target" not in ci.get("on", ci.get(True))
+    # The runner resolves expression contexts without regard to case.
+    assert "secrets" not in raw.lower()
+    for name in CODECOV_CREDENTIAL_NAMES:
+        assert name.lower() not in raw.lower()
+    assert raw.lower().count("codecov/codecov-action") == 1
+
+    uploads = [
+        (job, step)
+        for job, body in ci["jobs"].items()
+        for step in body.get("steps", [])
+        if "codecov" in str(step.get("uses", "")).lower()
+    ]
+    assert len(uploads) == 1
+    job, upload = uploads[0]
+    assert job == "platform"
+    assert set(upload) == set(CODECOV_UPLOAD)
+    assert "env" not in upload
+    for key, expected in CODECOV_UPLOAD.items():
+        assert same_literal(upload[key], expected), key
+
+
+def test_codecov_upload_is_tokenless_bounded_and_never_gates_ci():
+    raw = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    ci = workflow()
+    assert_codecov_upload(ci, raw)
+
+    def platform(data):
+        return data["jobs"]["platform"]["steps"]
+
+    def upload(data):
+        return next(s for s in platform(data) if "codecov" in s.get("uses", ""))
+
+    def inputs(**values):
+        return lambda d: upload(d)["with"].update(values)
+
+    def step(**values):
+        return lambda d: upload(d).update(
+            {key.replace("_", "-"): value for key, value in values.items()}
+        )
+
+    mutations = {
+        "token input": lambda d: upload(d)["with"].update({"token": "x"}),
+        "step env": step(env={"UPLOAD": "x"}),
+        "telemetry on": inputs(disable_telem=False),
+        "telemetry default": lambda d: upload(d)["with"].pop("disable_telem"),
+        "telemetry string": inputs(disable_telem="true"),
+        "unverified uploader runs": inputs(fail_ci_if_error=False),
+        "blocking": lambda d: upload(d).pop("continue-on-error"),
+        "blocking value": step(continue_on_error=False),
+        "unbounded": lambda d: upload(d).pop("timeout-minutes"),
+        "longer bound": step(timeout_minutes=30),
+        "bound as text": step(timeout_minutes="5"),
+        "skip validation": inputs(skip_validation=True),
+        "own binary": inputs(binary="./codecov"),
+        "pypi uploader": inputs(use_pypi=True),
+        "uploader version": inputs(version="v11.3.2"),
+        "redirected upload": inputs(url="https://x.test"),
+        "oidc": inputs(use_oidc=True),
+        "other revision": step(uses="codecov/codecov-action@" + "0" * 40),
+        "tag": step(uses="codecov/codecov-action@v5"),
+        "second upload": lambda d: platform(d).insert(0, copy.deepcopy(upload(d))),
+        "upload in another job": lambda d: d["jobs"]["test"]["steps"].append(
+            platform(d).pop(platform(d).index(upload(d)))
+        ),
+        "verbose on": inputs(verbose=True),
+        "renamed": step(name="Upload"),
+        "report search": lambda d: upload(d)["with"].pop("disable_search"),
+        "privileged trigger": lambda d: d.get("on", d.get(True)).update(
+            pull_request_target={}
+        ),
+        "wrong report": inputs(files="./missing.xml"),
+        "wrong producer": lambda d: upload(d).update({"if": "runner.os == 'Windows'"}),
+        "every platform": lambda d: upload(d).pop("if"),
+    }
+    for name, mutate in mutations.items():
+        bad = copy.deepcopy(ci)
+        mutate(bad)
+        assert bad != ci, name
+        with pytest.raises(AssertionError):
+            assert_codecov_upload(bad, raw)
+    for comment in (
+        "${{ secrets.X }}",
+        "${{ SECRETS.X }}",
+        "${{ Secrets['X'] }}",
+        "secrets: inherit",
+        "$CODECOV_TOKEN",
+        "$CC_TOKEN",
+        "$CODECOV_UPLOAD_TOKEN",
+        "codecov/codecov-action@0",
+        "Codecov/Codecov-Action@0",
+    ):
+        with pytest.raises(AssertionError):
+            assert_codecov_upload(ci, f"{raw}\n# {comment}\n")
 
 
 def test_no_duplicate_pr_contexts():
@@ -648,6 +1226,42 @@ def test_cache_recipe_and_event_scope():
     assert warm["concurrency"]["cancel-in-progress"] is False
 
 
+WINDOWS_COMPILER_STEPS = (
+    "Locate the image's MinGW-w64 gcc",
+    "Install MSYS2 UCRT64 gcc (only if the image has no MinGW)",
+    "Put MSYS2 UCRT64 gcc on PATH (fallback)",
+    "Check the installer's gcc is MinGW-w64",
+)
+
+
+def assert_windows_compiler_before_build(steps):
+    names = [step.get("name") for step in steps]
+    build = names.index("Build grammars")
+    setup = [names.index(name) for name in WINDOWS_COMPILER_STEPS]
+    assert setup == sorted(setup) and setup[-1] < build, names
+    windows = "runner.os == 'Windows'"
+    fallback = f"{windows} && steps.mingw.outputs.found != 'true'"
+    assert steps[setup[0]]["id"] == "mingw"
+    assert [steps[i]["if"] for i in setup] == [windows, fallback, fallback, windows]
+    assert all("continue-on-error" not in steps[i] for i in [*setup, build])
+    assert "if" not in steps[build]
+    build_command = "uv run --locked --all-extras python scripts/build_lib.py"
+    assert steps[build]["run"] == build_command
+
+
+def test_windows_compiler_is_set_up_before_platform_build():
+    # treesitter-chunker#905: the required build must not use an implicit gcc.
+    steps = workflow()["jobs"]["platform"]["steps"]
+    assert_windows_compiler_before_build(steps)
+    old = copy.deepcopy(steps)
+    build = next(s for s in old if s.get("name") == "Build grammars")
+    old.remove(build)
+    fetch = next(i for i, s in enumerate(old) if s.get("name") == "Fetch grammars")
+    old.insert(fetch + 1, build)
+    with pytest.raises(AssertionError):
+        assert_windows_compiler_before_build(old)
+
+
 def test_scripts_compile_and_gate_env_only(tmp_path):
     # Parse with the supported floor's grammar, from requires-python.
     requires = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -667,6 +1281,21 @@ def test_scripts_compile_and_gate_env_only(tmp_path):
     assert 'os.environ["NEEDS_JSON"]' in source
     assert "sys.argv" not in source and "argparse" not in source
     assert '"auto"' not in (ROOT / "scripts/run_ci_smoke.py").read_text()
+
+
+@pytest.mark.parametrize(
+    "selector",
+    [
+        "tests/test_boundary_ir_resolution_modes.py",
+        "tests/test_symbol_graph_incremental_facts.py",
+        "tests/test_symbol_graph_resolution.py",
+        "tests/test_qualified_transition.py",
+        "tests/test_call_resolution_tier2_mutation_reporting.py::test_every_mutation_applies_to_this_checkout",
+        "tests/test_call_resolution_tier2_mutation_reporting.py::test_edit_check_names_each_bad_edit",
+    ],
+)
+def test_smoke_selects_resolution_regressions(selector):
+    assert load_script("run_ci_smoke").CI_SMOKE_TESTS.count(selector) == 1
 
 
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled"])

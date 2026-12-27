@@ -5,7 +5,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from configparser import NoOptionError
 from datetime import datetime
@@ -18,7 +18,12 @@ from tqdm import tqdm
 from chunker.exceptions import ChunkerError
 from chunker._internal.registry import baml_companion_available
 from chunker.exceptions import ParsingError
-from chunker.interfaces.repo import FileChunkResult, GitAwareProcessor, RepoChunkResult
+from chunker.interfaces.repo import (
+    FileChunkResult,
+    GitAwareProcessor,
+    RepoChunkResult,
+    RepoFileError,
+)
 from chunker.interfaces.repo import RepoProcessor as RepoProcessorInterface
 
 from .chunker_adapter import Chunker
@@ -93,6 +98,8 @@ class RepoProcessor(RepoProcessorInterface):
         file_pattern: str | None = None,
         exclude_patterns: list[str] | None = None,
         max_workers: int | None = None,
+        *,
+        on_result: Callable[[RepoChunkResult], None] | None = None,
     ) -> RepoChunkResult:
         """
         Process all files in a repository.
@@ -103,25 +110,36 @@ class RepoProcessor(RepoProcessorInterface):
             file_pattern: Glob pattern for files to include
             exclude_patterns: List of glob patterns to exclude
             max_workers: Maximum number of parallel workers (overrides instance setting)
+            on_result: Optional consumer for complete or partial results.
+                If it raises, the checkpoint is left in place.
 
         Returns:
             Repository processing result
         """
         start_time = time.time()
-        repo_path = Path(repo_path).resolve()
-        if not repo_path.exists():
-            raise ChunkerError(f"Repository path does not exist: {repo_path}")
+        repo_root = Path(repo_path).resolve()
+        if not repo_root.exists():
+            raise ChunkerError(f"Repository path does not exist: {repo_root}")
+        checkpoint_commit = None
+        if incremental and hasattr(self, "save_incremental_state"):
+            try:
+                # Record the candidate revision before scanning files.
+                with self.git.Repo(repo_root) as repo:
+                    if repo.head.is_valid():
+                        checkpoint_commit = repo.head.commit.hexsha
+            except (OSError, self.git.InvalidGitRepositoryError):
+                pass
         files_to_process = self.get_processable_files(
-            str(repo_path),
+            str(repo_root),
             file_pattern,
             exclude_patterns,
         )
         if incremental and hasattr(self, "get_changed_files"):
-            state = self.load_incremental_state(str(repo_path))
+            state = self.load_incremental_state(str(repo_root))
             if state and "last_commit" in state:
                 try:
                     changed_files = self.get_changed_files(
-                        str(repo_path),
+                        str(repo_root),
                         since_commit=state["last_commit"],
                     )
                 except (self.git.BadName, ValueError):
@@ -130,55 +148,53 @@ class RepoProcessor(RepoProcessorInterface):
                     # way, fall back to a full scan instead of crashing.
                     changed_files = None
                 if changed_files is not None:
-                    changed_paths = {(repo_path / f) for f in changed_files}
+                    changed_paths = {repo_root / f for f in changed_files}
                     files_to_process = [
                         f for f in files_to_process if f in changed_paths
                     ]
         # Process files in parallel
         processing_result = self._process_files_parallel(
             files_to_process,
-            repo_path,
+            repo_root,
             max_workers,
         )
 
-        file_results = processing_result["file_results"]
-        errors = processing_result["errors"]
-        skipped_files = processing_result["skipped_files"]
-        total_chunks = processing_result["total_chunks"]
-        if incremental and hasattr(self, "save_incremental_state"):
-            try:
-                # Use a context manager so the underlying git resources are
-                # released instead of leaking a Repo handle per invocation.
-                with self.git.Repo(repo_path) as repo:
-                    state = {
-                        "last_commit": repo.head.commit.hexsha,
-                        "processed_at": datetime.now().isoformat(),
-                        "total_files": len(file_results),
-                        "total_chunks": total_chunks,
-                    }
-                self.save_incremental_state(str(repo_path), state)
-            except (
-                AttributeError,
-                FileNotFoundError,
-                OSError,
-                self.git.InvalidGitRepositoryError,
-            ):
-                pass
-        processing_time = time.time() - start_time
-        return RepoChunkResult(
-            repo_path=str(repo_path),
-            file_results=file_results,
-            total_chunks=total_chunks,
+        result = RepoChunkResult(
+            repo_path=str(repo_root),
+            file_results=processing_result["file_results"],
+            total_chunks=processing_result["total_chunks"],
             total_files=len(files_to_process),
-            skipped_files=skipped_files,
-            errors=errors,
-            processing_time=processing_time,
+            skipped_files=processing_result["skipped_files"],
+            errors=processing_result["errors"],
+            processing_time=time.time() - start_time,
             metadata={
                 "traversal_strategy": self.traversal_strategy,
                 "max_workers": self.max_workers,
                 "incremental": incremental,
             },
         )
+        # Decide before the consumer runs: it may mutate result.errors.
+        scan_succeeded = not result.errors
+        if on_result is not None:
+            on_result(result)
+        if (
+            checkpoint_commit is not None
+            and scan_succeeded
+            and hasattr(self, "save_incremental_state")
+        ):
+            try:
+                self.save_incremental_state(
+                    result.repo_path,
+                    {
+                        "last_commit": checkpoint_commit,
+                        "processed_at": datetime.now().isoformat(),
+                        "total_files": len(result.file_results),
+                        "total_chunks": result.total_chunks,
+                    },
+                )
+            except (AttributeError, OSError, self.git.InvalidGitRepositoryError):
+                pass
+        return result
 
     def process_files_iterator(
         self,
@@ -297,7 +313,7 @@ class RepoProcessor(RepoProcessorInterface):
     ) -> dict[str, Any]:
         """Process files in parallel and return results."""
         file_results = []
-        errors = []
+        errors: list[RepoFileError] = []
         skipped_files = []
         total_chunks = 0
 

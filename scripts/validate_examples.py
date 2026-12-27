@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Validate all cookbook examples and documentation code snippets."""
 
-import os
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Dict, List, Tuple
 
 
 class ExampleValidator:

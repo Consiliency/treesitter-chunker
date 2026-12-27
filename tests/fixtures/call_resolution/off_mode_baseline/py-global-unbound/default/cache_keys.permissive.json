@@ -1,8 +1,9 @@
 {
  "files": {
   "a.py": {
-   "cache_key": "boundary:v3:153d8070a71f59c1ee85c2d987c67f376fc2763847292af2f1997db87062304a",
+   "cache_key": "boundary:v4:7bc04bdb93163cbc2cd4f3094e56b997ef8da6a9c9b233ca0c3f0091288d1fc7",
    "key_payload": {
+    "call_resolution_version": "49",
     "content_hash": "sha1:d6681868b74db5405c622ffab8246d63c9c62cb1",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -15,12 +16,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "b.py": {
-   "cache_key": "boundary:v3:d9416b5f7ed2331e4e9b55d621c392fa600c2694a962462c568b81a870ab303f",
+   "cache_key": "boundary:v4:a7b1ede675ad62eda98f12b255cf0b523b78bf9f44643ae46c4130483fdfa127",
    "key_payload": {
+    "call_resolution_version": "49",
     "content_hash": "sha1:3c78b1ad29239996a6615d2171455f49e57f6c42",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -33,12 +35,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "c.py": {
-   "cache_key": "boundary:v3:a7e4e3c01e80f45891e93004ecc73b9b85f39f5ef633fbbe65127d0299ec8c8f",
+   "cache_key": "boundary:v4:6283b8bc6089f5c70816b1038c6ef565176c5c3c2beabe05bb8708c9a74eefb3",
    "key_payload": {
+    "call_resolution_version": "49",
     "content_hash": "sha1:da26e39bf98e7e3a53c7109fb81897ec60c707f5",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -51,7 +54,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

@@ -106,6 +106,25 @@
           "type": "array",
           "description": "Set-semantic list of diagnostic ids; sorted at construction.",
           "items": { "type": "string" }
+        },
+        "skipped_spans": {
+          "description": "Only for PostgreSQL files: the psql commands, psql variables and COPY data in the file, in file order. They are not SQL. Most have no diagnostic. \\gexec has one, and so has a variable that can stand for a name or that keeps a body from being read. A command can have one if it depends on a branch of an \\if what is COPY data or where a statement ends.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "byte_start", "byte_end", "start_line", "end_line"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["command", "variable", "copy_data"] },
+              "command": {
+                "description": "The name of a psql command, such as \"i\" for \\i other.sql.",
+                "type": "string"
+              },
+              "byte_start": { "type": "integer" },
+              "byte_end": { "type": "integer" },
+              "start_line": { "type": "integer" },
+              "end_line": { "type": "integer" }
+            }
+          }
         }
       }
     },
@@ -146,7 +165,22 @@
           "description": "Set-semantic list of related node ids; sorted at construction.",
           "items": { "type": "string" }
         },
-        "metadata": { "type": "object" },
+        "metadata": {
+          "type": "object",
+          "properties": {
+            "sql": {
+              "description": "Only for PostgreSQL files: the fields of the statement as they are written.",
+              "type": "object",
+              "required": ["references_read"],
+              "properties": {
+                "references_read": {
+                  "description": "True only if the edges of this node list every table that the statement reads or writes, every function that it calls and every EXECUTE of SQL that is not one constant string. That of a constant string is read like the rest of the body. The specification lists the uses that are never an edge. If false, a missing edge does not mean that something is not used.",
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
         "provenance": { "type": "object" }
       }
     },
@@ -207,7 +241,24 @@
           "items": { "type": "string" }
         },
         "location": { "$ref": "#/$defs/location" },
-        "metadata": { "type": "object" },
+        "metadata": {
+          "type": "object",
+          "properties": {
+            "sql": {
+              "description": "Only for reads, writes and calls edges of PostgreSQL files: the name as it is written.",
+              "type": "object",
+              "required": ["schema", "name", "named_only"],
+              "properties": {
+                "schema": { "type": ["string", "null"] },
+                "name": { "type": "string" },
+                "named_only": {
+                  "description": "True if the statement only names or stores the name, as in DROP FUNCTION f or CREATE TRIGGER ... EXECUTE FUNCTION f. False if running the statement can call the function, or read or change the rows. The specification has the value for each statement.",
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
         "provenance": {
           "type": "object",
           "required": ["source"],
@@ -332,6 +383,39 @@
         "created_at": {
           "description": "Wall-clock timestamp; volatile; excluded from the parity hash view.",
           "type": ["string", "null"]
+        },
+        "grammars": {
+          "description": "Only with PostgreSQL files: the grammars that read them, with versions. Excluded from the parity hash view.",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "sql": {
+          "description": "What decided the dialect of .sql files. Omitted for the default. Excluded from the parity hash view.",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["source", "files"],
+              "additionalProperties": false,
+              "properties": {
+                "source": { "const": "config" },
+                "files": {
+                  "description": "The .chunkerrc files that decided, relative to the root of the run.",
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "type": "string" }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["source", "dialect"],
+              "additionalProperties": false,
+              "properties": {
+                "source": { "const": "explicit" },
+                "dialect": { "enum": ["postgres", "generic"] }
+              }
+            }
+          ]
         },
         "options": {
           "type": "object",

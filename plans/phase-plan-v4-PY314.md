@@ -155,6 +155,8 @@ SL-env — locked 3.14 environment and validation switch (treesitter-chunker#502
       runs a **plain-text scan** of every workflow line (`.yml` and `.yaml`), with
       no shell parsing. This replaced #591's shell-parsing scan after the
       maintainer chose a simpler, stricter check (2026-11-01, successor PR).
+      This list records the scan shipped in PY314. The current rules are in
+      `CONTRIBUTING.md` (treesitter-chunker#599 and treesitter-chunker#610).
       Flag broadly, exempt narrowly:
       - **What is scanned:** comments, `echo` text and heredoc bodies too.
         Quotes and backslashes are removed before matching. Lines are
@@ -171,10 +173,12 @@ SL-env — locked 3.14 environment and validation switch (treesitter-chunker#502
         preceded by a letter, digit or `-`, then letters including `p`);
         `UV_PYTHON` in any case; `PYENV_VERSION`; `python3.N`; `Python3NN`;
         `python@N` (not `setup-python@`) and `pypy@`/`graalpy@`;
-        `py -3.N`/`py -V:3.N`/`py.exe`; `uv python pin|install|find`;
+        `py` or `py.exe` followed by `-N` or `-V:N`;
+        `uv python pin|install|find`;
         writes to `.python-version` (`>`/`>>` redirects including
         `echo`/`printf`, `tee`/`tee -a`, `cp`/`mv`/`install`/`ln` onto it,
-        `sed -i`, `dd of=`); and any `python-version`.
+        `sed -i`, `dd of=`); and `python-version` unless preceded by `.`, `-`
+        or a word character.
       - **Named exclusions,** each covering only its own token: `pytest -p no:`,
         `mkdir -p`, `tar -cpf`, the `test.yml` cache key
         `}}-py${{ matrix.python-version }}`, and `setup-python@`.

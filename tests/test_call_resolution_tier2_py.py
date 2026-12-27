@@ -13,7 +13,8 @@ tests write, because a committed tree would change the off-mode baseline
 - other files' writes to a module's globals (treesitter-chunker#697): an
   imported module object may appear only in a closed list of uses; every
   other use taints it for import proofs and for same-file proofs in packages
-  and files with uncertain parsing or an evaluator;
+  and files with an evaluator. Both scoped modes withhold every local proof
+  in a caller with uncertain parsing;
 - run-wide causes (routes that can load or write any module), the
   unparsed-file classification, and owner decision O-2 (scope by caller).
 
@@ -23,11 +24,15 @@ nothing (6.3). Each near-miss keeps its off-mode edge exactly.
 
 from __future__ import annotations
 
+import json
+import runpy
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from chunker.boundary import dumps_boundary_ir, extract_boundary_ir
 from chunker.call_resolution import engine, py_modules
 from chunker.call_resolution.facts import (
     KNOWN_NONE_REASONS,
@@ -69,9 +74,11 @@ def _label(outcome: Any) -> str | None:
     return str(outcome["outcome"])
 
 
-def _context(root: Path) -> tuple[list[dict[str, Any]], dict[str, Any], Any]:
+def _context(
+    root: Path, mode: str = MODE
+) -> tuple[list[dict[str, Any]], dict[str, Any], Any]:
     facts = [
-        extract_symbol_facts_for_file(path, root, None, call_resolution=MODE)
+        extract_symbol_facts_for_file(path, root, None, call_resolution=mode)
         for path in collect_source_files(root, None)
     ]
     for item in facts:
@@ -80,13 +87,24 @@ def _context(root: Path) -> tuple[list[dict[str, Any]], dict[str, Any], Any]:
     graph = assemble_symbol_graph(
         facts,
         total_files=len(facts),
-        call_resolution=MODE,
+        call_resolution=mode,
         directory_symlinks=links,
     )
     context = engine.build_run_context(
-        facts, graph["symbol_lookup"], MODE, directory_symlinks=links
+        facts, graph["symbol_lookup"], mode, directory_symlinks=links
     )
     return facts, graph, context
+
+
+def _call(document: dict[str, Any], file: str, reference: str) -> dict[str, Any]:
+    (edge,) = [
+        edge
+        for edge in document["relationships"]
+        if edge["type"] == "calls"
+        and edge["file"] == file
+        and edge["reference"] == reference
+    ]
+    return edge
 
 
 def _run(
@@ -99,20 +117,26 @@ def _run(
     on = extract_symbol_graph(root, call_resolution=MODE)
     assert on == graph
 
-    def pick(document: dict[str, Any]) -> dict[str, Any]:
-        (edge,) = [
-            edge
-            for edge in document["relationships"]
-            if edge["type"] == "calls"
-            and edge["file"] == file
-            and edge["reference"] == reference
-        ]
-        return edge
-
-    off_edge = pick(off)
+    off_edge = _call(off, file, reference)
     decision = engine.decide(context, off_edge)
     label = _label(decision.outcome) if decision.eligible else None
-    return off_edge, pick(structural), pick(on), label
+    if "." in reference:
+        candidates, outcome = engine.qualified_proof(
+            context,
+            context.files[file],
+            reference,
+            off_edge["callee_byte_start"],
+            off_edge["callee_byte_end"],
+        )
+        assert off_edge["candidates"] == candidates
+        assert not decision.eligible
+        label = _label(outcome)
+    return (
+        off_edge,
+        _call(structural, file, reference),
+        _call(on, file, reference),
+        label,
+    )
 
 
 def _recorded_causes(root: Path) -> set[str]:
@@ -315,6 +339,13 @@ def test_tier2_positives_resolve_end_to_end(tmp_path: Path, case: str) -> None:
     files, (file, reference), target, rules = POSITIVES[case]
     root = _write(tmp_path, {**files, **OTHER})
     off, structural, on, label = _run(root, file, reference)
+    if "." in reference:
+        assert off == structural == on
+        assert on["resolution"] == "resolved"
+        assert _target(on, root) == target
+        assert "call_rules" not in on["provenance"]
+        assert label == "import"
+        return
     assert off["resolution"] == "ambiguous"
     assert structural == off
     assert on["resolution"] == "resolved", label
@@ -507,7 +538,9 @@ def test_tier2_near_misses_keep_their_off_mode_edge(tmp_path: Path, case: str) -
     files, (file, reference), reason = NEAR_MISSES[case]
     root = _write(tmp_path, {**files, **OTHER})
     off, structural, on, label = _run(root, file, reference)
-    assert off["resolution"] == "ambiguous"
+    assert off["resolution"] == (
+        "unresolved" if "." in off["reference"] else "ambiguous"
+    )
     assert structural == off
     assert on == off
     assert label == f"none({reason})"
@@ -792,11 +825,17 @@ def test_source_encoding_controls_local_taint_recovery(
     scope = facts["scope_facts"]
     assert scope["supported"] and scope["module_bindings"]["unparsed"] is unparsed
     off, structural, on, label = _run(root, "svc.py", "t")
-    assert structural["resolution"] == "resolved"
     if unparsed:
-        assert on == off and label == "none(module-escape)"
+        assert structural == on == off
+        assert label == "none(no-binding-fact)"
+        assert engine.decide(_context(root, "structural")[2], off).outcome == {
+            "outcome": "none",
+            "reason": "no-binding-fact",
+        }
     else:
-        assert on["to"] == structural["to"] and _target(on, root) == "svc.py"
+        graph = extract_symbol_graph(root)
+        for edge in (structural, on):
+            _assert_target(graph, edge, "svc.py", "t", 2, "t1.lexical")
 
 
 @pytest.mark.parametrize("own_evaluator", [True, False])
@@ -825,10 +864,314 @@ def test_evaluator_exception_belongs_to_the_caller(
         assert on["to"] == structural["to"] and _target(on, root) == "svc.py"
 
 
-def test_file_wide_hazard_preserves_preexisting_untainted_proof(tmp_path: Path) -> None:
-    root = _write(tmp_path, {"svc.py": "# coding: latin-1\n" + SVC, **OTHER})
-    _off, structural, on, label = _run(root, "svc.py", "t")
-    assert label == "local" and on["to"] == structural["to"]
+_NESTED_CALLER = (
+    "def outer():\n"
+    "    def helper():\n        return 1\n"
+    "    def inner():\n        return helper()\n"
+    "    return inner()\n"
+)
+_NESTED_OTHER = (
+    "def outer2():\n    def helper():\n        return 2\n    return helper()\n"
+)
+
+
+def _assert_target(
+    graph: dict[str, Any],
+    edge: dict[str, Any],
+    file: str,
+    name: str,
+    line: int,
+    rule: str,
+) -> None:
+    assert edge["resolution"] == "resolved"
+    assert edge["candidates"] == [edge["to"]]
+    target = graph["symbol_lookup"][edge["to"]]
+    assert (target["file"], target["name"], target["line"]) == (file, name, line)
+    if rule == "t2.namespace":
+        assert "call_rules" not in edge["provenance"]
+    else:
+        assert edge["provenance"]["call_rules"] == [rule]
+
+
+def _assert_unparsed_binding_kinds(root: Path) -> None:
+    source = (
+        b"# coding: latin-1\nfrom other import imported\n"
+        b"def t(): return 1\ndef run(callback): return t(), imported(), callback()\n"
+    )
+    _write(root, {"svc.py": source, "other.py": "def imported(): return 7\n"})
+
+    def span(callee: bytes) -> str:
+        start = source.index(callee + b"()", source.index(b"return t()"))
+        return f"{start}:{start + len(callee)}"
+
+    for mode in ("structural", "imports"):
+        scope = extract_symbol_facts_for_file(
+            root / "svc.py", root, "python", call_resolution=mode
+        )["scope_facts"]
+        assert scope["supported"]
+        bindings = scope["bindings"]
+        assert span(b"t") not in bindings
+        assert bindings[span(b"imported")] == {
+            "outcome": "import",
+            "binding": {"form": "from", "module": "other", "name": "imported"},
+        }
+        assert bindings[span(b"callback")] == {"outcome": "none", "reason": "parameter"}
+
+
+@pytest.mark.parametrize(
+    ("case", "preamble", "indent", "site"),
+    [
+        (
+            "second-line",
+            "# leading comment\n# coding: utf-7\n",
+            "    ",
+            "70a9686d0d66aeea507feec5f89f7393adbfc2b3",
+        ),
+        (
+            "latin-1",
+            "# coding: latin-1\n",
+            "    ",
+            "2683fb299fa7e270c0a81321a958ffde63f6c71f",
+        ),
+        ("mixed-indent", "", "\t", "a052a9395a230ef68b0bab785e161636fc394f58"),
+        (
+            "nested",
+            "# coding: latin-1\n",
+            "    ",
+            "8b6306217c0008f22218e70b074c594779722e02",
+        ),
+        (
+            "utf-8",
+            "# coding: utf-8\n",
+            "    ",
+            "1990bce8bab06ba8f3d429af0fbfbee7d068e6d8",
+        ),
+    ],
+    ids=["second-line", "latin-1", "mixed-indent", "nested", "utf-8"],
+)
+def test_unparsed_caller_withholds_local_proofs(
+    tmp_path: Path, case: str, preamble: str, indent: str, site: str
+) -> None:
+    if case == "nested":
+        source = preamble + _NESTED_CALLER
+        other = _NESTED_OTHER
+        reference, entry = "helper", "outer"
+    else:
+        source = preamble + f"def t():\n{indent}return 1\ndef run():\n    return t()\n"
+        other = OTHER["other.py"]
+        reference, entry = "t", "run"
+    # The pinned call-site IDs include byte offsets in this LF fixture.
+    source_bytes = source.encode("utf-8")
+    root = _write(
+        tmp_path / "tree", {"svc.py": source_bytes, "other.py": other.encode("utf-8")}
+    )
+    assert runpy.run_path(str(root / "svc.py"))[entry]() == 1
+    off = extract_symbol_graph(root)
+    before = _call(off, "svc.py", reference)
+    symbols = off["symbol_lookup"]
+    assert before["call_site_id"] == "call:" + site
+    assert before["resolution"] == "ambiguous" and before["to"] == reference
+    assert before["provenance"] == {
+        "resolver": "extract_symbol_graph",
+        "source": "syntax",
+    }
+    assert sorted(symbols[k]["file"] for k in before["candidates"]) == [
+        "other.py",
+        "svc.py",
+    ]
+    assert all(symbols[k]["name"] == reference for k in before["candidates"])
+    callee = reference.encode("ascii")
+    start = source_bytes.index(b"return " + callee + b"()") + len(b"return ")
+    key = f"{start}:{start + len(callee)}"
+    for mode in ("structural", "imports"):
+        facts, graph, context = _context(root, mode)
+        scope = next(item["scope_facts"] for item in facts if item["path"] == "svc.py")
+        assert scope["supported"]
+        assert scope["module_bindings"]["unparsed"] is (case != "utf-8")
+        assert scope["exports"][entry]["outcome"] == "local"
+        edge = _call(graph, "svc.py", reference)
+        decision = engine.decide(context, before)
+        if case == "utf-8":
+            _assert_target(graph, edge, "svc.py", "t", 2, "t1.lexical")
+            assert decision.proven == {edge["to"]}
+        else:
+            assert key not in scope["bindings"]
+            assert decision.proven == frozenset()
+            assert decision.outcome == {"outcome": "none", "reason": "no-binding-fact"}
+            assert edge == before
+    if case == "latin-1":
+        assert json.dumps(
+            extract_symbol_graph(root, call_resolution="name")
+        ) == json.dumps(off)
+        assert dumps_boundary_ir(
+            extract_boundary_ir(root, call_resolution="name")
+        ) == dumps_boundary_ir(extract_boundary_ir(root))
+        _assert_unparsed_binding_kinds(tmp_path / "three-calls")
+
+
+def test_evaluator_only_caller_keeps_local_proofs(tmp_path: Path) -> None:
+    source = _NESTED_CALLER.replace(
+        "    def inner():",
+        "    def eval(value): return value\n"
+        "    def annotated(x: eval('1')): return x\n"
+        "    def inner():",
+    )
+    root = _write(tmp_path, {"svc.py": source, "other.py": _NESTED_OTHER})
+    scope = extract_symbol_facts_for_file(
+        root / "svc.py", root, "python", call_resolution=MODE
+    )["scope_facts"]
+    assert scope["module_bindings"]["unparsed"] is False
+    assert scope["module_bindings"]["shutoff"] == ["evaluator"]
+    for mode in ("structural", "imports"):
+        graph = extract_symbol_graph(root, call_resolution=mode)
+        _assert_target(
+            graph, _call(graph, "svc.py", "helper"), "svc.py", "helper", 2, "t1.lexical"
+        )
+
+
+@pytest.mark.parametrize(
+    ("prefix", "hazard"),
+    [
+        (b"# coding: utf-7\n", "coding"),
+        (b"# coding: latin-1\n", "coding"),
+        (b"# coding: cp1252\n", "coding"),
+        (b"# coding: unknown-codec\n", "coding"),
+        (b"\xef\xbb\xbf# coding: utf-8\n", "bom-and-coding"),
+        (b"# coding: UTF_8\n", None),
+        (b"# coding: utf8\n", None),
+        (b"# coding: UTF_8-suffix\n", None),
+        (b"# coding: us_ascii\n", None),
+        (b"# coding: ascii\n", None),
+        (b"", None),
+        (b"\xef\xbb\xbf", None),
+    ],
+)
+def test_python_coding_cookie_hazard_matrix(
+    tmp_path: Path, prefix: bytes, hazard: str | None
+) -> None:
+    from chunker.parser import get_parser
+
+    source = prefix + b"def t(): return 1\n"
+    root = _write(tmp_path, {"svc.py": source})
+    tree = get_parser("python").parse(source)
+    assert py_modules.parse_hazard(source, tree.root_node) == hazard
+    scope = extract_symbol_facts_for_file(
+        root / "svc.py", root, "python", call_resolution=MODE
+    )["scope_facts"]
+    assert scope["supported"]
+    assert scope["module_bindings"]["unparsed"] is (hazard is not None)
+
+
+@pytest.mark.parametrize(
+    ("use", "reference", "rule"),
+    [
+        (USE, "t", "t2.import"),
+        ("import svc\ndef u(): return svc.t()\n", "svc.t", "t2.namespace"),
+    ],
+)
+@pytest.mark.parametrize("encoding", ["latin-1", "utf-8"])
+def test_unparsed_target_withholds_import_proofs(
+    tmp_path: Path, use: str, reference: str, rule: str, encoding: str
+) -> None:
+    root = _write(
+        tmp_path, {"svc.py": f"# coding: {encoding}\n" + SVC, "use.py": use, **OTHER}
+    )
+    off, structural, on, label = _run(root, "use.py", reference)
+    assert (
+        off["resolution"]
+        == (
+            ("resolved" if encoding == "utf-8" else "unresolved")
+            if "." in off["reference"]
+            else "ambiguous"
+        )
+        and structural == off
+    )
+    facts, graph, context = _context(root)
+    run = context.py_modules
+    if encoding == "utf-8":
+        assert run.files["svc.py"].supported
+        _assert_target(graph, on, "svc.py", "t", 2, rule)
+    else:
+        assert not run.files["svc.py"].supported
+        assert label == "none(run-tainted:unparsed-file)" and on == off
+        # Exercise export lookup independently of the caller's run-wide shutoff.
+        scope = next(item["scope_facts"] for item in facts if item["path"] == "use.py")
+        key = f"{off['callee_byte_start']}:{off['callee_byte_end']}"
+        binding = scope["bindings"][key]["binding"]
+        chain = scope["module_bindings"]["chains"].get(key, [])
+        isolated = replace(run, shutoff={}, test_shutoff={})
+        assert py_modules.resolve_import(isolated, "use.py", binding, chain) == {
+            "outcome": "none",
+            "reason": "export-not-found",
+        }
+
+
+def test_unparsed_caller_preserves_other_lexical_proofs_and_filters(
+    tmp_path: Path,
+) -> None:
+    root = _write(
+        tmp_path / "mixed",
+        {
+            "svc.py": "# coding: latin-1\n" + SVC + "def only(): return 1\n",
+            "other.py": OTHER["other.py"] + "def run2(): return t(), only()\n",
+            "third.js": "function t() { return 3; }\n",
+        },
+    )
+    off = extract_symbol_graph(root)
+    mixed = _call(off, "svc.py", "t")
+    files = {k: off["symbol_lookup"][k]["file"] for k in mixed["candidates"]}
+    assert sorted(files.values()) == ["other.py", "svc.py", "third.js"]
+    singleton = _call(off, "other.py", "only")
+    assert singleton["resolution"] == "resolved"
+    assert off["symbol_lookup"][singleton["to"]]["file"] == "svc.py"
+    for mode in ("structural", "imports"):
+        graph = extract_symbol_graph(root, call_resolution=mode)
+        _assert_target(
+            graph, _call(graph, "other.py", "t"), "other.py", "t", 1, "t1.lexical"
+        )
+        narrowed = _call(graph, "svc.py", "t")
+        assert narrowed["candidates"] == [
+            k for k in mixed["candidates"] if files[k] != "third.js"
+        ]
+        assert narrowed["resolution"] == "ambiguous"
+        assert narrowed["provenance"]["call_rules"] == ["t1.family"]
+        assert _call(graph, "other.py", "only") == singleton
+
+    package = _write(
+        tmp_path / "package",
+        {
+            "pkg/__init__.py": SVC,
+            "other.py": OTHER["other.py"],
+            "evil.py": "# coding: utf-7\nimport pkg, other\npkg.t = other.t\n",
+            "main.py": "import evil, pkg\nprint(pkg.run())\n",
+        },
+    )
+    assert _cpython(package) == "2"
+    before, structural, imports, _ = _run(package, "pkg/__init__.py", "t")
+    assert before["resolution"] == "ambiguous" and imports == before
+    _assert_target(
+        extract_symbol_graph(package),
+        structural,
+        "pkg/__init__.py",
+        "t",
+        1,
+        "t1.lexical",
+    )
+    # Isolate the package check when the flagged writer's tree missed its write.
+    # The CPython result above is for the same files.
+    facts, _, _ = _context(package)
+    writer = next(item["scope_facts"] for item in facts if item["path"] == "evil.py")
+    assert writer["module_bindings"]["unparsed"] is True
+    writer["module_bindings"]["uses"].remove(["pkg", "write", "t"])
+    graph = assemble_symbol_graph(facts, total_files=len(facts), call_resolution=MODE)
+    _assert_target(
+        graph,
+        _call(graph, "pkg/__init__.py", "t"),
+        "pkg/__init__.py",
+        "t",
+        1,
+        "t1.lexical",
+    )
 
 
 def test_untainted_extended_package_keeps_main_resolution(tmp_path: Path) -> None:
@@ -1495,7 +1838,7 @@ def test_s2_causes_are_recorded_in_imports_mode_facts(tmp_path: Path) -> None:
         structural = extract_symbol_facts_for_file(
             root / name, root, None, call_resolution="structural"
         )
-        assert not structural["scope_facts"].get("module_bindings", {}).get("shutoff")
+        assert structural["scope_facts"]["module_bindings"]["shutoff"] == shutoff[name]
     assert shutoff == {
         "a.py": ["evaluator"],
         "b.py": ["module-object"],
@@ -1898,7 +2241,9 @@ def test_fold2_blocking_cases_keep_their_off_mode_edge(
     extra, (file, reference), reason, _driver, _runtime = FOLD2_BLOCKING[case]
     root = _write(tmp_path, {"svc.py": SVC, "use.py": USE, **OTHER, **extra})
     off, structural, on, label = _run(root, file, reference)
-    assert off["resolution"] == "ambiguous", case
+    assert off["resolution"] == (
+        "unresolved" if "." in off["reference"] else "ambiguous"
+    ), case
     assert on == off, case
     assert label == f"none({reason})", case
 
@@ -2044,10 +2389,11 @@ def test_fold2_computed_patcher_targets_are_test_scoped_causes(
     assert on["resolution"] == "resolved" and label == "import"
 
 
-def test_fold2_structural_facts_carry_no_tier2_tables(tmp_path: Path) -> None:
-    """E6-8: the Python module facts are computed only in ``imports`` mode;
-    ``structural`` facts carry empty tables (as on main), and an ``imports``
-    assembly fed facts without them fails closed (``unparsed-file``)."""
+def test_structural_facts_share_the_module_tables(tmp_path: Path) -> None:
+    """E6-8 as revised by treesitter-chunker#879: every mode computes the
+    Python module facts. ``structural`` facts carry the module tables, are
+    valid, keep the ``imports`` bindings, and build a module run without an
+    ``unparsed-file`` shutoff."""
     root = _write(tmp_path, {"svc.py": SVC, "use.py": USE, **OTHER})
     files = collect_source_files(root, None)
     structural = [
@@ -2059,14 +2405,13 @@ def test_fold2_structural_facts_carry_no_tier2_tables(tmp_path: Path) -> None:
         for path in files
     ]
     for item in structural:
-        assert item["scope_facts"]["exports"] == {}
-        assert item["scope_facts"]["module_bindings"] == {}
+        assert item["scope_facts"]["module_bindings"]
         assert valid_scope_facts(item["scope_facts"], item["language"])
     assert all(item["scope_facts"]["module_bindings"] for item in imports)
     for left, right in zip(structural, imports, strict=True):
         assert left["scope_facts"]["bindings"] == right["scope_facts"]["bindings"]
     run = py_modules.build_py_module_run(structural, False)
-    assert run.shutoff.get("unparsed-file")
+    assert not run.shutoff.get("unparsed-file")
 
 
 FOLD2_MUTATION_GAPS: dict[str, tuple[dict[str, str | bytes], str, str]] = {
@@ -2557,7 +2902,9 @@ def test_fold3_president_cases_keep_their_off_mode_edge(
     files, (file, reference), reason, _runtime = FOLD3_BLOCKING[case]
     root = _write(tmp_path, files)
     off, _structural, on, label = _run(root, file, reference)
-    assert off["resolution"] in ("ambiguous", "resolved"), case
+    assert off["resolution"] in (
+        ("unresolved",) if "." in off["reference"] else ("ambiguous", "resolved")
+    ), case
     assert on == off, case
     assert label == f"none({reason})", case
 
@@ -3769,7 +4116,9 @@ def test_fold8_reexported_bindings_use_the_one_resolver(
     files, (file, reference), reason, _runtime = FOLD8_BLOCKING[case]
     root = _write(tmp_path, {**_F8_BASE, **_F8_SHADOW, **files})
     off, _structural, on, label = _run(root, file, reference)
-    assert off["resolution"] == "ambiguous", case
+    assert off["resolution"] == (
+        "unresolved" if "." in off["reference"] else "ambiguous"
+    ), case
     assert on == off, case
     assert label == f"none({reason})", case
 
@@ -5680,7 +6029,9 @@ def test_handed_out_sys_or_importlib_is_a_module_system_cause(
     root = _write(tmp_path, {**_NS_BASE, **NAMESPACE_MODULE_SYSTEM[case]})
     assert _cpython(root) == "OTHER.t", case
     off, _structural, on, label = _run(root, "caller.py", "svc.t")
-    assert on == off and on["resolution"] == "ambiguous", case
+    assert on == off and on["resolution"] == (
+        "unresolved" if "." in off["reference"] else "ambiguous"
+    ), case
     assert label == "none(run-tainted:module-system)", case
 
 
@@ -6550,7 +6901,9 @@ def test_issue707_local_patcher_alias_escapes_through_locals(
     helper, _runtime = ISSUE707_BLOCKING[case]
     root = _i707_root(tmp_path, helper, _I707_ESCAPE)
     off, _structural, on, label = _run(root, "tests/calls.py", "svc.t")
-    assert off["resolution"] == "ambiguous", case
+    assert off["resolution"] == (
+        "unresolved" if "." in off["reference"] else "ambiguous"
+    ), case
     assert on == off, case
     # #699 S4 (PY-9): a spelled ``f_locals`` or a ``locals``/``vars`` value is
     # a ``module-object`` cause too, which sorts first; the escape rule's own
@@ -6700,7 +7053,9 @@ def test_r707_1_locals_tokens_make_local_alias_reachable(
     root = _i707_root(tmp_path, helper, _I707_ESCAPE)
     _write(root, _I707_COMPAT)
     off, _structural, on, label = _run(root, "tests/calls.py", "svc.t")
-    assert off["resolution"] == "ambiguous", case
+    assert off["resolution"] == (
+        "unresolved" if "." in off["reference"] else "ambiguous"
+    ), case
     assert on == off, case
     # #699 S4 (PY-9): each tree spells a ``locals``/``vars`` token, now a
     # ``module-object`` cause too, which sorts first; the escape rule's own
@@ -6766,7 +7121,9 @@ def test_r707_1_sensitive_parameter_escapes_through_locals(
         },
     )
     off, _structural, on, label = _run(root, "tests/calls.py", "svc.t")
-    assert off["resolution"] == "ambiguous", case
+    assert off["resolution"] == (
+        "unresolved" if "." in off["reference"] else "ambiguous"
+    ), case
     assert on == off, case
     # #699 S4 (PY-9): a spelled ``f_locals`` is a ``module-object`` cause too.
     cause = (
@@ -6951,7 +7308,7 @@ def test_s4_patch_on_any_receiver_is_test_scoped(tmp_path: Path) -> None:
         },
     )
     _off, _structural, on, label = _run(root, "tests/calls.py", "svc.t")
-    assert on["resolution"] == "ambiguous"
+    assert on["resolution"] == "unresolved"
     assert label == "none(run-tainted:unresolvable-writer)"
     _off, _structural, on, label = _run(root, "use.py", "t")
     assert on["resolution"] == "resolved" and label == "import"
@@ -7661,7 +8018,9 @@ def test_s4_traced_routes_fail_closed(tmp_path: Path, case: str) -> None:
     extra = _SVC_OTHER if file == "tests/calls.py" else {}
     root = _write(tmp_path, {**extra, **files})
     off, _structural, on, label = _run(root, file, reference)
-    assert off["resolution"] == "ambiguous", case
+    assert off["resolution"] == (
+        "unresolved" if "." in off["reference"] else "ambiguous"
+    ), case
     assert on == off, case
     cause = _S4_TRACED_CAUSES.get(case, "module-object")
     assert cause in _recorded_causes(root), case
@@ -7690,7 +8049,9 @@ def test_s4_traced_controls_still_resolve(tmp_path: Path, case: str) -> None:
     extra = _SVC_OTHER if file == "tests/calls.py" else {}
     root = _write(tmp_path, {**extra, **files})
     off, _structural, on, label = _run(root, file, reference)
-    assert off["resolution"] == "ambiguous", case
+    assert off["resolution"] == (
+        "resolved" if "." in off["reference"] else "ambiguous"
+    ), case
     assert on["resolution"] == "resolved" and label == "import", case
 
 
@@ -7732,7 +8093,9 @@ def test_s4_overlapped_patcher_rules_still_fire(tmp_path: Path, case: str) -> No
         {**_SVC_OTHER, "tests/test_b.py": S4_PATCHER_RULES_WITHOUT_PATCH[case]},
     )
     off, _structural, on, label = _run(root, "tests/calls.py", "svc.t")
-    assert off["resolution"] == "ambiguous", case
+    assert off["resolution"] == (
+        "unresolved" if "." in off["reference"] else "ambiguous"
+    ), case
     assert on == off, case
     assert "unresolvable-writer" in _recorded_causes(root), case
     expected = (
@@ -8410,7 +8773,9 @@ def test_r10_traced_routes_fail_closed(tmp_path: Path, case: str) -> None:
     files, (file, reference), cause = R10_TRACED[case]
     root = _write(tmp_path, files)
     off, _structural, on, label = _run(root, file, reference)
-    assert off["resolution"] == "ambiguous", case
+    assert off["resolution"] == (
+        "unresolved" if "." in reference else "ambiguous"
+    ), case
     assert on == off, case
     if case == "pm_getclosurevars":
         assert cause in _recorded_causes(root), case

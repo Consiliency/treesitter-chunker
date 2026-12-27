@@ -1,9 +1,12 @@
 # Metadata Extraction
 
-Core extraction adds metadata by default. Fields depend on the language, node
-type and extractor: do not assume every chunk has a signature, docstring,
-complexity record or import list. Call spans describe syntax, not resolved
-runtime targets or a complete call graph.
+`chunk_file()` and `chunk_text()` add metadata by default. Streaming does not
+run the extractors: chunks from `chunk_file_streaming()`, and from `VFSChunker`
+with `streaming=True` or for files over 10 MiB, have no signature, docstring,
+complexity or call spans. Only PostgreSQL chunks have the same metadata in both.
+Fields depend on the language, node type and extractor: do not assume every
+chunk has a signature, docstring, complexity record or import list. Call spans
+describe syntax, not resolved runtime targets or a complete call graph.
 
 ## Basic Usage
 
@@ -31,40 +34,54 @@ fields. See [chunk identity](chunk-identity.md).
 ## Signature Metadata
 
 A `signature` record has `name`, `parameters`, `return_type`, `decorators` and
-`modifiers`. `parameters` lists what is declared inside the parameter list,
-in source order. A method whose grammar declares a receiver also carries
-`receiver`: the Go receiver list (`g *Gateway`), which is never repeated in
-`parameters`; the Rust `self` parameter (`&self`), which stays in
-`parameters` because it is written there; a Kotlin extension receiver type;
-or a Ruby singleton-method object (`self`). The key is absent when there is no receiver. Retrieval metadata
-formats the record as `signature_text`, `name(parameters) -> return_type`,
-with the return type text kept whole, such as Go's `(string, error)`.
+`modifiers`. `parameters` lists what is declared inside the parameter list, in
+source order: as dicts with `name`, `type` and `default` for Python, JavaScript
+and TypeScript, and as source text such as `a int` for the other languages.
+Known limits: in JavaScript and TypeScript, rest parameters (`...args`) and the
+parameter of `x => x` are missing; in TypeScript, default values are missing too, and
+destructured parameters are missing or have a wrong name.
+PostgreSQL functions and procedures have only `name`, `parameters` (the types of
+the input arguments) and `return_type`. TypeScript method declarations without a
+body, as in an interface, have no `signature`. A method whose grammar declares a
+receiver also carries `receiver`: the Go receiver list (`g *Gateway`), which is
+never repeated in `parameters`; the Rust `self` parameter (`&self`), which stays
+in `parameters` because it is written there; a Kotlin extension receiver type;
+or a Ruby singleton-method object (`self`). The key is absent when there is no
+receiver. Retrieval metadata (`include_retrieval_metadata=True`, off by default)
+formats the record as `signature_text`, `name(parameters) -> return_type`, with
+the return type text kept whole, such as Go's `(string, error)`. Without a
+return type it is `name(parameters)`.
 
 ## Call Span Contract
 
-`call_spans` records have `name`, `start` and `end` keys, with optional
-`function_start`, `function_end`, `arguments_start` and `arguments_end` offsets.
+`call_spans` records have `name`, `start`, `end`, `raw_reference` (the callee as
+written), `callee_start` and `callee_end` keys. `function_start`,
+`function_end`, `arguments_start` and `arguments_end` are optional: JavaScript
+and TypeScript records do not have them. `calls` is the list of the names alone.
 Offsets refer to the UTF-8 bytes **actually parsed**; ends are exclusive.
 `chunk_text()` encodes the supplied string directly, so reading UTF-8 bytes and
-decoding them explicitly preserves CRLF for byte slicing. Ordinary
-`chunk_file()` reads with universal-newline conversion (and can replace invalid
-UTF-8), so its offsets may differ from the original on-disk bytes. Slice the
-same parsed source bytes, not a Unicode string or a differently normalized file.
-There is no universal decoded argument list, call-type field or target binding.
-Nested chunks may repeat a call; deduplicate by file and byte span for file
-counts. See the [cookbook](cookbook.md#call-span-extraction-and-metadata-analysis).
+decoding them explicitly preserves CRLF for byte slicing. `chunk_file()` keeps
+LF, CRLF and lone CR, so for valid UTF-8 the offsets are those of the on-disk
+bytes. In the languages that have call spans, it replaces invalid UTF-8 with
+U+FFFD, which can shift later offsets; in that case slice
+`path.read_bytes().decode("utf-8", errors="replace").encode()`.
+Slice bytes, not a Unicode string or a file with converted newlines. There is no
+universal decoded argument list, call-type field or target binding. Nested
+chunks may repeat a call; deduplicate by file and byte span for file counts. See
+the [cookbook](cookbook.md#call-span-extraction-and-metadata-analysis).
 
 ## Extractors and Complexity Analyzers
 
 The factory has specialized metadata extractors for Python, JavaScript,
 TypeScript/JSX/TSX, Rust, Go and C/C++; specialized complexity analyzers cover
-Python and JavaScript/TypeScript variants. Java, C#, Kotlin, Swift, PHP and
-Ruby have signature-only extractors: their method and function chunks carry
+Python and JavaScript/TypeScript variants. Java, C#, Kotlin, Swift, PHP and Ruby
+have signature-only extractors: their method and function chunks carry
 `signature`, while docstrings, imports, exports, dependencies and call spans
-stay empty. Core call spans require a registered
-extractor; branches for other languages in the abstract base class do not
-register them automatically. Parser coverage and metadata completeness are
-different questions. Inspect the registrations:
+stay empty. PostgreSQL has no registered extractor: its reader sets `symbol` for
+named statements and `signature` for functions and procedures. Core call spans
+require a registered extractor; branches for other languages in the abstract
+base class do not register them automatically. Parser coverage and metadata
+completeness are different questions. Inspect the registrations:
 
 ```python
 from chunker.metadata import MetadataExtractorFactory

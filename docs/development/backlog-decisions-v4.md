@@ -9,6 +9,13 @@ posted in the linked issue comment. No decision here was inferred by an agent.
 Produced by phase OWNERDEC (IF-0-OWNERDEC-1 to IF-0-OWNERDEC-4). D5 is listed
 for reference only; SETTINGS consumes it.
 
+Status on 2026-12-26: D2 (treesitter-chunker#596), D3 (treesitter-chunker#598),
+D4 (treesitter-chunker#600) and D5 (treesitter-chunker#571 and the settings
+change) are done. D1 is partly done: `treesitter-chunker setup prewarm` with its
+own `--deadline` shipped in 8.0.0 (treesitter-chunker#817), but an ordinary first
+use still has the language pack's 60-second limit, so treesitter-chunker#357
+stays open. Its remaining work is lane SL-357 in `specs/phase-plans-v5.md`.
+
 | ID | Issue | Chosen option | Owner attribution | Date |
 |---|---|---|---|---|
 | D1 | treesitter-chunker#357 | (c) both | [issuecomment-6549421019](https://github.com/Consiliency/treesitter-chunker/issues/357#issuecomment-6549421019) (ViperJuice) | 2026-10-31 |
@@ -65,8 +72,9 @@ another write is required (CIFAST lane SL-perm). In the owner's words: "After
 that PR merges, the maintainer authorizes switching the repository's default
 workflow permissions to read-only via the GitHub API."
 
-The owner's comment does not say who makes the API call. That is to be settled
-with the owner under SETTINGS (EC-SETTINGS-3): no phase agent changes the
-repository setting, and SETTINGS verifies the result read-only.
+The owner's comment does not say who makes the API call. On 2026-11-01, after
+treesitter-chunker#571 merged, the maintainer switched the default to read-only
+and SETTINGS verified it. The receipts are on treesitter-chunker#507, closed on
+2026-12-01.
 
 Consumer: CIFAST SL-perm (source audit), then SETTINGS (EC-SETTINGS-1 to EC-SETTINGS-3).

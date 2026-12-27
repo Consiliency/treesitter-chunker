@@ -43,8 +43,8 @@ def process_repository_example():
     # Check for errors
     if result.errors:
         print(f"\nErrors in {len(result.errors)} files:")
-        for file_path, error in list(result.errors.items())[:5]:
-            print(f"  - {file_path}: {error}")
+        for error in result.errors[:5]:
+            print(f"  - {error['file']}: {error['type']}: {error['error']}")
 
 
 def process_with_iterator_example():

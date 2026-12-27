@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Sphinx server launcher with live-reload."""
 
+import importlib
 import os
 import subprocess
 import sys
@@ -26,7 +27,7 @@ def main():
 
     # Check if sphinx-autobuild is installed
     try:
-        import sphinx_autobuild
+        importlib.import_module("sphinx_autobuild")
 
         print("✅ sphinx-autobuild found")
     except ImportError:

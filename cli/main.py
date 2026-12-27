@@ -19,9 +19,14 @@ from rich.table import Table
 
 # Ensure language configs are loaded
 from chunker import chunk_file, chunk_text
+from chunker._internal.sql_setting import SqlSetting
 from chunker.boundary import dumps_boundary_ir, extract_boundary_ir
 from chunker.core import ensure_regular_file
-from chunker.exceptions import NonRegularFileError
+from chunker.exceptions import (
+    ConfigurationError,
+    IncrementalCachePlacementError,
+    NonRegularFileError,
+)
 from chunker.export import write_boundary_ir
 from chunker.parser import list_languages
 
@@ -119,16 +124,11 @@ def boundary(
         CallResolutionOption.name,
         "--call-resolution",
         help=(
-            "Experimental: call-edge resolution. 'structural' narrows ambiguous "
-            "calls to bare names in Python, JavaScript, TypeScript and TSX "
-            "files; it currently resolves JS/TS calls whose target a lexical "
-            "binding proves (a script top level only when no other file in the "
-            "run may declare the name as a global), and Python calls through "
-            "the LEGB scope chain (never a redefinition). "
-            "'imports' also resolves JS/TS calls through relative import "
-            "bindings, and Python calls through import bindings and module "
-            "member chains, to the one definition they prove. Python keeps "
-            "eligible same-file proofs across external writes. "
+            "Experimental call modes. All modes require receiver evidence for Python "
+            "and JS/TS members. Other languages report ., :: and -> chains as unresolved. "
+            "Import statements are unresolved observations. "
+            "'name' uses heuristic bare names. 'structural' adds lexical proofs "
+            "and 'imports' follows supported import bindings for bare calls. "
             "See docs/call-resolution.md for details."
         ),
     ),
@@ -177,18 +177,26 @@ def boundary(
         if input_error:
             _print_input_error(input_error)
             raise typer.Exit(1)
-    ir = extract_boundary_ir(
-        path,
-        language,
-        canonical=True,
-        resolution_mode=resolution_mode.value,
-        call_resolution=call_resolution.value,
-        fail_fast=fail_fast,
-        include_timings=include_timings,
-        incremental=incremental,
-        cache_dir=cache_dir,
-        force_rebuild=force_rebuild,
-    )
+    try:
+        ir = extract_boundary_ir(
+            path,
+            language,
+            canonical=True,
+            resolution_mode=resolution_mode.value,
+            call_resolution=call_resolution.value,
+            fail_fast=fail_fast,
+            include_timings=include_timings,
+            incremental=incremental,
+            cache_dir=cache_dir,
+            force_rebuild=force_rebuild,
+        )
+    except (ConfigurationError, IncrementalCachePlacementError) as exc:
+        # Escape controls before Click can strip ANSI sequences from a path.
+        message = "".join(
+            char if char.isprintable() else repr(char)[1:-1] for char in str(exc)
+        )
+        typer.echo(message, err=True)
+        raise typer.Exit(1) from exc
     summary_text = _format_boundary_summary(ir)
     if output is None:
         print(dumps_boundary_ir(ir, pretty=pretty), end="")
@@ -271,6 +279,8 @@ def load_config(
                 OSError,
                 FileNotFoundError,
                 IndexError,
+                RecursionError,
+                UnicodeDecodeError,
                 tomllib.TOMLDecodeError,
             ) as e:
                 if not os.environ.get("CHUNKER_QUIET"):
@@ -349,6 +359,8 @@ def process_file(
     chunk_types: list[str] | None = None,
     min_size: int | None = None,
     max_size: int | None = None,
+    *,
+    sql: SqlSetting | None = None,
 ) -> list[dict[str, Any]]:
     """Process a single file_path and return chunks."""
     # Auto-detect language if not specified. Use the ONE canonical
@@ -371,6 +383,8 @@ def process_file(
                 file=sys.stderr,
             )
             return []
+        if language == "sql":
+            language = (sql or SqlSetting()).language(file_path)
 
     chunks = chunk_file(file_path, language)
     results = []
@@ -794,9 +808,12 @@ def batch(
     # Process files
     all_results = []
     failed = rejected_inputs
+    sql = SqlSetting()
 
     def process_with_progress(file_path: Path) -> list[dict[str, Any]]:
-        return process_file(file_path, language, types_list, min_size, max_size)
+        return process_file(
+            file_path, language, types_list, min_size, max_size, sql=sql
+        )
 
     if quiet:
         # Process without progress bar

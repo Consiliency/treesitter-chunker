@@ -1,0 +1,68 @@
+{
+  "upstream": {
+    "repository": "https://github.com/tree-sitter/tree-sitter-typescript",
+    "commit": "75b3874edb2dc714fb1fd77a32013d0f8699989f",
+    "files": {
+      "LICENSE": "49bf33cf78ef5897e4e161ce1517df7de1ae5042a65b6bcfd44401e0fc606559",
+      "grammar/common/scanner.h": "da66ef2bd14a3f7ea743e25ba068c6c9aae2c3509db200ff80c4a0e6116e564c",
+      "grammar/typescript/grammar.js": "7e4109889b2ce2731dde89f82f545a12f1e54a286f72bc874f1aed9965c5d5ae",
+      "grammar/typescript/src/scanner.c": "9125013b42cb888379d9be909f1d73dfb75a37626c2cdbf4122718a2b431a6d3",
+      "grammar/tsx/grammar.js": "19b7bc89bac1dfbb64e01ca15ca52345056028c2582d71762efd675af947a0f6",
+      "grammar/tsx/src/scanner.c": "d563cd30b2f39718c9ae4292795c5ce03a2ad01954ba3a86ef84c2781a736673",
+      "tests/corpus/declarations.txt": "def4872b240ec88a3742e96d5669624c1ef22e8a94950148bd73ffcbf5ca02b7",
+      "tests/corpus/functions.txt": "992df043202aa4389c40550917e4b1374257b224082fb16e09ce7737e0f38697"
+    }
+  },
+  "overlay": {
+    "description": "Parse import types as type arguments of a call, and type arguments on tagged templates. The dynamic precedence of import types, and of forms that TypeScript does not allow in a type, is an addition of this package.",
+    "sources": [
+      {
+        "pull_request": "https://github.com/tree-sitter/tree-sitter-typescript/pull/382",
+        "commit": "3517fdf4b0de94c7abc48df803a1118d7286ca4e"
+      },
+      {
+        "pull_request": "https://github.com/tree-sitter/tree-sitter-typescript/pull/383",
+        "commit": "78a9b91fd82c9debf90cbf22fbe0550955ea3e7e"
+      }
+    ],
+    "upstream_grammar_sha256": "c2ac6894e0db6164f56dc339788d9da2da60ce1f81d888e6b74a74fc81db818f",
+    "files": {
+      "grammar/common/define-grammar.js": "f211be837560f721ce76cca357e92428506e12f272e0e1a8e0d39fc8e4751aae",
+      "overlay.patch": "32b337d7ffcb5649b200b1bcee5452b7a4a54e5ad0cc319e3f8e0ec9e25455e3",
+      "tests/corpus/expressions.txt": "4b3782991bd4f055d557381c3889d946789aac4a53c475e4efed32e8972df670",
+      "tests/corpus/types.txt": "659a0e54bdd407b653ff769259c62335cad89600b1fff9d653ae78cd7668cf78"
+    }
+  },
+  "npm": {
+    "tree-sitter-cli": {
+      "version": "0.24.7",
+      "integrity": "sha512-o4gnE82pVmMMhJbWwD6+I9yr4lXii5Ci5qEQ2pFpUbVy1YiD8cizTJaqdcznA0qEbo7l2OneI1GocChPrI4YGQ==",
+      "linux_x64_sha256": "bedcebd31b049ce64c2cc22f6b6fe7247d9c26340551a64d72cd848f0667f270",
+      "license": {
+        "LICENSE.tree-sitter": "5f9cf9fb6acb1972b35ae29119ce563bb60ec097656bc4b69b9bac2d04c7a147"
+      }
+    },
+    "tree-sitter-javascript": {
+      "version": "0.23.1",
+      "integrity": "sha512-/bnhbrTD9frUYHQTiYnPcxyHORIw157ERBa6dqzaKxvR/x3PC4Yzd+D1pZIMS6zNg2v3a8BZ0oK7jHqsQo9fWA==",
+      "license": {
+        "LICENSE.tree-sitter-javascript": "2e0110e07abef7c2548b26ec9d6969775617ca539a0dc8dbeeb14d6452c711d1"
+      }
+    }
+  },
+  "generated": {
+    "abi": 14,
+    "files": {
+      "grammar/typescript/src/node-types.json": "a757cd4fddae157718c4977e6bffec64f4f8eae13027d407155b0dea57546e33",
+      "grammar/typescript/src/parser.c": "69df53b07aa12d3ed1df7be55b711649f2726b40d11ff667255c4a237b120a23",
+      "grammar/typescript/src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
+      "grammar/typescript/src/tree_sitter/array.h": "5bdf6ed1a78e3409fd443e085ca967a64c188a5d082aaf7f819bccd53a471c94",
+      "grammar/typescript/src/tree_sitter/parser.h": "a1f6ef161fbaf48a0e10fca90ef5290a062462b307b3898aa562993853b9f80a",
+      "grammar/tsx/src/node-types.json": "1dd04e7bf17422c236bd434ee7cdf9051d5081cc65f32c32fa1079e39cf0b543",
+      "grammar/tsx/src/parser.c": "324dba14e311b6167c5bec79bc1aa3befdc622be733af81b2a36763bdde3dda8",
+      "grammar/tsx/src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
+      "grammar/tsx/src/tree_sitter/array.h": "5bdf6ed1a78e3409fd443e085ca967a64c188a5d082aaf7f819bccd53a471c94",
+      "grammar/tsx/src/tree_sitter/parser.h": "a1f6ef161fbaf48a0e10fca90ef5290a062462b307b3898aa562993853b9f80a"
+    }
+  }
+}

@@ -69,24 +69,15 @@
      "pr": 1,
      "reference": "this.m",
      "structural": {
-      "candidates": [
-       "k.ts:4:K.m",
-       "k.ts:7:K.m"
-      ],
+      "candidates": [],
       "outcome": "none(unbound)",
-      "resolution": "ambiguous",
+      "resolution": "unresolved",
       "rules": []
      },
      "today": {
-      "candidate_ids": [
-       "815dc5bc1455bdd0dea2e8be2b867041c292f204",
-       "815dc5bc1455bdd0dea2e8be2b867041c292f204#1"
-      ],
-      "candidates": [
-       "k.ts:4:K.m",
-       "k.ts:7:K.m"
-      ],
-      "resolution": "ambiguous"
+      "candidate_ids": [],
+      "candidates": [],
+      "resolution": "unresolved"
      }
     },
     {

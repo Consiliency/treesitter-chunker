@@ -17,11 +17,13 @@ validation on 2026-09-11.
 
 ## mypy type-debt baseline (GATES)
 
-Strict mypy carries **1241 pre-existing error signatures** (~2244 raw errors across ~214
-files) surfaced when GATES removed the CI `::warning::` downgrade. CI runs
-`scripts/mypy_gate.py`, a **baseline-relative** gate: it fails only on error signatures
-NOT in `docs/development/mypy-baseline.txt`, so new type errors are blocked immediately
-while the tracked debt is paid down by shrinking the baseline.
+Strict mypy carried 1241 error signatures (~2244 raw errors across ~214 files) when
+GATES removed the CI `::warning::` downgrade. On 2026-12-26 the baseline holds **1981
+accepted error instances** of 1305 signatures in 208 files. CI runs
+`scripts/mypy_gate.py`, a **baseline-relative** gate. It fails when a signature
+has more error instances than `docs/development/mypy-baseline.txt` holds lines
+for it (one line per accepted instance). Shrinking the baseline records cleared
+debt.
 
 - Clearing owner: a dedicated type-debt phase (post-remediation), which reduces the
   baseline in bounded batches and re-runs `scripts/mypy_gate.py --update`.
@@ -63,20 +65,20 @@ Interactive/single-thread holders (confirm-safe — not driven concurrently; lef
 SCALE outcome: every production/thread-pool parser holder now acquires via IF-0-PARSER-1
 thread-local `get_parser`; no shared-parser path remains on any concurrent code path.
 
-## IDENTITY follow-up: overload edge disambiguation (owned by COREFIX)
+## IDENTITY follow-up: overload edge disambiguation (optional enhancement)
 
 IDENTITY made chunk_id/node_id collision-free (the #2 CRITICAL: no chunk is silently
 dropped) and boundary node ids distinct for same-name overloads (stable ordinal). It also
 made the boundary symbol index first-wins so a later overload can no longer silently steal
 ALL edges from the first.
 
-What remains (panel: codex/gemini): NAME-based edge resolution cannot determine WHICH
-overload a call `foo(...)` targets — that needs signature/type resolution. So an edge to an
-overloaded name resolves deterministically to the first declaration, and genuinely-external
-references stay `unresolved`. Correctly attributing an overload call to its matching
-signature is semantic-resolution work owned by **COREFIX** (the roadmap defers a mandatory
-semantic resolver). Clearing owner: COREFIX. This does NOT drop chunks and does NOT leave
-edges pointing at non-nodes for resolvable references.
+NAME-based edge resolution cannot determine WHICH overload a call `foo(...)` targets — that
+needs signature/type resolution. Where several declarations share the name, the edge is
+`ambiguous` and keeps the bare name as its target; genuinely-external references stay
+`unresolved`. The opt-in `call_resolution="structural"` mode (treesitter-chunker#682) resolves a
+TypeScript overload set to its implementation body. Choosing an overload by argument type has
+no scheduled owner; see [other residuals](traceability-matrix.md#other-residuals). No chunk is
+dropped.
 
 ## COREFIX follow-up: fallback-path residuals — **RESOLVED at v4.0.0 release**
 
@@ -85,8 +87,8 @@ PRE-EXISTING defects in the fallback / identity paths. All three were **FIXED
 before the v4.0.0 publish** (the final release CR re-raised the CSV slice-back as
 a contract-consistency concern — same byte-span contract COREFIX fixed for
 class-splits). Regression coverage in `tests/test_fallback_residuals_fixed.py`;
-CI smoke gate (401 passed) confirms the normal-chunk path is unaffected. Details
-below (kept for provenance):
+CI smoke gate (401 passed) confirms the normal-chunk path is unaffected. The
+details below describe the code before the fix (kept for provenance):
 
 1. **Fallback `definition_id` collision (identity contract).**
    `chunker/core.py:1171` assigns fallback chunks
@@ -99,7 +101,7 @@ below (kept for provenance):
    definition_id derivation, mirroring the IDENTITY node_id seed.
 
 2. **CSV fallback slice-back violation (byte-offset contract).**
-   `chunker/fallback/strategies/line_based.py` `_chunk_csv` with
+   `chunker/fallback/strategies/line_based.py` `chunk_csv` with
    `include_header=True` prepends the header row to every chunk after the first
    (`chunk_lines.append(header)`), but computes `byte_start/byte_end` from the
    data-row spans only (`lines[:i]`..`lines[:chunk_end]`). So
@@ -124,7 +126,8 @@ below (kept for provenance):
 ## SCALE follow-up: streaming special-case node adjustments (release snapshot)
 
 The [traceability matrix](traceability-matrix.md#confirmed-streaming-differences)
-records the four original failures and their current disposition. Streaming now
+records the four original failures, their current disposition and the differences
+that remain open (treesitter-chunker#838). Streaming now
 emits Dart declarations with their associated bodies, R S4 declarations, Elixir
 declaration kinds and Svelte template markers. Consiliency/treesitter-chunker#815
 aligned Scala methods and case classes, Clojure defining forms and SQL statement
@@ -139,12 +142,13 @@ consumer impact or correctness bugs:
 - shared detection map (`.ts`→typescript everywhere; unknown-ext warns) — DONE.
 - gzip.Path→gzip.open so `compress=True` works — DONE + tested.
 - public `chunk_text` in-memory (deterministic node_ids, no temp round-trip) — DONE + tested.
-- version single-sourced (pyproject 3.2.2; `__init__` fallback + `_version.py` corrected) — DONE + tested.
+- version single-sourced (from pyproject, 3.2.2 at the time; `__init__` fallback + `_version.py` corrected) — DONE + tested.
 
 Two exit criteria remain as tracked INTERNAL refactors — the sister-repo scan
 proved NO external consumer invokes either CLI stack (`cli/` or `chunker/cli/`)
-or imports `chunker.exporters.parquet` (only `tests/test_parquet_export.py`
-does), so these are cosmetic-consolidation, not correctness or compatibility:
+or imports `chunker.exporters.parquet`, so these are cosmetic-consolidation, not
+correctness. The standalone Parquet exporter is documented public API, so a
+consolidation must keep it compatible:
 
 1. **CLI stack consolidation.** Two stacks coexist: `cli/` (main.py + repo/setup/
    debug commands) and `chunker/cli/` (grammar/cluster/symbol commands, the
@@ -158,8 +162,9 @@ does), so these are cosmetic-consolidation, not correctness or compatibility:
    standalone chunks-only, columns/partition_by) vs
    `chunker/export/formats/parquet.py` (`StructuredExporter` subclass, chunks +
    relationships). They serve different shapes; "resolving" the split means
-   picking one schema authority or a shared schema helper. Deferred: only the
-   test imports the standalone one; the framework one is the registered format.
+   picking one schema authority or a shared schema helper. Deferred: the
+   standalone one is documented public API; the framework one is the registered
+   format.
 
 Neither blocks RELEASE correctness; both are follow-up hygiene.
 

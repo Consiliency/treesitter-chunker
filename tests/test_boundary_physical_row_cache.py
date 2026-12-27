@@ -34,7 +34,7 @@ def extract(root, cache, **opts):
     )
 
 
-def legacy_v3_key(payload):
+def key_without_physical_rows(payload):
     """P06 key encoding, independent of the current cache field selection."""
     fields = [
         "path",
@@ -67,7 +67,7 @@ def legacy_v3_key(payload):
         separators=(",", ":"),
         ensure_ascii=False,
     ).encode("utf-8")
-    return "boundary:v3:" + hashlib.sha256(encoded).hexdigest()
+    return "boundary:v4:" + hashlib.sha256(encoded).hexdigest()
 
 
 @pytest.mark.parametrize(
@@ -82,9 +82,9 @@ def legacy_v3_key(payload):
 )
 def test_legacy_records_migrate_once(sources, tmp_path, opts):
     cache = tmp_path / "cache"
-    # Seed v3 using the previous file identity and the parser's LF-only rows.
+    # Isolate the physical-row fingerprint within v4 using the previous file identity and the parser's LF-only rows.
     with (
-        patch.object(adapter, "_build_boundary_cache_key", legacy_v3_key),
+        patch.object(adapter, "_build_boundary_cache_key", key_without_physical_rows),
         patch.object(
             adapter,
             "_cache_source_identity",

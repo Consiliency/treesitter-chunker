@@ -14,8 +14,9 @@ multiplier claim.
 
 ## Process metrics without psutil
 
-The metrics collector reports process CPU time from `os.times()` on every
-platform. Without psutil, peak process memory comes from `getrusage()` on
+psutil is a required dependency, so this fallback applies only when it cannot
+be imported. The metrics collector then reports `process_cpu_time` from
+`os.times()` on every platform. Peak process memory comes from `getrusage()` on
 Linux and macOS, and `GetProcessMemoryInfo()` on Windows. The
 `process_memory_peak` value is in bytes on all three platforms; it measures
 peak resident memory (the peak working set on Windows), rather than current
@@ -31,8 +32,7 @@ These checks run before timing is considered. Default correctness runs print
 chunk/export times, visible with `-s`, `-rP` or on failure, without classifying
 slow covered execution as wrong output.
 
-For an explicit controlled check, prefetch Python, use a quiet host, disable
-coverage and run:
+For an explicit controlled check, use a quiet host, disable coverage and run:
 
 ```bash
 CHUNKER_CONTROLLED_PERFORMANCE=1 uv run --locked --all-extras pytest tests/test_performance_advanced.py::TestScalabilityLimits::test_very_large_file_handling --no-cov -q -s
@@ -58,10 +58,12 @@ reports the 30% result as a warning (owner decision, treesitter-chunker#660).
 The 4-worker check needs four workers to be more than twice as fast as one, and
 it applies that bar only when psutil reports at least four physical cores.
 It runs only when an admitted run sets `CHUNKER_PERF_ADMITTED_SCALING=1`;
-otherwise pytest reports it as skipped. A high core count is not admission. CI
+otherwise pytest reports it as skipped. The variable also admits the four-worker
+sizing test in `tests/test_parallel.py`. A high core count is not admission. CI
 sets the variable for the nightly and manual full tier, and release validation
-sets it for its full tier. All of these run on dedicated hosted runners. On a shared host, set it only for a run that has confirmed
-headroom, and run that test serially:
+sets it for its full tier. All of these run on dedicated hosted runners. On a
+shared host, set it only for a run that has confirmed headroom, and run that
+test serially:
 
 ```bash
 CHUNKER_PERF_ADMITTED_SCALING=1 uv run --locked --all-extras pytest tests/test_performance_advanced.py::TestConcurrentPerformance::test_multiprocess_scaling_four_workers -q -rs
@@ -73,11 +75,12 @@ CHUNKER_PERF_ADMITTED_SCALING=1 uv run --locked --all-extras pytest tests/test_p
 cache a file's extracted chunks. For exclusive temporary parsing, use
 `acquire_parser(language)` as a context manager. See [parser concurrency](performance-guide/parser-concurrency.md).
 
-Prefetch the grammars you need before measuring so network downloads do not
-obscure parsing costs:
+Python and JavaScript grammars are installed with the package; in versions
+after 8.0.0, TypeScript and TSX grammars are too. Prefetch any other grammars you
+need before measuring so network downloads do not obscure parsing costs:
 
 ```bash
-python -c "import tree_sitter_language_pack as p; p.prefetch(['python', 'javascript'])"
+python -c "import tree_sitter_language_pack as p; p.prefetch(['rust', 'go'])"
 ```
 
 ## AST Caching
@@ -100,13 +103,15 @@ if chunks is None:
     cache.cache_chunks(path, "python", chunks)
 print(cache.get_cache_stats())
 # Invalidate a file, or omit the argument to invalidate all cached entries.
+# Pass the path in the form used to store it; relative and absolute paths differ.
 cache.invalidate_cache(path)
 ```
 
-Statistics contain `total_files`, `total_size_bytes` and `cache_db_size`; there
-are no hit-rate counters, `max_size` constructor argument, TTL or LRU eviction.
-Cache validation checks the file's hash and modification time. Each entry is
-also keyed by an extraction identity
+Statistics contain `total_files`, `total_size_bytes` and `cache_db_size`. The
+first two count entries, so a file cached in both extraction modes counts twice.
+There are no hit-rate counters, `max_size` constructor argument, TTL or LRU
+eviction. Cache validation checks the file's hash and modification time. Each
+entry is also keyed by an extraction identity
 ([treesitter-chunker#358](https://github.com/Consiliency/treesitter-chunker/issues/358)):
 
 - the extraction mode, passed as `extraction="core"` (the default, for
@@ -114,29 +119,33 @@ also keyed by an extraction identity
 - the installed `treesitter-chunker`, `tree-sitter` and
   `tree-sitter-language-pack` versions;
 - the selected grammar's ABI version, node-kind count, symbol name and
-  provenance, such as `official:tree-sitter-python@0.25.0`;
+  provenance, such as `official:tree-sitter-python@0.25.0` or
+  `official:treesitter-chunker-typescript-grammar@0.1.0`;
 - a fingerprint of the effective language configuration and the metadata
   extractor and analyzer classes. Configuration *state* is fingerprinted by
   value, including state changed at runtime: chunk and ignore types, rules and
-  their metadata. Classes and functions are identified only by name.
+  their metadata. Classes are identified only by name, not by their code.
 
 A runtime patch to chunker code is not detected, for example replacing a
 method or property on a configuration class or patching a `chunker` helper.
 Call `invalidate_cache()` after one.
 
-Some languages have no reliable identity, and for them the cache is bypassed
-entirely: nothing is read or written, and every request is extracted.
+In a standard install only Python and JavaScript are cached, and in versions after 8.0.0
+also TypeScript and TSX. Without a reliable identity the cache is bypassed entirely:
+nothing is read or written, every request is extracted, and `cache_chunks()` returns
+`False`.
 
 - **Grammar provenance.** For a pinned local grammar, the parallel cache can use
   the SHA-256 of its admitted private copy. The export and returned language
-  table must both belong to that image, and its declared libraries must all
-  be recognized platform runtimes. Ordinary 64-bit x86 and Arm grammar builds
-  can qualify on Linux and macOS. Extra libraries, custom library search paths,
-  universal macOS binaries, unrecognized images and Windows DLLs bypass the cache. Parsing still works.
-  Changing a qualifying image gives it a distinct cache entry. Python and
-  JavaScript retain their established official-wheel and custom-library
-  identities. Pack grammars, the BAML companion and other grammars loaded in
-  place from the installed wheel bypass cache reads and writes.
+  table must both belong to that image, and its declared libraries must all be
+  recognized platform runtimes. Ordinary 64-bit x86 and Arm grammar builds can
+  qualify on Linux and macOS. Extra libraries, custom library search paths,
+  universal macOS binaries, unrecognized images and Windows DLLs bypass the
+  cache. Parsing still works. Changing a qualifying image gives it a distinct
+  cache entry. A language with a required grammar package always has provenance:
+  the wheel and its version, or the SHA-256 of a custom library. Pack
+  grammars, the BAML companion and other grammars loaded in place from the
+  installed wheel bypass cache reads and writes.
 - **Unfingerprintable configuration.** This covers a configuration or extractor
   class defined outside the `chunker` package, and configuration state without
   a stable value: a function, an object whose attributes cannot be read, state
@@ -203,9 +212,11 @@ are excluded from stdout JSON.
 ## Parallel Processing
 
 The Python parallel APIs use a process pool. Use `num_workers`, not
-`max_workers`, and `extensions`, not a glob `pattern`. Results map `Path`
-objects to lists of chunks. Put calls behind a main guard for platforms that
-start workers by importing the script.
+`max_workers`, and `extensions`, not a glob `pattern`. Without `num_workers`,
+the pool has one worker per logical CPU (at most 61 on Windows); set it on
+shared machines. `use_streaming=True` selects streaming extraction. Results map
+`Path` objects to lists of chunks. Put calls behind a main guard for platforms
+that start workers by importing the script.
 
 Save this as `parallel_example.py` and run it with files under `src/`:
 
@@ -229,7 +240,9 @@ inspect reported errors before treating results as complete. Parallelism has
 startup and serialization costs and may be slower for small workloads.
 
 The CLI `batch --parallel N` uses threads; it is a different interface from the
-Python process-pool helpers. See [CLI Reference](cli-reference.md).
+Python process-pool helpers. Without the option, it uses `parallel_workers` from
+the [configuration](configuration.md), or the CPU count. See
+[CLI Reference](cli-reference.md) for selecting batch input.
 
 ## Streaming Large Files
 
@@ -243,31 +256,45 @@ for chunk in chunk_file_streaming("example.py", "python"):
 Streaming yields chunks lazily and memory-maps the source, but still parses a
 whole syntax tree. It does not provide bounded-memory parsing, a read-buffer
 `chunk_size` option, or arbitrary stream input. Turning its result into a list
-retains all chunks in memory.
+retains all chunks in memory. For PostgreSQL files (`postgres`), it copies the
+source into memory and builds all chunks before it yields the first one.
 
-Streaming uses the core node-selection predicate, but does not repeat core's
-per-language type/span rewrites, merged or synthesized chunks, or optional
-metadata and file/definition/symbol identities. Types, spans and IDs can differ
-(including C++ methods); CRLF handling can also differ. Treat the two outputs
-as different extraction modes and compare real fixtures before switching.
-Invalidate cached chunks when changing modes; do not mix their output in one
-index assuming equivalence.
+PostgreSQL files give the same chunks in both modes. For other languages,
+streaming uses the core node-selection predicate, but does not repeat:
+
+- most per-language type and span rewrites, such as those for C++ methods,
+  Scala, SQL and R assignments;
+- most merged or synthesized chunks, such as Julia comments joined to their
+  definition, MATLAB scripts and Vue component definitions;
+- the extraction of R code blocks from R Markdown: it parses the whole file as R;
+- extracted metadata and dependencies, and the symbol IDs derived from them.
+  `include_retrieval_metadata=True` adds retrieval metadata in both modes, but
+  streaming leaves `signature_text` as `None`, except for PostgreSQL.
+
+Types, spans and IDs can therefore differ. Byte offsets and IDs also differ
+after bytes that are not valid UTF-8: `chunk_file()` replaces them before
+parsing, and streaming keeps the offsets of the file. Treat the two outputs as
+different extraction modes and compare real fixtures before switching. Do not
+mix them in one index assuming equivalence. The cache keeps the modes apart; if
+you call `ASTCache` yourself, pass `extraction="streaming"` when you store and
+look up streaming chunks.
 
 ## Benchmarking
 
+The `benchmarks` modules named in this guide are in the source checkout, not in
+the installed package.
+
 `benchmarks.benchmark.PerformanceBenchmark.run_all_benchmarks()` uses current
-sequential and parallel APIs. Its cached benchmark explicitly reads and writes
-SQLite chunk records: the cold pass includes lookup, parsing and population;
-the warm pass counts a hit only when lookup returns cached chunks. It retains
-one logical file/chunk count per pass. Durations and the observed cold/warm ratio
-are informational, with no promised speedup. Cache identity limitations described
-above still apply.
+sequential and parallel APIs, with pools of 2, 4 and 8 workers. Its cached
+benchmark explicitly reads and writes SQLite chunk records: the cold pass
+includes lookup, parsing and population; the warm pass counts a hit only when
+lookup returns cached chunks. It retains one logical file/chunk count per pass.
+Durations and the observed cold/warm ratio are informational, with no promised
+speedup. Cache identity limitations described above still apply.
 
 The default benchmark cache uses the shared home SQLite database. Running the
-cached benchmark invalidates and rewrites records for its input paths, so it can
-affect later cached parallel calls. Invalidate those records before switching
-between core and streaming extraction; their modes are not distinguished by the
-current cache identity (treesitter-chunker#358).
+cached benchmark invalidates all records for its input paths, including streaming
+ones, and writes new core records, so it can affect later cached parallel calls.
 
 Run this from a directory containing `example.py`. It measures repeated direct
 parsing, not SQLite cache hits:

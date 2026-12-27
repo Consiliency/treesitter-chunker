@@ -1,8 +1,9 @@
 {
  "files": {
   "pkg/svc.py": {
-   "cache_key": "boundary:v3:b6994998c37975ffc38b7776c65802374ad4a0a40eee306e658927e291d88f34",
+   "cache_key": "boundary:v4:25d07eaacdea7b977c4a068caa8e28f7a6279d37adbd0184e24a19e9401bd78c",
    "key_payload": {
+    "call_resolution_version": "49",
     "content_hash": "sha1:e2dd7b02c7606331e7b68f81ca277bd3e5290a62",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -15,7 +16,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

@@ -10,6 +10,7 @@ import stat
 from array import array
 from bisect import bisect_left
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -698,6 +699,15 @@ def resolve_chunk_predicates(
     return should_chunk, should_ignore
 
 
+@dataclass
+class _MetadataSyntax:
+    """Keep the source and exact metadata nodes for a single graph extraction."""
+
+    root: Node | None = None
+    source: bytes = b""
+    nodes: dict[int, Node] = field(default_factory=dict)
+
+
 def _walk(
     node: Node,
     source: bytes,
@@ -710,8 +720,16 @@ def _walk(
     parent_qualified_route: list[str] | None = None,
     depth: int = 0,
     line_offsets: Sequence[int] = (),
+    syntax: _MetadataSyntax | None = None,
 ) -> list[CodeChunk]:
     """Walk the AST and extract chunks based on language configuration."""
+    if language == "postgres":
+        from ._internal.postgres.chunks import postgres_chunks
+
+        # Its reader parses the whole file itself, so a part of it cannot work.
+        if node.parent is not None:
+            raise ValueError("PostgreSQL is chunked by file: pass the root node")
+        return postgres_chunks(source, extract_metadata=extractor is not None)
     if depth >= 900:
         raise RecursionError("chunk tree exceeds safe traversal depth")
     # Get language configuration + the chunk/ignore predicates (shared with the
@@ -835,8 +853,16 @@ def _walk(
             metadata = {}
 
             if extractor:
-                # Extract signature
-                signature = extractor.extract_signature(node, source)
+                # Extract signature. TypeScript method declarations without a body
+                # keep their existing chunk output: adding the signature here would
+                # change Boundary IR, symbol IDs and graph edges
+                # (Consiliency/treesitter-chunker#936).
+                signature = None
+                if (
+                    language not in {"typescript", "tsx"}
+                    or node.type != "method_signature"
+                ):
+                    signature = extractor.extract_signature(node, source)
                 if signature:
                     metadata["signature"] = {
                         "name": signature.name,
@@ -853,6 +879,8 @@ def _walk(
                     metadata["docstring"] = docstring
 
                 # Extract dependencies
+                if syntax is not None:
+                    syntax.nodes[id(current_chunk)] = node
                 dependencies = extractor.extract_dependencies(node, source)
                 metadata["dependencies"] = sorted(dependencies) if dependencies else []
                 current_chunk.dependencies = (
@@ -1043,6 +1071,7 @@ def _walk(
                 parent_qualified_route=parent_qualified_route,
                 depth=depth + 1,
                 line_offsets=line_offsets,
+                syntax=syntax,
             ),
         )
 
@@ -1196,6 +1225,8 @@ def chunk_text(
     file_path: str = "",
     extract_metadata: bool = True,
     include_retrieval_metadata: bool = False,
+    *,
+    _syntax: _MetadataSyntax | None = None,
 ) -> list[CodeChunk]:
     """Parse text and return a list of `CodeChunk`.
 
@@ -1209,6 +1240,14 @@ def chunk_text(
     Returns:
         List of CodeChunk objects with optional metadata
     """
+    if language == "postgres":
+        # Undoes the decoding in _decode_errors, so offsets fit the file.
+        return _chunk_postgres(
+            text.encode(errors="surrogateescape"),
+            file_path,
+            extract_metadata,
+            include_retrieval_metadata,
+        )
     parser = get_parser(language)
     src = text.encode()
     # Parse a CR->LF copy for CR-only Python; walk and slice the raw bytes.
@@ -1216,6 +1255,10 @@ def chunk_text(
     tree = parse_chunk_source(
         parser, src if parse_copy is None else parse_copy, language
     )
+
+    if _syntax is not None:
+        _syntax.root = tree.root_node
+        _syntax.source = src
 
     config = language_config_registry.get(language)
     if config and config.strict_parse and tree.root_node.has_error:
@@ -1237,11 +1280,39 @@ def chunk_text(
             language,
             extractor=extractor,
             analyzer=analyzer,
+            syntax=_syntax,
         )
     except RecursionError:
         from .fallback.sliding_window_fallback import SlidingWindowFallback
 
         chunks = SlidingWindowFallback().chunk_text(text, file_path)
+    return _finish_chunks(chunks, language, file_path, include_retrieval_metadata)
+
+
+def _chunk_postgres(
+    source: bytes,
+    file_path: str,
+    extract_metadata: bool = True,
+    include_retrieval_metadata: bool = False,
+) -> list[CodeChunk]:
+    """Return what `chunk_file` returns for a PostgreSQL file with these bytes."""
+    from ._internal.postgres.chunks import postgres_chunks  # it imports this module
+
+    return _finish_chunks(
+        postgres_chunks(source, extract_metadata),
+        "postgres",
+        file_path,
+        include_retrieval_metadata,
+    )
+
+
+def _finish_chunks(
+    chunks: list[CodeChunk],
+    language: str,
+    file_path: str,
+    include_retrieval_metadata: bool,
+) -> list[CodeChunk]:
+    """Give the chunks of one file their path, final IDs and retrieval metadata."""
 
     def _effective_route(c: CodeChunk) -> list[str]:
         # Fallback chunks (line/window/csv) carry NO qualified/parent route, so a
@@ -1305,6 +1376,15 @@ def _non_regular_kind(mode: int) -> str:
     return "special file"
 
 
+def _decode_errors(language: str) -> str:
+    """Return how to decode a file in this language that is not valid UTF-8."""
+    if language == "baml":
+        return "strict"
+    # Replacing a byte moves every offset after it. In PostgreSQL files the
+    # offsets are those of the original bytes.
+    return "surrogateescape" if language == "postgres" else "replace"
+
+
 def ensure_regular_file(path: str | Path) -> None:
     """Reject ``path`` unless it resolves to a regular file, without opening it.
 
@@ -1325,6 +1405,8 @@ def chunk_file(
     extract_metadata: bool = True,
     include_retrieval_metadata: bool = False,
     identity_path: str | None = None,
+    *,
+    _syntax: _MetadataSyntax | None = None,
 ) -> list[CodeChunk]:
     """Parse the file and return a list of `CodeChunk`.
 
@@ -1361,11 +1443,17 @@ def chunk_file(
             with p.open("r", encoding="utf-8", newline="") as file:
                 src = file.read()
         except UnicodeDecodeError:
-            # Fallback: replace invalid bytes to avoid crashing on bad encodings
-            src = p.read_bytes().decode("utf-8", errors="replace")
+            # Fallback: avoid crashing on bad encodings
+            src = p.read_bytes().decode("utf-8", errors=_decode_errors(language))
 
     return _chunk_file_text(
-        src, p, language, identity, extract_metadata, include_retrieval_metadata
+        src,
+        p,
+        language,
+        identity,
+        extract_metadata,
+        include_retrieval_metadata,
+        _syntax,
     )
 
 
@@ -1377,7 +1465,7 @@ def _chunk_file_snapshot(
         raw = source.read()
         mtime = os.fstat(source.fileno()).st_mtime
     metadata = FileMetadata(path, len(raw), hashlib.sha256(raw).hexdigest(), mtime)
-    src = raw.decode("utf-8", errors="strict" if language == "baml" else "replace")
+    src = raw.decode("utf-8", errors=_decode_errors(language))
     del raw
     return _chunk_file_text(src, path, language, str(path), True, False), metadata
 
@@ -1389,6 +1477,7 @@ def _chunk_file_text(
     identity: str,
     extract_metadata: bool,
     include_retrieval_metadata: bool,
+    syntax: _MetadataSyntax | None = None,
 ) -> list[CodeChunk]:
     # Special handling for R Markdown: extract embedded R code blocks
     if language == "r" and p.suffix.lower() in {".rmd", ".rmarkdown"}:
@@ -1429,4 +1518,5 @@ def _chunk_file_text(
         identity,
         extract_metadata=extract_metadata,
         include_retrieval_metadata=include_retrieval_metadata,
+        **({"_syntax": syntax} if syntax is not None else {}),
     )

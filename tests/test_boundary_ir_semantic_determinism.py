@@ -28,6 +28,45 @@ class _DuplicateResolver:
         )
 
 
+class _OrderObservingResolver(_DuplicateResolver):
+    def __init__(self):
+        super().__init__("tests.input_order", 1.0)
+        self.input_orders: list[tuple[list[str], list[str]]] = []
+
+    def enrich(self, context):
+        self.input_orders.append(
+            (
+                [file["path"] for file in context.files],
+                [node["path"] for node in context.nodes],
+            )
+        )
+        return super().enrich(context)
+
+
+def test_incremental_resolver_receives_cold_path_component_order(tmp_path: Path):
+    root = tmp_path / "project"
+    (root / "a").mkdir(parents=True)
+    (root / "a.py").write_text("def first():\n    pass\n", encoding="utf-8")
+    (root / "a/x.py").write_text("def nested():\n    pass\n", encoding="utf-8")
+    (root / "a-b.py").write_text("def other():\n    pass\n", encoding="utf-8")
+    resolver = _OrderObservingResolver()
+    cold = extract_boundary_ir(root, "python", semantic_resolvers=(resolver,))
+    incremental = [
+        extract_boundary_ir(
+            root,
+            "python",
+            incremental=True,
+            cache_dir=tmp_path / "cache",
+            semantic_resolvers=(resolver,),
+        )
+        for _ in range(2)
+    ]
+
+    expected_order = ["a/x.py", "a-b.py", "a.py"]
+    assert resolver.input_orders == [(expected_order, expected_order)] * 3
+    assert all(dumps_boundary_ir(ir) == dumps_boundary_ir(cold) for ir in incremental)
+
+
 def test_semantic_output_is_byte_identical_across_double_run(tmp_path: Path):
     (tmp_path / "app.py").write_text(
         "def a():\n    return 1\n\ndef b():\n    return a()\n",

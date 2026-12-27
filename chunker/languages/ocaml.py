@@ -304,11 +304,11 @@ class OCamlPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
         if node.type in {"module_definition", "module_binding"}:
-            name = self.get_node_name(node, chunk.content.encode("utf-8"))
+            name = self.get_node_name(node, self._node_source(node, chunk))
             if name:
                 return f"module:{name}"
         if node.type in {"class_definition", "class_binding"}:
-            name = self.get_node_name(node, chunk.content.encode("utf-8"))
+            name = self.get_node_name(node, self._node_source(node, chunk))
             if name:
                 return f"class:{name}"
         return chunk.node_type

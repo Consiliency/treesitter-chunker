@@ -47,10 +47,7 @@
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "223a62803fb6d8df31be6e655db7ca5c9343c679",
-    "cd79f8d960be58c49f9666e61b64dd44d9d25015"
-   ],
+   "candidates": [],
    "file": "b.js",
    "from": "6fbc91cba77cf077ff89a4e19f7dd1adb424dca9",
    "is_internal": false,
@@ -60,7 +57,7 @@
     "source": "syntax"
    },
    "reference": "d",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "strict",
    "to": "d",
    "type": "dependencies"

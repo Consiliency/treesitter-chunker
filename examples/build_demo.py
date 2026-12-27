@@ -103,19 +103,6 @@ def main():
             print("   ✗ Wheel build failed!")
         print()
 
-        # 5. Conda Package (if available)
-        print("5. Building Conda Package...")
-
-        conda_success, conda_path = build_sys.create_conda_package(
-            platform=platform_info["os"],
-            output_dir=dist_dir,
-        )
-
-        if conda_success:
-            print(f"   ✓ Conda package built: {conda_path.name}")
-        else:
-            print("   ✗ Conda build not available (requires conda-build)")
-
     print("\n=== Demo Complete ===")
 
 

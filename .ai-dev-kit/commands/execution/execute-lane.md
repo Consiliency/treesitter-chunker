@@ -164,7 +164,8 @@ Create a task worktree:
 git worktree add -b "<TASK_BRANCH>" "<TASK_WORKTREE>" "<LANE_BRANCH>"
 ```
 
-After task completion (in the lane worktree = `<WORKTREE_PATH>`):
+After verified task completion (in the lane worktree = `<WORKTREE_PATH>`), record the task ID and
+commit. Stop on merge failure. Remove only a clean task worktree whose work is in the lane:
 ```
 git -C "<WORKTREE_PATH>" merge --no-ff "<TASK_BRANCH>"
 git worktree remove "<TASK_WORKTREE>"
@@ -178,6 +179,11 @@ For each task or task group:
 Use the `test-engineer` subagent for `Task Type: test|verify` tasks.
 
 Use the `lane-executor` subagent for `Task Type: impl` tasks.
+
+Choose the model for each spawn:
+- **Sonnet** (the agents' default): every `IF-*` gate the task consumes or implements is marked `[x]`.
+- **Opus** (pass `model: opus`): a gate the task implements is unchecked, missing or unclear.
+- An unchecked gate that the lane *consumes* still stops the lane (step 2). Opus does not bypass it.
 
 Spawn with context:
 ```
@@ -214,6 +220,45 @@ For parallel agents:
 - Monitor for completion or blockers.
 - Handle conflicts if agents touch overlapping concerns (should be rare with good task division).
 
+#### Handle Each Response
+
+| Response | Action |
+|----------|--------|
+| `TASK_COMPLETE`, `VERIFY_COMPLETE` | Check the commit and test evidence, then continue |
+| `TASK_FAILED`, a crash, no recognizable result, or completion claimed without evidence | Escalate once |
+| `VERIFY_FAILED` | A correct result. Keep the lane blocked and escalate the `impl` task that owns the failing code, then verify again |
+| `TASK_BLOCKED` | Keep the task blocked and report what is needed. Do not escalate |
+| New tests failing only because the implementation does not exist yet | Expected. Continue to the `impl` task |
+| Killed by the host, a harness time limit or the user | Unverified, not a model failure. Save a checkpoint and stop. Do not relaunch automatically |
+
+**Escalate once:**
+1. Confirm that the first agent has ended. Read the lane's `retry_attempt` record before dispatch.
+   If retries are disabled, the task ID is already in `escalated_tasks` or the record is ambiguous, block and report.
+2. Log `model_escalation` with status `error` and the reason in the notes. Write a `retry_attempt` checkpoint with
+   `retry_attempt: 1`, `max_retries: 1` and the `failure_context` (see `protocols/recovery.md`).
+   The lane has one such record, so list the ID of every task that has used its escalation in `notes`.
+   Append this task ID to `escalated_tasks`, preserve `lead_escalated` and retain all prior failure history.
+   For a new record start with an empty task list and `lead_escalated` false. Serialize updates per lane.
+3. Spawn the same agent type with `model: opus` in the same worktree for unfinished work. For an
+   already merged task, use the recovery procedure below. Send the original scope and task ID,
+   the actual branch and worktree, and `FAILURE_CONTEXT` with the error, command and exit code.
+4. If it fails again, set the checkpoint to `status=failed`, report both attempts and stop.
+
+**Recovery after a task has merged** (including `VERIFY_FAILED` and lane verification in step 7):
+- Confirm the owning commit is in the lane. Keep the original task ID and its retry history.
+  Never reopen a deleted checkout or treat the fix as a new task. If ownership is unclear, block.
+- With task worktrees, use step 4b to create a fresh repair worktree from the current lane tip.
+  Merge the checked repair into the lane before verification. Without task worktrees, serialize
+  the repair in the clean lane worktree. Preserve existing work and block on any conflict.
+- Re-run the original verification against the corrected code. With task worktrees, create a fresh
+  verification worktree from the corrected tip or fast-forward the clean, idle verifier to that tip.
+  Never reuse a stale verifier result. In all modes verify the updated lane commit, record its SHA
+  and test results, and keep the lane blocked if the same implementation fails again.
+
+This is the task's only automatic retry. It counts toward the retries in `protocols/recovery.md` and is not
+added to them; `retries: 0` turns it off. A task that started on Opus gets the same single retry. On `--resume`,
+read those task IDs first and do not grant another. The original gates and test commands must still pass.
+
 ### 6. Progress Monitoring
 
 Track:
@@ -235,7 +280,7 @@ Integration checks:
 - Validate all acceptance criteria met.
 
 If issues found:
-- Spawn additional lane-executor agent to fix specific issues.
+- Spawn a lane-executor to fix specific issues. This uses the owning task's single escalation (step 5); if it is already used, stop and report.
 - Re-run verification.
 
 If all pass:
@@ -311,15 +356,10 @@ git -C "<WORKTREE_PATH>" status --short
 git -C "<WORKTREE_PATH>" log --oneline -5
 ```
 
-3. Recovery options:
-   - If work was committed: continue with next task
-   - If work is uncommitted but valid: commit it and continue
-   - If work is broken: reset to last commit and retry
-   ```bash
-   git -C "<WORKTREE_PATH>" reset --hard HEAD
-   ```
+3. Preserve partial changes and record the last commit, test results and unfinished steps.
+   A commit alone does not establish task completion.
 
-4. Resume the agent or spawn a new one with the same task
+4. Follow "Handle Each Response" in step 5: escalate once on Opus after a model failure; do not relaunch after a kill or a time limit
 
 ### Merge Conflict During Task Branch Merge
 
@@ -369,8 +409,8 @@ If integration tests fail after all tasks complete:
    - Is it a test bug or implementation bug?
 
 3. Recovery options:
-   - Spawn lane-executor to fix the specific issue
-   - If test is wrong, spawn test-engineer to fix it
+   - Spawn lane-executor to fix the specific issue, using the owning task's single escalation (step 5)
+   - If test is wrong, spawn test-engineer to fix it, under the same limit
    - After fix, re-run verification
 
 4. Do NOT merge to base until verification passes

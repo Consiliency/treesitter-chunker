@@ -23,8 +23,12 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 SAFETY_TIMEOUT = 240.0
+# Argv prefix for every child. A test may set it to a launcher that fixes the
+# child's inherited state and then execs the command (treesitter-chunker#590).
+LAUNCHER: Sequence[str] = ()
 
 PRELUDE = r'''
+import atexit
 import json
 import os
 import signal
@@ -35,6 +39,12 @@ import time
 PAUSES = json.loads(sys.argv[1])
 sys.path.insert(0, sys.argv[2])
 ARGS = sys.argv[3:]
+
+if any(rule.get("action") == "sigint" for rule in PAUSES):
+    # The ``sigint`` action needs Python's own handler. A launcher can hand
+    # down an ignored SIGINT (a shell ``&`` job without job control does), and
+    # ``raise_signal`` is then a silent no-op (treesitter-chunker#590).
+    signal.signal(signal.SIGINT, signal.default_int_handler)
 
 from chunker.grammar_management import _transactions
 
@@ -54,6 +64,14 @@ def wait():
         os._exit(3)
 
 
+def _harness_failure(message):
+    # Unwind first: the guarded shutdown in ``run_in_staging`` must run. The
+    # event goes out as the interpreter exits, so the parent cannot kill
+    # this child while it is still unwinding.
+    atexit.register(emit, "harness.error", message=message)
+    raise SystemExit(70)
+
+
 def _barrier(point, context):
     emit(point, **context)
     for rule in PAUSES:
@@ -68,7 +86,10 @@ def _barrier(point, context):
                 while ready and not os.path.exists(ready):
                     time.sleep(0.01)  # readiness: the file the test names exists
                 signal.raise_signal(signal.SIGINT)  # KeyboardInterrupt right here
-                break
+                _harness_failure(
+                    f"SIGINT at {point} did not raise KeyboardInterrupt "
+                    f"(handler {signal.getsignal(signal.SIGINT)!r})"
+                )
             wait()
             if rule.get("once", True):
                 PAUSES.remove(rule)
@@ -91,10 +112,12 @@ class Child:
         env: Mapping[str, str] | None = None,
     ) -> None:
         self.seen: list[dict[str, Any]] = []
+        self.latest: dict[str, Any] | None = None
         self._events: queue.Queue[dict[str, Any] | None] = queue.Queue()
         self._stderr: list[str] = []
         self.process = subprocess.Popen(
             [
+                *LAUNCHER,
                 sys.executable,
                 "-I",
                 "-c",
@@ -122,7 +145,9 @@ class Child:
         for line in self.process.stdout:
             line = line.strip()
             if line:
-                self._events.put(json.loads(line))
+                item = json.loads(line)
+                self.latest = item
+                self._events.put(item)
         self._events.put(None)
 
     def _read_stderr(self) -> None:
@@ -133,6 +158,30 @@ class Child:
     @property
     def stderr(self) -> str:
         return "".join(self._stderr)
+
+    def describe(self) -> str:
+        return (
+            f"txn child pid={self.process.pid} returncode={self.process.poll()} "
+            f"seen {[e['event'] for e in self.seen]} latest {self.latest!r}\n"
+            f"{self.stderr[-4000:]}"
+        )
+
+    def _refuse_harness_error(self, item: dict[str, Any]) -> None:
+        if item["event"] != "harness.error":
+            return
+        message = (
+            f"child harness error: {item['message']}; "
+            f"seen {[e['event'] for e in self.seen]}"
+        )
+        try:
+            self.process.wait(timeout=20)
+        except subprocess.TimeoutExpired as exc:
+            raise AssertionError(f"{message}; child exit timed out") from exc
+        if self.process.returncode != 70:
+            raise AssertionError(
+                f"{message}; unexpected exit {self.process.returncode}"
+            )
+        raise AssertionError(message)
 
     def expect(self, event: str, **match: str) -> dict[str, Any]:
         """Return the next reported ``event`` whose fields include ``match``."""
@@ -152,6 +201,7 @@ class Child:
                     f"{self.stderr[-4000:]}"
                 )
             self.seen.append(item)
+            self._refuse_harness_error(item)
             if item["event"] == event and all(
                 item.get(key) == value for key, value in match.items()
             ):
@@ -179,6 +229,7 @@ class Child:
                 f"{[e['event'] for e in self.seen]}\n{self.stderr[-4000:]}"
             )
         self.seen.append(item)
+        self._refuse_harness_error(item)
         return item
 
     def release(self) -> None:
@@ -218,6 +269,12 @@ def participants() -> Iterator[list[Child]]:
     children: list[Child] = []
     try:
         yield children
+    except BaseException:
+        # Without this an outer limit (pytest-timeout) hides what each child
+        # last reported (treesitter-chunker#590).
+        for child in children:
+            sys.stderr.write(child.describe() + "\n")
+        raise
     finally:
         for child in children:
             child.close()
@@ -234,7 +291,11 @@ def exit_at(point: str, code: int = 17, **match: str) -> dict[str, Any]:
 def interrupt_at(
     point: str, await_file: str | None = None, **match: str
 ) -> dict[str, Any]:
-    """Raise SIGINT in the child's main thread at ``point`` (after ``await_file``)."""
+    """Raise SIGINT in the child's main thread at ``point`` (after ``await_file``).
+
+    The child takes Python's default SIGINT handler first. An interrupt that
+    does not raise ends the child with exit status 70 and ``harness.error``.
+    """
     return {
         "point": point,
         "match": match,

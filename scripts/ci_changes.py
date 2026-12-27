@@ -124,8 +124,13 @@ def pr_changes(event: dict) -> list[tuple[str, str]]:
     base, head = pr["base"], pr["head"]
     base_sha, head_sha = oid(base["sha"]), oid(head["sha"])
     base_url = repo_url(base["repo"])
+    head_repo = head["repo"]
+    if head_repo is None:
+        raise ValueError(
+            "The PR head repository no longer exists. Open a new PR from a live branch."
+        )
     fetch_object(base_url, base_sha)
-    fetch_object(repo_url(head["repo"]), head_sha)
+    fetch_object(repo_url(head_repo), head_sha)
     default = event["repository"]["default_branch"]
     if not isinstance(default, str) or not default:
         raise ValueError("missing default branch")

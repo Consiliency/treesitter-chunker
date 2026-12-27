@@ -407,8 +407,16 @@ def test_unsupported_parser_initialization_failure(
         raise RuntimeError(f"no parser for {language}")
 
     monkeypatch.setattr(chunker.parser, "get_parser", no_parser)
+    # Direct callers without the shared parse tree still handle parser failure.
+    scope = facts.compute_scope_facts(
+        language="typescript", source=b"one()", call_facts=[], symbols=[]
+    )
+    assert scope["supported"] is False and scope["bindings"] == {}
+    # Normal extraction already has a tree and must not initialize a second parser.
     root = _copy(tmp_path, "authored/ts-kind-filter")
-    _assert_unsupported_and_on_equals_off(root, "x.ts", fail_fast=True)
+    assert extract_symbol_facts_for_file(root / "x.ts", root)["scope_facts"][
+        "supported"
+    ]
 
 
 MALFORMED_OUTPUTS = {

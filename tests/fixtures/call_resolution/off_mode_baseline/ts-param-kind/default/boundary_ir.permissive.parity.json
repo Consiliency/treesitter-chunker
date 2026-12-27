@@ -2,10 +2,7 @@
  "diagnostics": [],
  "edges": [
   {
-   "candidates": [
-    "1720f154eff4e9809745839fba0bb72d5faa2e1b",
-    "70af991e3df55db40037ba57dcd344d87414bf33"
-   ],
+   "candidates": [],
    "id": "edge:83cf334ffdd2ad22",
    "location": {
     "byte_end": null,
@@ -23,7 +20,7 @@
     "source": "syntax"
    },
    "reference": "t",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "source": "1720f154eff4e9809745839fba0bb72d5faa2e1b",
    "target": "t",
    "type": "dependencies"
@@ -115,7 +112,7 @@
   }
  ],
  "metrics": {
-  "ambiguous_edges": 3,
+  "ambiguous_edges": 2,
   "diagnostics_total": 0,
   "edges_total": 3,
   "failure_buckets": {},
@@ -130,7 +127,7 @@
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
-  "unresolved_edges": 0
+  "unresolved_edges": 1
  },
  "nodes": [
   {

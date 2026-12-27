@@ -44,10 +44,7 @@
  },
  "relationships": [
   {
-   "candidates": [
-    "38e669aee00ce6300093172569c358b9b07b3169",
-    "b8726884c02786dffcb3f8d81656a3155e589df0"
-   ],
+   "candidates": [],
    "file": "a.py",
    "from": "fed2d9b7249ee2e1814d342367336649f2478aa1",
    "is_internal": false,
@@ -57,16 +54,13 @@
     "source": "syntax"
    },
    "reference": "run",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "strict",
    "to": "run",
    "type": "dependencies"
   },
   {
-   "candidates": [
-    "38e669aee00ce6300093172569c358b9b07b3169",
-    "b8726884c02786dffcb3f8d81656a3155e589df0"
-   ],
+   "candidates": [],
    "file": "a.py",
    "from": "3bb7f92b1300ec82e392271be22eefc0eb0147ed",
    "is_internal": false,
@@ -76,7 +70,7 @@
     "source": "syntax"
    },
    "reference": "run",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "strict",
    "to": "run",
    "type": "dependencies"
@@ -86,10 +80,7 @@
    "call_site_id": "call:340d1f36d2afdeb71795e9e67450d57cfcaeab41",
    "callee_byte_end": 87,
    "callee_byte_start": 79,
-   "candidates": [
-    "38e669aee00ce6300093172569c358b9b07b3169",
-    "b8726884c02786dffcb3f8d81656a3155e589df0"
-   ],
+   "candidates": [],
    "file": "a.py",
    "from": "fed2d9b7249ee2e1814d342367336649f2478aa1",
    "is_internal": false,
@@ -105,7 +96,7 @@
     "source": "syntax"
    },
    "reference": "self.run",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "strict",
    "to": "self.run",
    "type": "calls"
@@ -115,10 +106,7 @@
    "call_site_id": "call:1a09e502da03a045852ef7c2f2a047eee77dacc5",
    "callee_byte_end": 166,
    "callee_byte_start": 161,
-   "candidates": [
-    "38e669aee00ce6300093172569c358b9b07b3169",
-    "b8726884c02786dffcb3f8d81656a3155e589df0"
-   ],
+   "candidates": [],
    "file": "a.py",
    "from": "3bb7f92b1300ec82e392271be22eefc0eb0147ed",
    "is_internal": false,
@@ -134,7 +122,7 @@
     "source": "syntax"
    },
    "reference": "x.run",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "strict",
    "to": "x.run",
    "type": "calls"

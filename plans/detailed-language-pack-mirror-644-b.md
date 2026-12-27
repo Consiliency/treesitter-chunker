@@ -143,7 +143,7 @@ PY
 
 1. Land treesitter-chunker#654. The preparatory window includes treesitter-chunker#643 slices a/b and treesitter-chunker#644 slice a.
 2. [owner] Clear redistribution. [executive] Publish and verify all seven assets with slice a. A green fallback PR alone cannot satisfy this dependency.
-3. Implement and verify this workflow/documentation patch. [executive] Record hosted cold and warm evidence, then land slice b. Rebase treesitter-chunker#643 slice c's network inventory afterward and wait for the treesitter-chunker#654 five-job disposition.
+3. Implement and verify this workflow/documentation patch. [executive] Record hosted cold and warm evidence, then land slice b. Rebase treesitter-chunker#643 slice c's network inventory afterward. Record the follow-up timing disposition on treesitter-chunker#654 before merging slice c, even if inconclusive.
 
 ## Verification
 

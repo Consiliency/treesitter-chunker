@@ -58,7 +58,12 @@ class TestTreeSitterGrammarManager:
     @patch("subprocess.run")
     def test_fetch_grammar_clone(self, mock_run):
         """Test fetching a new grammar."""
-        mock_run.return_value = Mock(returncode=0)
+
+        def clone(args, **kwargs):
+            Path(args[-1]).mkdir()
+            return Mock(returncode=0)
+
+        mock_run.side_effect = clone
 
         # Add grammar first
         self.manager.add_grammar(

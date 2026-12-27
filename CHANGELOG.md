@@ -7,8 +7,215 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The locked API server stack moves to FastAPI 0.133.0 and Starlette 1.3.1,
+  which clears six Starlette advisories. A trailing-slash redirect falls back
+  to the ASGI server address when the host is rejected. `/openapi.json` now
+  lists the `input` and `ctx` fields that validation errors already returned.
+  Applies to source-checkout deployments run with `uv run --locked`.
+- `chunker.export.PostgreSQLExporter` now writes every string in the SQL script as a
+  correct literal. Before, it escaped only the quotes in the content and the parent
+  context. So a file with a crafted name could run its own SQL when the script was
+  loaded. Do not load older scripts of this class if you do not trust the scanned
+  files; write them again. The CLI and the REST API do not use this class.
+- The SQL files of `chunker.export.postgres_spec_exporter`, which `/export/postgres`
+  uses, and of `chunker.export.postgres_exporter` now have the same literals. They no
+  longer depend on the quoting mode or the client encoding of the database session.
+- `chunker.export.postgres_exporter` with `format="copy"` now writes data that no source
+  text can end early. Before, `psql` up to version 17 took a source line with only `\.`
+  as the end of the data. The load then failed, and if the import file and the data were
+  joined into one `psql` input, the rest of the source text ran as SQL. Do not load older
+  exports that way if you do not trust the scanned files; write them again.
+
+- The lock file also moves PyArrow to 23.0.1, which clears GHSA-rgxp-2hwp-jwgg,
+  and filelock to 4.3.0, which clears the advisories that matched 3.20.3. The
+  minimum versions in the package metadata do not change, so a `pip` upgrade can
+  keep older versions of both (treesitter-chunker#570).
+
+### Added
+
+- PostgreSQL files can be chunked by statement: name the language `postgres`, as
+  in `tsc chunk schema.sql --lang postgres` or `chunk_file(path, "postgres")`.
+  Each function, table, trigger, `DO` block or other statement is one chunk.
+  [PostgreSQL chunks](docs/chunk-identity.md#postgresql) lists the chunk types
+  and the exception for `CREATE SCHEMA`.
+  Before, this language gave no chunks (treesitter-chunker#1019).
+- Boundary IR reads PostgreSQL files with `tsc boundary --lang postgres` or
+  `extract_boundary_ir(path, "postgres")`. It lists the statements, and which tables
+  and functions the bodies of functions, procedures and `DO` blocks use.
+  `metadata.sql.named_only` tells for each use whether the statement only names the
+  object, as in `DROP FUNCTION f`, or can use it, as in `SELECT f()`. What was not
+  read is a `boundary.sql_unread` diagnostic, and `metadata.sql.references_read` tells
+  for each statement whether its list is complete. PL/pgSQL bodies need the new
+  extra: `pip install 'treesitter-chunker[postgres]'`. See the
+  [specification](docs/interface-boundary-spec.md#postgresql-extension)
+  (treesitter-chunker#1019).
+- A `[sql]` table with `dialect = "postgres"` in `.chunkerrc` makes `.sql` files
+  PostgreSQL wherever the language of a file is found: `chunk`, `batch`, `boundary`, the
+  symbol graph, the REST API and the Python API. `overrides` sets the dialect of single
+  folders. Without the table, `.sql` files still use the generic `sql` grammar.
+  `extract_boundary_ir()` has the new parameter `sql_dialect`, which sets the dialect
+  without a `.chunkerrc`, and `run.sql` says what decided. A `.chunkerrc` that is a
+  symbolic link does not count for this table. See
+  [Configuration](docs/configuration.md#sql-dialect) (treesitter-chunker#1019).
+
+### Changed
+
+- TypeScript and TSX now load from the new required dependency
+  `treesitter-chunker-typescript-grammar==0.1.0` instead of the language pack.
+  A missing or broken package is an error; only `ZeroConfigAPI` still returns
+  the text in line chunks, with `fallback_reason="tree_sitter_failed"`. Platforms
+  without a wheel for the package, such as musl Linux and Windows arm64, need a C
+  compiler to install chunker. A custom compiled grammar with an approved pin
+  still takes priority. If its file loads but the grammar in it is then
+  rejected, for example for its ABI version, that is now an error too. The first
+  incremental Boundary IR run re-extracts TypeScript and TSX files. The parallel
+  chunk cache now also stores chunks for both dialects
+  (treesitter-chunker#1017, part of treesitter-chunker#543).
+- `chunker.export.postgres_exporter` with `format="copy"` writes the data to
+  `<name>_chunks.copy` in the text format of `COPY`, no longer to `<name>_chunks.csv`.
+  `get_copy_data()` returns the matching command, and rows with escaped strings: a data
+  line is `"\t".join(row) + "\n"`.
+
 ### Fixed
 
+- `process_mixed_file()` of the multi-language processor now honors a primary language
+  that is not empty for `.sql` files. Before, it ignored the parameter, which is now
+  named `primary_language` as in the interface.
+- `chunk` and `batch` show a warning for a `.chunkerrc` that is not UTF-8 or is nested
+  too deeply, as for other broken files, and no longer end with a traceback.
+- A value that is exactly `\N` is no longer loaded as NULL from the `COPY` files of
+  `chunker.export.postgres_exporter`.
+- The SQL script of `chunker.export.postgres_exporter` no longer doubles backslashes in
+  the stored text. It now loads without an error: a double quote in the metadata of a
+  chunk made the JSON invalid, and one index statement was not valid SQL.
+- `chunker.export.PostgreSQLExporter` writes `NULL` for a chunk without a parent context
+  instead of the text `NULL`.
+- TypeScript and TSX files with an import type as the first type argument of a
+  call, as in `f<typeof import("x")>()` or `f<import("x").T>()`, or with type
+  arguments on a tagged template, as in ``tx<Row[]>`select 1` ``, now parse
+  without an error. Both forms are read as calls. In a function declaration, as in
+  `function g() { return f<typeof import("x")>(); }`, the chunk's `calls` metadata
+  and the Boundary IR call edges now include them. In `await f<T>()` and
+  `await f<typeof import("x")>()`, the call to `f` is still absent from chunk
+  metadata and Boundary IR call edges. An import type with its own type arguments,
+  as in `f<import("x").T<number>>()`, and an array of an import type still give an
+  error. An arrow function whose body is such a template, as in
+  ``(tx) => tx<Row[]>`select 1` ``, used to end before the template, also in files
+  that parsed without an error. Its chunk ID and span change, and so do its
+  Boundary IR span and call edges (treesitter-chunker#1017).
+
+- `list_languages()` and `get_language_info()` now know the required grammars
+  (Python, JavaScript, TypeScript and TSX) also when the language pack cannot be
+  imported. A language pack that raises an error other than `ImportError` on
+  import is now treated like a missing one, with a warning in the log. Damaged
+  metadata of the required packages, or metadata without a valid version, is now a
+  `ParserInitError` instead of another exception or a wrong cache identity
+  (treesitter-chunker#1017).
+
+- A type assertion to a qualified generic type, as in `x as a.b.C<D>`, no longer
+  loses the type's own name from chunk `dependencies`
+  (treesitter-chunker#1017).
+
+- `TypeScriptMetadataExtractor.extract_signature` now reads `method_signature`
+  nodes in interfaces, classes and object types. Only interface methods receive
+  the `interface_method` modifier. Abstract method signatures remain
+  unsupported. Chunk output, chunk IDs and Boundary IR do not change
+  (Consiliency/treesitter-chunker#936).
+
+- `GrammarDownloadManager` now requires compiled version and digest proof before
+  reusing a cached `.so` artifact, stages builds before replacing the cached
+  library, and fails closed on legacy metadata lacking compiled version proof
+  (Consiliency/treesitter-chunker#930).
+
+- Parser leases now clear unfinished parses before reuse and disable DOT graph
+  tracing on every lease return, including configured, invalidated, mutated
+  and exceptional exits. Disabling an active trace closes its descriptor.
+  Pass a dedicated duplicate of a writable file to keep your file open.
+  The factory discards parsers with changed ranges, language or logging
+  callbacks and leases held across `clear_cache()`
+  (treesitter-chunker#900, treesitter-chunker#972).
+
+- `tsc boundary --incremental` reports invalid cache placement in one line on
+  stderr and exits before writing Boundary IR or cache files
+  (treesitter-chunker#916).
+
+- JavaScript and TypeScript plugins emit directly exported declarations once,
+  preserving their chunk IDs and spans and deriving parent context from the
+  enclosing chunk (treesitter-chunker#931).
+
+- The C, C++, JavaScript, Julia, MATLAB, OCaml, Python, Rust and TypeScript
+  plugins now give nested chunks the same `parent_context` wherever the parent
+  starts in the file. Before, the parent's name was read at the wrong offset
+  unless the parent started at the first byte, so the context could be empty,
+  generic or a source fragment. `parent_context` values from these plugins
+  change; chunk IDs and spans do not (treesitter-chunker#1002).
+
+- Plugins generated from `templates/language_plugin.py.j2` now read recognized
+  parent names at the correct byte offsets when building `parent_context`.
+  Previously generated plugins need to be regenerated or updated manually
+  (treesitter-chunker#1008).
+
+- The source grammar fetch and build scripts now exit unsuccessfully for an
+  unknown language, a failed fetch or build, or a build that produces no
+  library (treesitter-chunker#896).
+
+- The source grammar fetch and build scripts now make up to three attempts per
+  requested download, waiting 1 and then 2 seconds. They stop early for
+  recognised permanent errors. The grammar manager clones into a temporary
+  staging directory and moves it into place only after the clone succeeds. It
+  attempts to remove the staging directory and logs a warning if it cannot
+  (treesitter-chunker#904).
+
+- Python call resolution withholds method targets when reflective access, a
+  classmethod or `__new__` receiver, a bound classmethod, or an implicit class
+  cell can expose a local class (treesitter-chunker#890). Python scoped caches
+  refill once at fact version 49.
+
+- `tsc repo process --output` writes valid JSON with chunk names and structured
+  file errors. A partial failure exits with status 1 after writing the results.
+  The incremental checkpoint advances only after a successful scan and any
+  requested JSON output has been written. In Python,
+  `process_repository(..., on_result=callback)` passes the results to the
+  callback before the checkpoint is saved; if the callback raises, the
+  checkpoint stays in place (treesitter-chunker#898).
+
+- Parallel chunking reports parser errors for the affected file and preserves
+  the rest of the batch. The timeout budget includes submission time, and
+  results that become available during timeout cleanup are collected. VFS
+  directory chunking returns materialized lists for large files and skips
+  malformed files (treesitter-chunker#897).
+
+- `ParallelChunker.chunk_files_parallel` now handles `BrokenProcessPool` raised
+  during task submission instead of aborting the batch. Already-accepted futures
+  are still collected under the caller's deadline, completed results are
+  preserved, and requested paths with no completed result get empty chunk lists
+  (Consiliency/treesitter-chunker#948).
+
+- Boundary IR and symbol graphs apply the fixed source exclusions below the
+  selected root (treesitter-chunker#899). Incremental Boundary extraction omits
+  the configured in-tree cache by path, including dot-prefixed cache
+  directories, and rejects a cache directory equal to the source root.
+  Incremental semantic resolvers receive files and nodes in cold extraction
+  order. Existing warm output can change if it included cache files or depended
+  on the previous incremental order.
+
+- Python and JS/TS dotted calls and member dependencies now require receiver
+  evidence in default symbol graphs and Boundary IR (treesitter-chunker#879).
+  Guarded module members and direct Python class methods can resolve. Implicit
+  `self` and `cls` calls can lose plausible targets. Import statements in all
+  languages are unresolved observations. In languages without a qualifier
+  resolver, calls and dependencies qualified with `.`, `::` or `->` keep
+  their raw reference and become unresolved. Cache v4 rebuilds older records.
+  Re-extract stored graphs and
+  refresh parity digests, module pairs and clustering weights. Compare calls
+  by site ID. A changed non-call endpoint can change its edge ID.
+
+- Python `structural` and `imports` call resolution withholds lexical proofs
+  from callers with uncertain parsing, including function-local lookups
+  (treesitter-chunker#812). Refresh stored Python scoped graphs and Boundary
+  IR.
 - Scheduled CI reads the public runner-image deployment record anonymously.
   When an evidence lookup fails, the decision log identifies the lookup and
   reports the available HTTP status and rate-limit information before running
@@ -33,6 +240,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   regular output are preserved. See
   [Chunk identity](docs/chunk-identity.md#streaming-kinds-for-scala-clojure-and-sql).
 
+### Changed
+
+- For contributors: `scripts/mypy_gate.py` now fails when a file has more
+  instances of a type error than the baseline accepts. The baseline holds one
+  line per accepted error, and `--update` still only removes lines
+  (treesitter-chunker#594).
+
+### Removed
+
+- Retired the stale Homebrew and conda source templates
+  `homebrew/treesitter-chunker.rb`, `packaging/homebrew/treesitter-chunker.rb`,
+  `treesitter-chunker.rb` and `conda/meta.yaml`. They carried placeholder
+  checksums and outdated versions and have not been a supported way to install
+  since 5.0.0.
+  Install the main package from PyPI; see [docs/packaging.md](docs/packaging.md)
+  for the native package status (treesitter-chunker#679).
+
 ## [8.0.0] - 2026-12-01
 
 This major release hardens grammar installs, adds experimental scope-aware call
@@ -44,7 +268,7 @@ Before upgrading, note these changes:
 - **Grammar install and update** skip npm lifecycle scripts by default, publish
   only a library they compile themselves, and need a C compiler when they
   build. See **Security**.
-- **New runtime dependencies:** `truststore` and `certifi`.
+- **New runtime dependencies:** `truststore`, `certifi` and `filelock`.
 - **Incremental cache backups** without a version must be rebuilt from source.
 - **Partitioned structured Parquet exports** write chunks under
   `<base>_chunks/`.
@@ -64,9 +288,9 @@ Before upgrading, note these changes:
 
 ### Security
 
-- Grammar install and update (`chunker grammar install`/`update` and the
-  Python API) no longer run npm lifecycle scripts from the cloned grammar or
-  its dependencies by default. They now run `npm install --ignore-scripts`.
+- Grammar install and update (`python -m chunker.cli grammar install`/`update`
+  and the Python API) no longer run npm lifecycle scripts from the cloned grammar
+  or its dependencies by default. They now run `npm install --ignore-scripts`.
   For a grammar you trust, `--allow-npm-scripts` (or `allow_npm_scripts=True`)
   removes the checkout's `node_modules` and runs one ordinary install with
   scripts enabled, so dependencies may download again. npm 12 still requires
@@ -567,9 +791,10 @@ Before upgrading, note these changes:
   on every platform (treesitter-chunker#687).
 - Automatic detection uses the language pack's `rst` and `asm` grammar
   names for `.rst`, `.asm`, and `.s` files (treesitter-chunker#692). These
-  files now parse with their grammars instead of failing to load, so
-  `auto_chunk_file` no longer takes the line-based fallback for them; like
-  Markdown, they currently produce no chunks. `list_supported_extensions()`
+  files now parse with their grammars instead of failing to load. Like
+  Markdown, these grammars have no chunk rules: `chunk_file` returns no chunks,
+  and `auto_chunk_file` returns the text with
+  `fallback_reason="no_chunk_rules"`. `list_supported_extensions()`
   reports `rst` and `asm` instead of `restructuredtext` and `assembly`.
 - `.raku` is no longer detected, because the pack has no Raku grammar:
   `list_supported_extensions()` drops `raku`, symbol graph directory scans
@@ -679,7 +904,7 @@ so grammar assertions are active.
     built on a host that also has `gcc`.
 
   Reproduce such a pin with the documented recipe ("Producing a pin for
-  `grammar install`" in `docs/grammar_management.md`). Linux pins for other
+  `GrammarInstaller`" in `docs/grammar_management.md`). Linux pins for other
   gcc-built grammars are unchanged.
 
   The `gcc` route no longer reports success for a grammar it cannot build
@@ -1031,13 +1256,12 @@ so grammar assertions are active.
   caller's pin and moves it into place with `os.replace`; the old file is never
   truncated. The temporary `.<language>.so-<random>.staged` name is never
   listed or loaded; a crash leftover is safe to delete.
-  **Interim limitation until treesitter-chunker#362 (ADMIT):**
   - A library that fails admission, including one without a pin, is no longer
     copied. Install/update return `error` instead of `warning`, and the message
-    names the reason and says the grammar CLI cannot supply pins until
+    names the reason. Pins come from the pin file added in
     treesitter-chunker#362.
   - The legacy `grammar install` and `grammar update` commands therefore exit 1
-    for new or changed libraries.
+    for a new or changed library that is not admitted.
   - On Linux, an unpinned install no longer makes the grammar discoverable for
     chunking.
 
@@ -1092,8 +1316,7 @@ so grammar assertions are active.
   from exit 0 to exit 1; language names must be one portable filename component;
   removal reports partial progress without rollback; and install/changed update
   refuse before copying a `.so` that an existing native library would shadow.
-  Native-suffix installation and the treesitter-chunker#362 pin and
-  treesitter-chunker#363 rollback work remain open.
+  Native-suffix installation remains open.
 
 - Document that the private GROUP adapter's 16 MiB output budget is aggregate, not
   per file, with two separate limits: the encoded worker result is at most 16 MiB,
@@ -1108,9 +1331,9 @@ so grammar assertions are active.
 
 - `python -m chunker.cli grammar info` and `grammar diagnose` now exit 1 when the
   requested grammar is missing, corrupted or incompatible, keeping the printed
-  diagnosis (treesitter-chunker#156). The CLI supplies no provenance pins yet, so
-  real grammars exit 1 until treesitter-chunker#362 integration; callers using
-  these commands as success probes must handle a nonzero status.
+  diagnosis (treesitter-chunker#156). A local grammar without an approved pin
+  also exits 1 (treesitter-chunker#362); callers using these commands as success
+  probes must handle a nonzero status.
 
 - Keep complex raw callees unresolved instead of binding incidental identifiers
   from comments, computed members or expressions to local definitions. Preserve
@@ -1304,17 +1527,14 @@ so grammar assertions are active.
   opened record, and every non-Windows denial, remains an error. Persistent
   open denial retains the uncertain root and keeps the public `child_failed`
   result. Promote already locked psutil 7.0.0 to a
-  runtime dependency. Install/update warnings report failed native admission;
-  changed revisions still write in place and the legacy CLI still exits zero
-  on warnings. Registry, central validator and other loaders remain separate
-  work under treesitter-chunker#362.
+  runtime dependency.
 
 - Retire the optional `scripts/build_wheels.py` helper and root platform-wheel
   recipes with obsolete Python targets (treesitter-chunker#503). Use
   `python -m build` for the main universal wheel and sdist; `scripts/package.py`
   no longer attempts additional cibuildwheel builds. Native BAML stays separate.
 
-## [6.0.0]
+## [6.0.0] - 2026-10-21
 
 This major release includes the 5.3.0 maintenance fixes
 and the accumulated changes below. Some fixes listed below were already shipped
@@ -1887,7 +2107,7 @@ the Ruby correctness repair below intentionally removes one false node.
   py-tree-sitter. v5 distribution is PyPI-only; native-package publication is
   suspended pending the rebuild gates in `docs/packaging.md`.
 
-## [4.0.0] — v3.2.2 remediation
+## [4.0.0] - 2026-07-12 — v3.2.2 remediation
 
 A comprehensive correctness/security/determinism remediation driven by the
 `archive/CODE_REVIEW_v3.2.2.md` cross-vendor board review. All CRITICAL (C1–C7) and
@@ -2206,79 +2426,6 @@ ViperJuice/greenfield#10, ViperJuice/semantic-lens#14, Consiliency/codegraph-de#
 
 
 
-## [2.2.4] - 2026-03-08
-
-### 🐛 Bug Fixes
-
-- **build**: Update cibuildwheel test configuration
-
-
-- **release**: Publish only distribution files to PyPI
-
-
-- **release**: Publish on manual non-prerelease runs
-
-
-- **release**: Remove checksums before PyPI publish
-
-
-- **registry**: Soften missing combined library fallback logs
-
-
-
-## [2.2.3] - 2026-03-08
-
-### 🎨 Style
-
-- **test**: Apply Black formatting
-
-
-- **test**: Apply Black formatting
-
-
-- **validation**: Apply Black formatting
-
-
-
-### 🐛 Bug Fixes
-
-- **test**: Guard zero-time config overhead baseline
-
-
-- **registry**: Detect dev build grammars
-
-
-- **test**: Normalize complex env plugin paths
-
-
-- **test**: Floor tiny timing baselines in overhead checks
-
-
-- **test**: Normalize library error path assertions
-
-
-- **test**: Normalize extraction path assertions
-
-
-- **test**: Stabilize export performance comparison
-
-
-- **test**: Close temp file before fallback detection cleanup
-
-
-- **test**: Harden fallback temp-file cleanup on Windows
-
-
-- **ci**: Narrow quick pytest suite and remove random load errors
-
-
-- **ci**: Reduce GitHub workflow to smoke coverage
-
-
-- **ci**: Focus Test Suite on platform core coverage
-
-
-
 ## [2.2.21] - 2026-03-13
 
 ### 🐛 Bug Fixes
@@ -2449,6 +2596,79 @@ ViperJuice/greenfield#10, ViperJuice/semantic-lens#14, Consiliency/codegraph-de#
 
 
 - **repo**: Refresh grammar pointers and package metadata
+
+
+
+## [2.2.4] - 2026-03-08
+
+### 🐛 Bug Fixes
+
+- **build**: Update cibuildwheel test configuration
+
+
+- **release**: Publish only distribution files to PyPI
+
+
+- **release**: Publish on manual non-prerelease runs
+
+
+- **release**: Remove checksums before PyPI publish
+
+
+- **registry**: Soften missing combined library fallback logs
+
+
+
+## [2.2.3] - 2026-03-08
+
+### 🎨 Style
+
+- **test**: Apply Black formatting
+
+
+- **test**: Apply Black formatting
+
+
+- **validation**: Apply Black formatting
+
+
+
+### 🐛 Bug Fixes
+
+- **test**: Guard zero-time config overhead baseline
+
+
+- **registry**: Detect dev build grammars
+
+
+- **test**: Normalize complex env plugin paths
+
+
+- **test**: Floor tiny timing baselines in overhead checks
+
+
+- **test**: Normalize library error path assertions
+
+
+- **test**: Normalize extraction path assertions
+
+
+- **test**: Stabilize export performance comparison
+
+
+- **test**: Close temp file before fallback detection cleanup
+
+
+- **test**: Harden fallback temp-file cleanup on Windows
+
+
+- **ci**: Narrow quick pytest suite and remove random load errors
+
+
+- **ci**: Reduce GitHub workflow to smoke coverage
+
+
+- **ci**: Focus Test Suite on platform core coverage
 
 
 

@@ -1,7 +1,7 @@
 {
  "files": {
   "a.c": {
-   "cache_key": "boundary:v3:ea24b0772fb83e9a2ed8ed9f71b41c5d446c5bb4606c4634e0c178055f8eaed3",
+   "cache_key": "boundary:v4:1427061fbebf181bd47191286d61a2968442092d0c74d3dc8ff417ae12b8061a",
    "key_payload": {
     "content_hash": "sha1:b9f7659767b6b6dc9900674a61074f2c1f8fba59",
     "fail_fast": false,
@@ -15,11 +15,11 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "b.c": {
-   "cache_key": "boundary:v3:c8585766ba0cac6b299f26c4d24b54d597096ab0138ecb8559f9cab35d43de59",
+   "cache_key": "boundary:v4:efea5dd7ebca5705aa33cae976380b58f58093557f2b6e73fbbc9e33805d072d",
    "key_payload": {
     "content_hash": "sha1:ada38da485c72fc901db511146015fb19304d944",
     "fail_fast": false,
@@ -33,11 +33,11 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "c.c": {
-   "cache_key": "boundary:v3:01f4839bc8a7ecba89027683a7f28900a6ad33c60125ef096e480aede246eb5c",
+   "cache_key": "boundary:v4:a5e9fd147671784edd846756e24b0e917ea8938f88cdb73d9bab960348342734",
    "key_payload": {
     "content_hash": "sha1:1fd7bf98dc977fb97f19f9807712a3905078f956",
     "fail_fast": false,
@@ -51,7 +51,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

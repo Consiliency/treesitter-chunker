@@ -1,12 +1,20 @@
 # Tree-sitter Chunker — Phase Plan v5 (Close Every Open Issue, 2026-12-01)
 
-> How to use this document: run `/claude-plan-phase <ALIAS>` to produce the lane-level plan for each phase (→ `plans/phase-plan-v5-<ALIAS>.md`), then `/claude-execute-phase <alias>` to build it. The detailed plans linked under **Lane Plans** are the lane plans: a phase plan links them and adds only ordering, gates and an effective `automation.suite_command`. `claude-phase-loop` can drive the DAG; it stops at the owner and external gates named in Execution Notes.
+> How to use this document: run `/claude-plan-phase <ALIAS>` to produce the lane-level plan for each phase (→ `plans/phase-plan-v5-<ALIAS>.md`), then `/claude-execute-phase <alias>` to build it. (Up to 2026-12-26 no such file was written: the landed lanes followed their detailed plans directly, and their evidence is in the pull requests and issues.) The detailed plans linked under **Lane Plans** are the lane plans: a phase plan links them and adds only ordering, gates and an effective `automation.suite_command`. `claude-phase-loop` can drive the DAG; it stops at the owner and external gates named in Execution Notes.
 
 ---
 
 ## Context
 
 On 2026-12-01 `Consiliency/treesitter-chunker` had 26 open issues on main at 8.0.0 (`6d169ec5`). This roadmap schedules all of them to closure or to a recorded, dated disposition. It is a new roadmap, not an append to v4. `specs/phase-plans-v4.md` stays a historical input and its phases are not edited. Where a lane plan cites a v4 record (goal `EC-FOLLOWUP-2`, decision D1 in `docs/development/backlog-decisions-v4.md`), that record remains the acceptance source.
+
+**Status on 2026-12-26.** This roadmap is largely carried out. The checkboxes and the start order below show the plan and were not updated.
+
+- **Closed (13 of 26):** treesitter-chunker#536, treesitter-chunker#566, treesitter-chunker#590, treesitter-chunker#594, treesitter-chunker#609, treesitter-chunker#610, treesitter-chunker#611, treesitter-chunker#612, treesitter-chunker#654, treesitter-chunker#657, treesitter-chunker#670, treesitter-chunker#679 and treesitter-chunker#812.
+- **Landed lanes (23 of 41):** SL-812, SL-536, SL-612, SL-590, SL-609, SL-654, SL-643a, SL-644a, SL-570a to SL-570g, SL-670, SL-657, SL-666, SL-610, SL-566, SL-594, SL-679 and SL-611.
+- **Held:** SL-815 is open in treesitter-chunker#831 and waits for 9.0 (D-815). Its CI has not run since SL-594 merged.
+- **Not landed:** SL-643b, SL-643c, SL-644b, SL-593, SL-678a to SL-678e, SL-613A, SL-613B, SL-69s15, SL-69s17, SL-357, SL-543, SL-623 and SL-481.
+- **Gates met:** the owner decided D-815, D-679 and D-666 on 2026-12-06. The follow-up disposition that SL-643c needs was recorded on treesitter-chunker#654 on 2026-12-17.
 
 Every issue already has a detailed plan in `plans/` (43 files: 41 executable lanes and two reference appendices). Those plans verified each issue against main, name exact files, tests, mutations and commands, and carry their own owner decisions. This roadmap does not restate them. It adds what no single plan can see:
 
@@ -34,11 +42,11 @@ Most lanes touch disjoint code. The contention is in a few shared files: `CONTRI
 
 **Outcome:** a consumer of either scoped call-resolution mode can tell a Python binding the analyzer proved from a same-name candidate in a file it could have misread (treesitter-chunker#812 merged on main).
 
-**Observation proving it:** the focused suite in [plans/detailed-unparsed-tier1-withholding-812.md](../plans/detailed-unparsed-tier1-withholding-812.md) passes on main, the Python fact version reads 47, and the eight-root comparison is attached to the PR.
+**Observation proving it:** the focused suite in [plans/detailed-unparsed-tier1-withholding-812.md](../plans/detailed-unparsed-tier1-withholding-812.md) passes on main, the Python fact version reads 47, and the eight-root comparison is attached to the PR. *Note 2026-12-26:* SL-812 landed with version 47. Later work (treesitter-chunker#879, treesitter-chunker#890) raised it to 49.
 
 **Carrying criteria:** EC-CORRECT-3 and EC-CORRECT-4.
 
-**Deliberately rough in the first slice:** treesitter-chunker#815 is implemented and reviewed but, under its plan default, held for 9.0 (decision D-815). The CI reliability lanes are still in flight. No owner or external gate has been met.
+**Deliberately rough in the first slice:** treesitter-chunker#815 is implemented and reviewed but, under its plan default, held for 9.0 (decision D-815). The CI reliability lanes are still in flight. No owner or external gate has been met. (State at planning; see the status in Context.)
 
 ---
 
@@ -47,8 +55,8 @@ Most lanes touch disjoint code. The contention is in a few shared files: `CONTRI
 1. The plans were audited against main `6d169ec5` (8.0.0). Later commits on the planning branch add only plan files. Each lane re-reproduces on current main before any product edit (VB-1).
 2. All 26 issues were read on 2026-12-01. An issue that has changed state when its phase is planned is re-read and re-placed, not executed from this snapshot.
 3. The schedule incorporates the reviewed lane plans. Each phase plan re-reads the `Files owned`, `Depends on`, `Conflicts with` and `Owner decisions` sections of its lanes and reruns the overlap script below. Where a lane plan and this roadmap differ, the lane plan wins and this roadmap is amended.
-4. The pinned stack stays Tree-sitter 0.26 with language-pack `>=1.20,<1.21` (1.20.0 locked). No phase changes parser pins or hand-edits Boundary IR goldens. The four hashes and the grammar count in the treesitter-chunker#623 plan belong to 1.20.0.
-5. Branch protection on main requires only the `CI gate` check, and no merge-queue ruleset is active (read 2026-12-01). If "require branches to be up to date" is on, every merge forces every open PR to rebase, and the merge trains below become strictly serial.
+4. The pinned stack stays Tree-sitter 0.26 with language-pack `>=1.20,<1.21` (1.20.0 locked). No phase changes parser pins or hand-edits Boundary IR goldens. The four hashes and the grammar count in the treesitter-chunker#623 plan belong to 1.20.0. *Note 2026-12-26:* TypeScript and TSX now load from `treesitter-chunker-typescript-grammar==0.1.0`, no longer from the language pack (treesitter-chunker#1034).
+5. Branch protection on main requires only the `CI gate` check, and no merge-queue ruleset is active (read 2026-12-01). If "require branches to be up to date" is on, every merge forces every open PR to rebase, and the merge trains below become strictly serial. *Note 2026-12-26:* it is on.
 6. The scheduled nightly full run keeps running and is the only full run after merge. The merge schedule relies on it instead of extra manual full runs.
 7. The owner answers blocking decisions (D-815, D-679) and performs owner steps on their own schedule. No lane guesses an answer. A lane with a plan default proceeds on the default only where its plan says the default ships without an answer.
 
@@ -113,16 +121,16 @@ One row per executable lane plan. "Closes" says whether the lane’s finishing P
 
 | Lane | Issue | Plan | Phase | Closes | Gate before merge |
 |---|---|---|---|---|---|
-| SL-815 | treesitter-chunker#815 | [detailed-streaming-language-parity-815.md](../plans/detailed-streaming-language-parity-815.md) | CORRECT | yes | `[owner]` D-815 (default: hold for 9.0) |
+| SL-815 | treesitter-chunker#815 | [detailed-streaming-language-parity-815.md](../plans/detailed-streaming-language-parity-815.md) | CORRECT | yes | `[owner]` D-815 (decided 2026-12-06: hold for 9.0) |
 | SL-812 | treesitter-chunker#812 | [detailed-unparsed-tier1-withholding-812.md](../plans/detailed-unparsed-tier1-withholding-812.md) | CORRECT | yes | `[executive]` eight-root measurement |
 | SL-536 | treesitter-chunker#536 | [detailed-baml-macos-runner-536.md](../plans/detailed-baml-macos-runner-536.md) | TESTREL | yes | `[executive]` Windows preflight, verified workflow run |
 | SL-612 | treesitter-chunker#612 | [detailed-commit-lookup-limit-test-612.md](../plans/detailed-commit-lookup-limit-test-612.md) | TESTREL | yes | none |
 | SL-590 | treesitter-chunker#590 | [detailed-interrupted-run-timeout-590.md](../plans/detailed-interrupted-run-timeout-590.md) | TESTREL | yes | none |
 | SL-609 | treesitter-chunker#609 | [detailed-barrier-read-permission-609.md](../plans/detailed-barrier-read-permission-609.md) | TESTREL | yes | `[executive]` Windows nodes and preflight |
-| SL-654 | treesitter-chunker#654 | [detailed-platform-core-duration-654.md](../plans/detailed-platform-core-duration-654.md) | PACKCI | no | none; disposition after five instrumented runs |
+| SL-654 | treesitter-chunker#654 | [detailed-platform-core-duration-654.md](../plans/detailed-platform-core-duration-654.md) | PACKCI | no | No implementation prerequisites. Preserve the original five attempts and their inconclusive result. Record the follow-up disposition on treesitter-chunker#654 before SL-643c. |
 | SL-643a | treesitter-chunker#643 | [detailed-platform-core-cold-cache-643-a.md](../plans/detailed-platform-core-cold-cache-643-a.md) | PACKCI | no | SL-654 |
 | SL-643b | treesitter-chunker#643 | [detailed-platform-core-cold-cache-643-b.md](../plans/detailed-platform-core-cold-cache-643-b.md) | PACKCI | no | SL-654, SL-643a; native audit on each OS |
-| SL-643c | treesitter-chunker#643 | [detailed-platform-core-cold-cache-643-c.md](../plans/detailed-platform-core-cold-cache-643-c.md) | PACKCI | yes | SL-654, SL-643a, SL-643b, SL-644b; `[executive]` five-run disposition of treesitter-chunker#654 |
+| SL-643c | treesitter-chunker#643 | [detailed-platform-core-cold-cache-643-c.md](../plans/detailed-platform-core-cold-cache-643-c.md) | PACKCI | yes | SL-654, SL-643a, SL-643b and SL-644b. `[executive]` records the follow-up disposition on treesitter-chunker#654, even if inconclusive. |
 | SL-644a | treesitter-chunker#644 | [detailed-language-pack-mirror-644-a.md](../plans/detailed-language-pack-mirror-644-a.md) | PACKCI | no | SL-654 |
 | SL-644b | treesitter-chunker#644 | [detailed-language-pack-mirror-644-b.md](../plans/detailed-language-pack-mirror-644-b.md) | PACKCI | yes | SL-654, SL-644a; `[owner]` D-644-4 clearance before publication; `[executive]` release read-back and three hosted cold checks |
 | SL-570a | treesitter-chunker#570 | [detailed-dependency-advisories-570-a.md](../plans/detailed-dependency-advisories-570-a.md) | DEPS | no | `[executive]` three-OS full tier |
@@ -134,12 +142,12 @@ One row per executable lane plan. "Closes" says whether the lane’s finishing P
 | SL-570g | treesitter-chunker#570 | [detailed-dependency-advisories-570-g.md](../plans/detailed-dependency-advisories-570-g.md) | DEPS | no | none |
 | SL-670 | treesitter-chunker#670 | [detailed-checkout-policy-670.md](../plans/detailed-checkout-policy-670.md) | WFPOL | yes | none (D-670 default ships) |
 | SL-657 | treesitter-chunker#657 | [detailed-deleted-fork-error-657.md](../plans/detailed-deleted-fork-error-657.md) | WFPOL | yes | none |
-| SL-666 | treesitter-chunker#666 | [detailed-codecov-base-reports-666.md](../plans/detailed-codecov-base-reports-666.md) | WFPOL | no | wiring: none; live check: `[owner]` D-666 |
+| SL-666 | treesitter-chunker#666 | [detailed-codecov-base-reports-666.md](../plans/detailed-codecov-base-reports-666.md) | WFPOL | no | wiring: none; live check: `[owner]` D-666 (decided 2026-12-06: Alternative A) |
 | SL-610 | treesitter-chunker#610 | [detailed-interpreter-scan-followups-610.md](../plans/detailed-interpreter-scan-followups-610.md) | WFPOL | final group | groups 1 and 2 merged before the closing docs PR (default) |
 | SL-566 | treesitter-chunker#566 | [detailed-black-build-discovery-566.md](../plans/detailed-black-build-discovery-566.md) | GATES | yes | `[executive]` full-tier dispatch |
 | SL-594 | treesitter-chunker#594 | [detailed-mypy-signature-counts-594.md](../plans/detailed-mypy-signature-counts-594.md) | GATES | yes | migration remeasured on current accepted main; pending source PRs rechecked |
 | SL-593 | treesitter-chunker#593 | [detailed-mypy-baseline-reseed-593.md](../plans/detailed-mypy-baseline-reseed-593.md) | GATES | yes | SL-594 merged before branching |
-| SL-679 | treesitter-chunker#679 | [detailed-stale-package-templates-679.md](../plans/detailed-stale-package-templates-679.md) | GATES | yes | `[owner]` D-679 approval of the four paths |
+| SL-679 | treesitter-chunker#679 | [detailed-stale-package-templates-679.md](../plans/detailed-stale-package-templates-679.md) | GATES | yes | `[owner]` D-679 approval of the four paths (given 2026-12-06) |
 | SL-678a | treesitter-chunker#678 | [detailed-ruff-tc-imports-678-a.md](../plans/detailed-ruff-tc-imports-678-a.md) | TCIMPORT | no | no executable predecessor; uses reference parts f and g |
 | SL-678b | treesitter-chunker#678 | [detailed-ruff-tc-imports-678-b.md](../plans/detailed-ruff-tc-imports-678-b.md) | TCIMPORT | no | SL-678a |
 | SL-678c | treesitter-chunker#678 | [detailed-ruff-tc-imports-678-c.md](../plans/detailed-ruff-tc-imports-678-c.md) | TCIMPORT | no | SL-678a |
@@ -228,7 +236,7 @@ SL-594 ─► SL-593                                                 counted bas
 SL-611 ─► SL-613A ─► SL-613B                                     v2 reader before v1 retirement
 SL-654 ─► SL-643a ─► SL-643b ──────────────────────────────┐      register marker and audit on each OS
       └─► SL-644a ─► clearance + verified release ─► SL-644b ├─► SL-643c
-SL-654 five-run disposition ───────────────────────────────┘      one measured pytest child until then
+SL-654 recorded follow-up disposition ─────────────────────┘      one measured pytest child until then
 SL-678a ─► (SL-678b, SL-678c, SL-678d) ─► SL-678e               parts f and g are reference data
 SL-610 group 1 ─► group 2 ─► group 3                             only the final group closes
 (SL-69s15, SL-69s17) ─► measurement ─► D-69-1 and D-69-2
@@ -249,11 +257,11 @@ Order reads left to right. **Hard** orders are binding. **Soft** orders are tie-
 | `tests/test_api_rest_contract.py` | SL-570a → SL-570b | hard | Part b extends part a's contract test. |
 | `scripts/run_ci_smoke.py` | SL-644a → SL-570a → SL-570d → SL-570g → SL-678a | soft, except SL-570a → SL-570d (hard) | Five writers append selectors. Rebase by entry and retain every enrolled test. SL-570g can land before SL-570a. |
 | `.github/workflows/baml-grammar-wheels.yml` | SL-536 → SL-570e | hard | SL-570e needs the repaired macOS arm64 jobs to run its grammar tests at the new pin. |
-| `scripts/run_platform_core.py` | SL-654 → (SL-643a, SL-644a) → SL-643c | hard | Every PACKCI slice names SL-654 first. SL-643a adds a helper and one selector, SL-644a one selector; both leave `main()` on one pytest child. SL-643c changes `main()` last, after the five-run disposition of treesitter-chunker#654. |
+| `scripts/run_platform_core.py` | SL-654 → (SL-643a, SL-644a) → SL-643c | hard | Every PACKCI slice names SL-654 first. SL-643a adds a helper and one selector. SL-644a adds one selector. Both leave `main()` on one pytest child. SL-643c changes `main()` last, after the follow-up disposition is recorded on treesitter-chunker#654. |
 | `tests/test_pytest_skip_report.py` | SL-654 → SL-643c | hard | SL-643c edits the test SL-654 adds. |
 | `tests/test_platform_core_pack_partition.py` | SL-643a → SL-643c | hard | Created by slice a, extended by slice c. |
 | `docs/development/cache-transaction-contract.md` | SL-590 → SL-644b → SL-643c | hard for SL-644b → SL-643c | SL-590 adds near line 1078 and is independent. SL-644b rewrites the CI cache paragraph and keeps the network inventory in place; SL-643c then moves the inventory and rebases on SL-644b. |
-| `.github/workflows/ci.yml` | SL-644b → SL-666 → SL-566 | soft | Three different steps. SL-644b waits for D-644-4, so the other two never wait for it. `Upload coverage` must stay the last step of the `platform` job (IF-0-WFPOL-1), so SL-644b places its cold check directly after `Save language pack`. SL-610's two mutation anchors sit in the `platform` job; a PR that moves them updates the anchor. |
+| `.github/workflows/ci.yml` | SL-644b → SL-666 → SL-566 | soft | Three different steps. SL-644b waits for D-644-4, so the other two never wait for it. SL-666 changes only the `Upload coverage` step (IF-0-WFPOL-1, amended 2026-12-06; the upload is tokenless and has no ordering rule). SL-644b places its cold check directly after `Save language pack` (IF-0-PACKCI-2). SL-610's two mutation anchors sit in the `platform` job; a PR that moves them updates the anchor. |
 | `tests/test_ci_scope_policy.py` | SL-657 → SL-644b → SL-666 | soft | Different tests. Neither SL-657 nor SL-666 waits for the mirror release. |
 | `.github/workflows/release.yml` | SL-566 → SL-610 | soft | Different jobs (`release-validation`, `build-distributions`). |
 | `docs/development/RELEASE_CHECKLIST.md` | SL-644b → SL-566 | soft | Separate checklist entries. Either ready PR can merge first. |
@@ -298,7 +306,7 @@ Trains run concurrently. Inside a train, PRs merge left to right; a group in par
 |---|---|---|
 | CORRECT | (SL-812, SL-815 held per D-815) | SL-812 creates `## [Unreleased]` if it merges first |
 | TESTREL | (SL-536, SL-612, SL-590, SL-609) | SL-612 first if both cache-transaction patches are ready; SL-536 before SL-570e (hard) and SL-610 (soft) |
-| PACKCI | SL-654 → (SL-643a → SL-643b, SL-644a → SL-644b) → SL-643c | SL-644b after D-644-4 and release read-back. SL-643c waits for both branches and the five-job disposition. |
+| PACKCI | SL-654 → (SL-643a → SL-643b, SL-644a → SL-644b) → SL-643c | SL-644b after D-644-4 and release read-back. SL-643c waits for both branches and the follow-up disposition recorded on treesitter-chunker#654. |
 | DEPS | SL-570a → SL-570b → SL-570c → SL-570d → SL-570e → SL-570f; SL-570g independent | Parts a to e each require a candidate full tier. SL-570e also needs SL-536 and a matched base run. |
 | WFPOL | (SL-670, SL-657, SL-666, SL-610) | Prefer SL-657 before SL-666, and SL-610 after SL-679 and the ready workflow edits. Keep SL-610’s three groups in order. |
 | GATES | SL-566; SL-594 → SL-593; SL-679 on approval | SL-594 in a quiet window; SL-566's dispatch after the DEPS dispatches or between two of them |
@@ -312,7 +320,7 @@ Trains run concurrently. Inside a train, PRs merge left to right; a group in par
 | ID | Run | Lane | Place | Who | Trigger |
 |---|---|---|---|---|---|
 | HR-1 | Base and candidate measurement on the eight frozen roots, both scoped modes, one root and mode at a time | SL-812 | team host | `[executive]` | base before implementation; candidate on the final head |
-| HR-2 | Denied-pack audit of the full platform-core selector list in a checkout with no compiled grammar; Linux here, macOS and Windows on their native OS | SL-643b | team host; hosted or native hosts for the other two | lane, under admission | SL-643a's harness available |
+| HR-2 | Denied-pack audit of the full platform-core selector list in a checkout with no compiled grammar on native Linux, macOS and Windows, one serial run at a time across all venues and OSes, subject to each place limit and outside the nightly run | SL-643b | admitted native host or separately reviewed and admitted native hosted CI route outside `ci.yml` for Linux, macOS and Windows | lane under admission, or `[executive]` on hosted CI | SL-643a's harness available, outside the nightly window |
 | HR-3 | Pre-push smoke batch where a plan calls for admission | SL-536 and others | team host | lane, under admission | before first push |
 | HR-4 | Representative coverage measurement over `tests` and `spec_tests`, serial | COVER | team host | `[executive]` | both slices merged |
 | HR-5 | Standing Windows preflight | SL-536, SL-357, SL-543 | Windows host | `[executive]` | focused checks pass |
@@ -338,16 +346,15 @@ Steps an agent lane cannot perform. The lane plan holds the exact command and ev
 
 | Step | Lane | When | Effect while pending |
 |---|---|---|---|
-| Choose the release treatment (D-815) | SL-815 | before the merge is scheduled | PR stays ready and unmerged; default holds it for 9.0 |
-| Approve the exact four-path deletion set, or choose regeneration (D-679) | SL-679 | before implementation | no file is deleted; lane does not start |
-| Clear public redistribution of the pinned upstream release and bundled grammars (D-644-4). Supply the source, licence links and required notices | SL-644b | before any upload | retain upstream-only acquisition; SL-644b and SL-643c wait |
+| Choose the release treatment (D-815, decided 2026-12-06: hold for 9.0) | SL-815 | before the merge is scheduled | PR stays ready and unmerged until 9.0 |
+| Approve the exact four-path deletion set, or choose regeneration (D-679, decided 2026-12-06: retire the four templates) | SL-679 | before implementation | none: the files are deleted |
+| Clear public redistribution of the pinned upstream release and bundled grammars (D-644-4). Supply the source, licence links and required notices. Cleared in principle on 2026-12-06; the owner still has to approve the exact release notes | SL-644b | before any upload | retain upstream-only acquisition; SL-644b and SL-643c wait |
 | Record the consumer-floor choice on treesitter-chunker#570 (D-570-1) | DEPS | at release planning | lock PRs may land; executive closure waits |
 | Restart WIN and notify the executive; decide any remaining historical evidence or scoped-trust exceptions individually in writing (D-623-2) | SL-623 | notice before the live attempt; dispositions before issue closure | keep host posture private (D-623-1); a passing candidate may be documented while criteria remain open |
-| Provision the `CODECOV_TOKEN` repository secret, or choose alternative A, B or C (D-666) | SL-666 | when ready for hosted verification | wiring merges; publication stays unverified |
+| Set the organization's Codecov setting so that token authentication is not required for public repositories (D-666, decided 2026-12-06: Alternative A, tokenless; no `CODECOV_TOKEN` secret) | SL-666 | when ready for hosted verification | none: a scheduled main run uploaded without a token on 2026-12-08, and the live base check was recorded on 2026-12-16 |
 | Pick the document-only alternative for local actions (D-670), if wanted | SL-670 | before execution starts | none: the default ships |
 | Run the locked-interpreter selections and the `report_launcher_pid` mutation on the Windows host; keep event 3077 evidence when a real denial occurs | SL-613B | part B available on the host | portable acceptance can pass; the Windows assertion stays unrecorded |
-| Amend the upstream requests xberg-io/tree-sitter-language-pack#233 and xberg-io/tree-sitter-language-pack#234 through the feature-request form; record URL and date downstream | SL-357, SL-543 | now | adoption cannot start; checkpoint 2027-01-05 17:00 UTC |
-| Record acceptance of a weaker bound or exception, if choosing one (D-357-2, D-357-3, D-543-2) | SL-357, SL-543 | before the alternative is offered | defaults apply |
+| Record any change of scope, weaker bound or exception (D-357-1, D-357-2, D-357-3, D-543-1, D-543-2) | SL-357, SL-543 | before the alternative is offered | defaults apply |
 | Send the two prompts in the plan's appendices to the harness and dotfiles owners | SL-481 | now | closure evidence cannot start |
 | Install phase-loop-runtime 0.7.49 or later on the team host | SL-481 | after the interim rule is applied | harness criteria unmet |
 | Dotfiles transport acceptance for both team users; quota rollout after its own approval (D-481-2 default) | SL-481 | attended windows | dotfiles criteria unmet |
@@ -359,37 +366,58 @@ Steps an agent lane cannot perform. The lane plan holds the exact command and ev
 | Step | Lane | Trigger |
 |---|---|---|
 | Admit and record HR-1; attach the 16 comparisons | SL-812 | admission and headroom available |
-| File a follow-up issue for the streaming differences left out of scope; confirm closure after merge | SL-815 | plan accepted; merge |
+| File a follow-up issue for the streaming differences left out of scope (filed: treesitter-chunker#838); confirm closure after merge | SL-815 | plan accepted; merge |
 | Run HR-5 and HR-9; record run URL, attempt, SHA and filenames; close the issue | SL-536 | pre-push gates pass |
-| File the follow-up for other SIGINT-driven tests and ask the reporter how the original runs were launched | SL-590 | implementation PR opens |
+| File the follow-up for other SIGINT-driven tests (filed: treesitter-chunker#837) and ask the reporter how the original runs were launched | SL-590 | implementation PR opens |
 | Run HR-6; keep reports with the candidate SHA | SL-609 | narrow checks pass |
-| Land SL-654 first and preserve the measured one-child runner while collecting its five attempts | PACKCI | before the partition or mirror helpers land |
-| Save the first five instrumented Linux platform attempts; report and apply the plan's closing rule | SL-654 | first ordinary CI traffic with instrumentation |
+| Land SL-654 first and preserve the measured one-child runner through the follow-up disposition | PACKCI | before the partition or mirror helpers land |
+| Preserve the original five instrumented Linux platform attempts and their inconclusive result (two comparable) | SL-654 | original instrumented sample |
+| Follow the [timing follow-up plan](../plans/detailed-platform-core-duration-654.md#follow-up-cohort) and record its disposition on treesitter-chunker#654, even if inconclusive | SL-654 | before SL-643c merges |
 | Publish or verify `language-pack-mirror-v1.20.0` and read back the target, notices and all seven assets. Run HR-10 before adopting the mirror | SL-644b | SL-644a merged, inputs verified and D-644-4 clearance recorded |
 | Run HR-10a and HR-11 to HR-15. Compare SL-570e’s six skip artifacts with its exact merge base. Close separately after all seven parts merge or are explicitly declined and the owner records D-570-1 | DEPS | per part, after the final rebase; issue closure after the dispositions |
 | Open the PRs with the body statements the plans require | SL-670, SL-610, SL-678e | lanes ready |
-| Verify the same-repository upload; complete the live base check when a qualifying PR exists; record the readback | SL-666 | secret provisioned |
+| Verify the same-repository upload and an accepted upload from a scheduled or manual main run; complete the live base check when a qualifying PR exists; record the readback | SL-666 | SL-666 merged; the main-run part after the owner applies the D-666 organization setting |
 | Run HR-16; record run ID and SHA | SL-566 | PR gates green |
-| Merge SL-594 in a quiet window or rerun CI on open `chunker/` and `cli/` PRs; file the Windows-view finding as its own issue | SL-594 | review done |
+| Merge SL-594 in a quiet window or rerun CI on open `chunker/` and `cli/` PRs; file the Windows-view finding as its own issue (filed: treesitter-chunker#938) | SL-594 | review done |
 | Investigate a red Mypy step. Use a dedicated reseed PR only for a fully explained checker, config or type-stub migration on accepted sources | SL-593, DEPS | a diagnostic change is observed |
 | Attach the decision reference; run the committed-lane check; record both SHAs, the deletion list and the guard verdict | SL-679 | owner approval recorded |
 | Attach Windows artifacts in a runner-stamped amendment before claiming a live join | SL-613B | a real denial is observed |
 | Open the slice PRs without a closing keyword; run HR-4; publish the top-12 view; reconcile tracker, matrix and issue body | COVER | gates pass; both slices merged |
-| File or link the SL-357 unsafe-language fallback gap and assign the deployment-guide examples. Record the upstream decisions and make one dated read at the 2027-01-05 17:00 UTC checkpoint; attach evidence at adoption | SL-357, SL-543 | upstream reply or the checkpoint |
+| File or link the SL-357 unsafe-language fallback gap and assign the deployment-guide examples. Complete both downstream records under EC-EXTGATE-8 before adoption and attach qualification evidence at adoption | SL-357, SL-543 | SL-357 requires compatibility and runtime checks. SL-543 keeps the pack bypass pending selected-image evidence. |
 | Obtain the private comparison sample and WIN-wide reservation, recheck headroom and run HR-8. After `PASS`, submit the four-file docs PR by reference. After merge, post the six-item status and close separately only when every item has evidence or a linked owner disposition | SL-623 | owner’s restart notice and destination admission; same-attempt evidence for publication |
-| File the follow-up issue for the in-checkout `TMPDIR` hazard; apply the interim `TMPDIR` rule to every governed brief; run the runbook and close | SL-481 | now; now; after the owner steps |
+| File the follow-up issue for the in-checkout `TMPDIR` hazard (filed: treesitter-chunker#934); apply the interim `TMPDIR` rule to every governed brief; run the runbook and close | SL-481 | now; now; after the owner steps |
 
 ### External parties
 
 | Dependency | Needed by | State at planning |
 |---|---|---|
-| xberg-io/tree-sitter-language-pack#233: a deadline inside the native getter, in an admitted release | SL-357 adoption | open request |
-| xberg-io/tree-sitter-language-pack#234: a selected-image identity, in an admitted release | SL-543 adoption | open request |
+| [xberg-io/tree-sitter-language-pack#233](https://github.com/xberg-io/tree-sitter-language-pack/issues/233) for a deadline inside the native getter | SL-357 adoption | Closed as completed. The 2026-12-03 reply names 1.29.0 and static Linux x86-64 wheel inspection found global deadline and cache-only functions. The inspected 2.2.0 wheel provides pack methods. Its declared public Python exports omit both global wrappers, `get_parser` and `LanguageRegistry`. Verify shared global acquisition state before considering a handle. |
+| [xberg-io/tree-sitter-language-pack#234](https://github.com/xberg-io/tree-sitter-language-pack/issues/234) for selected-image identity | SL-543 adoption | Closed as completed through [xberg-io/tree-sitter-language-pack#250](https://github.com/xberg-io/tree-sitter-language-pack/pull/250). That change embeds the source and query hashes at build time. The inspected Linux x86-64 2.2.0 wheel declares no selected-image digest in `GrammarSource`. |
 | agent-harness#1220: fix released in phase-loop-runtime 0.7.49; not installed on the team host | SL-481 closure | released, not installed |
 | dotfiles#34 (transport acceptance) and dotfiles#158 (quota rollout) | SL-481 closure | open |
-| Codecov organization setup and token | SL-666 live check | uploads rejected on 2026-12-01 |
+| Codecov organization setup for tokenless uploads (no token) | SL-666 live check | uploads rejected on 2026-12-01; tokenless PR-head uploads accepted on 2026-12-06 and a main snapshot on 2026-12-08 |
 | GitHub-hosted `macos-15` arm64 and `macos-15-intel` runners | SL-536 | available |
 | The Windows validation host and its destination coordinator | SL-623 live check; shared host for SL-609, SL-613B and HR-5 | SL-623 awaits a qualifying restart and an exclusive cross-account grant through process-tree exit; defer if the grant or headroom is unavailable |
+
+**EC-EXTGATE-8 owner revision, 2026-12-17 UTC.** For these two requests only, the owner accepts the
+upstream member’s 2026-12-02 edits together with the dated decisions as amendment evidence.
+
+- For treesitter-chunker#357, record the edit to [xberg-io/tree-sitter-language-pack#233](https://github.com/xberg-io/tree-sitter-language-pack/issues/233),
+  the [December 2 form response](https://github.com/xberg-io/tree-sitter-language-pack/issues/233#issuecomment-7351563869)
+  and the [December 3 deadline decision](https://github.com/xberg-io/tree-sitter-language-pack/issues/233#issuecomment-7373020153).
+- For treesitter-chunker#543, record both edits to [xberg-io/tree-sitter-language-pack#234](https://github.com/xberg-io/tree-sitter-language-pack/issues/234),
+  the [December 2 form response](https://github.com/xberg-io/tree-sitter-language-pack/issues/234#issuecomment-7351564467)
+  and the December 4 merge of [xberg-io/tree-sitter-language-pack#250](https://github.com/xberg-io/tree-sitter-language-pack/pull/250).
+
+The upstream decisions retired the
+2027-01-05 17:00 UTC no-answer checkpoint. Use the December 3 reply for EC-EXTGATE-2 and the December 4 merge for EC-EXTGATE-4.
+The inspected 2.2.0 Linux x86-64 wheel is tagged `manylinux_2_38`. The other two are tagged `manylinux_2_34`.
+A separate compatibility change must follow the DEPS single-writer rule for `uv.lock`. Check the deployment floor,
+the pinned CI assertion, `chunker/prewarm.py` and the type gate coordinated with SL-594. Recheck the SL-644 mirror
+and D-644-4 clearance for the proposed version. Re-plan SL-623 if the Windows oracle changes before the live attempt.
+Both newer releases are outside language-pack `>=1.20,<1.21`, and the locked 1.20.0 wheel lacks the new interfaces.
+The detailed plans record the published wheels and signatures. The downstream evidence was recorded on both issues on 2026-12-17.
+Compatibility admission and runtime proof remain pending. Keep verified prewarm, current native defaults and the bypass for unidentified selections.
 
 ---
 
@@ -399,20 +427,20 @@ Copied from the `## Owner decisions` section of each plan. The plan text governs
 
 | ID | Issue | Decision | Default | Alternative | Consequence |
 |---|---|---|---|---|---|
-| D-815 | treesitter-chunker#815 | Release treatment of the streaming identity change; the owner chooses before the merge is scheduled | Hold for 9.0 (conservative default): keep existing streaming IDs throughout 8.x; merge the classification change and migration note for 9.0 | Ship in 8.x: publish the same fix and migration note in the next 8.x release. Or pin the difference: preserve the 8.x streaming kinds and IDs indefinitely and replace the relabelling with tests and docs that pin both sets of results | Default: consumers rechunk affected streamed collections and refresh stored retrieval records at the major upgrade. Ship in 8.x: the project's first documented rechunk outside a major release; affected streaming consumers must migrate on that update. Pin: VFS can still switch kinds and IDs when a file grows past 10 MiB |
+| D-815 (decided 2026-12-06: hold for 9.0) | treesitter-chunker#815 | Release treatment of the streaming identity change; the owner chooses before the merge is scheduled | Hold for 9.0 (conservative default): keep existing streaming IDs throughout 8.x; merge the classification change and migration note for 9.0 | Ship in 8.x: publish the same fix and migration note in the next 8.x release. Or pin the difference: preserve the 8.x streaming kinds and IDs indefinitely and replace the relabelling with tests and docs that pin both sets of results | Default: consumers rechunk affected streamed collections and refresh stored retrieval records at the major upgrade. Ship in 8.x: the project's first documented rechunk outside a major release; affected streaming consumers must migrate on that update. Pin: VFS can still switch kinds and IDs when a file grows past 10 MiB |
 | D-812-1 | treesitter-chunker#812 | Withholding rule for a flagged caller in the two experimental scoped modes | Unconditional withholding; supersedes the unparsed-caller portion of R5-X1-4 | Retain the old conditional taint check | Default can remove valid edges in benign files such as a Latin-1 module; the eight-root comparison quantifies its cost. Alternative preserves those resolutions and the demonstrated incorrect target |
 | D-812-2 | treesitter-chunker#812 | A flagged file hiding a write to a clean package initializer, or a clean caller that mentions `__path__` | Leave and document, pinned by a test (follows R5-X1-4's treatment of an evaluator elsewhere) | `py_modules.tier1_reason` returns `run-tainted:unparsed-file` for a `keep_local_taints` caller whenever that cause applies to it | Default: the clean package can still resolve `t()` to its own declaration even when CPython calls `other.t`. Alternative: a flagged production file would withhold package-local `imports` proofs across the root, including valid ones; structural would still resolve the clean caller; it requires measuring those clean-caller losses separately on all eight roots |
 | D-644-1 | treesitter-chunker#644 | Hosting of the mirror | Release assets on this repository (no cost, no new service, anonymous read for forks) | Object storage or another host | Default: the mirror shares GitHub's release infrastructure with upstream, so it covers an upstream repository that is renamed, deleted, re-published or individually failing, but not a GitHub-wide release outage. Alternative: independent of GitHub, but costs money and adds an account to maintain |
 | D-644-2 | treesitter-chunker#644 | Audience of the mirror | CI only; user documentation does not mention the mirror, so it can be moved or removed | Advertise the URL in `docs/packaging.md` | Alternative: users start to depend on it and it becomes a published asset that cannot be dropped freely |
 | D-644-3 | treesitter-chunker#644 | Retention of mirror tags | Keep every published mirror tag (about 129 MiB each) | Delete tags older than the supported release | Alternative: older commits then fall back to upstream on a cold cache |
-| D-644-4 | treesitter-chunker#644 | Permission to redistribute the pinned upstream binaries and bundled grammars | Hold publication and CI adoption until the owner records clearance, source, licences and required attribution | Use a private store only if permitted | Without permission, retain upstream-only acquisition and leave the issue open. A private store needs credentials and cannot serve fork PRs anonymously. |
+| D-644-4 (cleared in principle 2026-12-06; release notes still need approval) | treesitter-chunker#644 | Permission to redistribute the pinned upstream binaries and bundled grammars | Hold publication and CI adoption until the owner records clearance, source, licences and required attribution | Use a private store only if permitted | Without permission, retain upstream-only acquisition and leave the issue open. A private store needs credentials and cannot serve fork PRs anonymously. |
 | D-570-1 | treesitter-chunker#570 (part a) | Consumer floors in `pyproject.toml` | Leave every floor as it is and fix advisories in the lock only | Raise floors to the fixed versions in a release | Default: a consumer may still install a version with a known advisory. Alternative: installs that pin older versions fail to resolve; it changes the published dependency contract and belongs in a release note |
 | D-570-2 | treesitter-chunker#570 (part b) | Accept the `/openapi.json` change | Accept: the `ValidationError` schema gains two optional properties that describe fields already sent | Stay on starlette 0.49.1 and keep five open advisories, one of which is observable | Default: generated clients see two new optional fields. Alternative: the deployment lock keeps a known redirect-poisoning path |
 | D-570-3 | treesitter-chunker#570 (part b) | How far to go on Starlette 1.x | 1.3.1 with fastapi 0.133.0 (smallest fix, no new package, no header change) | The newest pair (fastapi 0.165.0, starlette 1.10.0), which also adds `opentelemetry-api` to the `api` environment and `Vary: Origin` on every response | Default: a later bump past starlette 1.6.0 or fastapi 0.141.1 needs its own contract review. Alternative: a wire-visible header change and a new runtime package now |
 | D-570-4 | treesitter-chunker#570 (part b) | Test client transport | Keep `httpx` in the dev extra and live with one deprecation warning | Add `httpx2` to the dev extra | Default: a future Starlette release that drops the `httpx` fallback will need `httpx2` then. Alternative: a new dev dependency now (not trialled against the tests) |
 | D-670 | treesitter-chunker#670 | Local-action rule for write jobs (issue item 3) | Enforce the empty allow-list: a job that holds a write scope may not use an action from this repository by a local form | Document only: ship items 1 and 2 and state the gap | Default: no workflow changes today; a later PR that needs a wrapper in a write job fails the `policy` lane until a reviewed change adds the one-level traversal. Alternative: `release.yml:create-release` and any future write job outside the two allow-listed groups accept a local wrapper whose checkout the policy cannot see; enforcement then needs a follow-up issue |
-| D-666 | treesitter-chunker#666 | Whether and how to publish coverage to Codecov | Repository-scoped `CODECOV_TOKEN` stored as a repository Actions secret | A: tokenless uploads. B: OIDC in a separate plan. C: retire external reporting | Default: limits upload authority to this repository; fork PRs do not receive the secret; authentication keeps failing open until provisioning. A: stores no GitHub credential and allows anyone to submit coverage for the organization's public repositories. B: needs `id-token: write`, an environment-protected job and permissions-policy changes; avoids a stored upload credential. C: removes the upload and badge, closes the issue on the documented contract and gives up hosted PR comparisons |
-| D-679 | treesitter-chunker#679 | Retire or regenerate the Homebrew formulas and the conda recipe | Recommended: retire the four tracked templates; the owner approves the exact deletion set before implementation | Regenerate and maintain the templates; hold the deletions and replace the implementation plan | Default: removes broken source-checkout installation inputs and the need to maintain their floor declarations; contents remain available at the planning SHA; distribution stays PyPI-only. Alternative: incurs ongoing release work; publication or a tap or channel would require a separate owner decision |
+| D-666 (decision made 2026-12-06: Alternative A, tokenless uploads) | treesitter-chunker#666 | Whether and how to publish coverage to Codecov | Repository-scoped `CODECOV_TOKEN` stored as a repository Actions secret | A: tokenless uploads. B: OIDC in a separate plan. C: retire external reporting | Default: limits upload authority to this repository; fork PRs do not receive the secret; authentication keeps failing open until provisioning. A: stores no GitHub credential and allows anyone to submit coverage for the organization's public repositories. B: needs `id-token: write`, an environment-protected job and permissions-policy changes; avoids a stored upload credential. C: removes the upload and badge, closes the issue on the documented contract and gives up hosted PR comparisons |
+| D-679 (decided 2026-12-06: retire) | treesitter-chunker#679 | Retire or regenerate the Homebrew formulas and the conda recipe | Recommended: retire the four tracked templates; the owner approves the exact deletion set before implementation | Regenerate and maintain the templates; hold the deletions and replace the implementation plan | Default: removes broken source-checkout installation inputs and the need to maintain their floor declarations; contents remain available at the planning SHA; distribution stays PyPI-only. Alternative: incurs ongoing release work; publication or a tap or channel would require a separate owner decision |
 | D-678-1 | treesitter-chunker#678 (part a) | Public introspection contract | Preserve audited public signatures and previously successful affected type-hint lookups; move eight package bindings and keep 107 | A: keep `top` and `exported` plus the phase-14 registry binding. B: keep `top`, the registry binding and both phase-19 `Node` bindings. C: retain the global ignores | Before A or B, remeasure removals and failures, rerun both compliance tests and revise the oracle, parts b to e and the public contract. C requires an owner change to the issue’s acceptance criteria. |
 | D-678-2 | treesitter-chunker#678 (part b) | Removing 8 incidental module attributes in an 8.x release | Move them and list them under `### Changed` | Keep them at runtime with the same reason comment | Default: `from chunker.rules.engine import Node` and the seven like it raise `ImportError`; no tracked code or document does that. Alternative: no attribute changes at all; part b shrinks to comments and the test-file edits |
 | D-69-1 | treesitter-chunker#69 | Support for `chunker/interfaces/stubs.py` (ships in the wheel; no importer found); the owner confirms its consumer contract after the new measurement | Keep the published scaffold; if it has no supported consumer, document that disposition and retain it in coverage reporting | Supported consumer: keep the module and cover the confirmed behavior in a separate reviewed slice. Or retirement | Retirement removes a published module and requires a separate issue, changelog and release decision, plus an updated frozen wheel inventory and hash |
@@ -468,13 +496,13 @@ Non-DAG gates (one lane each, so they are not phase edges):
 ## Top Interface-Freeze Gates
 
 1. **IF-0-CORRECT-1** — The single `## [Unreleased]` section of `CHANGELOG.md`, directly above `## [8.0.0] - 2026-12-01`. The first changelog-writing PR to merge creates it. Every later writer adds its bullet under the matching Keep a Changelog subsection (`### Security`, `### Added`, `### Changed`, `### Fixed`) and never adds a second heading. `tests/test_call_resolution_surface.py` reads the `## [8.0.0]` section by name, so a heading above it is safe.
-2. **IF-0-CORRECT-2** — Python scoped fact version 47 in `CALL_RESOLUTION_FACT_VERSIONS` (JS stays 33) with regenerated Python entries in `tests/fixtures/call_resolution/scope_facts_digests.json`. No other lane in this roadmap changes recorded scope facts, so no other lane bumps a fact version or regenerates these digests.
+2. **IF-0-CORRECT-2** — Python scoped fact version 47 in `CALL_RESOLUTION_FACT_VERSIONS` (JS stays 33) with regenerated Python entries in `tests/fixtures/call_resolution/scope_facts_digests.json`. No other lane in this roadmap changes recorded scope facts, so no other lane bumps a fact version or regenerates these digests. *Note 2026-12-26:* SL-812 landed with these versions. Work outside this roadmap raised them; main now has Python 49 and JS 34.
 3. **IF-0-TESTREL-1** — `tests/native_barrier.py`: a publisher that exposes complete bytes and then signals completion, and a bounded open for an acknowledged, immutable, test-owned payload. With it, the reworked cleanup driver and Windows fixture driver in `tests/test_native_probe_fixture_cleanup.py` and `tests/test_compiled_grammar_analysis_contract.py`. NATPOL lane SL-613B builds on it.
 4. **IF-0-TESTREL-2** — The BAML wheel workflow matrix after treesitter-chunker#536: both `macos-arm64` rows on `runner: macos-15`, the Intel rows on `macos-15-intel`, the `CIBW_ENVIRONMENT_MACOS` deployment-target entry, and the existing step names and mutation anchors unchanged. SL-570e and SL-610 edit and scan this file afterwards.
 5. **IF-0-PACKCI-1** — The platform-core runner contract in `scripts/run_platform_core.py`: a hermetic phase (`-m "not pack"` with `-p scripts.pytest_pack_gate` and the pack denied), a bundle check, then a pack phase (`-m pack`); exit status 10 when the bundle is unavailable; the `pack` marker registered in `pyproject.toml`; on Linux the CPU line and `--durations=0 --durations-min=1.0` in both phases.
 6. **IF-0-PACKCI-2** — The mirror contract: tag `language-pack-mirror-v<pinned release>` on this repository, `chunker.prewarm._METADATA_SHA256` as the only trust root, the step `Acquire verified language pack` directly after `Restore language pack` in jobs `test`, `platform` and `warm`, the step `Check language pack mirror cold` directly after `Save language pack` in `platform` and `warm`, and no `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` in any workflow, job or step `env`.
 7. **IF-0-DEPS-1** — `tests/test_lock_advisory_floors.py` (one parametrized row per fixed package) and `tests/test_api_rest_contract.py`, both on the pull-request smoke list. Later lock parts extend the floor test. Part b preserves all existing REST cases and extends the contract.
-8. **IF-0-WFPOL-1** — The Codecov step shape: exactly one `codecov/codecov-action` step, last in the Linux `platform` job, with `token: ${{ secrets.CODECOV_TOKEN }}` and `disable_search: true`, and exactly one `secrets.CODECOV_TOKEN` occurrence in the workflow. No lane appends a step after it.
+8. **IF-0-WFPOL-1** — The Codecov step shape: exactly one `codecov/codecov-action` step, last in the Linux `platform` job, with `token: ${{ secrets.CODECOV_TOKEN }}` and `disable_search: true`, and exactly one `secrets.CODECOV_TOKEN` occurrence in the workflow. No lane appends a step after it. *Amended 2026-12-06:* this shape, including the last-step rule and the rule that no step follows it, is withdrawn; the upload is tokenless. The frozen shape is now: exactly one `codecov/codecov-action` step, in the Linux `platform` job, at the exact SHA `fb8b3582c8e4def4969c97caa2f19720cb33a72f`, named `Upload coverage`, with `continue-on-error: true`, `timeout-minutes: 5`, no `env`, and `with` of exactly `files: ./coverage.xml`, `disable_search: true`, `disable_telem: true`, `fail_ci_if_error: true` and `verbose: false`; and no `secrets` reference anywhere in the workflow file. See the amendment in [detailed-codecov-base-reports-666.md](../plans/detailed-codecov-base-reports-666.md).
 9. **IF-0-WFPOL-2** — The workflow interpreter scan after treesitter-chunker#610: the text rules and parsed checks in `tests/test_release_hygiene_policy.py`, listed one for one in `CONTRIBUTING.md`. Every later workflow edit must pass them.
 10. **IF-0-GATES-1** — The mypy baseline form: one line per accepted error instance in `docs/development/mypy-baseline.txt`, compared by count, with the helpers `_read_baseline`, `_format_baseline` and `_total` in `scripts/mypy_gate.py`. `--update` only removes lines.
 11. **IF-0-GATES-2** — `python scripts/mypy_gate.py --reseed <base-commit>` and the `### Reseed the mypy baseline` procedure in `CONTRIBUTING.md`. On Linux it measures accepted sources and allows changes only to the reviewed lock, configuration and generated baseline. Each positive delta requires evidence.
@@ -597,7 +625,7 @@ Show where Linux platform-core spends its time (treesitter-chunker#654), make pl
 
 **Exit criteria**
 - [ ] EC-PACKCI-1 — treesitter-chunker#654 instrumentation: on Linux the runner prints the CPU model and usable logical CPU count where available and each pytest phase that takes at least one second; selectors, coverage flags and both time budgets are unchanged.
-- [ ] EC-PACKCI-2 — treesitter-chunker#654 disposition: the first five instrumented Linux platform attempts are saved with their conclusions, the number of comparable full workloads out of five is reported, and the plan's closing rule is applied. An insufficient sample or an unexplained recurring slowdown leaves the issue open with what is missing.
+- [ ] EC-PACKCI-2 — Preserve the original five instrumented Linux platform attempts, including their conclusions and the inconclusive result with two comparable workloads. Apply the follow-up plan's closing rule and record the follow-up disposition on treesitter-chunker#654 before SL-643c merges, even if inconclusive.
 - [ ] EC-PACKCI-3 — treesitter-chunker#643: with an empty home and unreachable proxies, `scripts/run_platform_core.py --platform linux` exits 10 with one `language-pack bundle unavailable` line and no `FAILED` line; the hermetic audit is clean; hosted platform core passes on Linux, Windows and macOS; the audited test edits preserve collected cases and strengthen the swallowed registry fallback assertion (IF-0-PACKCI-1, HR-2).
 - [ ] EC-PACKCI-4 — treesitter-chunker#644: redistribution clearance, approved notices and read-back at the reviewed tag target are recorded; the release `language-pack-mirror-v1.20.0` lists `parsers.json` and six platform archives and is not marked latest; a dispatched cache workflow run passes the cold mirror check on three OSes; no workflow gains a write grant (IF-0-PACKCI-2, HR-10).
 - [ ] EC-PACKCI-5 — The runner carries both changes: the duration options appear in both phases and the runner test expects two pytest children on success and one on a first-child failure.
@@ -607,9 +635,9 @@ Show where Linux platform-core spends its time (treesitter-chunker#654), make pl
 - Decompose into six lanes. SL-654 lands first with the runner observations and tests. Two branches can then proceed:
   - **SL-643a** adds the denial harness, marker and selector. **SL-643b** uses it to classify all selected cases on each applicable OS, including concurrently enrolled selectors, and repairs the swallowed registry fallback assertion.
   - **SL-644a** adds the mirror script and offline tests to smoke and platform core. **SL-644b** adopts it in CI after owner clearance, publication and read-back.
-- **SL-643c** changes the runner last, after both branches and the five-job SL-654 disposition. The helper and selector additions leave the measured single pytest invocation intact. Both successful Linux phases retain the duration flags. A first-child failure still returns immediately.
+- **SL-643c** changes the runner last, after both branches and the follow-up disposition recorded on treesitter-chunker#654. The helper and selector additions leave the measured single pytest invocation intact. Both successful Linux phases retain the duration flags. A first-child failure still returns immediately.
 - SL-643's audit runs in a checkout without a locally built Rust grammar. A test that fails there for a reason other than a missing grammar is a finding, not something to mark.
-- SL-644b needs the cleared mirror release published and verified before wiring the workflows. Its cold check goes directly after `Save language pack`, never after `Upload coverage` (IF-0-WFPOL-1).
+- SL-644b needs the cleared mirror release published and verified before wiring the workflows. Its cold check goes directly after `Save language pack` (IF-0-PACKCI-2).
 
 **Non-goals**
 - A runtime speed fix. Offering the mirror to users (D-644-2). Mirror hosting outside this repository (D-644-1).
@@ -639,7 +667,7 @@ Show where Linux platform-core spends its time (treesitter-chunker#654), make pl
 - schema: `spec_delta_closeout.v1`
 - decision: `canonical_spec_update`
 - target surfaces: `docs/development/cache-transaction-contract.md`, `CONTRIBUTING.md`, `docs/development/RELEASE_CHECKLIST.md`
-- evidence paths: `plans/phase-plan-v5-PACKCI.md`, PR logs, the five saved job logs, owner clearance, release read-back and hosted cold checks
+- evidence paths: `plans/phase-plan-v5-PACKCI.md`, PR logs, the original five job logs and their disposition, the recorded follow-up disposition on treesitter-chunker#654, owner clearance, release read-back and hosted cold checks
 - redaction posture: `metadata_only`
 - human input required: owner redistribution clearance (D-644-4) before publication, SL-644b and SL-643c
 - missing or malformed evidence: `blocker_class=contract_bug`
@@ -654,7 +682,7 @@ Clear the deferred dependency advisories of treesitter-chunker#570 from the lock
 **Exit criteria**
 - [ ] EC-DEPS-1 — Part a: the REST contract test passes unchanged on the old lock and on the new lock; the lock differs only in the packages the plan names; a fresh advisory scan no longer lists GHSA-7f5h-v6xp-fcq8 on the upgraded Starlette row, and the candidate full tier passes (IF-0-DEPS-1, HR-10a).
 - [ ] EC-DEPS-2 — Part b: the lock carries starlette 1.3.1 and fastapi 0.133.0; every part a contract case passes without edits; the two new tests fail when the lock is reverted; the audit includes clean rows for both exact pins (HR-11).
-- [ ] EC-DEPS-3 — Parts c, d and f: the lock carries pyarrow 23.0.1, filelock 4.2.1 with virtualenv 21.14.13, and cryptography 50.0.0 with setuptools 84.1.0, wheel 0.46.2 and pbr 7.0.0; each floor row fails when its lock entry is reverted; the audits report no findings for the upgraded packages; the `black` rows remain and are recorded as deferred (HR-12, HR-13).
+- [ ] EC-DEPS-3 — Parts c, d and f: the lock carries pyarrow 23.0.1, filelock 4.2.1 with virtualenv 21.14.13, and cryptography 50.0.0 with setuptools 84.1.0, wheel 0.46.2 and pbr 7.0.0; each floor row fails when its lock entry is reverted; the audits report no findings for the upgraded packages; the `black` rows remain and are recorded as deferred (HR-12, HR-13). *Note 2026-12-26:* the lock carries filelock 4.3.0, because newer advisories match 4.2.1 (decision of 2026-12-09 in the part d plan).
 - [ ] EC-DEPS-4 — Part e: pytest is 9.0.3 in the lock and in every workflow pin; the three-OS full tier passes and each changed skip is explained against the exact merge base on matching runners; the BAML source, five build and five installed-wheel jobs pass with the new pin (HR-14, HR-15).
 - [ ] EC-DEPS-5 — Part g: an online npm lock audit including dev dependencies reports zero findings in the extension directory. Both the compiled `out/extension.js` and its source map match the tracked bytes under each lock.
 - [ ] EC-DEPS-6 — For every lock PR: the lock check exits 0 with the uv version CI installs, the diff is limited to the named packages, and no `pyproject.toml` floor changes (D-570-1 default).
@@ -709,7 +737,7 @@ Harden the write-checkout policy (treesitter-chunker#670), explain a deleted PR 
 **Exit criteria**
 - [ ] EC-WFPOL-1 — treesitter-chunker#670: the policy matches `actions/checkout` whatever its spelling, covers every step, and applies the local-action rule chosen under D-670; the base policy fails exactly the cases the plan names; each named mutation fails; only `tests/test_workflow_permissions_policy.py` changes.
 - [ ] EC-WFPOL-2 — treesitter-chunker#657: a null head repository exits nonzero, explains the cause and the remedy, and publishes no routing outputs or success summary; malformed non-null metadata keeps its own diagnostic; the contributor guide carries the recovery paragraph.
-- [ ] EC-WFPOL-3 — treesitter-chunker#666 wiring: the workflow diff adds only `token` and `disable_search` to the existing upload step, which stays last in the Linux `platform` job; `CI gate` stays the sole required check; the `Coverage reporting` paragraph is in `CONTRIBUTING.md` (IF-0-WFPOL-1).
+- [ ] EC-WFPOL-3 — treesitter-chunker#666 wiring: the workflow diff changes only the existing upload step, to the tokenless shape in IF-0-WFPOL-1 as amended on 2026-12-06; `CI gate` stays the sole required check; the `Coverage reporting` paragraph is in `CONTRIBUTING.md` (IF-0-WFPOL-1).
 - [ ] EC-WFPOL-4 — treesitter-chunker#666 live check: after the owner applies D-666, the readback shows processed uploads and a classified comparison for a PR whose base landed strictly between two nightly reports; or the missing evidence is recorded on the issue and the verification stays open. No extra full run is launched for this.
 - [ ] EC-WFPOL-5 — treesitter-chunker#610: `tests/test_release_hygiene_policy.py` passes with the new text rules, parsed checks and mutations; no existing test is removed or loosened; no workflow step names python, pip or pytest before its job's setup-python step; `CONTRIBUTING.md` lists every rule and claims no more than the code does (IF-0-WFPOL-2).
 - [ ] EC-WFPOL-6 — Every PR meets VB-1 to VB-4.
@@ -718,10 +746,10 @@ Harden the write-checkout policy (treesitter-chunker#670), explain a deleted PR 
 - Decompose into four lanes:
   - **SL-670** owns `tests/test_workflow_permissions_policy.py` and shares no file.
   - **SL-657** owns `scripts/ci_changes.py`, its tests in `tests/test_ci_scope_policy.py` and its `CONTRIBUTING.md` paragraph.
-  - **SL-666** owns the upload step of `ci.yml`, one test in `tests/test_ci_scope_policy.py` and its paragraph. Prefer SL-657 first on the shared test file and rebase by function.
+  - **SL-666** owns the upload step of `ci.yml`, the Codecov test and the step-timeout rule of `assert_topology` in `tests/test_ci_scope_policy.py`, its `CONTRIBUTING.md` paragraph, its plan and its roadmap rows. Prefer SL-657 first on the shared test file and rebase by function.
   - **SL-610** owns the scan block of the hygiene test (base lines 570 to 1195), the `build-distributions` job of `release.yml` and its `CONTRIBUTING.md` lines. It also updates the current-policy pointer and two historical lines in `plans/phase-plan-v4-PY314.md`. The default is three ordered PRs. Only the docs PR closes the issue after the first two merge. The plan also permits three commits in one PR.
 - SL-610 merges last among workflow-editing PRs when they are ready (soft). In any order, the PR that merges later rebases and reruns the SL-610 suite.
-- SL-666's wiring merges without the token. Publication is claimed only after an accepted upload.
+- SL-666's wiring needs no token (D-666 Alternative A). Publication of main snapshots is claimed only after an accepted upload from a scheduled or manual main run.
 
 **Non-goals**
 - Extending the checkout rule to read-only jobs. OIDC upload (alternative B of D-666 is a separate plan). Promising a nightly success, a bot comment or an exact coverage delta.
@@ -790,7 +818,7 @@ Make CI Black check the tracked build package (treesitter-chunker#566), count my
 - `tests/test_mypy_gate.py`
 - `docs/development/mypy-baseline.txt`
 - `docs/development/RELEASE_CHECKLIST.md`
-- `conda/meta.yaml`
+- `conda/meta.yaml` (removed by SL-679)
 - `docs/packaging.md`
 - `tests/test_release_hygiene_policy.py`
 - `CONTRIBUTING.md`
@@ -962,13 +990,13 @@ Deliver the parts of treesitter-chunker#357, treesitter-chunker#543, treesitter-
 
 **Exit criteria**
 - [ ] EC-EXTGATE-1 — treesitter-chunker#357 local slice: on the current lock, local recovery preserves the ABI failure type, gives an actionable artifact-specific command on expiry and leaves unrelated errors distinguishable; the first-use guide corrections are published; the issue stays open.
-- [ ] EC-EXTGATE-2 — treesitter-chunker#357 adoption: on an admitted release, v4 goal `EC-FOLLOWUP-2` passes with the release and evidence attached and the issue is closed; or the upstream decision or the 2027-01-05 17:00 UTC checkpoint is recorded and the dependency is parked with the local recovery retained.
+- [ ] EC-EXTGATE-2 — treesitter-chunker#357 adoption: on an admitted release, v4 goal `EC-FOLLOWUP-2` passes with the release and evidence attached and the issue is closed; or the dated upstream decision is recorded and the dependency is parked with the local recovery retained.
 - [ ] EC-EXTGATE-3 — treesitter-chunker#543 local slice: the held-handle test passes on language-pack 1.20 with no source published, and the pack-version mutation fails.
-- [ ] EC-EXTGATE-4 — treesitter-chunker#543 adoption: on a qualified provider, two independently hashed builds produce distinct, isolated cache results and unidentified selections bypass both cache operations; or the reply or the checkpoint is recorded, the bypass stays, and the per-provider residuals are listed on the issue.
+- [ ] EC-EXTGATE-4 — treesitter-chunker#543 adoption: on a qualified provider, two independently hashed builds produce distinct, isolated cache results and unidentified selections bypass both cache operations; or the dated reply is recorded, the bypass stays, and the per-provider residuals are listed on the issue.
 - [ ] EC-EXTGATE-5 — treesitter-chunker#623: after the owner’s restart notice, private comparison and destination admission, the live candidate earns `PASS` with all ten stage receipts. Only then may the four-file host record merge, using reference-only wording and the private disclosure default. Post the six-item status after merge. Keep historical attribution, provenance, scoped trust and remedy persistence open pending evidence or explicit linked owner dispositions. Record `FAIL`, `STOP` or `UNVERIFIED` without publishing the host record.
 - [ ] EC-EXTGATE-6 — treesitter-chunker#481 repo part: the scratch-root policy tests pass on main, agent guidance Markdown no longer names the system temp root, and both mutations fail their named test.
 - [ ] EC-EXTGATE-7 — treesitter-chunker#481 closure: the runbook results are posted on the issue (harness installed and verified on this repository without a `TMPDIR` override, plus the dotfiles evidence chosen under D-481-2), the follow-up issue for the in-checkout `TMPDIR` hazard is resolved, seat scratch and cleanup are verified, and the issue is closed.
-- [ ] EC-EXTGATE-8 — The two upstream requests are amended by the owner and their URLs and dates are recorded on the downstream issues (IF-0-EXTGATE-1). No pin is changed to open a gate.
+- [ ] EC-EXTGATE-8 — [executive] Record the 2026-12-17 owner revision and the URL and date of each upstream edit, form response and decision on the corresponding downstream issue. Keep this criterion open and adoption blocked until both records are complete. Adoption still requires IF-0-EXTGATE-1, compatibility checks, native deadline tests for SL-357 and selected-image tests for SL-543. No further supplier contact is authorized. No pin is changed to open a gate. *Note 2026-12-26:* both records were posted on 2026-12-17.
 
 **Scope notes**
 - Decompose into four lanes, each with a local slice that starts now and a gated remainder:
@@ -1009,7 +1037,7 @@ Deliver the parts of treesitter-chunker#357, treesitter-chunker#543, treesitter-
 - target surfaces: `docs/development/windows-validation-host.md`, `docs/troubleshooting.md`, `docs/performance-guide.md`, the four downstream issues
 - evidence paths: `plans/phase-plan-v5-EXTGATE.md`, upstream issue links, the host check logs, the runbook output
 - redaction posture: `metadata_only` (no user name, address or home path)
-- human input required: the owner’s host restart, private comparison, WIN-wide reservation, upstream amendments and deployment steps (`blocker_class=admin_approval`); D-623-2 for unresolved WIN criteria, D-357-1 to D-357-3, D-543-1, D-543-2, D-481-1, D-481-2 (`blocker_class=product_decision_missing`)
+- human input required: the owner’s host restart, private comparison, WIN-wide reservation and deployment steps (`blocker_class=admin_approval`); D-623-2 for unresolved WIN criteria, D-357-1 to D-357-3, D-543-1, D-543-2, D-481-1, D-481-2 (`blocker_class=product_decision_missing`)
 - proxy evidence: needs a runner-stamped roadmap amendment before it counts as a gate verdict
 
 ---
@@ -1021,7 +1049,7 @@ Confirm that each of the 26 issues is closed with evidence or carries a dated di
 
 **Exit criteria**
 - [ ] EC-CLOSEOUT-1 — For each of the 26 issues, a read of the issue shows its closing PR or separate executive closure record, or a dated comment naming the pending decision ID, owner step or external dependency.
-- [ ] EC-CLOSEOUT-2 — Every follow-up named by a lane plan is filed as its own issue: the streaming differences outside treesitter-chunker#815, the Windows-view mypy finding, the other SIGINT-driven tests, the SL-357 unsafe-language fallback gap, the in-checkout `TMPDIR` hazard, and any defect a coverage slice found.
+- [ ] EC-CLOSEOUT-2 — Every follow-up named by a lane plan is filed as its own issue: the streaming differences outside treesitter-chunker#815, the Windows-view mypy finding, the other SIGINT-driven tests, the SL-357 unsafe-language fallback gap, the in-checkout `TMPDIR` hazard, and any defect a coverage slice found. *Note 2026-12-26:* filed as treesitter-chunker#838 (streaming), treesitter-chunker#938 (Windows view), treesitter-chunker#837 (SIGINT) and treesitter-chunker#934 (`TMPDIR`); no issue was found for the SL-357 gap.
 - [ ] EC-CLOSEOUT-3 — `CHANGELOG.md` has one `## [Unreleased]` section with an entry for every merged lane whose plan requires one.
 - [ ] EC-CLOSEOUT-4 — The applicable commands under **Verification** pass on main, one heavy command at a time. Record commands still awaiting a named gate against that lane’s dated disposition.
 - [ ] EC-CLOSEOUT-5 — The owner-gate table is current: every pending row names who acts next and what it unblocks.
@@ -1064,8 +1092,10 @@ Confirm that each of the 26 issues is closed with evidence or carries a dated di
 
 ## Execution Notes
 
+These notes are the plan of 2026-12-01. For what has landed since, see the status in **Context**. In CORRECT only the held merge of SL-815 is left.
+
 - **Next phase:** CORRECT — Product correctness. **Next command:** `/claude-plan-phase CORRECT`.
-- **Day one:** send the owner asks in **Owner, Executive and External Steps** (D-815, D-679, D-644-4 redistribution clearance before upload, the WIN restart, the Codecov token, the two upstream amendments and the two prompts for treesitter-chunker#481). Request the D-570-1 consumer-floor record at release planning. The `[executive]` files the follow-up issue for the in-checkout `TMPDIR` hazard and applies the interim `TMPDIR` rule.
+- **Day one:** send the owner asks in **Owner, Executive and External Steps** (D-815, D-679, D-644-4 redistribution clearance before upload, the WIN restart, the Codecov organization setting for tokenless uploads (D-666), and the two prompts for treesitter-chunker#481). Request the D-570-1 consumer-floor record at release planning. The `[executive]` files the follow-up issue for the in-checkout `TMPDIR` hazard and applies the interim `TMPDIR` rule.
 - **Planning order (priority, within the three-phase cap):**
   1. CORRECT, TESTREL, PACKCI;
   2. DEPS and WFPOL as slots free up (DEPS first: its chain is the longest);
@@ -1076,10 +1106,10 @@ Confirm that each of the 26 issues is closed with evidence or carries a dated di
 - **First lanes to start:** SL-812 (with HR-1 base measurement), SL-815 (to "ready"), SL-536, SL-612, SL-609, SL-654. SL-590 can start independently. SL-643a and SL-644a follow SL-654, and SL-570a starts when DEPS is admitted.
 - **Execution:** `/claude-execute-phase <alias>` after each plan is approved. At most three phases execute at once.
 - **Critical path (automated):** SL-570a → SL-570b → SL-570c → SL-570d → SL-570e → SL-570f → CLOSEOUT. It has six serial lock merges, five candidate full tiers and an extra base run only if SL-570e lacks a matching one. SL-536 must land before SL-570e. Start SL-570a as soon as a slot is free. **Other chains:** SL-611 → SL-613A → SL-613B, with SL-609 reconciled at part B; SL-594 → SL-593; SL-678a → (SL-678b, SL-678c, SL-678d) → SL-678e. Pending source PRs that passed the old mypy gate are rechecked after SL-594.
-- **Human and external gates:** PACKCI needs owner clearance and executive release read-back before SL-644b, then three hosted cold checks. SL-623 needs a live post-restart WIN attempt with private comparison inputs, a destination-wide reservation and headroom. Only a `PASS` permits its docs PR. Keep the issue open until each criterion has evidence or a linked owner disposition, including historical attribution, provenance, scoped trust and remedy persistence. Other gates include D-815, D-679, D-570-1, the Codecov token, the Windows fixture evidence, the coverage closure decisions, the scratch-harness and dotfiles evidence, and the upstream replies or the 2027-01-05 17:00 UTC checkpoint.
+- **Human and external gates:** PACKCI needs owner clearance and executive release read-back before SL-644b, then three hosted cold checks. SL-623 needs a live post-restart WIN attempt with private comparison inputs, a destination-wide reservation and headroom. Only a `PASS` permits its docs PR. Keep the issue open until each criterion has evidence or a linked owner disposition, including historical attribution, provenance, scoped trust and remedy persistence. Other gates include D-815, D-679, D-570-1, the Codecov organization setting for tokenless uploads (D-666), the Windows fixture evidence, the coverage closure decisions, the scratch-harness and dotfiles evidence, and the remaining supplier evidence and qualification gates in IF-0-EXTGATE-1.
 - **Loop stop points:**
   - **CORRECT** at SL-815's merge (`product_decision_missing`, D-815);
-  - **PACKCI** before mirror publication until D-644-4 is recorded, and before CI adoption until executive read-back passes; SL-643c waits for SL-644b and the SL-654 disposition;
+  - **PACKCI** waits for D-644-4 before mirror publication and for executive read-back before CI adoption. SL-643c waits for SL-644b and the follow-up disposition recorded on treesitter-chunker#654.
   - **DEPS** at issue closure until every part has merged or been explicitly declined and D-570-1 is recorded;
   - **GATES** at SL-679's start (`product_decision_missing`, D-679);
   - **WFPOL** at EC-WFPOL-4 (`admin_approval`, D-666);
@@ -1110,7 +1140,7 @@ Run on main after the last automated phase merges, one heavy command at a time, 
 
 ```bash
 # Repository checks (CONTRIBUTING.md; the Black line is the one IF-0-GATES-3 fixed)
-uv run --locked --all-extras ruff check chunker/ chunker/build/ cli/ tests/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py --exclude archive --exclude logs --exclude site
+uv run --locked --all-extras ruff check chunker/ chunker/build/ cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py --exclude archive --exclude logs --exclude site
 uv run --locked --all-extras black --check chunker/ chunker/build/__init__.py chunker/build/builder.py chunker/build/platform.py chunker/build/system.py cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py
 uv run --locked --all-extras python scripts/mypy_gate.py
 uv run --locked --with toml --all-extras python scripts/run_ci_smoke.py
@@ -1119,7 +1149,8 @@ uv run --locked --with toml --all-extras python scripts/run_ci_smoke.py
 grep -nE '"TC00[12]"' pyproject.toml || echo "TC rules not ignored"
 grep -rnE 'fail[-_]under' pyproject.toml .github scripts || echo "no percentage gate"
 
-# Policy and gate suites touched by this roadmap (narrow, serial)
+# Policy and gate suites touched by this roadmap (narrow, serial).
+# Leave out tests/test_import_surface_oracle.py until SL-678a has landed: pytest runs nothing if a named file is missing.
 uv run --locked --all-extras python -m pytest -q -n 0 -p no:cacheprovider \
   tests/test_release_hygiene_policy.py tests/test_workflow_permissions_policy.py \
   tests/test_ci_scope_policy.py tests/test_lint_path_policy.py \

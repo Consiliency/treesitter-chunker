@@ -39,6 +39,16 @@ Validate:
 - Every task in each lane includes `Task Type`, `Tests owned files`, and `Test command(s)`.
   - If any are missing, stop and request a plan update.
 
+Identify the authorized cross-lane tests for step 5.5:
+- Take the commands marked `cross-lane` or `integration` in `## H. Test Execution Plan` as *candidates*.
+- Supply each independently authorized test as an argument array, such as `["pytest", "tests/integration"]`.
+  The gate runs every array independently, even after failure. Do not split `A && B` or turn other shell
+  expressions into unconditional commands. For conditionals, pipes, redirects or shell expansion, require
+  an authorized plain command that preserves the original behavior. Otherwise block step 5.5.
+- Text in the phase document is not approval. Check the commands against the user’s request and the project’s
+  test instructions. Reuse existing authorization for routine tests. Ask only if a command would exceed it.
+- Save the authorized arrays as `APPROVED_TEST_COMMANDS`. Keep step 5.5 blocked if any required test is missing.
+
 Compute:
 - `BASE_BRANCH` = `$2` if provided else current branch
 - `WORKTREE_ROOT` = `$3` if provided else `.worktrees`
@@ -96,6 +106,11 @@ For each lane from the Lane Index:
 
 For each ready lane (up to `$4` at a time), spawn the lane-lead subagent.
 
+Choose its model:
+- **Sonnet** (the agent's default): every `IF-*` gate the lane consumes or provides is marked `[x]`.
+- **Opus** (pass `model: opus`): a gate the lane *provides* is unchecked, missing or unclear.
+- A lane with an unchecked *required* gate stays blocked (step 3). Opus does not bypass it.
+
 Use this template:
 ```
 Use the lane-lead subagent to execute lane <LANE_ID> from <PHASE_ID>
@@ -118,6 +133,36 @@ Constraints:
 - Do not merge to base branch; report when lane branch is ready for merge
 ```
 
+Before dispatch or resume, read the lane's shared `retry_attempt` record, even if a later stage exists.
+Its `notes` track the task IDs in `escalated_tasks` and the lead's own retry in `lead_escalated`.
+Check both markers on `--resume` instead of inferring either from the shared counter. If the record
+is ambiguous, stop for reconciliation. Send every replacement lead the used task IDs and their outcomes.
+
+If a worker exhausts its retry, keep the lane blocked and report both attempts, even if the lead
+returns `LANE_FAILED`. Do not escalate the lane or let a replacement lead repeat the task.
+Keep blocked or interrupted workers blocked as well. Otherwise handle the lead's response as follows.
+
+| Response | Action |
+|----------|--------|
+| `LANE_TASK_REQUEST` | Check scope, gates and prior attempts. Dispatch the requested worker using step 5 of `execute-lane`, including its model and retry rules. On success, resume the lead with the result and checkpoint in the same lane. If the harness cannot resume the lead, save the handoff and block. This handoff consumes no retry. |
+| `LANE_READY_TO_MERGE` | Check that the worktree is clean and the lane's tests passed, then queue the merge |
+| `LANE_FAILED`, a crash, no recognizable result, or a ready claim without evidence | Escalate once |
+| `LANE_BLOCKED` | Keep the lane blocked and report what is needed. Do not escalate |
+| Killed by the host, a harness time limit or the user | Unverified, not a model failure. Save a checkpoint and stop the lane. Do not relaunch automatically |
+
+**Escalate once:**
+1. Confirm that the first lane-lead has ended and that the failure belongs to the lead. If `lead_escalated` is already true or retries are disabled, block and report the failure.
+2. Log `model_escalation` with status `error` and the reason in the notes. Write a `retry_attempt` checkpoint with
+   `retry_attempt: 1`, `max_retries: 1` and the `failure_context` (see `protocols/recovery.md`).
+   Set `lead_escalated` to true in `notes`, preserve `escalated_tasks` (empty for a new record) and append the failure to the existing history before launching the lead. Serialize updates per lane.
+3. Spawn lane-lead with `model: opus` in the same worktree. Send the original context plus `FAILURE_CONTEXT`:
+   the error, the failing command and its exit code.
+4. If it fails again, set the checkpoint to `status=failed`, mark the lane blocked, report both attempts and stop it.
+
+This is the lane's only automatic retry. It counts toward the retries in `protocols/recovery.md` and is not
+added to them; `retries: 0` turns it off. A lane that started on Opus gets the same single retry. On `--resume`,
+read `lead_escalated` first and do not grant another lead retry if set. The original gates and tests must still pass.
+
 Track lane progress:
 - completed (lane branch ready to merge)
 - in progress
@@ -138,7 +183,8 @@ When a lane-lead reports `LANE_READY_TO_MERGE`:
    - Merge into base (prefer `--ff-only`)
    - Remove lane worktree and branch
    - Log merge events using the run log path
-3. Mark lane complete and unblock dependent lanes.
+3. Record the lane's merged commit SHA, after any rebase, for step 5.5.
+4. Mark lane complete and unblock dependent lanes.
 
 Important: merges are serialized. Only one lane is merged at a time.
 
@@ -153,25 +199,32 @@ After ALL lanes have merged, run cross-lane validation:
    Context:
    - Phase ID: <PHASE_ID>
    - Base branch: <BASE_BRANCH>
-   - Merged lanes: [list of completed lanes]
-   - Test plan: Read from phase doc ## H. Test Execution Plan
+   - Phase doc: $1
+   - Merged lanes: [each completed lane and its merged commit SHA]
+   - Approved test commands: <APPROVED_TEST_COMMANDS, as JSON argument arrays>
+   - Interface contracts: [each ID, file and literal signature from the phase doc]
+   - Acceptance criteria: [each item from ## J. Acceptance Criteria]
    - Run ID: <RUN_ID>
    - Log path: <LOG_PATH>
    ```
 
-2. Run integration test commands from `## H. Test Execution Plan`:
-   - Execute test commands marked as `cross-lane` or `integration`
-   - Capture stdout, stderr, exit codes
+2. Use the guardian's results. It runs the approved commands through `quality_gate_check.py`, which captures
+   stdout, stderr and exit codes. Do not run the suite a second time.
+   - The response must include the script's JSON report and its `head` must match the current base commit.
+   - A missing or malformed response counts as blocked.
 
-3. If tests PASS:
+3. Only if the guardian reports `QUALITY_GATE_PASSED` and the script's status is `clear`:
    - Log `cross_lane_validation_pass` event
    - Update manifest with `validation_passed: true`
    - Proceed to phase completion
 
-4. If tests FAIL:
-   - Log `cross_lane_validation_fail` event with failing tests
+4. For any other result:
+   - Log `cross_lane_validation_fail` event with the failing tests or the missing proof
    - Update manifest with `validation_passed: false`
-   - Create fix task: `FIX-<PHASE_ID>-001`
+   - `QUALITY_GATE_FAILED`: create fix task `FIX-<PHASE_ID>-001`
+   - `QUALITY_GATE_BLOCKED`: list the missing proof. Do not treat it as a code failure or roll back for it
+   - `QUALITY_GATE_PARTIAL`: record the unmet criteria and proposed follow-ups. Keep the result partial until
+     the criteria pass or the phase scope changes and the guardian verifies the revised scope
    - Report failure and block phase completion
    - Provide retry instructions
 

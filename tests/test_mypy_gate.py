@@ -11,12 +11,12 @@ from scripts import mypy_gate
 
 
 def _accept_current_errors(baseline):
-    """Seed a fixture baseline with the checker's current signatures.
+    """Seed a fixture baseline with one line per current error instance.
 
     ``--update`` never adds signatures (treesitter-chunker#587), so a fresh
     baseline is written explicitly, the way a reviewed baseline is committed.
     """
-    signatures = sorted({mypy_gate._signature(line) for line in mypy_gate._run_mypy()})
+    signatures = sorted(mypy_gate._signature(line) for line in mypy_gate._run_mypy())
     assert signatures
     baseline.write_text("\n".join(signatures) + "\n", encoding="utf-8")
 
@@ -200,6 +200,44 @@ def test_real_checker_keeps_literal_values_in_diagnostic_messages(
         path.replace("/", "\\") + ":999:42" + separator + message,
     ):
         assert mypy_gate._signature(variant) == signature
+
+
+def test_real_checker_counts_instances_of_one_signature(monkeypatch, tmp_path, capsys):
+    fixture = tmp_path / "instance_fixture.py"
+    config = tmp_path / "mypy.ini"
+    config.write_text("[mypy]\nstrict = True\n", encoding="utf-8")
+    monkeypatch.setattr(
+        mypy_gate,
+        "MYPY_CMD",
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            str(fixture),
+            "--config-file",
+            str(config),
+            "--cache-dir",
+            str(tmp_path / "mypy-cache"),
+            "--no-error-summary",
+            "--no-color-output",
+        ],
+    )
+    baseline = tmp_path / "baseline.txt"
+    monkeypatch.setattr(mypy_gate, "BASELINE", baseline)
+    first = 'first: int = "a"\n'
+    fixture.write_text(first, encoding="utf-8")
+    _accept_current_errors(baseline)
+    accepted = baseline.read_bytes()
+    assert len(accepted.splitlines()) == 1
+
+    fixture.write_text(first + 'second: int = "b"\n', encoding="utf-8")
+    errors = mypy_gate._run_mypy()
+    assert len(errors) == 2
+    assert mypy_gate._signature(errors[0]) == mypy_gate._signature(errors[1])
+    assert mypy_gate.main([]) == 1
+    err = capsys.readouterr().err
+    assert all(line in err for line in errors)
+    assert baseline.read_bytes() == accepted
 
 
 @pytest.mark.parametrize("argv", [[], ["--update"]])

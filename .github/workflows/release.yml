@@ -69,8 +69,8 @@ jobs:
         CHUNKER_PERF_ADMITTED_SCALING: '1'
         CHUNKER_PYTEST_SKIP_REPORT: ${{ runner.temp }}/full-suite-skips.json
       run: |
-        uv run --locked --all-extras ruff check chunker/ chunker/build/ cli/ tests/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py --exclude archive --exclude logs --exclude site
-        uv run --locked --all-extras black --check chunker/ cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py
+        uv run --locked --all-extras ruff check chunker/ chunker/build/ cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py --exclude archive --exclude logs --exclude site
+        uv run --locked --all-extras black --check chunker/ chunker/build/__init__.py chunker/build/builder.py chunker/build/platform.py chunker/build/system.py cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py
         uv run --locked --all-extras python scripts/mypy_gate.py
         uv run --locked --all-extras mypy --follow-imports=silent --allow-untyped-defs --allow-incomplete-defs --allow-untyped-calls --check-untyped-defs --no-pretty --no-error-summary --show-error-codes tools/sync_governed_test_transport.py
         uv run --locked --all-extras python scripts/run_full_suite.py
@@ -100,6 +100,12 @@ jobs:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
       with:
         fetch-depth: 0
+
+    # Run the version and PyPI checks with the job's Python (treesitter-chunker#610).
+    - name: Set up Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with:
+        python-version: '3.14'
 
     - name: Determine version
       id: version
@@ -162,11 +168,6 @@ jobs:
         if version in data.get("releases", {}):
             raise SystemExit(f"Version {version} already exists on PyPI")
         PY
-
-    - name: Set up Python
-      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
-      with:
-        python-version: '3.14'
 
     - name: Install build dependencies
       run: |

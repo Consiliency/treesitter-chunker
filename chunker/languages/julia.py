@@ -337,11 +337,11 @@ class JuliaPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
         if node.type == "module_definition":
-            name = self.get_node_name(node, chunk.content.encode("utf-8"))
+            name = self.get_node_name(node, self._node_source(node, chunk))
             if name:
                 return f"module:{name}"
         if node.type in {"struct_definition", "mutable_struct_definition"}:
-            name = self.get_node_name(node, chunk.content.encode("utf-8"))
+            name = self.get_node_name(node, self._node_source(node, chunk))
             if name:
                 return f"struct:{name}"
         return chunk.node_type

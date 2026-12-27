@@ -1,7 +1,7 @@
 {
  "files": {
   "A.java": {
-   "cache_key": "boundary:v3:1497349dbefb80ea885561fd559ef3f920ba7c64df3f884c5e714270daca4553",
+   "cache_key": "boundary:v4:4fe741dde967076c30e01c1f065bf4cc3333cb1e04654db0552fa7982af6159f",
    "key_payload": {
     "content_hash": "sha1:bb1ecd7a322b115d8d37f98a33081cd8255c7d2b",
     "fail_fast": false,
@@ -15,11 +15,11 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "B.java": {
-   "cache_key": "boundary:v3:c66838bf81f1a4688c5058d3b39cac4819cb7c67938fa0c3973c26c45d1c27ff",
+   "cache_key": "boundary:v4:54e543d79ff2610fa89b6bd1a2fd10acb67730629ea4892e7c6e8ff83ef2eb8f",
    "key_payload": {
     "content_hash": "sha1:44d7b9499c88d44f5d52e5df26b402d919518c33",
     "fail_fast": false,
@@ -33,7 +33,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

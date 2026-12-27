@@ -1,0 +1,142 @@
+{
+ "files": {
+  "app.py": {
+   "cache_key": "boundary:v4:77ba80a107d9cae7f577376d9a216dbc1d1e666e59b25c5476d99bfeb2a643f2",
+   "key_payload": {
+    "call_resolution_version": "48",
+    "content_hash": "sha1:09afe7da7a15297ea63d81f0244c5425b621e8bb",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "python",
+    "path": "app.py",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "impl.py": {
+   "cache_key": "boundary:v4:b52e776fe428976b01cac1292b0b99cb90651cd29648e5aab0efc168321f875a",
+   "key_payload": {
+    "call_resolution_version": "48",
+    "content_hash": "sha1:d6681868b74db5405c622ffab8246d63c9c62cb1",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "python",
+    "path": "impl.py",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "other.py": {
+   "cache_key": "boundary:v4:6d4e4debce013616d60da5e118dc2790cfba959fb8976d0e323a3c2facad8eb3",
+   "key_payload": {
+    "call_resolution_version": "48",
+    "content_hash": "sha1:3c78b1ad29239996a6615d2171455f49e57f6c42",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "python",
+    "path": "other.py",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "p1/__init__.py": {
+   "cache_key": "boundary:v4:239b52c69a4e4b8d3890dad3b77b2b2fa5931084ef10aa06e5c053aa6c6ef1ab",
+   "key_payload": {
+    "call_resolution_version": "48",
+    "content_hash": "sha1:5d952f6c1533bbf14e59d18235ea9afb44134423",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "python",
+    "path": "p1/__init__.py",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "p2/__init__.py": {
+   "cache_key": "boundary:v4:365d5f869118c7cd82b9ed4358bf8f4946efbd23d90099ecdbae77b1dae83a5b",
+   "key_payload": {
+    "call_resolution_version": "48",
+    "content_hash": "sha1:157b6d15c6b76262e6153955ae66667ca447939d",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "python",
+    "path": "p2/__init__.py",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "p3/__init__.py": {
+   "cache_key": "boundary:v4:8325a3c80c85255438b3fc4a483b327003d86c9ef86038ea2f11ff706e060812",
+   "key_payload": {
+    "call_resolution_version": "48",
+    "content_hash": "sha1:c7f5d676e1a294910c773af82c07dbb2f9320a6b",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "python",
+    "path": "p3/__init__.py",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "p4/__init__.py": {
+   "cache_key": "boundary:v4:f7578ae6de01cc056441768c3bc77754e818bd8a8aacb05cf26dff19b539942f",
+   "key_payload": {
+    "call_resolution_version": "48",
+    "content_hash": "sha1:c447bc428edf03f259a1629a0993ae772c649033",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "python",
+    "path": "p4/__init__.py",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  }
+ },
+ "volatile_fields": [
+  "grammar_version",
+  "runtime_version",
+  "tool_version"
+ ]
+}

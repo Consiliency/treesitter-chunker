@@ -2,7 +2,7 @@
 
 Files owned: `scripts/run_platform_core.py` (runner and bundle check), `tests/test_platform_core_pack_partition.py`, `tests/test_pytest_skip_report.py`, `docs/development/cache-transaction-contract.md`, `CONTRIBUTING.md`, `CHANGELOG.md`. Correct a platform-specific marker in an audited test file only with native evidence and an updated slice b inventory.
 
-Depends on: treesitter-chunker#654 and its five-job disposition, treesitter-chunker#643 slices a and b, and treesitter-chunker#644 slice b following mirror publication.
+Depends on: treesitter-chunker#654 and its recorded follow-up timing disposition, treesitter-chunker#643 slices a and b, and treesitter-chunker#644 slice b following mirror publication.
 
 Conflicts with: treesitter-chunker#654 in the runner, sentinel tests and adjacent contributor paragraph. Rebase the contract and changelog on treesitter-chunker#644 slice b. Coordinate other contract edits with treesitter-chunker#590 and contributor edits with treesitter-chunker#481, treesitter-chunker#566, treesitter-chunker#594, treesitter-chunker#623, treesitter-chunker#657 and treesitter-chunker#666. Preserve selector additions from treesitter-chunker#69.
 
@@ -63,9 +63,11 @@ Use tiny **real pytest** sessions for selection, failure precedence and skip acc
 
 ## Dependencies & order
 
-1. treesitter-chunker#654 lands first. Slices a and b and treesitter-chunker#644 slice a are preparatory. They can add selectors while its single-invocation observations are being collected.
+1. treesitter-chunker#654 lands first. Slices a and b and treesitter-chunker#644 slice a are preparatory. They can add selectors during the follow-up timing window while keeping one pytest child.
 2. [owner] Resolve mirror redistribution before publication. [executive] Publish and verify the mirror, then land treesitter-chunker#644 slice b.
-3. [executive] Record the five-job disposition on treesitter-chunker#654. Land slice c last, rebased onto its timing assertions and the mirror documentation. If the executive must change shape before disposition, restart the five-job observation window on the split shape and record why. Compare only like layouts, selectors, counts and cache states.
+3. [executive] Follow [step 1 of the timing follow-up](detailed-platform-core-duration-654.md#follow-up-cohort). Preserve the original five attempts and their inconclusive disposition. Record the follow-up disposition on [treesitter-chunker#654](https://github.com/Consiliency/treesitter-chunker/issues/654) before merging slice c, even if inconclusive. Land slice c last, rebased onto the timing assertions and mirror documentation. Compare only like layouts, selectors, counts and cache states.
+
+   If the split has landed at the anchor, collect nothing. If it lands before the disposition, stop at the split and preserve earlier slots. In either case record the interruption on treesitter-chunker#654, leave the issue open and require a reviewed amendment before any new sample.
 
 ## Verification
 
@@ -111,7 +113,7 @@ rg '^language-pack bundle unavailable.*setup prewarm' "$d/run.log"
 - [ ] The suite command, existing skip/timing tests and each named mutation establish both real execution paths. The cold command returns 10 only after the hermetic run passes. Both cold outcomes hold: an empty caller cache is acquired, verified and extracted, and an archive-only cache is extracted.
 - [ ] On each hosted OS, attach the full collection and both selected ID multisets, the two terminal summaries, original conclusions and uploaded skip rows. Match slice b's oracle. Compare Linux total passed to the comparable base plus actual added passing cases; compare exact skip rows, reconciling only documented additions or platform changes. Missing phases or nonzero execution are partial evidence.
 - [ ] Record wall time for each run and the bundle check separately on Linux, macOS and Windows. Sum the two pytest times and outcome counts, retain both Linux threshold tables and the single CPU line. Distinguish the extra collection cost from bundle time. Keep PR budgets (90 minutes Linux, 45 Windows/macOS).
-- [ ] [executive] Record the native evidence with checkout and job links as a runner-stamped amendment. Complete the documentation move and preserve the mirror refresh paragraph. The pre-merge three-OS evidence and timing disposition support closure.
+- [ ] [executive] Record the native evidence with checkout and job links as a runner-stamped amendment. Complete the documentation move and preserve the mirror refresh paragraph. The pre-merge three-OS evidence and recorded follow-up timing disposition on treesitter-chunker#654 support closure.
 
 ## Owner decisions
 

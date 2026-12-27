@@ -1,8 +1,9 @@
 {
  "files": {
   "app.py": {
-   "cache_key": "boundary:v3:c04875d80aafb7e0a0622a163c110a9a1d408cf61ba8bdbe9cf1c8b64d01d262",
+   "cache_key": "boundary:v4:e8fc92de1135186f37b0b79ae4db27ea0c80019fb3b7a444427f600e7338be3b",
    "key_payload": {
+    "call_resolution_version": "49",
     "content_hash": "sha1:09afe7da7a15297ea63d81f0244c5425b621e8bb",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -15,12 +16,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "impl.py": {
-   "cache_key": "boundary:v3:fb2fe1a21172f75148a8de4ae93e1fb793f98377fc2105b7da68227a1e0e5aeb",
+   "cache_key": "boundary:v4:91de44acb91d0e963ea1d39171a0afe01c9a305b7af6aa46133ccd688f74c845",
    "key_payload": {
+    "call_resolution_version": "49",
     "content_hash": "sha1:d6681868b74db5405c622ffab8246d63c9c62cb1",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -33,12 +35,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "other.py": {
-   "cache_key": "boundary:v3:6ca6260ef483e8139bb0eff0e5cade343d28da0b09c8e1db6a40aa9ada8163c0",
+   "cache_key": "boundary:v4:00dcfc076da9858f8910fb154017b339df9bf0a5e06abce2c82750f1f380e8d5",
    "key_payload": {
+    "call_resolution_version": "49",
     "content_hash": "sha1:3c78b1ad29239996a6615d2171455f49e57f6c42",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -51,12 +54,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "p1/__init__.py": {
-   "cache_key": "boundary:v3:e57450256dbdb1e198e25f4be90fa3123743dc6306db905c9b8549d463bfc309",
+   "cache_key": "boundary:v4:4048f0843f5c3f42afc085cee385eedabd1a89ea99601427ceb39063a6a01671",
    "key_payload": {
+    "call_resolution_version": "49",
     "content_hash": "sha1:5d952f6c1533bbf14e59d18235ea9afb44134423",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -69,12 +73,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "p2/__init__.py": {
-   "cache_key": "boundary:v3:d384c6c6961e5828bda3ca30e35a9f244946dd5b373c485437814cacb0f59e57",
+   "cache_key": "boundary:v4:a3e174d32253bb172d5f560d15071407caec395b1d44abd9678875e9d9578e3f",
    "key_payload": {
+    "call_resolution_version": "49",
     "content_hash": "sha1:157b6d15c6b76262e6153955ae66667ca447939d",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -87,12 +92,13 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   },
   "p3/__init__.py": {
-   "cache_key": "boundary:v3:8b0ad23a480ea7b97c3c152a9ad45a1dd2e26f3536e736e5a3a47c4cc88a58f5",
+   "cache_key": "boundary:v4:3a6702d8cde73ae8ec19b8aa6510a64c245cec6ade00f16bcca937f432c9ee74",
    "key_payload": {
+    "call_resolution_version": "49",
     "content_hash": "sha1:c447bc428edf03f259a1629a0993ae772c649033",
     "fail_fast": false,
     "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
@@ -105,7 +111,7 @@
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "7.0.0"
+    "tool_version": "8.0.0"
    }
   }
  },

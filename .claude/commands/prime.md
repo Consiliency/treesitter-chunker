@@ -6,6 +6,8 @@ git ls-files
 
 ## Read
 @README.md
+@docs/index.md
 
-## Read and Execute
-@ai_docs/README.md
+## Read and follow
+@AGENTS.md
+@CONTRIBUTING.md

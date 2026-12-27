@@ -64,10 +64,7 @@
    "call_site_id": "call:2846b011fb80b72e0241eb2188f494ebda2c190e",
    "callee_byte_end": 75,
    "callee_byte_start": 63,
-   "candidates": [
-    "a6ec565ebf998845ef692f97091959a974bbe63b",
-    "aeff2fb2308e710c2fea292ea24530413d05a84d"
-   ],
+   "candidates": [],
    "file": "a.ts",
    "from": "38926e05b5a5ec7cc30d8f6bf68ae890854f7a2b",
    "is_internal": false,
@@ -83,7 +80,7 @@
     "source": "syntax"
    },
    "reference": "globalThis.t",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "globalThis.t",
    "type": "calls"
@@ -93,10 +90,7 @@
    "call_site_id": "call:f18d1689e42dc8407f6f7a5e904ca27cb312f6d0",
    "callee_byte_end": 88,
    "callee_byte_start": 80,
-   "candidates": [
-    "a6ec565ebf998845ef692f97091959a974bbe63b",
-    "aeff2fb2308e710c2fea292ea24530413d05a84d"
-   ],
+   "candidates": [],
    "file": "a.ts",
    "from": "38926e05b5a5ec7cc30d8f6bf68ae890854f7a2b",
    "is_internal": false,
@@ -112,7 +106,7 @@
     "source": "syntax"
    },
    "reference": "window.t",
-   "resolution": "ambiguous",
+   "resolution": "unresolved",
    "resolution_mode": "permissive",
    "to": "window.t",
    "type": "calls"

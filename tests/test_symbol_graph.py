@@ -1,5 +1,4 @@
 from pathlib import Path, PureWindowsPath
-from unittest.mock import Mock
 
 import pytest
 
@@ -10,20 +9,17 @@ from chunker.symbol_graph import extract_symbol_graph
 def test_collect_source_files_uses_case_sensitive_path_components(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class WindowsSourceFile(PureWindowsPath):
-        def is_file(self) -> bool:
+    class WindowsSourcePath(PureWindowsPath):
+        def exists(self) -> bool:
             return True
 
-    root = Mock(spec=Path)
-    root.exists.return_value = True
-    root.is_file.return_value = False
-    root.rglob.return_value = [
-        WindowsSourceFile("project/app.py"),
-        WindowsSourceFile("project/D.py"),
-        WindowsSourceFile("project/D/sub.py"),
-        WindowsSourceFile("project/other.py"),
-    ]
-    monkeypatch.setattr(symbol_graph, "Path", lambda _: root)
+        def is_file(self) -> bool:
+            return len(self.parts) > 1
+
+        def rglob(self, pattern: str) -> list[PureWindowsPath]:
+            return [self / path for path in ("app.py", "D.py", "D/sub.py", "other.py")]
+
+    monkeypatch.setattr(symbol_graph, "Path", WindowsSourcePath)
 
     files = symbol_graph.collect_source_files("project", "python")
 

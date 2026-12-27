@@ -35,6 +35,10 @@ PARSER_PINS = {
     "tree-sitter-language-pack": ("grammar_pack_dependency", ">=1.20,<1.21"),
     "tree-sitter-python": ("python_grammar_dependency", "==0.25.0"),
     "tree-sitter-javascript": ("javascript_grammar_dependency", "==0.25.0"),
+    "treesitter-chunker-typescript-grammar": (
+        "typescript_grammar_dependency",
+        "==0.1.0",
+    ),
 }
 
 
@@ -326,11 +330,11 @@ def _installed_python(target, code, *args):
 def test_payload_inventory_matches_trusted_source():
     expected = _source_inventory()
     assert set(expected) == _REQUIRED_WHEEL_PAYLOAD
-    assert len(expected) == 353
+    assert len(expected) == 362
     assert hashlib.sha256(
         "".join(name + "\n" for name in expected).encode()
     ).hexdigest() == (
-        "b8c15f08345cfa3c858cf530702a8268d4e0d2233a01dfadc74464e27f063543"
+        "346f19e900e08cdd369b881b6082d516fc9df7e8ac1fb4451b21296bca9cae35"
     )
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
         "project"

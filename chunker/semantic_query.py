@@ -6,6 +6,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
+from ._internal.sql_setting import SqlSetting
 from .auto import ZeroConfigAPI
 from .core import chunk_file
 from .helpers.nearest_tests import nearest_tests
@@ -110,10 +111,13 @@ class SemanticQuery:
             files = [self._resolve_file(file_path)]
         else:
             files = collect_source_files(self.repo_path)
+        sql = SqlSetting(self.repo_path)
         for path in files:
             language = ZeroConfigAPI.EXTENSION_MAP.get(path.suffix.lower())
             if not language:
                 continue
+            if language == "sql":
+                language = sql.language(path)
             try:
                 chunks = chunk_file(
                     path,
