@@ -187,8 +187,8 @@ current parser stack.
 check the `treesitter-chunker` 8.0.0 source profile: Python >=3.14, the paired
 Tree-sitter runtime/language-pack ranges, and the exact Python, JavaScript and
 TypeScript grammar dependencies. The embedded required-minimum inventory
-contains 360 Python modules/resources, including `py.typed` and the Boundary IR
-schema. It is independent of candidate contents and the installed filesystem.
+lists all Python modules and resource files, including `py.typed` and the Boundary
+IR schema; `tests/test_supported_wheel_verification.py` compares it with the source. It is independent of candidate contents and the installed filesystem.
 Unknown versions or other profiles are outside this verifier's supported payload
 contract. In particular, published 6.0.0 retains >=3.11 metadata and is not
 retroactively accepted by this source-profile verifier. The profile follows the
