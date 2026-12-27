@@ -185,7 +185,11 @@ def _read_copy(data: bytes) -> list[list[str | None]]:
     assert lines.pop() == ""
     assert "\\." not in lines
     assert not re.search(r"[\0-\x08\x0b-\x1f]", "".join(lines))
-    return [[_copy_cell(cell) for cell in line.split("\t")] for line in lines]
+    rows = [line.split("\t") for line in lines]
+    for cell in (cell for row in rows for cell in row):
+        # PostgreSQL would join the next cell or line to a cell with an open escape.
+        assert (len(cell) - len(cell.rstrip("\\"))) % 2 == 0, cell
+    return [[_copy_cell(cell) for cell in row] for row in rows]
 
 
 @pytest.mark.parametrize("value", COPY_VALUES)
@@ -238,6 +242,8 @@ def test_copy_command_names_the_format_and_the_encoding():
         ("\\.", r"\\."),
         ("a\r\n\tb\0c", r"a\r\n\tbc"),
         ("\x1a1", r"\x1a1"),
+        ("\x01a", r"\x01a"),
+        ("a\\", r"a\\"),
         ('it\'s "\u00e9"', 'it\'s "\u00e9"'),
     ],
 )

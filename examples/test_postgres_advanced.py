@@ -163,12 +163,13 @@ def test_postgres_advanced_features():
 
         # Verify the data: one line for each chunk, with a tab between the cells
         data = (output_dir / "test_chunks.copy").read_text(encoding="utf-8")
-        rows = [line.split("\t") for line in data.splitlines()]
+        rows = [line.split("\t") for line in data.removesuffix("\n").split("\n")]
         assert len(rows) == 2  # Two chunks
 
         # Check JSONB metadata is properly formatted
         for row in rows:
-            metadata_col = row[-1]  # Last column is metadata
+            # The last column is metadata. COPY doubles the backslashes of its JSON.
+            metadata_col = row[-1].replace("\\\\", "\\")
             metadata = json.loads(metadata_col)
             assert isinstance(metadata, dict)
             assert "chunk_type" in metadata
