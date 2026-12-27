@@ -2,40 +2,36 @@
 
 > Maintainer/internal documentation. This page is intentionally omitted from public navigation.
 
-Status: corrected design independently APPROVED for the bounded successor to
-treesitter-chunker#372 / treesitter-chunker#159, including treesitter-chunker#389.
-The implementation is a review candidate. Its controlled Windows diagnostic
-evidence is recorded in `safeload-verification.md` for independent evaluation.
-Implementation review, platform verification and final acceptance remain pending.
-Under the owner's manual acceptance amendment, formal IF-0-SAFELOAD-1 is deferred
-and unproduced. Harness is not a current product prerequisite, and no formal
-approval is claimed. Original design and historical HOLDs remain. Neither this
-document nor design approval establishes a repaired or accepted implementation.
-treesitter-chunker#508 and treesitter-chunker#509 remain independently
-unexplained. The owner's 2026-10-23 amendment permits acceptance despite those
-two missing cause explanations only if all four CODE seats and separate
-independent Astra explicitly approve the documented residual risks and required
-CI passes. Any HOLD still blocks landing. Original failed runs, diagnostic
-limitations and open issues remain; no other provenance, containment or
-correctness requirement changes. See the owner-approved amendment in
-`plans/phase-plan-v3-SAFELOAD.md`.
+Status: landed. The successor to treesitter-chunker#372 / treesitter-chunker#159
+merged in treesitter-chunker#510 (`dba196f7`, 2026-10-25) after manual code
+review, a separate final review and passing hosted CI. Failure diagnostics
+followed in treesitter-chunker#511 (`020b095a`), and phase ADMIT covered the
+remaining load sites (see
+[the inventory](#production-pin-source-and-native-load-inventory-admitpin)
+below). The formal gate IF-0-SAFELOAD-1 was deferred and is unproduced; no formal
+approval is claimed. The original design and historical HOLDs, failed runs and
+diagnostic limitations stay on record, with the controlled Windows evidence in
+`safeload-verification.md`. treesitter-chunker#389, treesitter-chunker#508 and
+treesitter-chunker#509 are closed as not reproduced; the original causes of the
+last two remain unknown. The owner's amendments are in
+`plans/phase-plan-v3-SAFELOAD.md`. Where the code does not yet follow this
+contract, see [Implementation differences](#implementation-differences-on-2026-12-26).
 
 ## Scope and trust
 
 GrammarAnalyzer, SmartGrammarManager and UserGrammarTools use one shared
 admission and isolated probe in `chunker.grammar.integrity`. Registry discovery,
-central GrammarValidator, CLI validation and installer publication remain
-explicitly outside this first implementation; GRAMMARS integrates those paths.
+central GrammarValidator, CLI validation and installer publication were outside
+that first implementation. They now use the same admission.
 The low-level compiled loader remains a caller-trusted primitive. Existing
 ambient discovery paths are not presumed safe merely because they predate this
 contract.
 
-treesitter-chunker#362 tracks remaining registry, central and CLI validation,
-`grammar/validator.py`, `grammar/download.py`, `grammar_manager.py`, cached
-verdict reuse and analyzer dependency inspection. GRAMMARS integrates or retires
-each discovery path. The public dependency inspector must not be treated as
-secured merely because the analyzer uses this probe. Pack-managed artifacts
-have a separate pinned supplier trust boundary.
+treesitter-chunker#362 (phase ADMIT) integrated or retired the remaining paths:
+registry, central and CLI validation, `grammar/validator.py`,
+`grammar/download.py`, `grammar_manager.py`, cached verdict reuse and the
+analyzer's dependency inspector. The inventory below lists each native load
+site. Pack-managed artifacts have a separate pinned supplier trust boundary.
 
 Each candidate requires an independently approved SHA-256 pin in caller-owned
 configuration. Constructors accept optional keyword-only `trusted_artifacts`,
@@ -140,12 +136,14 @@ cached health, including removal and same-stat replacement.
 Exports keep successful analyses under the existing `grammars` key and include
 discovered rejected languages under additive `validation_failures`, each with
 `supported=False`, `validation_reason` and the candidate path. Revalidate every
-positive analyzer result, not merely legacy health. Default CLI/database
-factories have no pin configuration, so their discoveries are unsupported:
-report that cause, never fabricate metadata or insert a new accepted grammar
-record. Existing database records are historical data, not admission receipts;
-caller pin injection and stale-record migration belong to treesitter-chunker#362
-and COMPAT and must preserve existing data until explicitly reconciled.
+positive analyzer result, not merely legacy health. The grammar commands take
+pins from `--trusted-artifacts` or the user-config pin file (see
+"IF-0-ADMITPIN-1 — pin sources" below). The compatibility database factories
+have no pin configuration, so apart from RECORD-verified files of our own wheel
+their discoveries are unsupported: report that cause, never fabricate metadata
+or insert a new accepted grammar record. Existing database records are
+historical data, not admission receipts, and must be preserved until explicitly
+reconciled.
 
 Legacy health maps missing to `missing`; empty/load/parse/null-symbol failures to
 `corrupted`; trust, integrity, child, acknowledgment, inspection and deadline failures to
@@ -155,13 +153,11 @@ observations after install/update. No alternate parent loader may bypass this
 gate in the scoped consumers.
 Both install and update report `warning` with the validation cause when an
 artifact fails admission, including unchanged revisions and missing artifacts.
-Existing changed-revision operations write in place before checking: a warning
-does not imply safe staging or restored old bytes. The existing argparse CLI
-still exits zero on these warnings; correcting that exit status belongs to
-treesitter-chunker#362 in GRAMMARS.
-Neither reports `success` for an unapproved artifact. The following GRAMMARS phase
-adds approved staging/publication and CLI migration; this first repair does not
-grant trust to downloaded source or promise rollback.
+Neither reports `success` for an unapproved artifact. The first repair wrote
+changed revisions in place before checking; staged publication and the exit
+status of the argparse CLI were left to treesitter-chunker#362 and are in place
+now; this first repair does not grant trust to downloaded source or promise
+rollback.
 
 ## Acceptance
 
@@ -187,8 +183,8 @@ Kill `bypass_native_provenance`, `accept_exit_zero_without_ack`,
 `reuse_language_only_health`, restore each,
 and rerun affected tests. The final accepted interface gate requires scoped
 implementation, fixtures, mutations, exact-head independent review and required
-platform verification. Discovery integration and immutable publication in
-GRAMMARS receive their own review and acceptance.
+platform verification. Discovery integration and staged publication had their
+own review and acceptance.
 Also kill `accept_partial_inspection`, `inherit_candidate_import_path` and
 `unchanged_update_skips_validation`, with restored passes and path controls.
 
@@ -328,9 +324,9 @@ An injected POSIX launcher with a different actual worker PID is unsupported for
 
 ### What the installed psutil source actually establishes
 
-Read-only local installed source is `.venv/lib/python3.12/site-packages/psutil/` version **7.0.0** (`__init__.py:210`). `Process.wait` (`__init__.py:1328–1354`) documents nonchild POSIX status unavailability. `_psposix.py:62–145` uses waitpid, and returns None after polling nonchildren. `_pswindows.py:867–909` can return None after a process is already gone or a wait failure fallback. It reacquires status by PID inside the extension rather than exposing a public retained-handle ownership API. `children` (`__init__.py:939–1008`) explicitly documents lost descendant ancestry; enumeration is not atomic. `wait_procs` can report gone without a zero exit code. None of these APIs justify converting death or None to success.
+The installed source read for this design was `.venv/lib/python3.12/site-packages/psutil/` version **7.0.0** (`__init__.py:210`). `Process.wait` (`__init__.py:1328–1354`) documents nonchild POSIX status unavailability. `_psposix.py:62–145` uses waitpid, and returns None after polling nonchildren. `_pswindows.py:867–909` can return None after a process is already gone or a wait failure fallback. It reacquires status by PID inside the extension rather than exposing a public retained-handle ownership API. `children` (`__init__.py:939–1008`) explicitly documents lost descendant ancestry; enumeration is not atomic. `wait_procs` can report gone without a zero exit code. None of these APIs justify converting death or None to success.
 
-**Dependency delta:** no upgrade from already locked psutil **7.0.0**, no new third-party dependency, no pywin32. Retain original proposed promotion of `psutil>=5.9.0` from dev to runtime with lock metadata regenerated by the supported tool, preserving resolution and parser/provider pins. Windows handle work uses Python's ctypes and public OS APIs, so it requires code/contract acceptance, not a dependency bump. It expressly supersedes the first proposal's psutil-only containment/status implication. Do not assume a newer psutil version would remove the lifecycle proof obligation.
+**Dependency delta:** no upgrade from already locked psutil **7.0.0**, no new third-party dependency, no pywin32. `psutil>=5.9.0` is a runtime dependency in `pyproject.toml`; the design moved it there from the dev extra, preserving resolution and parser/provider pins. Windows handle work uses Python's ctypes and public OS APIs, so it requires code/contract acceptance, not a dependency bump. It expressly supersedes the first proposal's psutil-only containment/status implication. Do not assume a newer psutil version would remove the lifecycle proof obligation.
 
 ## Lifecycle table and bounded cancellation
 
@@ -422,11 +418,12 @@ trusted_artifacts: Mapping[str, Mapping[str, str]] | None = None
 - `chunker.grammar.registry.UniversalLanguageRegistry(..., *, trusted_artifacts=None)`.
   It forwards the pins to the `LanguageRegistry` it builds (`registry.py:42`).
 - `chunker.grammar_manager.GrammarManager(root_dir=None, config_file=None, max_workers=4, *, trusted_artifacts=None)`.
-  This is the legacy combined-library manager (site M1 below). Nothing in the
-  repository imports it. It is not the `TreeSitterGrammarManager` that
-  `chunker.parser` uses. That class comes from `chunker.grammar.manager`,
-  validates through `get_parser`, does no native load of its own, and reaches
-  native loads only through the registry (R1–R4).
+  This is the legacy combined-library manager (site M1 below). Only tests in
+  this repository import it. It is not
+  `chunker.grammar.manager.TreeSitterGrammarManager`, which
+  `cli/setup_command.py` uses. That class validates through `get_parser`, does
+  no native load of its own, and reaches native loads only through the registry
+  (R1–R4).
 
 `GrammarAnalyzer`, `SmartGrammarManager` and `UserGrammarTools` already accept
 the argument (SAFELOAD). Their wider `Mapping[str, Mapping[str, Any]]`
@@ -505,8 +502,9 @@ Both grammar command groups accept the option before the subcommand:
   It forwards the parsed mapping through `get_grammar_tools` to
   `UserGrammarTools`.
 - the click group `chunker.grammar_management.cli.grammar_cli`:
-  `grammar --trusted-artifacts pins.json validate python`. It forwards the
-  mapping to `ComprehensiveGrammarCLI`.
+  `python -m chunker.grammar_management.cli --trusted-artifacts pins.json validate python`.
+  It forwards the mapping to `ComprehensiveGrammarCLI`. The installed
+  `treesitter-chunker` command has no `grammar` subcommand.
 
 #### User-config pin file
 
@@ -539,12 +537,10 @@ is; they never make anything trusted, so this is not a trust switch.
   (`get_parser`, `acquire_parser`, or anything else that reads the config
   file). Otherwise a narrower option file, an explicit empty mapping, or a
   defective config file could be bypassed or leak into a command run with a
-  valid option. Today the `grammar_path=None` branch of
-  `GrammarValidator.test_parse_samples` (`core.py:257-263`, reached from
-  `compatibility.py:1061` and from other `compatibility.py` calls whose
-  `grammar_path` may be `None`) calls `chunker.parser.get_parser`. ADMIT
-  changes that branch to resolve through a `LanguageRegistry` built from the
-  validator's own mapping (ADMIT carry-over: this is the chosen option). Its
+  valid option. Before ADMIT, the `grammar_path=None` branch of
+  `GrammarValidator.test_parse_samples` called `chunker.parser.get_parser`. It
+  now resolves through a `LanguageRegistry` built from the validator's own
+  mapping (ADMIT carry-over: this is the chosen option). Its
   `library_path` is `chunker._internal.registry.default_library_path()`, the
   same default combined library that `chunker.parser` uses. Package-supplied
   grammars (our wheels' RECORD-verified files, P1, P2, R5) therefore still
@@ -585,8 +581,8 @@ is; they never make anything trusted, so this is not a trust switch.
   - **`chunker.parser`** catches it at initialization and continues with no
     pins. It logs one warning per process naming the file and the defect.
     Package-supplied grammars keep working: our own wheel's RECORD-verified
-    files, the official tree-sitter wheels (P1), the language-pack (P2) and
-    the BAML companion (R5). Every grammar that would need a pin is reported
+    files, the required grammar wheels (P1), the language-pack (P2) and the
+    BAML companion (R5). Every grammar that would need a pin is reported
     untrusted. When such a language cannot be resolved, the error it raises
     (`LanguageNotFoundError`, or `ParserInitError` for a rejected local
     candidate) names the pin file and its defect, so the cause is actionable.
@@ -601,8 +597,8 @@ is; they never make anything trusted, so this is not a trust switch.
     each subcommand body, before that subcommand does any work and after
     click has handled `--help`. So a defective option file, or a defective
     config file when the option is absent, exits 2 for every subcommand of both groups, including
-    commands such as `build`, `remove` or `cleanup` that do not consult pins
-    today. No subcommand only warns. `--help` is unaffected.
+    commands such as `remove` or `cleanup` that do not need pins. No subcommand
+    only warns. `--help` is unaffected.
     `docs/grammar_management.md` ("CLI Commands Reference" → "Approved pins")
     records this, and `docs/cli-reference.md` points to it.
 - **Test isolation.** ADMIT's tests set `HOME`, `USERPROFILE`, `APPDATA` and
@@ -844,7 +840,7 @@ through its own key, which never matches `none`.
 6. **The lookup hash.** It is compared with the independent pin. It is never
    stored as a pin or treated as an approval.
 7. **Old entries.** Entries under the old path/mtime/size key
-   (`GrammarValidator._get_cache_key`) are never consulted and need no
+   (the removed `GrammarValidator._get_cache_key`) are never consulted and need no
    migration. TXN owns the protocol for writing the cache file; this key is
    independent of it.
 
@@ -876,7 +872,7 @@ SL-legacy:
   `chunker.grammar.validator.ValidationError`, with a message that names the
   replacement;
 - makes the static `check_abi_compatibility(grammar_path)`, which can be
-  called without construction and loads in-process today, return
+  called without construction and used to load in-process, return
   `(False, <retirement message>)` without any native load;
 - keeps the name importable from `chunker.grammar` until the next major
   version, records the migration in `CHANGELOG.md`, and updates
@@ -902,9 +898,9 @@ does not cover.
 |---|---|---|---|---|---|
 | N1 | `chunker/grammar_management/core.py:129` `load_compiled_grammar` (`ctypes.CDLL`); its capsule `Language(` at `chunker/grammar_management/core.py:138` | the path it is given | caller-trusted primitive. Allowed callers pass the probe child's verified snapshot (I1) or an admitted private copy | SL-core | landed |
 | N2 | `chunker/grammar_management/core.py:229` `GrammarValidator.check_abi_compatibility` → N1 | discovered/validated candidate | integrated (probe only; no in-process load) | SL-core | landed |
-| N3 | `chunker/grammar_management/core.py:260` `GrammarValidator.test_parse_samples(grammar_path=...)` → N1 | local candidate, parsed in-process | integrated (in-process pattern). The `grammar_path=None` branch (`core.py:262`, today `chunker.parser.get_parser`) stops using `chunker.parser`. It resolves through a `LanguageRegistry` built from the validator's own pins, or reports `untrusted` ("Pin-holding components stay off the parse path"; mutation `parse_samples_via_global_parser`) | SL-core | landed |
+| N3 | `chunker/grammar_management/core.py:260` `GrammarValidator.test_parse_samples(grammar_path=...)` → N1 | local candidate, parsed in-process | integrated (in-process pattern). The `grammar_path=None` branch (`core.py:262`, `chunker.parser.get_parser` on that commit) no longer uses `chunker.parser`. It resolves through a `LanguageRegistry` built from the validator's own pins, or reports `untrusted` ("Pin-holding components stay off the parse path"; mutation `parse_samples_via_global_parser`) | SL-core | landed |
 | N4 | `chunker/grammar_management/cli.py:1552` `build_grammar` post-build load check | fresh build output | integrated. With no pin, it skips the load and exits 0 with `built, not admitted: add a pin via --trusted-artifacts`. With a pin, it probes the output and exits 1 on any result other than `ok`. The build itself is unchanged | SL-core | landed |
-| N5 | `chunker/grammar_management/cli.py:2272` `_validate_compiled_grammar` | installed candidate | integrated, keeping today's output and exit codes; the treesitter-chunker#128 behaviour stays with ADMITFIX | SL-core | landed |
+| N5 | `chunker/grammar_management/cli.py:2272` `_validate_compiled_grammar` | installed candidate | integrated, keeping the output and exit codes. ADMITFIX later made failures name the grammar symbol and the trust or policy cause (treesitter-chunker#128) | SL-core | landed |
 | N6 | `chunker/grammar_management/cli.py:1945` `_test_compiled_grammar` (grammar test command) → N1 | local candidate, parsed in-process | integrated (in-process pattern) | SL-core | landed |
 | R1 | `chunker/_internal/registry.py:93` `LanguageRegistry._load_library` (combined library, including the `hasattr` symbol checks in `_discover_symbols`) | configured combined library | package-supplied when the file passes the RECORD check for our wheels (below); otherwise integrated (in-process pattern, one admission per language under rule 5). Discovery tries only the pinned language keys. It never uses `hasattr` or any other symbol inspection on a library that has not been admitted | SL-reg | landed |
 | R2 | `chunker/_internal/registry.py:234` `_validate_language_library` | per-language libraries found by scanning the combined library's own directory (`Path(library_path).parent`), the package build directory, `~/.cache/treesitter-chunker/build` and `CHUNKER_GRAMMAR_BUILD_DIR` | package-supplied for files that pass the RECORD check; otherwise integrated (in-process pattern). Scan directories confer no trust | SL-reg | landed |
@@ -920,6 +916,7 @@ does not cover.
 | I1 | `chunker/grammar/integrity.py:131` probe child → N1 | verified private snapshot | integrated (this is the admission mechanism) | — | landed |
 | P1 | `chunker/_internal/language_pack.py:109` `Language(module.language())` | pinned `tree_sitter_python` / `tree_sitter_javascript` / `treesitter_chunker_typescript_grammar` wheels | package supplier, out of scope | — | n/a |
 | P2 | `chunker/_internal/language_pack.py:130` `tree_sitter_language_pack.get_language` | pinned language-pack | package supplier, out of scope | — | n/a |
+| P3 | `chunker/_internal/postgres/bodies.py` `plpgsql_language` `Language(language_plpgsql())` (added after ADMIT) | `treesitter_chunker_plpgsql_grammar` distribution, if installed | package supplier, out of scope | — | n/a |
 | F1 | `chunker/parser.py:164` (`get_parser`) and `chunker/parser.py:228` (`acquire_parser`) on-demand fetch-and-build through `chunker.grammar.manager.TreeSitterGrammarManager` | no load of its own: it clones and compiles a grammar on a miss, then retries the registry (R4) | retired in ADMIT (maintainer decision, 2026-10-31). A miss raises `LanguageNotFoundError` without cloning or compiling. Deliberate builds remain available through the grammar commands. ADMIT records it as a behaviour change in `CHANGELOG.md` and the grammar docs | SL-reg | landed |
 | F2 | `UniversalLanguageRegistry.get_parser(auto_download=True)` (`chunker/grammar/registry.py`) and the zero-config API (`ZeroConfigAPI.ensure_language`, `preload_languages`, `get_chunker_for_language`, `auto_chunk_file`, `chunk_text` in `chunker/auto.py`) automatic download-and-build | no load of its own: on a miss it fetched and compiled a grammar through the discovery and download services, then loaded it through the registry (R1-R4) | retired in ADMIT as an extension of M2 (maintainer decision, 2026-11-01). `get_parser` raises `LanguageNotFoundError` with the cause and the build-and-pin guidance and makes no discovery request; `ensure_language`/`preload_languages` only report availability; `auto_download` is accepted but inert and warns (`DeprecationWarning`). The explicit `install_language`/`update_language` remain, and their output loads only under a pin | SL-reg | landed |
 
@@ -942,20 +939,21 @@ Every hit of
 `grep -rn 'ctypes.CDLL\|cdll.LoadLibrary\|Language(' chunker/` at `7440971a`
 appears as a `path:line` reference in the two tables above (EC-ADMITPIN-1).
 
-**Load sites after ADMIT.** ADMIT keeps the site IDs; once all its lanes have
-landed, the remaining direct loads in `chunker/` are these (named by function,
-because line numbers move):
+**Load sites after ADMIT.** ADMIT kept the site IDs. The remaining direct
+loads in `chunker/` are these (named by function, because line numbers move):
 
 - R1/R2/R4: `chunker/_internal/registry.py` `LanguageRegistry._open_local_library`
   is the only per-language load. It calls `ctypes.CDLL` in place only for a
   RECORD-verified package file, and otherwise only on the private copy returned
-  by `chunker._internal.native_admission.admitted_private_copy` after `ok`.
+  by `chunker._internal.native_admission.admitted_private_image` after `ok`.
   `LanguageRegistry._load_library` maps a whole combined library only when it
   is package-supplied.
 - R3: `LanguageRegistry._language_from_ctypes_symbol` (capsule `Language(`), on
   a library opened as above, labelled with the admitted digest.
 - R5, P1, P2 and N1 (`load_compiled_grammar`, the caller-trusted primitive)
   are unchanged.
+- P3: `chunker/_internal/postgres/bodies.py` `plpgsql_language`, added after
+  ADMIT.
 - V1, D1, M1, T1, T2 and A1 have no native load left.
   `chunker/_internal/native_admission.py` loads nothing itself: it copies,
   verifies and calls `probe_native_grammar`.
@@ -1020,8 +1018,8 @@ File ownership notes for the ADMIT plan:
 
 ### Caller migration
 
-These changes take effect when ADMIT lands, and ADMIT records them in
-`CHANGELOG.md`.
+These changes took effect with ADMIT and shipped in 7.0.0; `CHANGELOG.md`
+records them.
 
 - **Embedding callers** pass `trusted_artifacts={"<language>": {"sha256":
   "<hex>"}}` to the constructor they already use. The digest comes from an
@@ -1040,9 +1038,9 @@ These changes take effect when ADMIT lands, and ADMIT records them in
   everything else that resolves through `chunker.parser`) reads the user-config
   pin file. Local compiled grammars are used for parsing only when that file
   pins them, or when they are package-supplied files of our own wheel. All
-  other local libraries are ignored, and resolution continues to the official
-  wheels, the language-pack and the BAML companion. A defective config file
-  grants no local trust. Package-supplied grammars keep working, and one
+  other local libraries are ignored, and resolution continues to the required
+  grammar wheels, the language-pack and the BAML companion. A defective
+  config file grants no local trust. Package-supplied grammars keep working, and one
   warning names the file and its defect. Errors for languages that would
   have needed a pin repeat that cause.
 - **`treesitter-chunker setup grammars`** (`cli/setup_command.py`) still builds
@@ -1171,3 +1169,30 @@ shared constant as both signatures' default, and the exact explicit deadline
 for both functions. Named mutations: `restore_ten_second_default`,
 `publish_keeps_ten_second_default`, `publish_restates_default_literal`,
 `ignore_explicit_timeout`, `floor_explicit_timeout_at_default`.
+
+## Implementation differences on 2026-12-26
+
+The code on main differs from the contract, or goes beyond its text, in these
+points. They do not change the contract.
+
+- **Install and update status.** If the staged library has no pin, fails
+  admission or cannot be published, the status is `error`, not `warning`; the
+  installed library is unchanged and the argparse command exits 1. If only the
+  health check after publication fails, the new library stays installed, the
+  status is `warning` and the command exits 0. An update without a new revision
+  whose installed library is missing or fails admission also gives `warning` and
+  exit 0.
+- **Output limits.** stdout, which carries the acknowledgment, is limited to
+  16 KiB in total, and stderr to 64 KiB.
+- **Health.** `policy_blocked` gives `incompatible`.
+- **Combined library.** From a package-supplied combined library the registry
+  discovers only `python`, `javascript`, `typescript` and `tsx`. Any other
+  language needs its own library file or a package.
+- **Source label (R3).** A language outside these four gets the
+  `custom:sha256:` label only if its library needs nothing but known runtime
+  libraries and contains both the symbol and the grammar table. Otherwise it has
+  no source label.
+- **Zero-config.** The language-pack may still download its own prebuilt parser
+  on first use.
+- **Retired names.** They were retired in 7.0.0 and are still importable in 8.0.0
+  (treesitter-chunker#1051).

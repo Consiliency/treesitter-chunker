@@ -7,5 +7,5 @@
 This is an L0 presence-only stub. Its existence satisfies the Consiliency `code-of-conduct` document surface at maturity `presence-only` -- it declares that this surface is tracked, not that its content has been authored.
 
 <!-- consiliency:authored-zone:start -->
-TODO: author this document's real content.
+The code of conduct is a section of [SUPPORT.md](../../SUPPORT.md#code-of-conduct).
 <!-- consiliency:authored-zone:end -->
