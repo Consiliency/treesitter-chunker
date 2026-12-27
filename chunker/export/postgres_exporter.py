@@ -5,7 +5,11 @@ import re
 from pathlib import Path
 from typing import Any
 
-from chunker._internal.postgres_literal import postgres_json, postgres_literal
+from chunker._internal.postgres_literal import (
+    postgres_copy_text,
+    postgres_json,
+    postgres_literal,
+)
 
 from .database_exporter_base import DatabaseExporterBase
 
@@ -215,33 +219,32 @@ $$ LANGUAGE SQL;
             "CREATE INDEX IF NOT EXISTS idx_chunks_metadata_complexity ON chunks(((metadata->>'cyclomatic_complexity')::INTEGER)) WHERE metadata->>'cyclomatic_complexity' IS NOT NULL;",
         ]
 
-    def get_copy_data(self) -> tuple[str, list[list[Any]]]:
-        """Generate COPY fmt data for chunks.
+    def get_copy_data(self) -> tuple[str, list[list[str]]]:
+        r"""Generate the chunks in the text format of COPY.
+
+        Every cell is already escaped, and NULL is \N. So a data line is
+        "\t".join(row) + "\n". Send the lines as UTF-8 and do not escape them again.
 
         Returns:
             Tuple of (COPY command, data rows)
         """
-        copy_cmd = "COPY chunks (id, file_path, start_line, end_line, start_byte, end_byte, content, chunk_type, language, metadata) FROM STDIN WITH (FORMAT csv, HEADER false, NULL '\\N');"
+        copy_cmd = "COPY chunks (id, file_path, start_line, end_line, start_byte, end_byte, content, chunk_type, language, metadata) FROM STDIN WITH (FORMAT text, ENCODING 'UTF8');"
         rows = []
         for chunk in self.chunks:
             chunk_data = self._get_chunk_data(chunk)
-            row = [
+            values = [
                 chunk_data["id"],
                 chunk_data["file_path"],
                 chunk_data["start_line"],
                 chunk_data["end_line"],
-                (
-                    chunk_data["start_byte"]
-                    if chunk_data["start_byte"] is not None
-                    else "\\N"
-                ),
-                chunk_data["end_byte"] if chunk_data["end_byte"] is not None else "\\N",
+                chunk_data["start_byte"],
+                chunk_data["end_byte"],
                 chunk_data["content"],
-                chunk_data["chunk_type"] if chunk_data["chunk_type"] else "\\N",
-                chunk_data["language"] if chunk_data["language"] else "\\N",
-                json.dumps(chunk_data["metadata"]) if chunk_data["metadata"] else "{}",
+                chunk_data["chunk_type"] or None,
+                chunk_data["language"] or None,
+                json.dumps(chunk_data["metadata"] or {}),
             ]
-            rows.append(row)
+            rows.append([postgres_copy_text(value) for value in values])
         return copy_cmd, rows
 
     def get_insert_statements(self, batch_size: int = 100) -> list[str]:
@@ -421,7 +424,17 @@ ON CONFLICT (source_id, target_id, relationship_type) DO UPDATE SET
         return results
 
     def export(self, output_path: Path, format: str = "sql", **options) -> None:
-        """Export to PostgreSQL fmt.
+        r"""Export to PostgreSQL fmt.
+
+        The format "copy" writes three files: <name>_schema.sql, <name>_import.sql with
+        the COPY command, and <name>_chunks.copy with the data. Load the schema first,
+        then the data, in one of two ways:
+
+            psql -c "$(cat x_import.sql)" < x_chunks.copy
+            (cat x_import.sql x_chunks.copy; echo '\.') | psql -v ON_ERROR_STOP=1
+
+        Keep ON_ERROR_STOP in the second way. Without it, an older psql runs the data
+        lines as commands when the server refuses the COPY command.
 
         Args:
             output_path: Base path for output files
@@ -453,14 +466,15 @@ ON CONFLICT (source_id, target_id, relationship_type) DO UPDATE SET
             ]
             schema_path.write_text("\n".join(schema_content), encoding="utf-8")
             copy_cmd, rows = self.get_copy_data()
-            chunks_path = base / f"{output_path.name}_chunks.csv"
-            with chunks_path.open("w", encoding="utf-8", newline="") as f:
-                import csv
-
-                writer = csv.writer(f)
-                writer.writerows(rows)
+            chunks_path = base / f"{output_path.name}_chunks.copy"
+            # A lone surrogate is written as it is. The server then refuses the data, as
+            # it refuses the SQL script.
+            with chunks_path.open(
+                "w", encoding="utf-8", errors="surrogatepass", newline="\n"
+            ) as f:
+                f.writelines("\t".join(row) + "\n" for row in rows)
             import_sql = base / f"{output_path.name}_import.sql"
-            import_sql.write_text(copy_cmd, encoding="utf-8")
+            import_sql.write_text(copy_cmd + "\n", encoding="utf-8", newline="\n")
         else:
             raise ValueError(f"Unknown format: {fmt}")
 

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Advanced integration test for PostgreSQL exporter features."""
 
-import csv
 import json
 import tempfile
 from pathlib import Path
@@ -159,25 +158,21 @@ def test_postgres_advanced_features():
 
         # Verify all files created
         assert (output_dir / "test_schema.sql").exists()
-        assert (output_dir / "test_chunks.csv").exists()
-        assert (output_dir / "test_relationships.csv").exists()
+        assert (output_dir / "test_chunks.copy").exists()
         assert (output_dir / "test_import.sql").exists()
 
-        # Verify CSV content
-        with Path(output_dir / "test_chunks.csv").open(
-            "r",
-            encoding="utf-8",
-        ) as f:
-            reader = csv.reader(f)
-            rows = list(reader)
-            assert len(rows) == 2  # Two chunks
+        # Verify the data: one line for each chunk, with a tab between the cells
+        data = (output_dir / "test_chunks.copy").read_text(encoding="utf-8")
+        rows = [line.split("\t") for line in data.removesuffix("\n").split("\n")]
+        assert len(rows) == 2  # Two chunks
 
-            # Check JSONB metadata is properly formatted
-            for row in rows:
-                metadata_col = row[-1]  # Last column is metadata
-                metadata = json.loads(metadata_col)
-                assert isinstance(metadata, dict)
-                assert "chunk_type" in metadata
+        # Check JSONB metadata is properly formatted
+        for row in rows:
+            # The last column is metadata. COPY doubles the backslashes of its JSON.
+            metadata_col = row[-1].replace("\\\\", "\\")
+            metadata = json.loads(metadata_col)
+            assert isinstance(metadata, dict)
+            assert "chunk_type" in metadata
 
         # Test 5: Advanced queries
         queries = exporter.get_advanced_queries()
