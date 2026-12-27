@@ -589,7 +589,7 @@ and one of these in `details.reason`:
 | `psql_variable` | A `psql` variable that can stand for a name or for a part of a statement. Also text that was read as SQL, but is a variable if `psql` knows one with that name: `:n` in `a[1:n]` and in `JSON_OBJECT('k':n)` |
 | `psql_gexec` | `\gexec`, which runs the result of a query as SQL |
 | `invalid_utf8` | Nothing, but names in the file can have bytes that are not UTF-8. They are U+FFFD in the output |
-| `reader_failed` | All bodies of the file, because of an error in the reader. `details.exception` is its type |
+| `reader_failed` | All bodies of the file, because of an error in the reader, or because the PL/pgSQL package is installed but cannot be loaded. `details.exception` is the type of the error |
 
 `details.owner` is the node of a body, and `details.language` its language.
 `reader_failed` has no location.

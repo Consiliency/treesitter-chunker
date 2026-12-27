@@ -37,9 +37,14 @@ changes_open_file = pytest.mark.skipif(
 )
 
 
+def _remove_plpgsql(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, PACKAGE, None)
+    monkeypatch.setattr(bodies, "distributions", lambda **_: iter(()))
+
+
 @pytest.fixture
 def without_plpgsql(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, PACKAGE, None)
+    _remove_plpgsql(monkeypatch)
 
 
 def _extract(root: Path, files: dict[str, str | bytes], **options: Any) -> Any:
@@ -909,7 +914,7 @@ def test_the_cache_follows_the_plpgsql_package(
     # _extract compares with a run without a cache each time.
     seen = [_extract(tmp_path, files)]
     with monkeypatch.context() as removed:
-        removed.setitem(sys.modules, PACKAGE, None)
+        _remove_plpgsql(removed)
         seen.append(_extract(tmp_path, files))
     seen.append(_extract(tmp_path, files))
     with monkeypatch.context() as changed:
@@ -1046,6 +1051,30 @@ def test_a_package_that_fails_to_import_is_reported(
         "exception": "RuntimeError",
     }
     assert _is_read(ir) == [False, False]
+
+
+@pytest.mark.parametrize("has_module", [True, False])
+@pytest.mark.parametrize("has_metadata", [True, False])
+def test_a_damaged_package_is_only_missing_if_pip_would_install_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    has_module: bool,
+    has_metadata: bool,
+) -> None:
+    monkeypatch.delitem(sys.modules, PACKAGE, raising=False)
+    if has_module:
+        module = tmp_path / "site" / PACKAGE / "__init__.py"
+        module.parent.mkdir(parents=True)
+        module.write_text("from ._lost import language_plpgsql")
+        monkeypatch.syspath_prepend(tmp_path / "site")
+    else:
+        monkeypatch.setitem(sys.modules, PACKAGE, None)
+    found = [object()] if has_metadata else []
+    monkeypatch.setattr(bodies, "distributions", lambda **_: iter(found))
+    (diagnostic,) = _one(tmp_path, "DO $$ BEGIN PERFORM f(); END $$;")["diagnostics"]
+    reason = "reader_failed" if has_metadata else "grammar_missing"
+    assert diagnostic["details"]["reason"] == reason
+    assert ("pip install" in diagnostic["message"]) == (not has_metadata)
 
 
 def test_a_package_that_hides_its_place_is_reported(

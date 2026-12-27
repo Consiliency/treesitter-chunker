@@ -37,6 +37,7 @@ def test_ci_has_the_package_of_the_extra() -> None:
     except importlib.metadata.PackageNotFoundError:
         installed = "nothing"
     assert installed == version, f"CI must install {requirement}, as --all-extras does"
+    assert bodies.plpgsql_language() is not None
 
 
 def _read(source: str | bytes) -> PgReferences:
@@ -623,13 +624,34 @@ def test_bytes_that_are_not_utf_8() -> None:
     assert function.name == "f"
 
 
+def _remove_the_grammar(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "treesitter_chunker_plpgsql_grammar", None)
+    monkeypatch.setattr(bodies, "distributions", lambda **_: iter(()))
+
+
 def test_without_the_grammar_plpgsql_is_not_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setitem(sys.modules, "treesitter_chunker_plpgsql_grammar", None)
+    _remove_the_grammar(monkeypatch)
     source = "DO 'BEGIN PERFORM f(1); END';" + _sql("SELECT g(1)")
     assert _unread(source) == [("grammar_missing", "BEGIN PERFORM f(1); END")]
     assert _listed(source, _read(source)) == ["call g"]
+
+
+@pytest.mark.parametrize("installed", [False, pytest.param(True, marks=needs_plpgsql)])
+@pytest.mark.parametrize(
+    ("source", "reason"),
+    [
+        (r"DO E'BEGIN\n DELETE FROM t; END'", "inexact_offsets"),
+        ("DO $$ BEGIN DELETE FROM t; /* END $$", "body_syntax_error"),
+    ],
+)
+def test_a_body_that_the_grammar_would_not_help_keeps_its_reason(
+    monkeypatch: pytest.MonkeyPatch, source: str, reason: str, installed: bool
+) -> None:
+    if not installed:
+        _remove_the_grammar(monkeypatch)
+    assert [found for found, _ in _unread(source)] == [reason]
 
 
 # PL/pgSQL
