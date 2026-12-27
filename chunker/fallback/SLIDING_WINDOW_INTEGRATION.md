@@ -2,7 +2,15 @@
 
 ## Overview
 
-The Sliding Window Fallback system provides a unified framework for processing text files that cannot be parsed by Tree-sitter. It integrates various text processors (sliding window, markdown, log, config) with automatic processor selection based on file type and content.
+The Sliding Window Fallback system provides a unified framework for processing text files that cannot be parsed by Tree-sitter. It selects a registered text processor by file type, extension and content, and splits the file by lines if none fits.
+
+**The built-in processors add no structure today** (treesitter-chunker#1041). Without a custom processor and with the default configuration, files are split into blocks of 50 lines:
+
+- `markdown_processor` and `log_processor` are registered, but split by lines
+- `config_processor` is registered, but its result can't be converted, so the line-based fallback takes over. If it finds no chunks, as in a YAML file with a list at the top level, the result is empty. Its errors reach the caller, such as `JSONDecodeError` for invalid JSON, or `ImportError` for a TOML file if the `toml` package is not installed
+- No sliding window processor is registered
+
+For structured chunks, call a processor from `chunker.processors` or a chunker from [README.md](README.md) directly. For overlapping windows, use [`OverlappingFallbackChunker`](../fallback_overlap/README.md).
 
 ## Architecture
 
@@ -11,7 +19,7 @@ The Sliding Window Fallback system provides a unified framework for processing t
 1. **SlidingWindowFallback**: Main class extending the base FallbackChunker
 2. **ProcessorRegistry**: Manages processor registration and lookup
 3. **TextProcessor**: Base class for all text processors
-4. **ProcessorChain**: Enables hybrid processing with multiple processors
+4. **ProcessorChain**: Runs several processors over the same content
 5. **ProcessorInfo**: Metadata about registered processors
 
 ### Processor Types
@@ -72,23 +80,31 @@ No matches → Generic fallback
 
 ### ChunkerConfig Integration
 
-The system integrates with ChunkerConfig for processor configuration:
+Pass a `ChunkerConfig` to set `enabled`, `priority` and `config` of processors and to load plugin directories. The configuration file must exist:
+
+```python
+from pathlib import Path
+
+from chunker.chunker_config import ChunkerConfig
+from chunker.fallback import SlidingWindowFallback
+
+fallback = SlidingWindowFallback(
+    chunker_config=ChunkerConfig(Path("chunker.config.yaml"))
+)
+```
 
 ```yaml
 processors:
   markdown_processor:
     enabled: true
     priority: 100
-    config:
-      max_header_level: 3
-      include_code_blocks: true
-  
+
   log_processor:
-    enabled: true
-    priority: 90
+    enabled: false
+
+  my_processor:  # from a plugin directory
     config:
-      time_window: 300
-      group_by_severity: true
+      window_size: 1000
 
 chunker:
   plugin_dirs:
@@ -96,24 +112,18 @@ chunker:
     - ~/.chunker/processors
 ```
 
+The built-in fallbacks of `chunk_text()` and the zero-config API are created without a `ChunkerConfig`, so these settings don't reach them.
+
 ### Processor Configuration
 
-Each processor can have custom configuration:
-
-```python
-processor_config = {
-    'window_size': 1000,
-    'overlap': 100,
-    'preserve_words': True
-}
-```
+A processor gets its `config` mapping in the constructor, as `self.config`. The built-in `markdown_processor` and `log_processor` ignore it. They also ignore the `FallbackConfig` that you pass to `SlidingWindowFallback`, and always use 50 lines.
 
 ## Custom Processor Development
 
 ### Creating a Custom Processor
 
 ```python
-from chunker.fallback import TextProcessor, ProcessorInfo, ProcessorType
+from chunker.fallback import TextProcessor
 from chunker.types import CodeChunk
 
 class MyCustomProcessor(TextProcessor):
@@ -123,7 +133,7 @@ class MyCustomProcessor(TextProcessor):
         """Check if this processor can handle the content."""
         return file_path.endswith('.myformat') or 'MAGIC_STRING' in content
     
-    def process(self, content: str, file_path: str) -> List[CodeChunk]:
+    def process(self, content: str, file_path: str) -> list[CodeChunk]:
         """Process content into chunks."""
         chunks = []
         # Custom processing logic
@@ -134,6 +144,10 @@ class MyCustomProcessor(TextProcessor):
 
 1. **Runtime Registration**:
 ```python
+from chunker.fallback import SlidingWindowFallback
+from chunker.fallback.detection.file_type import FileType
+
+fallback = SlidingWindowFallback()
 fallback.register_custom_processor(
     name="my_processor",
     processor_class=MyCustomProcessor,
@@ -146,27 +160,29 @@ fallback.register_custom_processor(
 2. **Plugin Directory**:
    - Place processor in plugin directory
    - Name file as `*_processor.py`
-   - Include `processor_info()` static method
+   - Include `processor_info()` static method that returns a `ProcessorInfo`
+   - The file is executed when `SlidingWindowFallback` is created
 
 3. **Configuration**:
-   - Add to `processors` section in config
-   - Set enabled status and priority
+   - The `processors` section sets enabled status, priority and `config` of built-in and plugin processors
+   - It does not register a processor, and has no effect on processors registered at runtime
 
 ## Processor Chaining
 
-For complex files with mixed content:
+To run several registered processors over one file:
 
 ```python
-# Create processor chain
+# None if a name is not registered
 chain = fallback.create_processor_chain([
     'markdown_processor',
-    'code_block_processor',
-    'sql_processor'
+    'my_processor'
 ])
 
-# Process mixed content
-chunks = chain.process(content, file_path)
+if chain:
+    chunks = chain.process(content, file_path)
 ```
+
+Each processor whose `can_process()` returns True gets the whole content, so the chunks can overlap or repeat.
 
 ## Performance Optimization
 
@@ -175,6 +191,7 @@ chunks = chain.process(content, file_path)
 - Processors are instantiated once and cached
 - Reduces overhead for repeated processing
 - Cache cleared when processor is unregistered
+- To turn off `markdown_processor` or `log_processor`, use `disable_processor()`: after `unregister()`, `chunk_text()` raises `KeyError` for their files
 
 ### Priority-Based Selection
 
@@ -184,9 +201,8 @@ chunks = chain.process(content, file_path)
 
 ### Lazy Loading
 
-- Processors loaded only when needed
-- Plugin directories scanned on demand
-- Minimal startup overhead
+- Processor objects are created on first use
+- Built-in processors are registered and plugin directories are scanned when `SlidingWindowFallback` is created
 
 ## API Reference
 
@@ -194,25 +210,31 @@ chunks = chain.process(content, file_path)
 
 ```python
 class SlidingWindowFallback(FallbackChunker):
-    def chunk_text(self, content: str, file_path: str, language: Optional[str] = None) -> List[CodeChunk]
-    def register_custom_processor(self, name: str, processor_class: Type[TextProcessor], ...)
+    def __init__(self, config: FallbackConfig | None = None, chunker_config: ChunkerConfig | None = None)
+    def chunk_text(self, content: str, file_path: str, language: str | None = None) -> list[CodeChunk]
+    def chunk_file(self, file_path: str) -> list[CodeChunk]  # reads the file as UTF-8
+    def chunk_in_memory(self, content: str) -> list[CodeChunk]  # without processors
+    def register_custom_processor(self, name: str, processor_class: type[TextProcessor],
+                                  file_types: set[FileType], extensions: set[str], priority: int = 50) -> None
     def enable_processor(self, name: str) -> None
     def disable_processor(self, name: str) -> None
-    def get_processor_info(self, file_path: str) -> Dict[str, Any]
-    def create_processor_chain(self, processor_names: List[str]) -> Optional[ProcessorChain]
+    def get_processor_info(self, file_path: str) -> dict[str, Any]
+    def create_processor_chain(self, processor_names: list[str]) -> ProcessorChain | None
 ```
 
 ### TextProcessor
 
 ```python
 class TextProcessor(ABC):
+    def __init__(self, config: dict[str, Any] | None = None)
+
     @abstractmethod
     def can_process(self, content: str, file_path: str) -> bool
     
     @abstractmethod
-    def process(self, content: str, file_path: str) -> List[CodeChunk]
+    def process(self, content: str, file_path: str) -> list[CodeChunk]
     
-    def get_metadata(self) -> Dict[str, Any]
+    def get_metadata(self) -> dict[str, Any]
 ```
 
 ### ProcessorRegistry
@@ -221,9 +243,9 @@ class TextProcessor(ABC):
 class ProcessorRegistry:
     def register(self, processor_info: ProcessorInfo) -> None
     def unregister(self, name: str) -> None
-    def get_processor(self, name: str) -> Optional[TextProcessor]
-    def find_processors(self, file_path: str, file_type: Optional[FileType] = None) -> List[str]
-    def list_processors(self) -> List[ProcessorInfo]
+    def get_processor(self, name: str) -> TextProcessor | None
+    def find_processors(self, file_path: str, file_type: FileType | None = None) -> list[str]
+    def list_processors(self) -> list[ProcessorInfo]
 ```
 
 ## Best Practices
@@ -236,12 +258,12 @@ class ProcessorRegistry:
 2. **File Type Support**
    - Be specific with file types
    - Include common extensions
-   - Use content detection as fallback
+   - `can_process()` is only called for registered file types and extensions, so register all that it should see
 
 3. **Error Handling**
-   - Processors should not raise exceptions
-   - Return empty list if processing fails
-   - Log errors for debugging
+   - An empty list counts as success: the file then has no chunks
+   - To pass a file on to the next processor, or to line-based chunking, raise `AttributeError`, `FileNotFoundError` or `IndexError` in `process()`. Other exceptions reach the caller
+   - `ErrorSafeSlidingWindowFallback` from `chunker.sliding_window` passes the file on after any exception in `process()`. Its `register_custom_processor()` calls the two sets `supported_file_types` and `supported_extensions`
 
 4. **Performance**
    - Avoid expensive operations in `can_process()`
@@ -255,12 +277,10 @@ class ProcessorRegistry:
 
 ## Integration with Main Chunker
 
-The SlidingWindowFallback integrates seamlessly with the main chunker:
+The SlidingWindowFallback is used by:
 
-1. Tree-sitter attempts parsing
-2. On failure, fallback system activated
-3. SlidingWindowFallback selects processor
-4. Chunks returned with processor metadata
-5. Warning emitted about fallback usage
+1. The zero-config API, if it detects no language, the grammar is not available or parsing raises `ParserError`. If the language is BAML, it raises the error instead. For text without a file it splits by lines, without processors
+2. `IntelligentFallbackChunker`, if it decides for text chunking
+3. `chunk_text()` and `chunk_file()`, only if the syntax tree is too deep to walk (`RecursionError`). For an unknown language they raise `LanguageNotFoundError`
 
-This ensures consistent behavior while providing flexibility for unsupported file types.
+Chunks of a processor have `processor` and `processor_type` in `metadata`; chunks of the line-based fallback don't. The line-based fallback emits a `FallbackWarning` once per instance; a custom processor emits none.
