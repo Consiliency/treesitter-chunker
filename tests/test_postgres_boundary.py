@@ -23,6 +23,7 @@ from chunker.symbol_graph import extract_symbol_graph
 jsonschema = pytest.importorskip("jsonschema")
 
 PACKAGE = "treesitter_chunker_plpgsql_grammar"
+INSTALL = ". To read it, run: pip install 'treesitter-chunker[postgres]'"
 SCHEMA = Path(adapter.__file__).with_name("boundary_ir.schema.json")
 VALIDATOR = jsonschema.Draft202012Validator(json.loads(SCHEMA.read_text()))
 
@@ -36,9 +37,14 @@ changes_open_file = pytest.mark.skipif(
 )
 
 
+def _remove_plpgsql(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, PACKAGE, None)
+    monkeypatch.setattr(bodies, "distributions", lambda **_: iter(()))
+
+
 @pytest.fixture
 def without_plpgsql(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, PACKAGE, None)
+    _remove_plpgsql(monkeypatch)
 
 
 def _extract(root: Path, files: dict[str, str | bytes], **options: Any) -> Any:
@@ -74,7 +80,8 @@ def _unread(ir: Any, sql: str | bytes) -> list[tuple[str, str]]:
         reason = item["details"]["reason"]
         assert (item["code"], item["severity"]) == ("boundary.sql_unread", "warning")
         assert (item["path"], item["stage"]) == ("a.sql", "parse")
-        assert item["message"] == f"SQL was not read: {reason}"
+        message = f"SQL was not read: {reason}"
+        assert item["message"] == message + INSTALL * (reason == "grammar_missing")
         place = item["location"]
         text = source[place["byte_start"] : place["byte_end"]].decode(errors="replace")
         found.append((place["byte_start"], reason, text))
@@ -186,7 +193,7 @@ def test_references_are_unresolved_edges_with_their_place(tmp_path: Path) -> Non
     assert write["metadata"] == {
         "file": "a.sql",
         "is_internal": False,
-        "sql": {"schema": "app", "name": '"order.log"'},
+        "sql": {"schema": "app", "name": '"order.log"', "named_only": False},
     }
 
 
@@ -201,6 +208,55 @@ def test_dynamic_sql_is_an_edge_with_the_expression(tmp_path: Path) -> None:
     assert _is_read(ir) == [True]
     assert [node["kind"] for node in ir["nodes"]] == ["do_statement"]
     assert ir["diagnostics"] == []
+
+
+def _named_only(ir: Any) -> list[str]:
+    """Return the edges in file order, with a "~" where the name is only named."""
+    edges = sorted(ir["edges"], key=lambda edge: edge["location"]["byte_start"])
+    marks = {True: "~", False: ""}
+    return [
+        f"{marks[edge['metadata']['sql']['named_only']]}{edge['type']} "
+        f"{edge['reference']}"
+        for edge in edges
+    ]
+
+
+@needs_plpgsql
+def test_an_edge_tells_if_the_statement_only_names_the_function(tmp_path: Path) -> None:
+    sql = (
+        "do $$ begin revoke all on function a.f(int) from public; "
+        "comment on function a.g(int) is null; drop function a.h(int); "
+        "perform a.k(1); end $$;"
+    )
+    ir = _one(tmp_path, sql)
+    assert _named_only(ir) == ["~calls a.f", "~calls a.g", "~calls a.h", "calls a.k"]
+
+
+@pytest.mark.parametrize(
+    "routine",
+    [
+        "CREATE FUNCTION x() RETURNS void LANGUAGE sql AS $body${}$body$;",
+        pytest.param("DO $body$BEGIN {} END$body$;", marks=needs_plpgsql),
+    ],
+    ids=["sql", "plpgsql"],
+)
+def test_an_edge_tells_if_the_statement_only_names_the_object(
+    tmp_path: Path, routine: str
+) -> None:
+    body = """
+        GRANT SELECT ON a TO x; COMMENT ON TABLE b IS 'x'; LOCK c; TRUNCATE d;
+        ALTER TABLE e ADD g int DEFAULT f(1); CREATE INDEX ON h (i(1));
+        CREATE VIEW j AS SELECT k(1) FROM l; COPY m FROM '/x'; TABLE c; DROP TABLE c;
+        CREATE TRIGGER n AFTER INSERT ON o EXECUTE FUNCTION p();
+        REFRESH MATERIALIZED VIEW q; INSERT INTO c SELECT r(1) FROM s;
+    """
+    assert _named_only(_one(tmp_path, routine.format(body))) == [
+        *("~writes a", "~writes b", "~writes c", "writes d"),
+        *("~writes e", "calls f", "~writes h", "calls i"),
+        *("~writes j", "~calls k", "~reads l", "writes m", "reads c", "~writes c"),
+        *("~writes o", "~calls p"),
+        *("writes q", "writes c", "calls r", "reads s"),
+    ]
 
 
 def test_definitions_that_repeat_keep_their_own_references(tmp_path: Path) -> None:
@@ -858,7 +914,7 @@ def test_the_cache_follows_the_plpgsql_package(
     # _extract compares with a run without a cache each time.
     seen = [_extract(tmp_path, files)]
     with monkeypatch.context() as removed:
-        removed.setitem(sys.modules, PACKAGE, None)
+        _remove_plpgsql(removed)
         seen.append(_extract(tmp_path, files))
     seen.append(_extract(tmp_path, files))
     with monkeypatch.context() as changed:
@@ -881,6 +937,49 @@ def test_the_cache_follows_the_plpgsql_package(
     # The versions do not change the digest, but what was read does.
     digests = [parity_digest(ir) for ir in seen]
     assert digests[0] == digests[2] == digests[3] != digests[1]
+
+
+def test_a_record_of_an_older_reader_is_not_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The version of the package is the same, but its edges had no named_only."""
+    files = {"a.sql": _function()}
+    make_key, make_report = adapter._cache_key_payload, report.postgres_report
+
+    def old_key(**options: Any) -> dict[str, Any]:
+        key = make_key(**options)
+        name = adapter._build_boundary_cache_key(key)
+        assert key.pop("postgres_record_version") == 2
+        assert adapter._build_boundary_cache_key(key) != name
+        return key
+
+    def old_report(*args: Any, **options: Any) -> Any:
+        found = make_report(*args, **options)
+        for reference in found["references"]:
+            del reference["sql"]["named_only"]
+        return found
+
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "a.sql").write_text(files["a.sql"])
+    with monkeypatch.context() as old:
+        old.setattr(adapter, "_cache_key_payload", old_key)
+        old.setattr(report, "postgres_report", old_report)
+        ir = extract_boundary_ir(
+            source, "postgres", incremental=True, cache_dir=tmp_path / "cache"
+        )
+        assert "named_only" not in ir["edges"][0]["metadata"]["sql"]
+    # This compares a run that finds that cache with a plain one.
+    assert _named_only(_extract(tmp_path, files)) == ["reads t"]
+
+
+def test_other_languages_keep_their_cache_keys() -> None:
+    options = {"display_path": "a", "content_hash": "", "resolution_mode": "strict"}
+    for language in ("sql", "python", None):
+        payload = adapter._cache_key_payload(
+            language=language, fail_fast=False, **options
+        )
+        assert "postgres_record_version" not in payload
 
 
 def test_versions_come_from_the_grammars_that_were_loaded(
@@ -952,6 +1051,30 @@ def test_a_package_that_fails_to_import_is_reported(
         "exception": "RuntimeError",
     }
     assert _is_read(ir) == [False, False]
+
+
+@pytest.mark.parametrize("has_module", [True, False])
+@pytest.mark.parametrize("has_metadata", [True, False])
+def test_a_damaged_package_is_only_missing_if_pip_would_install_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    has_module: bool,
+    has_metadata: bool,
+) -> None:
+    monkeypatch.delitem(sys.modules, PACKAGE, raising=False)
+    if has_module:
+        module = tmp_path / "site" / PACKAGE / "__init__.py"
+        module.parent.mkdir(parents=True)
+        module.write_text("from ._lost import language_plpgsql")
+        monkeypatch.syspath_prepend(tmp_path / "site")
+    else:
+        monkeypatch.setitem(sys.modules, PACKAGE, None)
+    found = [object()] if has_metadata else []
+    monkeypatch.setattr(bodies, "distributions", lambda **_: iter(found))
+    (diagnostic,) = _one(tmp_path, "DO $$ BEGIN PERFORM f(); END $$;")["diagnostics"]
+    reason = "reader_failed" if has_metadata else "grammar_missing"
+    assert diagnostic["details"]["reason"] == reason
+    assert ("pip install" in diagnostic["message"]) == (not has_metadata)
 
 
 def test_a_package_that_hides_its_place_is_reported(

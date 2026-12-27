@@ -42,8 +42,12 @@ Those concerns live in downstream phases or in external orchestrators.
 ## Phase 0 Baseline
 
 The current syntax-only Boundary IR schema version is `3.0`. Its live constant
-is `BOUNDARY_IR_SCHEMA_VERSION` in `chunker.boundary.types`. The original Phase 0
+is `BOUNDARY_IR_SCHEMA_VERSION` in `chunker.boundary`. The original Phase 0
 key and identity vocabulary remains applicable across the 3.x migration.
+
+Consumers import from `chunker.boundary` only. It also has
+`load_boundary_ir_schema()`, which returns the JSON Schema. Its submodules, some of
+which this document names, are internal.
 
 The Phase 0 top-level Boundary IR object keys are frozen as:
 
@@ -62,8 +66,10 @@ These keys match the live `TOP_LEVEL_KEYS` constant in
 `source` identifies the input repository or source root. `files`, `nodes`,
 `edges`, and `diagnostics` are arrays. `metrics` and `run` are objects.
 
-File records use status `parsed`, `skipped`, or `error`. An unmapped file is
-`skipped`; its unknown `language` and `parser` values are null. Parsed and error
+File records use status `parsed`, `skipped`, or `error`. An unmapped file given as
+the input path is `skipped`; its unknown `language` and `parser` values are null. For
+a directory, unmapped files and files below an excluded directory (such as `build/`,
+`dist/`, `archive/` or `node_modules/`) have no file record. Parsed and error
 records require a string `language`, and a supplied `parser` must be a string.
 Null metadata is allowed only for skipped files. Node languages remain strings.
 
@@ -80,8 +86,9 @@ The selected source must be recorded in `node.identity.source` as
 
 When `definition_id` is available, `node.id` uses it. When it is absent and
 `module + qualified_name` is available, `node.id` uses that composed value.
-When multiple chunks select the same base identity, their occurrence IDs are
-the base followed by stable `#1`, `#2`, and later suffixes in extraction order.
+When multiple chunks select the same base identity, the first keeps the base as
+its ID and the later ones add stable `#1`, `#2`, and later suffixes in extraction
+order, with the base in `node.identity.disambiguated_from`.
 Occurrences are counted across all extracted chunks before symbol-graph kind
 filtering. Exact occurrence IDs are indexed before qualified-name and symbol
 aliases, so aliases cannot steal exact graph or Boundary edge ownership.
@@ -93,18 +100,19 @@ This matches the live identity-selection behavior in
 
 All three identity sources — `definition_id`, `module + qualified_name`, and
 `node_id` — are **Tier-2 occurrence fingerprints** (deterministic hashes of
-content and/or location), **not** refactor-stable Tier-1 logical identities. They
+content and/or location, or the text `<module>:<qualified_name>`), **not**
+refactor-stable Tier-1 logical identities. They
 change on rename, move, or file-path change, so they identify a snapshot
 occurrence, not a durable logical entity. Rename/move continuity (Tier-1) is owned
 by the consuming orchestrator, not by Boundary IR. See
 `docs/agent-interface-readiness.md` ("Identity model: precedence and
-occurrence-vs-logical") and `idmodel` (`_SPINE.md` S2) for the full model.
+occurrence-vs-logical") for the full model.
 
 ## Canonical JSON
 
 Canonical JSON for the Phase 0 baseline is frozen as:
 
-- UTF-8 encoding.
+- UTF-8 encoding, with non-ASCII characters written as JSON `\uXXXX` escapes.
 - Lexicographic object-key ordering at every object level.
 - Deterministic ordering for the four top-level arrays (`files`, `nodes`,
   `edges`, `diagnostics`) and for the explicit set-semantic nested-list
@@ -236,9 +244,7 @@ counts, memberships, aggregates and digests, because one `calls` edge is added
 per outer site. Other complex callees are not emitted as outer sites, for
 example subscript callees (`h['a']()`), parenthesized names (`(f)()`),
 parenthesized `await` or conditional expressions (`(await f())()`,
-`(a() if c else b())()`), and their JavaScript equivalents. When re-extracting
-affected JS/TS sources with a same-version development build in default
-(`name`) mode, use a fresh Boundary IR cache directory.
+`(a() if c else b())()`), and their JavaScript equivalents.
 
 Per-site calls can increase edge counts, node memberships, clustering weights
 and dependency aggregates. Regenerate affected graph/IR outputs and their
@@ -254,11 +260,11 @@ For a guide to the modes, test scoping and known limits, see
 [Call resolution](call-resolution.md).
 
 `call_resolution` is an opt-in, experimental option on `extract_symbol_graph`,
-`extract_boundary_ir` and the `symbols extract` and `boundary` CLI commands
-(`--call-resolution`), orthogonal to `resolution_mode`
+`extract_boundary_ir` and the `python -m chunker.cli symbols extract` and
+`treesitter-chunker boundary` commands (`--call-resolution`), orthogonal to `resolution_mode`
 (treesitter-chunker#682). `"name"`, the default, is the heuristic above, and
 its output, cache keys and cache records are byte-identical to runs that omit
-the option. Unknown values raise `ValueError`.
+the option. Unknown values raise `ValueError`; the commands exit with status 2.
 
 With `"structural"`, a per-file scope pass narrows syntax `calls` edges that are
 `ambiguous` today, when the caller's file is Python, JavaScript, TypeScript or
@@ -273,7 +279,9 @@ bindings for JavaScript, TypeScript and TSX callers (`t1.lexical`;
 more plain-JavaScript function declarations in one function body or script
 top level, unless a block-level declaration, an expression binding or a write
 of the name exists there). A script-goal top level proves a binding only when
-no other file of the run may declare that name as a global; this holds within
+no other file of the run may declare that name as a global (an HTML, XML or PHP
+file, or a JS/TS file the parser cannot read cleanly, counts as declaring every
+name); this holds within
 the run only, so scripts outside it and global writes no syntactic rule sees
 are not tracked. A lookup through a merged TS namespace body proves nothing.
 For Python callers it proves bindings through the LEGB scope chain
@@ -383,13 +391,15 @@ global. Skipped directories are matched case-insensitively, ignoring a
 trailing dot or space, and a path segment that is an 8.3 short name or contains
 `:` cannot be located, and URL schemes after stripping surrounding whitespace
 and control characters. `jest.mock`/`vi.mock` of a relative path
-counts as a write to that module for the mocking file's callers.
+(also `doMock`, `jest.setMock` and `jest.unstable_mockModule`) counts as a write
+to that module, scoped like any other: from test code it affects only test callers.
 A JavaScript or TypeScript file the parser cannot read cleanly (including any
 file with a lone carriage return, U+2028, U+2029 or an HTML-like comment,
 including a JavaScript `<!--` or `-->` that the parser reads as code)
 counts as rewriting any module (scoped like any other cause: test code affects only test
 callers unless production code reaches it). For JavaScript and TypeScript
-callers, wherever Tier 2 is off the output equals `"structural"`.
+callers, wherever Tier 2 is off import proofs are withheld, but a proven same-file
+nested declaration (`t2.nested_local`, below) still resolves.
 
 For Python callers `"imports"` resolves a call bound by `from m import t`
 (relative forms and function-local imports included) or a member chain on an
@@ -397,11 +407,13 @@ imported module (`m.t()`, `pkg.mod.t()`) when the module name resolves, one
 component at a time from the root (a package before a module before a
 namespace directory), to exactly one run file, and its module-scope binding
 leads within three re-export hops to one definition its own scope lookup
-proves (`t2.import` for bare imports, baseline syntax provenance for module members). Two or more imports of one name narrow
-to their group. A sibling in the importer's own directory, a standard-library
+proves (`t2.import` for bare imports; module members resolve like this in every
+mode, with baseline syntax provenance). Two or more imports of one name narrow
+to their group, and resolve only when all lead to the same definition. A sibling
+in the importer's own directory (unless that is the root), a standard-library
 module name, a relative import leaving the root, a name that is also a
-submodule, a single conditional import, star imports and module
-`__getattr__` leave the edge unchanged. Other files' writes to a module's
+submodule, a single conditional import, star imports and a name that a package
+with a module `__getattr__` does not bind leave the edge unchanged. Other files' writes to a module's
 globals are counted: an imported module object may only be read, called
 through, compared with `is`, or written by name; a named write (or a constant
 `mock.patch('m.t')`-style string) makes that name unprovable, and any other
@@ -410,8 +422,9 @@ literal `import_module('m')` or `sys.modules['m']`) makes the whole module,
 and every module it exposes, unprovable for import lookup. The same write
 checks apply to package-local proofs in initializers and files whose own source
 mentions `__path__`, and to callers recording the `evaluator` shutoff.
-An evaluator alone withholds nested substitution while allowing lexical
-proofs that pass those checks. Other clean modules retain their own lexical
+A direct `exec`, `eval` or `compile` rules out the lexical proofs of its file. Any
+other evaluator, such as an annotation that calls a function-local `eval`, withholds
+nested substitution while allowing lexical proofs that pass those checks. Other clean modules retain their own lexical
 proofs across external writes. A clean package can miss a write hidden in a
 flagged file, leaving a package-local edge that differs from runtime.
 
@@ -425,8 +438,11 @@ filters may still narrow to two or more candidates.
 A Python file that may load or write
 any module (`exec`, `eval`, `compile`, any of the string-code triggers
 above, a code object or closure such as `f.__code__` (reads included), a
-non-literal loader, other `importlib` uses, `runpy`, `sys.modules` other
-than a literal key, `sys.path` changes, `__globals__`, frame globals,
+non-literal loader, other `importlib` uses (except `metadata`, `resources`, `abc`,
+`invalidate_caches`, `util.find_spec` and `reload` of a plain name or attribute),
+`runpy`, `sys.modules` other than a literal key, any use of `sys.path`,
+`sys.meta_path`, `sys.path_hooks` or `sys.path_importer_cache` (reads included)
+other than an `in` test, `__globals__`, frame globals,
 any frame-locals spelling (`f_locals` reads included, `getargvalues`,
 `getgeneratorlocals`, `getcoroutinelocals`, `getasyncgenlocals`,
 `curframe_locals`, `getclosurevars`), `locals` or `vars` as a value, an
@@ -434,7 +450,8 @@ attribute name, an imported name or a constant string, a closure cell's
 `cell_contents` other than a read, heap walking with `gc`, a `.patch` call
 with a computed target on any receiver, a constant string exactly `"patch"`
 in any position, a private `unittest.mock` patcher or `_get_target` spelled
-anywhere, a name imported as `patch` from any module, a re-export of `patch`
+anywhere, a name imported as `patch` from any module that is called with a computed
+target or handed on, a re-export of `patch`
 under another name reached by a from-import at any scope or a star import
 (only those are followed; a module attribute read such as `compat.pp` is
 not), a class-pattern keyword spelled `patch` or as a `MonkeyPatch` method,
@@ -442,8 +459,9 @@ not), a class-pattern keyword spelled `patch` or as a `MonkeyPatch` method,
 CPython may read differently turns Python Tier 2 off, scoped like the
 JavaScript causes (test files: `test_*.py`, `*_test.py`, `conftest.py`, or a
 `tests` or `test` directory). On the real trees measured for
-treesitter-chunker#682, Python Tier 2 resolved no additional calls: every tree
-had such production code.
+treesitter-chunker#682, Python import proofs resolved no additional calls: every tree
+had such production code. Proofs within one file did add some later; see
+[Reference corpus results](call-resolution.md#reference-corpus-results).
 
 In imports mode, a bare JS/TS named import alias with a single proven export can
 resolve outside its original candidate set (`t2.import_alias`). A bare call
@@ -479,7 +497,8 @@ targets against current files, exports, layouts and writers on every run.
 
 With the language `postgres`, `.sql` files are read as PostgreSQL. The fields below are
 only in the output for such files, so `schema_version` stays `"3.0"`. Without a named
-language, `.sql` files are read as generic `sql`, as before.
+language, `.sql` files are read as generic `sql`, as before, unless a setting says that
+they are PostgreSQL. Then a run can hold `postgres` files among those of other languages.
 
 **Nodes.** Each statement is one node, with the kind `function`, `procedure`, `table`,
 `view`, `materialized_view`, `trigger`, `policy`, `type`, `domain`, `index`,
@@ -505,6 +524,37 @@ of calls in other languages. `location` is the place of the name, for calls too.
 `metadata.sql` has `schema` and `name` apart, because a quoted name can contain a dot.
 It is not on `executes` edges. The symbol graph has the functions and types of
 `postgres` files, but none of these edges.
+
+**`metadata.sql.named_only`** is on every `reads`, `writes` and `calls` edge. It is
+`false` if running the statement can read or change the rows, or call the function. It is
+`true` if the statement only names the object or stores the name. If a body has a name
+more than once, each edge has its own value.
+
+| Statement | `named_only` |
+| --- | --- |
+| `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `CALL`, and all expressions in PL/pgSQL | `false` |
+| `TRUNCATE`, `COPY`, `SELECT INTO`, `CREATE TABLE ... AS`, `CREATE MATERIALIZED VIEW`, `REFRESH` | `false`: they remove, read or write rows |
+| `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX` | `false`: they read or rewrite the table |
+| `EXPLAIN`, `PREPARE`, `DECLARE ... CURSOR` | `false`: with `ANALYZE` or later, their query runs |
+| `GRANT`, `REVOKE`, `COMMENT`, `SECURITY LABEL`, `DROP` | `true` |
+| `LOCK` | `true`: it neither reads nor changes a row |
+| `ALTER`, `CREATE INDEX` | `true` for the object that they name. `false` for functions in the expressions of `ALTER TABLE`, `ALTER DOMAIN` and `CREATE INDEX`, and for the table after `REFERENCES` in `ALTER TABLE`, because PostgreSQL can use them for the rows that are already there |
+| `CREATE TRIGGER`, `CREATE EVENT TRIGGER` | `true`, also for the function after `EXECUTE FUNCTION`: the statement does not call it. A later event does |
+| `CREATE VIEW`, `CREATE RULE`, `CREATE POLICY`, `ALTER POLICY`, `ALTER PUBLICATION`, `CREATE TABLE`, `CREATE FOREIGN TABLE`, `CREATE DOMAIN`, and default values of parameters in `CREATE FUNCTION` | `true`: they store a query or expression and do not run it, but for the next two rows |
+| In `CREATE TABLE` and `CREATE FOREIGN TABLE`: the bounds and the key of a partition, a generated column, and an `EXCLUDE` constraint with its `WHERE` | `false` for functions: PostgreSQL computes at once what is constant there, such as `f(1)` in `GENERATED ALWAYS AS (a + f(1)) STORED` |
+| `TABLESAMPLE f(...)` in any query, also one that is only stored | `false` for `f`, because PostgreSQL calls it to read the query. Functions in its arguments are as in the rest of the query |
+| Any other `CREATE` that names a table or function, and `IMPORT FOREIGN SCHEMA` | `true` |
+| The body of a function, procedure or `DO` block inside the body | As in the rows above, for each statement in it |
+
+`true` does not mean that a statement leaves the rows alone. `DROP TABLE t` removes them
+with the table, `ALTER TABLE t` can rewrite them, `CREATE INDEX` reads them, and so can
+`CREATE TABLE ... PARTITION OF t`. And what a statement stores can run later: look for
+`true` too if you search for everything that depends on a function.
+
+`false` does not mean that PostgreSQL always runs or reads it. Options and forms that make
+it skip the work are not looked at, so the value stays `false`. Examples are `WITH NO
+DATA`, `NOT VALID`, and `SET DEFAULT f()` in `ALTER TABLE`, `ALTER VIEW` and `ALTER
+DOMAIN`, which only stores the default.
 
 **`metadata.sql.references_read`** is on every node. It is `true` only if the edges of
 the node list every use of the four kinds in the statement. That needs a function,
@@ -548,16 +598,16 @@ and one of these in `details.reason`:
 | --- | --- |
 | `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a place where it depends on the branch that `psql` runs whether a statement ends, or whether the lines after it are `COPY` data or SQL. And a later part of an `E'...'` string that ends elsewhere for `psql` than for the server, or nowhere, as in `E'a'` and `'b\'c'` on the next line, also if that is so in only one branch. And a command inside a word or symbol, as in `a\echo x\\b`, because `psql` then joins the text around it. And a command with more on its line after `\\`, if the statement before it can end in a `--` comment, because `psql` then adds that text to the comment |
 | `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
-| `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed |
+| `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed. `message` has the command that installs it, `pip install 'treesitter-chunker[postgres]'` |
 | `body_missing` | A function, procedure or `DO` block without a body |
-| `body_syntax_error`, `embedded_sql_error` | A body, or SQL in a PL/pgSQL body, that the grammar cannot read, or with a `psql` variable |
+| `body_syntax_error`, `embedded_sql_error` | A body, or SQL in a PL/pgSQL body, that the grammar cannot read, or with a `psql` variable. The grammar cannot read a `MERGE` that has a branch without `AND`, such as `WHEN MATCHED THEN`. In an `sql` body, the whole body is then a `body_syntax_error`. In a `plpgsql` body, only that statement is an `embedded_sql_error`. Outside a body, it is a `syntax_error` |
 | `inexact_offsets` | A body in a string with escapes |
 | `too_large` | Code in strings that lie in each other more than eight times |
 | `schema_elements` | The rest of a `CREATE SCHEMA` in which a `CREATE` has a node of its own. Without such a `CREATE`, the whole statement is one `statement` node and has no `schema_elements` |
 | `psql_variable` | A `psql` variable that can stand for a name or for a part of a statement. Also text that was read as SQL, but is a variable if `psql` knows one with that name: `:n` in `a[1:n]` and in `JSON_OBJECT('k':n)` |
 | `psql_gexec` | `\gexec`, which runs the result of a query as SQL |
 | `invalid_utf8` | Nothing, but names in the file can have bytes that are not UTF-8. They are U+FFFD in the output |
-| `reader_failed` | All bodies of the file, because of an error in the reader. `details.exception` is its type |
+| `reader_failed` | All bodies of the file, because of an error in the reader, or because the PL/pgSQL package is installed but cannot be loaded. `details.exception` is the type of the error |
 
 `details.owner` is the node of a body, and `details.language` its language.
 `reader_failed` has no location.
@@ -584,6 +634,25 @@ cache key. It ends the PL/pgSQL part with `plpgsql=missing` without that package
 parity view leaves `run.grammars` out. A cached record is not used after the package is
 added, removed or changes its version, nor if it has a `reader_failed`.
 
+**Setting.** Without a named language, the `[sql]` table of a `.chunkerrc` can give
+`.sql` files the language `postgres`. [Configuration](configuration.md#sql-dialect)
+describes the table and which file decides. Boundary IR never looks above `source.path`,
+or above its folder if that is a file. A wrong table ends the run with
+`ConfigurationError`, also without `fail_fast`, because the language of the files is then
+unknown. `extract_boundary_ir(path, sql_dialect="postgres")` or `"generic"` sets the
+dialect of all `.sql` files instead, and no `.chunkerrc` is read.
+
+`run.sql` says what decided. It is only there if something did, and the parity view leaves
+it out:
+
+| `source` | Other field |
+| --- | --- |
+| `config` | `files`: each `.chunkerrc` that decided for a `.sql` file, relative to the root of the run |
+| `explicit` | `dialect`: the value of `sql_dialect` |
+
+A cached record is used only for a file that still has the same language, so the cache
+needs no rebuild when the setting changes.
+
 ### Observability extension
 
 Deterministic metrics keys, fixed `run.timings` keys, structured diagnostics,
@@ -598,6 +667,11 @@ recompute behavior are downstream contracts. IR 3.x records use cache version
 Missing or malformed qualifier evidence causes a cache miss. Syntax schema
 3.0 and semantic schema 3.1 keep their field meanings and ID formulas.
 
+Records go to `cache_dir`, or by default to a directory per source root under
+`~/.cache/treesitter-chunker/boundary/`. A cache directory inside the source root is
+left out of the extraction. One that equals the source root raises
+`IncrementalCachePlacementError`, a `ValueError`, before anything is written.
+
 For non-Python sources containing lone CR, the key includes a physical-row
 revision (treesitter-chunker#601). A legacy record misses once. Other files
 retain their keys and existing dependency-impact recomputation rules. Re-extract
@@ -605,9 +679,8 @@ affected saved IR and refresh line-based joins, non-call edge IDs derived from
 lines, and document digests. Node spans report the physical rows at the start
 and exclusive end cursor. A call ends on the row of its last included byte.
 CRLF advances after LF. Call-site identities retain their owner and byte anchors.
-In Svelte files containing a lone CR, synthetic template-control and reactive
-chunks report the source line that produced them. Their stored byte offsets
-retain the legacy calculation.
+Boundary IR has no nodes for Svelte files; for the lines of their chunks, see
+[Chunk identity](chunk-identity.md).
 
 Each cache key includes the installed `tree-sitter-language-pack` and
 `tree-sitter` runtime versions. Python, JavaScript, TypeScript and TSX keys
@@ -626,6 +699,14 @@ returns the normal per-file structured diagnostics, continues unaffected files,
 and does not use or mutate an incremental cache under an invented identity.
 
 ### Parity extension
+
+Hash the parity view, not the canonical document, to compare checkouts or tool
+versions. It leaves out `source.path`, `run.root`, `run.created_at`,
+`run.tool_version`, `run.timings` and `run.grammars`. In `chunker.boundary`,
+`canonicalize_for_parity()` returns the view, `canonicalize_for_parity_bytes()` its
+bytes (raw UTF-8 instead of `\uXXXX` escapes, and no trailing newline) and
+`parity_digest()` its digest. The digest is SHA-256 over a fixed domain prefix and
+those bytes, so it differs from a plain SHA-256 of the bytes.
 
 The parity view represents floats with the ECMAScript
 `Number.prototype.toString` spelling before canon serialization: `1e-05` is

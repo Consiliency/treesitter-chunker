@@ -4,8 +4,9 @@ Tree-sitter parser instances are mutable and must not be used by more than one
 thread at a time. Tree-sitter Chunker enforces that boundary in two ways.
 
 - `get_parser(language)` returns a parser owned by the calling thread. Repeated
-  calls from that thread reuse its parser, while another thread receives a
-  different instance.
+  calls from that thread reuse its parser until `clear_cache()`, while another
+  thread receives a different instance. A call with a `config` always creates a
+  new parser.
 - `acquire_parser(language)` returns a context-manager lease. The parser is
   removed from the shared idle cache and pool until the lease exits.
 
@@ -14,6 +15,7 @@ Use a lease for short-lived parsing work:
 ```python
 from chunker.parser import acquire_parser
 
+source = "n = 1\n"
 with acquire_parser("python") as parser:
     tree = parser.parse(source.encode())
 ```

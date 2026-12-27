@@ -19,9 +19,14 @@ from rich.table import Table
 
 # Ensure language configs are loaded
 from chunker import chunk_file, chunk_text
+from chunker._internal.sql_setting import SqlSetting
 from chunker.boundary import dumps_boundary_ir, extract_boundary_ir
 from chunker.core import ensure_regular_file
-from chunker.exceptions import IncrementalCachePlacementError, NonRegularFileError
+from chunker.exceptions import (
+    ConfigurationError,
+    IncrementalCachePlacementError,
+    NonRegularFileError,
+)
 from chunker.export import write_boundary_ir
 from chunker.parser import list_languages
 
@@ -185,7 +190,7 @@ def boundary(
             cache_dir=cache_dir,
             force_rebuild=force_rebuild,
         )
-    except IncrementalCachePlacementError as exc:
+    except (ConfigurationError, IncrementalCachePlacementError) as exc:
         # Escape controls before Click can strip ANSI sequences from a path.
         message = "".join(
             char if char.isprintable() else repr(char)[1:-1] for char in str(exc)
@@ -274,6 +279,8 @@ def load_config(
                 OSError,
                 FileNotFoundError,
                 IndexError,
+                RecursionError,
+                UnicodeDecodeError,
                 tomllib.TOMLDecodeError,
             ) as e:
                 if not os.environ.get("CHUNKER_QUIET"):
@@ -352,6 +359,8 @@ def process_file(
     chunk_types: list[str] | None = None,
     min_size: int | None = None,
     max_size: int | None = None,
+    *,
+    sql: SqlSetting | None = None,
 ) -> list[dict[str, Any]]:
     """Process a single file_path and return chunks."""
     # Auto-detect language if not specified. Use the ONE canonical
@@ -374,6 +383,8 @@ def process_file(
                 file=sys.stderr,
             )
             return []
+        if language == "sql":
+            language = (sql or SqlSetting()).language(file_path)
 
     chunks = chunk_file(file_path, language)
     results = []
@@ -797,9 +808,12 @@ def batch(
     # Process files
     all_results = []
     failed = rejected_inputs
+    sql = SqlSetting()
 
     def process_with_progress(file_path: Path) -> list[dict[str, Any]]:
-        return process_file(file_path, language, types_list, min_size, max_size)
+        return process_file(
+            file_path, language, types_list, min_size, max_size, sql=sql
+        )
 
     if quiet:
         # Process without progress bar

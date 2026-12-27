@@ -5,6 +5,10 @@ are the upstream grammars plus two fixes that upstream has not released and an
 addition of our own (treesitter-chunker#1017). It is separate from the universal
 `treesitter-chunker` wheel because it is a native extension.
 
+Versions of `treesitter-chunker` after 8.0.0 require this package and load both
+dialects from it, so you need no separate installation. To use the grammars
+directly, run `pip install treesitter-chunker-typescript-grammar`.
+
 ```python
 from tree_sitter import Language, Parser
 from treesitter_chunker_typescript_grammar import language_tsx, language_typescript
@@ -16,7 +20,7 @@ assert not tree.root_node.has_error
 
 ## What the overlay changes
 
-`overlay.patch` changes one file, `common/define-grammar.js`:
+`overlay.patch` changes one file, `grammar/common/define-grammar.js`:
 
 - **Import types as the first type argument of a call.** `f<typeof import("x")>()`
   and `f<import("x").T>()` now parse. The change comes from
