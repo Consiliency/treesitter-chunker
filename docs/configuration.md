@@ -63,10 +63,10 @@ overrides = [{ path = "sqlite/**", dialect = "generic" }]
 This table is not only for `chunk` and `batch`. Everything that finds the language of a
 local `.sql` file reads it: `boundary`, `extract_boundary_ir()`, the symbol graph,
 `SemanticQuery`, `ZeroConfigAPI`, `VFSChunker`, the multi-language processor and the REST
-API. A language that you name, as with `--lang sql`, always wins. So does a
-`primary_language` that is not empty in `process_mixed_file()`. `generic` gives the same
-result as no table at all: the multi-language processor, for example, then guesses from
-the content, and looks for code of other languages in it. Two cases differ:
+API. A language that you name, as with `--lang sql`, always wins. `process_mixed_file()`
+honors a primary language that is not empty for `.sql` files, also without a table.
+`generic` gives the same result as no table at all: the multi-language processor, for
+example, then guesses from the content if no language is named. Two cases differ:
 
 - `PluginManager` has no plugin for PostgreSQL. It raises an error for these files.
 - Files in a zip archive, in memory, behind a URL or in a `CompositeFileSystem` have no
@@ -98,14 +98,15 @@ repository instead.
 systems. Upper and lower case differ. `*`, `?` and `[...]` match within one name, and
 `**` matches any number of folders. Write `[[]` for the character `[` itself. A pattern
 must match the whole path: `sqlite/**` matches all files in that folder, but `sqlite`
-matches none.
+matches none. A pattern can have up to 4,096 characters.
 
-**Errors.** An unknown key, a wrong value, or a pattern with a backslash, `.`, `..`, an
-empty name, a `**` that is only a part of a name or a `[` without a `]` in the same name
-raises `ConfigurationError`, which names the file. `boundary` exits with status 1. A
-`.chunkerrc` that is not valid TOML is an error only if it has a line with `[sql]`. One
-that cannot be read is an error too, because it could have the table. All this is only
-checked if there is a `.sql` file without a named language.
+**Errors.** An unknown key, a wrong value, a pattern that is too long, or one with a
+backslash, `.`, `..`, an empty name, a `**` that is only a part of a name or a `[`
+without a `]` in the same name raises `ConfigurationError`, which names the file.
+`boundary` exits with status 1. A `.chunkerrc` that is not valid TOML is an error only if
+it has a line with `[sql]`. One that cannot be read is an error too, because it could
+have the table. All this is only checked if there is a `.sql` file without a named
+language.
 
 `repo` and the auxiliary `python -m chunker.cli` commands have their
 own options; consult their `--help` rather than assuming this schema applies. So does

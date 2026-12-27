@@ -23,7 +23,7 @@ from chunker.boundary.serialization import dumps_boundary_ir, parity_digest
 from chunker.core import chunk_file
 from chunker.exceptions import ConfigurationError
 from chunker.grammar.registry import UniversalLanguageRegistry
-from chunker.multi_language import MultiLanguageProcessorImpl
+from chunker.multi_language import LanguageDetectorImpl, MultiLanguageProcessorImpl
 from chunker.plugin_manager import PluginManager
 from chunker.semantic_query import SemanticQuery
 from chunker.symbol_graph import extract_symbol_facts_for_file, extract_symbol_graph
@@ -336,6 +336,26 @@ def test_a_named_language_wins_in_a_mixed_file(repo: Path) -> None:
     assert _brief(process(path, "sql")) == _brief(process(path, "")) == named
 
 
+@pytest.mark.parametrize("config", [POSTGRES, None])
+@pytest.mark.parametrize("own_detector", [False, True])
+def test_a_named_language_wins_over_a_guess_from_the_content(
+    tmp_path: Path, config: str | None, own_detector: bool
+) -> None:
+    text = "/*\nimport os\nimport re\n*/\nCREATE TABLE t(x int);\n"
+    root = _write(tmp_path, {".chunkerrc": config or "", "a.sql": text})
+    processor = MultiLanguageProcessorImpl()
+    if own_detector:
+        processor.detector = type("Own", (LanguageDetectorImpl,), {})()
+    path = str(root / "a.sql")
+    chunks = processor.process_mixed_file(path, primary_language="sql")
+    assert chunks
+    assert _brief(chunks) == _brief(chunk_file(path, "sql"))
+    # Without a name, the table or the content decides.
+    unnamed = processor.process_mixed_file(path, "")
+    expected = chunk_file(path, "postgres") if config else []
+    assert _brief(unnamed) == _brief(expected)
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -575,13 +595,13 @@ def test_a_linked_config_is_not_opened(
     real = os.open
 
     def os_open(path: Any, *args: Any, **options: Any) -> int:
-        opened.append(Path(os.fsdecode(path)).name)
+        opened.append(os.path.realpath(path))  # Of a link, this is its target.
         return real(path, *args, **options)
 
     monkeypatch.setattr(os, "open", os_open)
     assert entry_point(repo) == dict.fromkeys(LANGUAGES, "sql")
-    assert ".chunkerrc" in opened  # That of own/, which is a regular file.
-    assert target not in opened
+    assert os.path.realpath(repo / "own/.chunkerrc") in opened
+    assert os.path.realpath(link) not in opened
     messages = {
         record.getMessage()
         for record in caplog.records
@@ -684,7 +704,7 @@ def test_a_pattern_matches_a_whole_name(tmp_path: Path) -> None:
 
 
 def test_a_hostile_pattern_is_fast(tmp_path: Path) -> None:
-    override = '{ path = "' + "**/" * 2000 + "*a" * 90 + '*b", dialect = "postgres" }'
+    override = '{ path = "' + "**/" * 1000 + "*a" * 90 + '*b", dialect = "postgres" }'
     config = f"[sql]\noverrides = [{', '.join([override] * 20)}]\n"
     root = _write(tmp_path, {".chunkerrc": config})
     started = time.perf_counter()
@@ -694,20 +714,58 @@ def test_a_hostile_pattern_is_fast(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "path",
-    ["[" * 200_000, "[a]" * 20_000, "[a]" * 9 + "[" * 200_000, "*a" * 20_000],
+    [
+        "[" + "z-aX" * 40_000 + "].sql",
+        "[" + "z-aX" * 1022 + "].sql*",
+        "[" * 4096,
+        "[a]" * 1365,
+        "*a" * 2048,
+        "**/" * 1364 + "x/*",
+    ],
     # Without short names, the names of the tests are too long for Windows.
-    ids=["open", "closed", "closed-open", "star"],
+    ids=["too-long", "ranges", "open", "closed", "star", "folders"],
 )
 def test_a_long_pattern_is_fast(tmp_path: Path, path: str) -> None:
     config = f'[sql]\noverrides = [{{ path = "{path}", dialect = "postgres" }}]\n'
     root = _write(tmp_path, {".chunkerrc": config, "a.sql": SQL})
     started = time.perf_counter()
-    if path.endswith("["):
-        with pytest.raises(ConfigurationError, match="without its ]"):
+    if len(path) > 4096 or path.endswith("["):
+        message = "without its ]" if path.endswith("[") else "longer than 4096 char"
+        with pytest.raises(ConfigurationError, match=message):
             SqlSetting().language(root / "a.sql")
     else:
         assert SqlSetting().language(root / "a.sql") == "sql"
     assert time.perf_counter() - started < 5
+
+
+def test_many_patterns_with_many_folders_are_fast(tmp_path: Path) -> None:
+    override = '{ path = "%s", dialect = "postgres" }'
+    paths = ["**/" * 1300 + "x", "a/" * 2000 + "x"] * 250
+    overrides = ", ".join(override % path for path in paths)
+    _write(tmp_path, {".chunkerrc": f"[sql]\noverrides = [{overrides}]\n"})
+    folder = tmp_path.joinpath(*["a"] * 20)
+    setting = SqlSetting(tmp_path)
+    started = time.perf_counter()
+    for n in range(30):
+        assert setting.language(folder / f"{n}.sql") == "sql"
+    assert setting.language(folder / "x") == "postgres"
+    assert time.perf_counter() - started < 5
+
+
+def test_the_limit_of_a_pattern_is_exact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def language(path: str) -> str:
+        table = f'[sql]\noverrides = [{{ path = "{path}", dialect = "postgres" }}]'
+        _write(tmp_path, {".chunkerrc": table})
+        return SqlSetting(tmp_path).language(tmp_path / "a.sql")
+
+    assert language("[" + "a" * 4090 + "].sql") == "postgres"
+    # A pattern that is too long is not even looked at.
+    monkeypatch.setattr(sql_setting, "_has_open_bracket", None)
+    monkeypatch.setattr(sql_setting, "translate", None)
+    with pytest.raises(ConfigurationError, match="override 1 .* longer than 4096"):
+        language("[" + "a" * 4091 + "].sql")
 
 
 def test_a_pattern_is_compiled_once(
@@ -771,7 +829,7 @@ WRONG = [
             "'../old/**'",
             "'old**'",
             r"'old\*.sql'",
-            f"'{'/' * 9999}'",
+            f"'{'/' * 4096}'",
         )
     ),
     *(
@@ -779,7 +837,7 @@ WRONG = [
             f"[sql]\noverrides = [{{path = '{pattern}', dialect = 'generic'}}]",
             "path of override 1 in [sql] has a [ without its ]",
         )
-        for pattern in ("a[", "[/]", "[]", "[!]", "[a][!", "x/[]a/**", "[" * 9999)
+        for pattern in ("a[", "[/]", "[]", "[!]", "[a][!", "x/[]a/**", "[" * 4096)
     ),
     ("[sql]\ndialect = postgres", "is not valid TOML"),
     ("[sql\ndialect = 'postgres'", "is not valid TOML"),
@@ -1116,6 +1174,22 @@ def test_two_files_with_one_path_give_the_same_result_each_time(
     language = {"postgres": "postgres", "generic": "sql"}[top]
     assert [item["language"] for item in runs[0]["files"]] == [language]
     assert len({dumps_boundary_ir(ir) for ir in runs}) == 1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a name cannot have a backslash")
+def test_a_wrong_table_of_either_file_with_one_path_is_an_error(tmp_path: Path) -> None:
+    wrong = "[sql]\ndialect = 'mysql'\n"
+    files = {"db/.chunkerrc": wrong, "db/a.sql": "SELECT 1;", "db\\a.sql": "SELECT 1;"}
+    root = _write(tmp_path / "r", files)
+    options: Any = {"incremental": True, "cache_dir": tmp_path / "cache"}
+    for run in ({}, options, options):
+        with pytest.raises(ConfigurationError, match="dialect of"):
+            extract_boundary_ir(root, **run)
+    # Both ways also name the same tables if there is nothing wrong.
+    (root / "db/.chunkerrc").write_text(POSTGRES)
+    for run in ({}, options, options):
+        used = extract_boundary_ir(root, **run)["run"]["sql"]
+        assert used == {"source": "config", "files": ["db/.chunkerrc"]}
 
 
 def test_a_new_setting_changes_only_the_records_of_its_files(

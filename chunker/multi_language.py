@@ -942,17 +942,17 @@ class MultiLanguageProcessorImpl(MultiLanguageProcessor):
     def process_mixed_file(  # type: ignore[override]
         self,
         file_path: str,
-        _primary_language: str,
+        primary_language: str,
         content: str | None = None,
     ) -> list[CodeChunk]:
         """Process files with embedded languages.
 
         The primary language only matters for `.sql` files. If it is not empty, it wins
-        over the `[sql]` table of a `.chunkerrc`.
+        over the `[sql]` table of a `.chunkerrc` and over a guess from the content.
         """
         detected: dict[str, Any] = {}
         if Path(file_path).suffix.lower() == ".sql":
-            language = self._detect_sql_file(file_path, _primary_language)
+            language = primary_language or self.detector.detect_from_file(file_path)[0]
             if language == "postgres":
                 # This reads the bytes itself. Reading the file as text would change
                 # its line ends, and so all places, and need not even be possible.
@@ -1035,16 +1035,6 @@ class MultiLanguageProcessorImpl(MultiLanguageProcessor):
                 )
                 chunks.append(chunk)
         return chunks
-
-    def _detect_sql_file(self, file_path: str, named: str) -> str:
-        """Return the language of a `.sql` file. One that the caller names wins."""
-        if named == "postgres":
-            return named
-        if named and type(self.detector) is LanguageDetectorImpl:
-            # As without a table, so the content can still say something else.
-            generic = SqlSetting(dialect="generic")
-            return self.detector.detect_from_file(file_path, _sql=generic)[0]
-        return self.detector.detect_from_file(file_path)[0]
 
     @staticmethod
     def extract_embedded_code(

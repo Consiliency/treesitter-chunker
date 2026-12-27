@@ -62,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `process_mixed_file()` of the multi-language processor now honors a primary language
+  that is not empty for `.sql` files. Before, it ignored the parameter, which is now
+  named `primary_language` as in the interface.
 - `chunk` and `batch` show a warning for a `.chunkerrc` that is not UTF-8 or is nested
   too deeply, as for other broken files, and no longer end with a traceback.
 - The SQL script of `chunker.export.postgres_exporter` no longer doubles backslashes in

@@ -31,6 +31,9 @@ _SQL_LINE = re.compile(
     rb"""(?:^|[\r\n])[\xef\xbb\xbf\xff\xfe \t]*\[+[ \t]*["']?sql["']?[ \t]*(?:[\].\r\n]|$)"""
 )
 
+# `fnmatch` is slow on some long patterns, and a pattern can come from anyone.
+_MAX_PATTERN = 4096
+
 # The parts of a pattern between its slashes. None stands for `**`.
 _Pattern = list[re.Pattern[str] | None]
 
@@ -223,6 +226,9 @@ def _parse_dialect(value: Any, where: str) -> str:
 
 def _parse_pattern(value: Any, where: str) -> _Pattern:
     """Split a pattern at its slashes. Refuse one that could never match as meant."""
+    if isinstance(value, str) and len(value) > _MAX_PATTERN:
+        msg = f"path of {where} is longer than {_MAX_PATTERN} characters: {value!r:.60}"
+        raise ValueError(msg)
     if isinstance(value, str) and "\\" not in value:
         pattern = value.split("/")
         if not any(
@@ -238,9 +244,11 @@ def _parse_pattern(value: Any, where: str) -> _Pattern:
             if pattern[-1] == "**":
                 # At the end it stands for files, so for at least one name.
                 pattern.append("*")
+            # More than one `**` in a row means the same as one.
             return [
                 None if segment == "**" else re.compile(translate(segment))
-                for segment in pattern
+                for segment, before in zip(pattern, [None, *pattern], strict=False)
+                if segment != "**" or before != "**"
             ]
     msg = (
         f"path of {where} must be relative to the folder of this file, with / between "
@@ -271,6 +279,9 @@ def _matches(parts: Sequence[str], pattern: _Pattern) -> bool:
     `PurePath.full_match` is not used, because a pattern with many `*` in one name can
     keep it busy for years, and the pattern can come from an unknown repository.
     """
+    if len(pattern) > 2 * len(parts):
+        # Even with a `**` before each name, it has more names than the path.
+        return False
     # Item i says whether the pattern so far matches the first i names.
     reached = [True] + [False] * len(parts)
     for segment in pattern:

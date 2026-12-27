@@ -1742,13 +1742,15 @@ def _extract_boundary_ir_incremental(
     recomputed: dict[str, BoundaryCacheRecord] = {}
 
     # Of two files with one path, as `a/b` and `a\b` have, only the last one counts. To
-    # look at both would let each run replace the record of the run before.
-    path_by_display = {
-        normalize_boundary_path(_display_path(file_path, root)): file_path
-        for file_path in files
-    }
+    # look at both would let each run replace the record of the run before. But the
+    # language is found for both, so that a wrong `[sql]` table is always an error.
+    path_by_display: dict[str, Path] = {}
+    for file_path in files:
+        display_path = normalize_boundary_path(_display_path(file_path, root))
+        path_by_display[display_path] = file_path
+        languages[display_path] = _detect_language(file_path, language, root, sql)
     for display_path, file_path in path_by_display.items():
-        detected_language = _detect_language(file_path, language, root, sql)
+        detected_language = languages[display_path]
         source: bytes | Exception | None = None
         if detected_language == "postgres":
             source = _read_postgres(file_path)
@@ -1811,7 +1813,6 @@ def _extract_boundary_ir_incremental(
                 cached_records[display_path] = record
         else:
             invalid_paths.add(display_path)
-        languages[display_path] = detected_language
         if source is not None and display_path in cached_records:
             # The key covers all that this record depends on, so no other file and no
             # damaged index can make it out of date.
