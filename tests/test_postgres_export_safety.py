@@ -143,6 +143,13 @@ def test_json_literal_keeps_the_escapes_of_the_json_text():
     assert postgres_json({"a": 'b"\n'}) == (r"""E'{\"a\": \"b\\\"\\n\"}'::jsonb""")
 
 
+def test_index_on_an_expression_has_its_own_parentheses():
+    statements = "\n".join(PostgresExporter.get_index_statements())
+
+    # PostgreSQL rejects ON chunks((...)::INTEGER).
+    assert "ON chunks(((metadata->>'cyclomatic_complexity')::INTEGER)) " in statements
+
+
 def test_script_writes_null_for_missing_parents():
     chunk = CodeChunk("python", "a.py", "module", 1, 1, 0, 1, "", "x", chunk_id="id")
     output = io.StringIO()

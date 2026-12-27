@@ -56,7 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The SQL script of `chunker.export.postgres_exporter` no longer doubles backslashes in
-  the stored text, and it loads when the metadata of a chunk contains a double quote.
+  the stored text. It now loads without an error: a double quote in the metadata of a
+  chunk made the JSON invalid, and one index statement was not valid SQL.
 - `chunker.export.PostgreSQLExporter` writes `NULL` for a chunk without a parent context
   instead of the text `NULL`.
 - TypeScript and TSX files with an import type as the first type argument of a

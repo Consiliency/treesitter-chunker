@@ -212,7 +212,7 @@ $$ LANGUAGE SQL;
             "CREATE INDEX IF NOT EXISTS idx_relationships_type ON relationships(relationship_type);",
             "CREATE INDEX IF NOT EXISTS idx_chunks_type_language ON chunks(chunk_type, language);",
             "CREATE INDEX IF NOT EXISTS idx_chunks_metadata_name ON chunks((metadata->>'name')) WHERE metadata->>'name' IS NOT NULL;",
-            "CREATE INDEX IF NOT EXISTS idx_chunks_metadata_complexity ON chunks((metadata->>'cyclomatic_complexity')::INTEGER) WHERE metadata->>'cyclomatic_complexity' IS NOT NULL;",
+            "CREATE INDEX IF NOT EXISTS idx_chunks_metadata_complexity ON chunks(((metadata->>'cyclomatic_complexity')::INTEGER)) WHERE metadata->>'cyclomatic_complexity' IS NOT NULL;",
         ]
 
     def get_copy_data(self) -> tuple[str, list[list[Any]]]:
