@@ -580,7 +580,7 @@ and one of these in `details.reason`:
 | --- | --- |
 | `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a place where it depends on the branch that `psql` runs whether a statement ends, or whether the lines after it are `COPY` data or SQL. And a later part of an `E'...'` string that ends elsewhere for `psql` than for the server, or nowhere, as in `E'a'` and `'b\'c'` on the next line, also if that is so in only one branch. And a command inside a word or symbol, as in `a\echo x\\b`, because `psql` then joins the text around it. And a command with more on its line after `\\`, if the statement before it can end in a `--` comment, because `psql` then adds that text to the comment |
 | `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
-| `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed |
+| `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed. `message` has the command that installs it, `pip install 'treesitter-chunker[postgres]'` |
 | `body_missing` | A function, procedure or `DO` block without a body |
 | `body_syntax_error`, `embedded_sql_error` | A body, or SQL in a PL/pgSQL body, that the grammar cannot read, or with a `psql` variable. The grammar cannot read a `MERGE` that has a branch without `AND`, such as `WHEN MATCHED THEN`. In an `sql` body, the whole body is then a `body_syntax_error`. In a `plpgsql` body, only that statement is an `embedded_sql_error`. Outside a body, it is a `syntax_error` |
 | `inexact_offsets` | A body in a string with escapes |
@@ -589,7 +589,7 @@ and one of these in `details.reason`:
 | `psql_variable` | A `psql` variable that can stand for a name or for a part of a statement. Also text that was read as SQL, but is a variable if `psql` knows one with that name: `:n` in `a[1:n]` and in `JSON_OBJECT('k':n)` |
 | `psql_gexec` | `\gexec`, which runs the result of a query as SQL |
 | `invalid_utf8` | Nothing, but names in the file can have bytes that are not UTF-8. They are U+FFFD in the output |
-| `reader_failed` | All bodies of the file, because of an error in the reader. `details.exception` is its type |
+| `reader_failed` | All bodies of the file, because of an error in the reader, or because the PL/pgSQL package is installed but cannot be loaded. `details.exception` is the type of the error |
 
 `details.owner` is the node of a body, and `details.language` its language.
 `reader_failed` has no location.

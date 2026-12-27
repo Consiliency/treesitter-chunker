@@ -23,6 +23,7 @@ from chunker.symbol_graph import extract_symbol_graph
 jsonschema = pytest.importorskip("jsonschema")
 
 PACKAGE = "treesitter_chunker_plpgsql_grammar"
+INSTALL = ". To read it, run: pip install 'treesitter-chunker[postgres]'"
 SCHEMA = Path(adapter.__file__).with_name("boundary_ir.schema.json")
 VALIDATOR = jsonschema.Draft202012Validator(json.loads(SCHEMA.read_text()))
 
@@ -36,9 +37,14 @@ changes_open_file = pytest.mark.skipif(
 )
 
 
+def _remove_plpgsql(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, PACKAGE, None)
+    monkeypatch.setattr(bodies, "distributions", lambda **_: iter(()))
+
+
 @pytest.fixture
 def without_plpgsql(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, PACKAGE, None)
+    _remove_plpgsql(monkeypatch)
 
 
 def _extract(root: Path, files: dict[str, str | bytes], **options: Any) -> Any:
@@ -74,7 +80,8 @@ def _unread(ir: Any, sql: str | bytes) -> list[tuple[str, str]]:
         reason = item["details"]["reason"]
         assert (item["code"], item["severity"]) == ("boundary.sql_unread", "warning")
         assert (item["path"], item["stage"]) == ("a.sql", "parse")
-        assert item["message"] == f"SQL was not read: {reason}"
+        message = f"SQL was not read: {reason}"
+        assert item["message"] == message + INSTALL * (reason == "grammar_missing")
         place = item["location"]
         text = source[place["byte_start"] : place["byte_end"]].decode(errors="replace")
         found.append((place["byte_start"], reason, text))
@@ -907,7 +914,7 @@ def test_the_cache_follows_the_plpgsql_package(
     # _extract compares with a run without a cache each time.
     seen = [_extract(tmp_path, files)]
     with monkeypatch.context() as removed:
-        removed.setitem(sys.modules, PACKAGE, None)
+        _remove_plpgsql(removed)
         seen.append(_extract(tmp_path, files))
     seen.append(_extract(tmp_path, files))
     with monkeypatch.context() as changed:
@@ -942,7 +949,7 @@ def test_a_record_of_an_older_reader_is_not_used(
     def old_key(**options: Any) -> dict[str, Any]:
         key = make_key(**options)
         name = adapter._build_boundary_cache_key(key)
-        assert key.pop("postgres_record_version") == 1
+        assert key.pop("postgres_record_version") == 2
         assert adapter._build_boundary_cache_key(key) != name
         return key
 
@@ -1044,6 +1051,30 @@ def test_a_package_that_fails_to_import_is_reported(
         "exception": "RuntimeError",
     }
     assert _is_read(ir) == [False, False]
+
+
+@pytest.mark.parametrize("has_module", [True, False])
+@pytest.mark.parametrize("has_metadata", [True, False])
+def test_a_damaged_package_is_only_missing_if_pip_would_install_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    has_module: bool,
+    has_metadata: bool,
+) -> None:
+    monkeypatch.delitem(sys.modules, PACKAGE, raising=False)
+    if has_module:
+        module = tmp_path / "site" / PACKAGE / "__init__.py"
+        module.parent.mkdir(parents=True)
+        module.write_text("from ._lost import language_plpgsql")
+        monkeypatch.syspath_prepend(tmp_path / "site")
+    else:
+        monkeypatch.setitem(sys.modules, PACKAGE, None)
+    found = [object()] if has_metadata else []
+    monkeypatch.setattr(bodies, "distributions", lambda **_: iter(found))
+    (diagnostic,) = _one(tmp_path, "DO $$ BEGIN PERFORM f(); END $$;")["diagnostics"]
+    reason = "reader_failed" if has_metadata else "grammar_missing"
+    assert diagnostic["details"]["reason"] == reason
+    assert ("pip install" in diagnostic["message"]) == (not has_metadata)
 
 
 def test_a_package_that_hides_its_place_is_reported(

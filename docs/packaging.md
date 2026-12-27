@@ -57,7 +57,8 @@ The PL/pgSQL grammar for PostgreSQL function bodies has its own companion source
 `.github/workflows/plpgsql-grammar-wheels.yml` builds and tests an sdist and
 `cp314-abi3` wheels for the same five native targets as the BAML companion. A
 `plpgsql-grammar-v*` tag publishes them through the `plpgsql-grammar-pypi`
-environment.
+environment. The extra `postgres` installs exactly the version that `pyproject.toml`
+names, so users get a new one only after a change of that line and of the lock.
 
 ### Native package status
 

@@ -289,9 +289,15 @@ def _add_postgres_report(
             }
             if "statement" in item:
                 details["owner"] = node_records[item["statement"]]["id"]
+            message = f"SQL was not read: {item['reason']}"
+            if item["reason"] == "grammar_missing":
+                # Single quotes, because JSON puts a backslash before double ones.
+                message += (
+                    ". To read it, run: pip install 'treesitter-chunker[postgres]'"
+                )
             diagnostics.append(
                 _diagnostic(
-                    f"SQL was not read: {item['reason']}",
+                    message,
                     stage="parse",
                     code="boundary.sql_unread",
                     path=path,
@@ -680,7 +686,8 @@ def _cache_key_payload(
     }
     if language == "postgres":
         # Raise this when the same file gives other records. 1: named_only on edges.
-        payload["postgres_record_version"] = 1
+        # 2: the message of grammar_missing says how to install the grammar.
+        payload["postgres_record_version"] = 2
     if call_resolution != "name":
         payload["call_resolution"] = call_resolution
     if fact_version(language) is not None or call_resolution != "name":

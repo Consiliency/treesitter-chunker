@@ -14,6 +14,7 @@ import re
 from bisect import bisect_left
 from collections import Counter
 from dataclasses import dataclass
+from importlib.metadata import distributions
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from tree_sitter import Language, Parser
@@ -344,10 +345,15 @@ def _plpgsql_parser() -> Parser | None:
 
 
 def plpgsql_language() -> Language | None:
-    """Return the PL/pgSQL grammar, or None if its package is not installed."""
+    """Return the PL/pgSQL grammar, or None if its package is not installed.
+
+    A package that is installed but damaged is an error: to install it would do nothing.
+    """
     try:
         from treesitter_chunker_plpgsql_grammar import language_plpgsql
     except ImportError:
+        if any(distributions(name="treesitter-chunker-plpgsql-grammar")):
+            raise
         return None
     return Language(language_plpgsql())
 
@@ -396,9 +402,6 @@ class _Reader:
         if language not in {"sql", "plpgsql"}:
             self.skip(whole, "unsupported_language")
             return
-        if language == "plpgsql" and self.plpgsql_parser is None:
-            self.skip(whole, "grammar_missing")
-            return
         if outer.level == _MAX_LEVEL:
             self.skip(whole, "too_large")
             return
@@ -421,6 +424,9 @@ class _Reader:
         if prepared.spans:
             # A quote or comment in it is never closed.
             self.skip(whole, reason)
+        elif language == "plpgsql" and self.plpgsql_parser is None:
+            # Last, because the package does not help with the other reasons.
+            self.skip(whole, "grammar_missing")
         elif language == "plpgsql":
             self.read_plpgsql(text)
         else:
