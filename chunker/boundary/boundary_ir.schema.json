@@ -241,7 +241,24 @@
           "items": { "type": "string" }
         },
         "location": { "$ref": "#/$defs/location" },
-        "metadata": { "type": "object" },
+        "metadata": {
+          "type": "object",
+          "properties": {
+            "sql": {
+              "description": "Only for reads, writes and calls edges of PostgreSQL files: the name as it is written.",
+              "type": "object",
+              "required": ["schema", "name", "named_only"],
+              "properties": {
+                "schema": { "type": ["string", "null"] },
+                "name": { "type": "string" },
+                "named_only": {
+                  "description": "True if the statement only names or stores the name, as in DROP FUNCTION f or CREATE TRIGGER ... EXECUTE FUNCTION f. False if running the statement can call the function, or read or change the rows. The specification has the value for each statement.",
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
         "provenance": {
           "type": "object",
           "required": ["source"],

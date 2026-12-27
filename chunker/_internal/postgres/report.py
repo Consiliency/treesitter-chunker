@@ -137,7 +137,11 @@ def postgres_report(source: bytes, *, fail_fast: bool = False) -> dict[str, Any]
             "type": _EDGE_TYPES[item.kind],
             "reference": f"{item.schema}.{item.name}" if item.schema else item.name,
             "location": at(item.span),
-            "sql": {"schema": item.schema, "name": item.name},
+            "sql": {
+                "schema": item.schema,
+                "name": item.name,
+                "named_only": item.named_only,
+            },
         }
         for item in found.references
     ]
