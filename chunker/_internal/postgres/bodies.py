@@ -67,6 +67,8 @@ class PgReference:
     - ``call``: a function or procedure that is called, or that any other
       statement names, such as ``DROP FUNCTION f`` or ``CREATE TRIGGER``.
 
+    ``named_only`` tells the uses from the mere names among them.
+
     A name that could also mean something else is reported, because a missing
     reference is worse than an extra one. For example, a trigger function can
     read a transition table, which looks like any other table.
@@ -102,6 +104,9 @@ class PgReference:
     schema: str | None
     # The whole name, with its schema.
     span: PgSpan
+    # True if the statement only names or stores the name, as in DROP FUNCTION f.
+    # False if running it can call the function, or read or change the rows.
+    named_only: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +173,34 @@ _NOT_USED = frozenset(
     {"locked_rels_list", "constraints_set_list"}
     | {"CreateFunctionStmt", "DefineStmt", "AexprConst"},
 )
+# Where a statement only names an object, and does not run a function or touch rows:
+# nowhere, everywhere, or everywhere but in the parts that it runs at once.
+_Naming = Literal["nowhere", "everywhere", "outside_code"]
+# These run nothing of what they contain. For example, CREATE VIEW and CREATE TRIGGER
+# only store it. A statement that is not here counts as one that uses its names: it is
+# worse to miss a use than to report one too many.
+_ONLY_NAMING = frozenset(
+    {"CommentStmt", "SecLabelStmt", "GrantStmt", "RevokeStmt", "LockStmt"}
+    | {"DropStmt", "RemoveFuncStmt", "RemoveAggrStmt"}
+    | {"RenameStmt", "AlterOwnerStmt", "AlterObjectSchemaStmt"}
+    | {"AlterObjectDependsStmt", "AlterFunctionStmt", "AlterSeqStmt"}
+    | {"AlterExtensionContentsStmt", "AlterOpFamilyStmt", "AlterPolicyStmt"}
+    | {"AlterPublicationStmt", "AlterPropGraphStmt", "CreateStmt"}
+    | {"CreateForeignTableStmt", "ImportForeignSchemaStmt", "CreateSeqStmt"}
+    | {"CreateDomainStmt", "CreateStatsStmt", "CreateCastStmt", "CreateOpClassStmt"}
+    | {"CreateTransformStmt", "CreateTrigStmt", "CreateEventTrigStmt"}
+    | {"CreatePolicyStmt", "CreatePublicationStmt", "CreatePropGraphStmt"}
+    | {"CreateFunctionStmt", "RuleStmt", "ViewStmt"},
+)
+# These can also run expressions, and read the table after REFERENCES, for the rows
+# that are already there.
+_NAMING_AND_RUNNING = frozenset({"AlterTableStmt", "IndexStmt"})
+_CODE_IN_THOSE = frozenset(
+    {"a_expr", "func_expr_windowless", "ConstraintElem", "ColConstraintElem"},
+)
+# The bounds of a partition are computed at once. In a routine that the body creates,
+# each statement counts by itself.
+_CODE_ANYWHERE = frozenset({"PartitionBoundSpec", "opt_routine_body"})
 # These only hold relations.
 _RELATION_HOLDERS = frozenset(
     {"relation_expr", "extended_relation_expr", "qualified_name_list"},
@@ -257,6 +290,14 @@ _BEFORE_QUERY = frozenset({"kw_for", "kw_is", "kw_query"})
 _FIRST_WORDS = frozenset({"kw_call", "kw_do"})
 # Only in these does PL/pgSQL have an INTO of its own.
 _WITH_INTO = frozenset({"stmt_execsql", "stmt_dynexecute"})
+
+
+class _Visit(NamedTuple):
+    """A step of the walk to a node, with what holds for the names in it."""
+
+    node: Node
+    kind: ReferenceKind | None
+    naming: _Naming
 
 
 class _Bind(NamedTuple):
@@ -496,7 +537,7 @@ class _Reader:
                 text.prepared, base + part.start_byte, base + part.end_byte
             )
 
-        def add(kind: ReferenceKind | None, parts: list[Node]) -> None:
+        def add(kind: ReferenceKind | None, parts: list[Node], naming: _Naming) -> None:
             if not kind or not parts or base + parts[0].start_byte < first:
                 return
             if kind == "read" and len(parts) == 1 and in_scope[key(parts[0])]:
@@ -520,12 +561,13 @@ class _Reader:
                     _decode(source[name:end]),
                     schema,
                     text.span(start, end),
+                    naming != "nowhere",
                 )
             )
 
         # Each node with the kind of a relation there, or None if a name there is
         # not used.
-        todo: list[tuple[Node, ReferenceKind | None] | _Bind] = [(root, None)]
+        todo: list[_Visit | _Bind] = [_Visit(root, None, "nowhere")]
         # Whether the last word in the list of a publication was TABLES IN SCHEMA.
         # A name without a word of its own continues what is before it.
         in_schemas = False
@@ -534,21 +576,21 @@ class _Reader:
             if isinstance(step, _Bind):
                 in_scope[step.name] += step.change
                 continue
-            node, kind = step
+            node, kind, naming = step
             if node.type in _RELATIONS:
-                add(kind, _name_parts(node))
+                add(kind, _name_parts(node), naming)
             elif node.type == "PublicationObjSpec":
                 if node.children[0].type.startswith("kw_"):
                     in_schemas = node.children[0].type == "kw_tables"
                 if not in_schemas:
-                    add(kind, _name_parts(node))
+                    add(kind, _name_parts(node), naming)
             elif node.type in _FUNCTIONS:
-                add(kind and "call", _name_parts(node))
+                add(kind and "call", _name_parts(node), naming)
             elif node.type == "func_expr_common_subexpr":
                 word = node.children[0]
                 special = _CALLED_BY_NAME.get(word.type)
                 if special and not _child(node.children, special):
-                    add("call", [word])
+                    add("call", [word], naming)
             elif node.type == "ExecuteStmt":
                 name = _child(node.children, "name")
                 if name:
@@ -564,10 +606,11 @@ class _Reader:
                     # Two bodies are an error. The one that is not a string can hold
                     # many more such routines, so do not parse it again.
                     self.skip(text.span(start, end), text.reason)
+            naming = _naming_below(node, naming)
             for parts in _other_relations(node):
-                add("write", parts)
+                add("write", parts, naming)
             kind = _kind_below(node, kind)
-            todo.extend(reversed(_steps(node, kind, key)))
+            todo.extend(reversed(_steps(node, kind, naming, key)))
 
 
 def _parse(parser: Parser, code: bytes) -> Node | None:
@@ -698,9 +741,25 @@ def _kind_below(node: Node, kind: ReferenceKind | None) -> ReferenceKind | None:
     return "read" if node.type in _READS else "write"
 
 
+def _naming_below(node: Node, naming: _Naming) -> _Naming:
+    """Say where in the node a name is only a name."""
+    if node.type in _ONLY_NAMING:
+        return "everywhere"
+    if node.type in _NAMING_AND_RUNNING:
+        return "outside_code"
+    if node.type in _CODE_ANYWHERE:
+        return "nowhere"
+    if naming == "outside_code" and node.type in _CODE_IN_THOSE:
+        return "nowhere"
+    return naming
+
+
 def _steps(
-    node: Node, kind: ReferenceKind | None, key: Callable[[Node], bytes]
-) -> list[tuple[Node, ReferenceKind | None] | _Bind]:
+    node: Node,
+    kind: ReferenceKind | None,
+    naming: _Naming,
+    key: Callable[[Node], bytes],
+) -> list[_Visit | _Bind]:
     """Return the children, with steps that put the CTEs of a WITH in scope.
 
     A CTE is in scope in the rest of its statement: also in its own query and in
@@ -709,7 +768,7 @@ def _steps(
     children = node.children
     clause = next((child for child in children if child.type in _WITH), None)
     if clause is None:
-        return [(child, kind) for child in children]
+        return [_Visit(child, kind, naming) for child in children]
     clause = _child(clause.children, "with_clause") or clause
     ctes = [
         cte for cte in _descend(clause, _CTE_LISTS) if cte.type == "common_table_expr"
@@ -718,14 +777,16 @@ def _steps(
         [key(name)] if (name := _child(cte.children, "name")) else [] for cte in ctes
     ]
     recursive = _child(clause.children, "kw_recursive") is not None
-    steps: list[tuple[Node, ReferenceKind | None] | _Bind] = []
+    steps: list[_Visit | _Bind] = []
     if recursive:
         steps += [_Bind(name, 1) for cte in names for name in cte]
     for cte, bound in zip(ctes, names, strict=True):
-        steps.append((cte, kind))
+        steps.append(_Visit(cte, kind, naming))
         if not recursive:
             steps += [_Bind(name, 1) for name in bound]
-    steps += [(child, kind) for child in children if child.type not in _WITH]
+    steps += [
+        _Visit(child, kind, naming) for child in children if child.type not in _WITH
+    ]
     steps += [_Bind(name, -1) for cte in names for name in cte]
     return steps
 

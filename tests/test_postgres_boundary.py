@@ -186,7 +186,7 @@ def test_references_are_unresolved_edges_with_their_place(tmp_path: Path) -> Non
     assert write["metadata"] == {
         "file": "a.sql",
         "is_internal": False,
-        "sql": {"schema": "app", "name": '"order.log"'},
+        "sql": {"schema": "app", "name": '"order.log"', "named_only": False},
     }
 
 
@@ -201,6 +201,55 @@ def test_dynamic_sql_is_an_edge_with_the_expression(tmp_path: Path) -> None:
     assert _is_read(ir) == [True]
     assert [node["kind"] for node in ir["nodes"]] == ["do_statement"]
     assert ir["diagnostics"] == []
+
+
+def _named_only(ir: Any) -> list[str]:
+    """Return the edges in file order, with a "~" where the name is only named."""
+    edges = sorted(ir["edges"], key=lambda edge: edge["location"]["byte_start"])
+    marks = {True: "~", False: ""}
+    return [
+        f"{marks[edge['metadata']['sql']['named_only']]}{edge['type']} "
+        f"{edge['reference']}"
+        for edge in edges
+    ]
+
+
+@needs_plpgsql
+def test_an_edge_tells_if_the_statement_only_names_the_function(tmp_path: Path) -> None:
+    sql = (
+        "do $$ begin revoke all on function a.f(int) from public; "
+        "comment on function a.g(int) is null; drop function a.h(int); "
+        "perform a.k(1); end $$;"
+    )
+    ir = _one(tmp_path, sql)
+    assert _named_only(ir) == ["~calls a.f", "~calls a.g", "~calls a.h", "calls a.k"]
+
+
+@pytest.mark.parametrize(
+    "routine",
+    [
+        "CREATE FUNCTION x() RETURNS void LANGUAGE sql AS $body${}$body$;",
+        pytest.param("DO $body$BEGIN {} END$body$;", marks=needs_plpgsql),
+    ],
+    ids=["sql", "plpgsql"],
+)
+def test_an_edge_tells_if_the_statement_only_names_the_object(
+    tmp_path: Path, routine: str
+) -> None:
+    body = """
+        GRANT SELECT ON a TO x; COMMENT ON TABLE b IS 'x'; LOCK c; TRUNCATE d;
+        ALTER TABLE e ADD g int DEFAULT f(1); CREATE INDEX ON h (i(1));
+        CREATE VIEW j AS SELECT k(1) FROM l; COPY m FROM '/x'; TABLE c; DROP TABLE c;
+        CREATE TRIGGER n AFTER INSERT ON o EXECUTE FUNCTION p();
+        REFRESH MATERIALIZED VIEW q; INSERT INTO c SELECT r(1) FROM s;
+    """
+    assert _named_only(_one(tmp_path, routine.format(body))) == [
+        *("~writes a", "~writes b", "~writes c", "writes d"),
+        *("~writes e", "calls f", "~writes h", "calls i"),
+        *("~writes j", "~calls k", "~reads l", "writes m", "reads c", "~writes c"),
+        *("~writes o", "~calls p"),
+        *("writes q", "writes c", "calls r", "reads s"),
+    ]
 
 
 def test_definitions_that_repeat_keep_their_own_references(tmp_path: Path) -> None:
@@ -881,6 +930,47 @@ def test_the_cache_follows_the_plpgsql_package(
     # The versions do not change the digest, but what was read does.
     digests = [parity_digest(ir) for ir in seen]
     assert digests[0] == digests[2] == digests[3] != digests[1]
+
+
+def test_a_record_of_an_older_reader_is_not_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The version of the package is the same, but its edges had no named_only."""
+    files = {"a.sql": _function()}
+    make_key, make_report = adapter._cache_key_payload, report.postgres_report
+
+    def old_key(**options: Any) -> dict[str, Any]:
+        key = make_key(**options)
+        assert key.pop("postgres_record_version") == 1
+        return key
+
+    def old_report(*args: Any, **options: Any) -> Any:
+        found = make_report(*args, **options)
+        for reference in found["references"]:
+            del reference["sql"]["named_only"]
+        return found
+
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "a.sql").write_text(files["a.sql"])
+    with monkeypatch.context() as old:
+        old.setattr(adapter, "_cache_key_payload", old_key)
+        old.setattr(report, "postgres_report", old_report)
+        ir = extract_boundary_ir(
+            source, "postgres", incremental=True, cache_dir=tmp_path / "cache"
+        )
+        assert "named_only" not in ir["edges"][0]["metadata"]["sql"]
+    # This compares a run that finds that cache with a plain one.
+    assert _named_only(_extract(tmp_path, files)) == ["reads t"]
+
+
+def test_other_languages_keep_their_cache_keys() -> None:
+    options = {"display_path": "a", "content_hash": "", "resolution_mode": "strict"}
+    for language in ("sql", "python", None):
+        payload = adapter._cache_key_payload(
+            language=language, fail_fast=False, **options
+        )
+        assert "postgres_record_version" not in payload
 
 
 def test_versions_come_from_the_grammars_that_were_loaded(
