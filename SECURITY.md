@@ -164,7 +164,8 @@ chunks = chunk_file(path, 'python')
 ### **Configuration Security**
 
 `.chunkerrc` has no security settings: it cannot restrict grammar sources, file size
-or memory. Unknown keys are ignored without a warning. See the
+or memory. Unknown top-level keys are ignored without a warning. Unknown keys in
+`[sql]` are an error when a `.sql` file without a named language is read. See the
 [configuration reference](docs/configuration.md) for the supported keys.
 
 ## 🏆 Security Acknowledgments
