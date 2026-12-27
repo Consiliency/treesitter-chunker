@@ -8,7 +8,7 @@ import os
 import re
 import time
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
@@ -70,6 +70,15 @@ def _write(root: Path, files: dict[str, str | bytes]) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(text.encode() if isinstance(text, str) else text)
     return root
+
+
+def _link(link: Path, target: str | Path) -> None:
+    try:
+        link.symlink_to(Path(target))
+    except OSError as error:
+        if getattr(error, "winerror", None) == 1314:
+            pytest.skip("this Windows account may not create symbolic links")
+        raise
 
 
 @pytest.fixture
@@ -214,17 +223,20 @@ def _rest_api_graph(repo: Path) -> dict[str, str]:
 def _virtual_files(repo: Path) -> dict[str, str]:
     chunker = VFSChunker()
     found: dict[str, str] = {}
-    for name in LANGUAGES:
-        found[name] = next(iter(chunker.chunk_file(str(repo / name)))).language
-        stream = chunker.chunk_file(str(repo / name), streaming=True)
-        assert next(iter(stream)).language == found[name]
+    with pytest.MonkeyPatch.context() as patch:
+        # On Windows it reads only from the current drive.
+        patch.chdir(repo)
+        for name in LANGUAGES:
+            found[name] = next(iter(chunker.chunk_file(str(repo / name)))).language
+            stream = chunker.chunk_file(str(repo / name), streaming=True)
+            assert next(iter(stream)).language == found[name]
     return found
 
 
 def _virtual_folder(repo: Path) -> dict[str, str]:
     chunks = VFSChunker(LocalFileSystem(repo)).chunk_directory(".")
     return {
-        name: found[0].language
+        Path(name).as_posix(): found[0].language
         for name, found in chunks
         if name.lower().endswith(".sql")
     }
@@ -314,6 +326,10 @@ def test_a_named_language_wins_in_a_mixed_file(repo: Path) -> None:
     assert {language for language, _, _ in named} == {"sql"}
     assert process(path, "")[0].language == "postgres"
     assert process(path, "sql", SQL)[0].language == "sql"
+    # Content from the caller is used, and not that of the file.
+    given = process(path, "", "SELECT 1;\nSELECT 2;\n")
+    assert {chunk.language for chunk in given} == {"postgres"}
+    assert [chunk.content for chunk in given] == ["SELECT 1", "SELECT 2"]
     # Also if the table says something else, or there is none.
     assert process(str(repo / "own/f.sql"), "postgres")[0].language == "postgres"
     (repo / ".chunkerrc").unlink()
@@ -360,7 +376,7 @@ def test_places_are_those_of_the_bytes_of_the_file(repo: Path, source: bytes) ->
         MultiLanguageProcessorImpl().process_mixed_file(str(path), ""),
         folder.chunk_file("db/a.sql"),
         folder.chunk_file("db/a.sql", streaming=True),
-        dict(folder.chunk_directory("db"))["db/a.sql"],
+        dict(folder.chunk_directory("db"))[str(Path("db/a.sql"))],
     ):
         assert _brief(chunks) == expected
     # This looks no higher than the folder of the file.
@@ -456,7 +472,7 @@ def test_the_scan_root_can_be_a_file_or_relative_or_a_link(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db = _write(tmp_path / "db", {".chunkerrc": POSTGRES, "a.sql": SQL})
-    (tmp_path / "link").symlink_to(db)
+    _link(tmp_path / "link", db)
     monkeypatch.chdir(db)
     for root in (db / "a.sql", Path("a.sql"), Path(), tmp_path / "link"):
         ir = extract_boundary_ir(root)
@@ -465,8 +481,8 @@ def test_the_scan_root_can_be_a_file_or_relative_or_a_link(
 
 
 def test_the_folder_of_a_link_decides_for_a_linked_file(repo: Path) -> None:
-    (repo / "db/link.sql").symlink_to(repo / "own/f.sql")
-    (repo / "own/link.sql").symlink_to(repo / "db/a.sql")
+    _link(repo / "db/link.sql", repo / "own/f.sql")
+    _link(repo / "own/link.sql", repo / "db/a.sql")
     expected = {"db/link.sql": "postgres", "own/link.sql": "sql"}
     with pytest.MonkeyPatch.context() as patch:
         client = _api_client(repo, patch)
@@ -485,9 +501,9 @@ def test_the_name_of_a_link_decides_for_the_api(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write(repo, {"db/schema.txt": SQL, "db/code.py": "def f():\n    pass\n"})
-    (repo / "db/link.sql").symlink_to("schema.txt")
-    (repo / "own/link.sql").symlink_to("../db/code.py")
-    (repo / "db/link.txt").symlink_to("a.sql")
+    _link(repo / "db/link.sql", "schema.txt")
+    _link(repo / "own/link.sql", "../db/code.py")
+    _link(repo / "db/link.txt", "a.sql")
     client = _api_client(repo, monkeypatch)
 
     def ask(name: str) -> tuple[Any, Any]:
@@ -554,7 +570,7 @@ def test_a_linked_config_is_not_opened(
         os.mkfifo(repo.parent / "pipe")
     link = repo / ".chunkerrc"
     link.unlink()
-    link.symlink_to((repo if target == "inside" else repo.parent) / target)
+    _link(link, (repo if target == "inside" else repo.parent) / target)
     opened = []
     real = os.open
 
@@ -581,7 +597,7 @@ def test_the_search_goes_on_after_a_linked_config(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     root = _write(tmp_path / "r", {".chunkerrc": POSTGRES, "db/a.sql": SQL, "g": ""})
-    (root / "db/.chunkerrc").symlink_to(root / "g")
+    _link(root / "db/.chunkerrc", root / "g")
     ir = extract_boundary_ir(root)
     assert _of_ir(ir) == {"db/a.sql": "postgres"}
     assert ir["run"]["sql"]["files"] == [".chunkerrc"]
@@ -598,7 +614,7 @@ def test_a_config_that_becomes_a_link_or_a_pipe_is_not_read(
     monkeypatch.setattr(Path, "lstat", lambda _path: seen)
     changes = []
     if hasattr(os, "O_NOFOLLOW"):
-        changes.append(lambda: config.symlink_to(outside))
+        changes.append(lambda: _link(config, outside))
     if hasattr(os, "mkfifo"):
         changes.append(lambda: os.mkfifo(config))
     for change in changes:
@@ -656,21 +672,31 @@ def test_a_pattern_is_matched_from_the_folder_of_its_file(
     ir = extract_boundary_ir(root)
     assert [name for name in files if _of_ir(ir)[name] == "postgres"] == names
     # As the standard library matches, but see the test of its speed.
-    assert names == [name for name in files if Path(name).full_match(pattern)]
+    assert names == [name for name in files if PurePosixPath(name).full_match(pattern)]
+
+
+def test_a_pattern_matches_a_whole_name(tmp_path: Path) -> None:
+    config = "[sql]\noverrides = [{ path = 'a.sql', dialect = 'postgres' }]\n"
+    setting = SqlSetting(_write(tmp_path, {".chunkerrc": config}))
+    names = ["a.sql", "ba.sql", "a.sql.sql"]
+    languages = [setting.language(tmp_path / name) for name in names]
+    assert languages == ["postgres", "sql", "sql"]
 
 
 def test_a_hostile_pattern_is_fast(tmp_path: Path) -> None:
-    name = "a" * 200 + ".sql"
     override = '{ path = "' + "**/" * 2000 + "*a" * 90 + '*b", dialect = "postgres" }'
     config = f"[sql]\noverrides = [{', '.join([override] * 20)}]\n"
-    root = _write(tmp_path, {".chunkerrc": config, name: SQL})
+    root = _write(tmp_path, {".chunkerrc": config})
     started = time.perf_counter()
-    assert SqlSetting().language(root / name) == "sql"
+    assert SqlSetting().language(root / ("a" * 200 + ".sql")) == "sql"
     assert time.perf_counter() - started < 5
 
 
 @pytest.mark.parametrize(
-    "path", ["[" * 200_000, "[a]" * 20_000, "[a]" * 9 + "[" * 200_000, "*a" * 20_000]
+    "path",
+    ["[" * 200_000, "[a]" * 20_000, "[a]" * 9 + "[" * 200_000, "*a" * 20_000],
+    # Without short names, the names of the tests are too long for Windows.
+    ids=["open", "closed", "closed-open", "star"],
 )
 def test_a_long_pattern_is_fast(tmp_path: Path, path: str) -> None:
     config = f'[sql]\noverrides = [{{ path = "{path}", dialect = "postgres" }}]\n'
@@ -785,7 +811,10 @@ def test_a_wrong_table_is_an_error_that_names_the_file(
     extract_boundary_ir(root)
 
 
-def test_every_entry_point_reports_a_wrong_table(repo: Path) -> None:
+def test_every_entry_point_reports_a_wrong_table(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(repo)  # On Windows, VFSChunker reads only from the current drive.
     (repo / ".chunkerrc").write_text("[sql]\ndialect = 'mysql'\n")
     config = str((repo / ".chunkerrc").resolve())
     path = repo / "db/a.sql"
@@ -901,7 +930,7 @@ def test_a_wrong_file_without_the_table_changes_nothing(
 def test_only_a_regular_file_is_a_config(tmp_path: Path) -> None:
     root = _write(tmp_path, {"x/a.sql": SQL, "y/a.sql": SQL, "z/a.sql": SQL})
     (root / "x/.chunkerrc").mkdir()
-    (root / "y/.chunkerrc").symlink_to("nothing")
+    _link(root / "y/.chunkerrc", "nothing")
     if hasattr(os, "mkfifo"):
         # To open a named pipe would wait forever.
         os.mkfifo(root / "z/.chunkerrc")
