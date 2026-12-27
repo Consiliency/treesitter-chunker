@@ -8,9 +8,9 @@ The GraphML exporter converts code chunks and their relationships into GraphML f
 
 ### Core Features
 - **GraphML XML output** - Generates XML documents with GraphML elements; schema validation is separate
-- **Full metadata support** - Exports all chunk properties as node/edge attributes
-- **Relationship preservation** - Maintains all code relationships (calls, imports, contains)
-- **XML safety** - Properly escapes special characters in code content
+- **Metadata export** - Exports file path, line span, chunk type, node type, language and every metadata entry as node attributes, and relationship properties as edge attributes; `content` is not exported, but with `include_retrieval_metadata=True` the `semantic_text` metadata contains the source code
+- **Relationship export** - Writes the relationships that you add or that `extract_relationships` finds
+- **XML safety** - Properly escapes special characters in exported values
 - **UTF-8 support** - Handles international characters correctly
 
 ### Visualization Features
@@ -21,29 +21,31 @@ The GraphML exporter converts code chunks and their relationships into GraphML f
 
 ### Extended Features (yEd Support)
 - **yEd-specific extensions** - Enhanced visualization in yEd graph editor
-- **Advanced node styling** - Gradients, borders, and text formatting
-- **Edge routing hints** - Better automatic layout support
+- **Node styling** - Fill color, border, shape and label text per chunk type
+- **Edge styling** - Line color, style and width per relationship type, with a target arrow
+- **No layout** - All nodes are written at the same position; run a layout in yEd after opening the file
 
 ## Usage
 
 ### Basic Usage
 
 ```python
+from pathlib import Path
+
+from chunker import chunk_file
 from chunker.export.graphml_exporter import GraphMLExporter
-from chunker.types import CodeChunk
 
 # Create exporter
 exporter = GraphMLExporter()
 
 # Add chunks
-chunks = [chunk1, chunk2, chunk3]  # Your CodeChunk objects
+chunks = chunk_file("example.py", "python")
 exporter.add_chunks(chunks)
 
 # Add relationships
-exporter.add_relationship(chunk1, chunk2, "CALLS", {"line": 42})
+exporter.add_relationship(chunks[0], chunks[1], "CALLS", {"line": 42})
 
 # Export to file
-from pathlib import Path
 exporter.export(Path("output.graphml"))
 ```
 
@@ -53,19 +55,17 @@ exporter.export(Path("output.graphml"))
 # Add visualization hints for better rendering
 exporter.add_visualization_hints(
     node_colors={
-        "function": "#4287f5",
-        "class": "#42f554",
-        "method": "#f5a442"
+        "function_definition": "#4287f5",
+        "class_definition": "#42f554"
     },
     edge_colors={
         "CALLS": "#ff0000",
-        "IMPORTS": "#0000ff",
-        "CONTAINS": "#00ff00"
+        "DEFINES": "#0000ff",
+        "HAS_METHOD": "#00ff00"
     },
     node_shapes={
-        "function": "ellipse",
-        "class": "rectangle",
-        "method": "roundrectangle"
+        "function_definition": "ellipse",
+        "class_definition": "rectangle"
     }
 )
 
@@ -73,16 +73,52 @@ exporter.add_visualization_hints(
 graphml_str = exporter.export_string(pretty_print=True)
 ```
 
+Node hints match the chunk type: `metadata["chunk_type"]` if you set it,
+otherwise the chunk's `node_type`, which differs between languages. Hints apply
+only to nodes and edges already in the exporter, so add those first.
+
 ### Automatic Relationship Extraction
 
 ```python
-# Automatically extract relationships from chunk metadata
+# Automatically extract relationships from the chunk hierarchy and metadata
 exporter.extract_relationships(chunks)
-# This will create:
-# - CONTAINS edges for parent-child relationships
-# - IMPORTS edges for import dependencies
-# - CALLS edges for function calls
+# This creates:
+# - DEFINES edges from the chunk that parent_chunk_id names
+# - HAS_METHOD edges as well, when that parent is a class and the child a method
+# - CONTAINS edges from the chunk that metadata["parent_id"] names
+# - CALLS and IMPORTS edges where an entry of metadata["calls"] or
+#   metadata["imports"] equals the metadata["name"] of a chunk
 ```
+
+`chunk_file` sets neither `metadata["parent_id"]` nor `metadata["name"]`, so its
+chunks get only `DEFINES` and `HAS_METHOD` edges. To add inferred calls, see the
+[GraphML walkthrough](export-formats.md#graphml-walkthrough).
+
+### yEd Output
+
+```python
+from pathlib import Path
+
+from chunker.export.graphml_yed_exporter import GraphMLyEdExporter
+
+yed_exporter = GraphMLyEdExporter()
+yed_exporter.default_node_styles["class_definition"] = {
+    "shape": "rectangle",
+    "fill": "#42f554",
+    "border": "#2eb83a",
+    "text": "#000000",
+}
+yed_exporter.add_chunks(chunks)
+yed_exporter.extract_relationships(chunks)
+yed_exporter.export(Path("yed.graphml"))
+yed_exporter.export(Path("plain.graphml"), use_yed=False)  # Without yEd graphics
+```
+
+The yEd graphics come from `default_node_styles` (by chunk type) and
+`default_edge_styles` (by relationship type). A chunk type without an entry gets
+the `function` style, and a relationship type without an entry gets the `CALLS`
+style. `add_visualization_hints` adds `color` and `shape` data but does not
+change the yEd graphics.
 
 ## GraphML Structure
 
@@ -106,16 +142,17 @@ Each code chunk becomes a node with:
 
 - Occurrence ID from `node_id`, then `chunk_id`, then the existing `generate_id()` fallback
 - Label showing the chunk type
-- All properties from the chunk metadata
+- All properties from the chunk metadata; lists and dictionaries are written as their Python text
 
 ```xml
 <node id="11ab83ccfc590ede648273b0f793478287d72165">
-  <data key="node_label">function</data>
+  <data key="node_label">function_definition</data>
   <data key="n_file_path">src/main.py</data>
   <data key="n_start_line">1</data>
   <data key="n_end_line">10</data>
-  <data key="n_chunk_type">function</data>
-  <data key="n_name">main</data>
+  <data key="n_chunk_type">function_definition</data>
+  <data key="n_node_type">function_definition</data>
+  <data key="n_language">python</data>
   <!-- Additional metadata -->
 </node>
 ```
@@ -144,7 +181,7 @@ label. Its declared `attr.name` is `caller_label`; see
 [caller label names](#caller-label-names-for-name-keyed-readers). Names such as `node_label`, `edge_label` and `metadata_label` are ordinary
 metadata and receive the same prefixes regardless of property insertion order.
 
-This is a BREAKING key-ID change reserved for 6.0.0. Regenerate graph output and
+This was a BREAKING key-ID change in 6.0.0. Regenerate graph output and
 update consumers that selected the old structural `n_label`/`e_label` keys to
 read `node_label`/`edge_label`. Plain, yEd, compact, pretty and delegated output
 share this ID rule. The package-level structured exporter is a separate API;
@@ -177,8 +214,8 @@ key ID are unaffected.
 
 ### Graph ID migration for 6.0.0
 
-The next major release changes the legacy graph IDs from line spans to existing
-chunk occurrence IDs. Distinct chunks sharing a line span now remain distinct.
+Release 6.0.0 changed the legacy graph IDs from line spans to existing chunk
+occurrence IDs. Distinct chunks sharing a line span now remain distinct.
 This applies to the direct exporter modules `chunker.export.graphml_exporter`,
 `graphml_yed_exporter`, `dot_exporter` and `neo4j_exporter`. The package-level
 `chunker.export` structured exporters and the database helper are separate APIs.
@@ -194,9 +231,10 @@ up exact `node_id`/`chunk_id` aliases, then a unique legacy span alias. An exact
 unique match wins over span ambiguity. A referenced alias identifying different
 canonical nodes raises an actionable `ValueError` naming the field and alias
 before any edge is appended; prior edges stay unchanged. Repeated copies of one
-occurrence are harmless, unknown aliases are ignored, and unreferenced alias
-collisions do not reject extraction. Different unambiguous parents may produce
-independent CONTAINS and DEFINES relationships.
+occurrence do not make an alias ambiguous, but each copy of a child adds its
+edges again, so pass each chunk once. Unknown aliases are ignored, and
+unreferenced alias collisions do not reject extraction. Different unambiguous
+parents may produce independent CONTAINS and DEFINES relationships.
 
 Ordinary populated IDs agree with Unified conversion. If callers clear both
 fields, the graph fallback can generate an ID, but that generated value is not
@@ -207,7 +245,7 @@ including case and leading zeroes. Other valid UTF-8 caller IDs serialize as
 IDs and directed endpoints (treesitter-chunker#444). For example, `a-b` becomes
 `tc_612d62`, while `a_b` becomes `tc_615f62`. Prefix-looking caller strings are
 encoded too: a caller ID `tc_612d62` becomes `tc_74635f363132643632`.
-This is a BREAKING serialized-ID change reserved for 6.0.0. Regenerate DOT output
+This was a BREAKING serialized-ID change in 6.0.0. Regenerate DOT output
 and update joins that use nonhex serialized IDs; retain the graph model's raw
 ID when matching back to chunks. Source labels, raw chunk/graph IDs, file
 clusters and occurrence identity algorithms are unchanged. Empty preferred IDs
@@ -226,8 +264,9 @@ HTML-looking tags remain plain text. Literal entity-looking caller text is
 preserved as described below (treesitter-chunker#478).
 This contract covers the listed valid UTF-8 text cases
 without NUL, not arbitrary control bytes, invalid surrogates
-or arbitrary attribute values. Compiler qualification uses Graphviz 14.1.2 on
-Linux and 14.1.1 on Windows; other versions are not certified here.
+or arbitrary attribute values. The compiler checks for these DOT contracts used
+Graphviz 14.1.2 on Linux and 14.1.1 on Windows; other versions are not certified
+here.
 Direct DOT node and cluster labels retain physical tabs, and relationship
 tooltips retain them in compiled Graphviz JSON (treesitter-chunker#476).
 Parsed SVG tooltips normalize physical tabs to spaces under XML attribute
@@ -274,7 +313,9 @@ Direct Cypher files retain generated UTF-8 bytes on Windows and Linux, including
 embedded LF, CR and CRLF in caller IDs and string properties
 (treesitter-chunker#458). Read with `newline=""` to retain line breaks. File
 transport and argument fidelity do not certify Cypher syntax, a live database
-import or server version.
+import or server version. Each node statement in Cypher output currently ends in
+`}});`, with one closing brace too many: change it to `});` before importing, or
+use the CSV files.
 XML character rejection is described below (treesitter-chunker#168 and
 treesitter-chunker#451). Structural label-key separation is described above
 (treesitter-chunker#169).
@@ -283,15 +324,19 @@ separate.
 
 ## Type Inference
 
-The exporter automatically infers GraphML data types from Python values:
+The exporter infers the GraphML data type of each attribute from the first Python
+value it finds for that name:
 - `bool` → `boolean`
 - `int` → `int`
 - `float` → `double`
 - Everything else → `string`
 
+Use one type per metadata name. A later value of another type is still written
+under the first type, and readers such as NetworkX can then reject the file.
+
 ## Special Character Handling
 
-All XML special characters in code content and metadata are properly escaped:
+All XML special characters in exported values are properly escaped:
 - `&` → `&amp;`
 - `<` → `&lt;`
 - `>` → `&gt;`
@@ -310,11 +355,11 @@ surrogates, U+FFFE and U+FFFF. No caller characters are silently deleted.
 
 The two direct modules preserve legal Unicode, XML metacharacters and physical
 tab, newline and carriage return in attribute values through pretty and compact
-output, including Python 3.11/3.12 (treesitter-chunker#450). This is a decoded
-attribute-value contract with non-validating XML readers; whitespace-containing
-IDs do not establish GraphML XSD conformance. Pretty output retains its XML
-declaration without an encoding label and its trailing newline. Indentation and
-empty-element layout may differ from earlier output.
+output (treesitter-chunker#450). This is a decoded attribute-value contract with
+non-validating XML readers; whitespace-containing IDs do not establish GraphML
+XSD conformance. Pretty output retains its XML declaration without an encoding
+label and its trailing newline. Indentation and empty-element layout may differ
+from earlier output.
 
 Pretty text leaves retain XML newline normalization: CRLF and lone CR become LF;
 space-TAB-space leaves stay intact. Caller inputs are unchanged.
@@ -385,38 +430,40 @@ or presenting probe positions as output locations.
 
 `chunker.export.GraphMLExporter` (also `chunker.export.formats.GraphMLExporter`)
 is a different API from the direct `chunker.export.graphml_exporter` and
-`graphml_yed_exporter` modules described above. The package exporter takes
-chunk and `ChunkRelationship` lists in a single
-`export(chunks, relationships, output, metadata=None)` call, writes to a path
-or a text stream, uses each chunk's `chunk_id` as its node ID, and declares
-`d<n>` keys for the attributes chosen with `set_node_attributes` and
-`set_edge_attributes`. The direct modules build a graph model with
-`add_chunks`/`add_relationship`, write with `export_string()` or
-`export(path)`, and own the key-ID, XML-character, graph-name and newline
-contracts above. A contract stated for one API does not apply to the other.
+`graphml_yed_exporter` modules described above. The package exporter takes chunk
+and `ChunkRelationship` lists in a single
+`export(chunks, relationships, output, metadata=None)` call, writes to a path or
+a text stream, uses each chunk's `chunk_id` as its node ID, and declares `d<n>`
+keys for the attributes chosen with `set_node_attributes` and
+`set_edge_attributes`. Keep `relationship_type` as the first edge attribute: the
+relationship type is always written under the first edge key. `add_layout_hints`
+writes a `layout` value without a key declaration, which NetworkX rejects. The
+direct modules build a graph model with `add_chunks`/`add_relationship`, write
+with `export_string()` or `export(path)`, and own the key-ID, XML-character,
+graph-name and newline contracts above. A contract stated for one API does not
+apply to the other.
 
 The package exporter preserves physical TAB, LF and CR in caller chunk IDs and
-relationship endpoints on Python 3.12 and later (treesitter-chunker#489).
-Distinct IDs stay distinct and each edge keeps its direction when text-stream
-or UTF-8 file output is read back with ElementTree, and when the file is
-imported with NetworkX 3.6.1. Earlier releases reparsed the output with
-`xml.dom.minidom`, which on Python 3.11/3.12 wrote these characters back
-literally, so XML attribute normalization turned them into spaces and could
-merge distinct IDs. Regenerate GraphML written by those releases if your chunk
-IDs contain TAB, LF or CR.
+relationship endpoints (treesitter-chunker#489). Distinct IDs stay distinct and
+each edge keeps its direction when text-stream or UTF-8 file output is read back
+with ElementTree, and when the file is imported with NetworkX 3.6.1. Earlier
+releases reparsed the output with `xml.dom.minidom`, which on Python 3.11/3.12
+wrote these characters back literally, so XML attribute normalization turned
+them into spaces and could merge distinct IDs. Regenerate GraphML written by
+those releases if your chunk IDs contain TAB, LF or CR.
 
 The output keeps its `<?xml version="1.0" ?>` declaration without an encoding
-label, the metadata comment, its key declarations and data values, and a
-trailing newline. Indentation is unchanged, but empty-element layout (` />`)
-and text escaping (a `"` in text is no longer written as `&quot;`) may differ
-from earlier output. Text leaves and the metadata comment keep
-XML newline normalization: CRLF and lone CR become LF, and other whitespace is
-unchanged. Caller chunks are not modified. Path output is UTF-8 with native
-newline translation, and a text stream receives the same text. Output that
-would not be well-formed XML, such as a NUL, U+FFFE or a lone surrogate in a
-caller value, still raises `xml.parsers.expat.ExpatError` or
-`UnicodeEncodeError` before anything is written; no file is created. This
-exporter does not validate GraphML schema.
+label, the metadata comment when `metadata` is given, its key declarations and
+data values, and a trailing newline. Indentation is unchanged, but empty-element
+layout (` />`) and text escaping (a `"` in text is no longer written as
+`&quot;`) may differ from earlier output. Text leaves and the metadata comment
+keep XML newline normalization: CRLF and lone CR become LF, and other whitespace
+is unchanged. Caller chunks are not modified. Path output is UTF-8 with native
+newline translation, and a text stream receives the same text. Output that would
+not be well-formed XML, such as a NUL, U+FFFE or a lone surrogate in a caller
+value, still raises `xml.parsers.expat.ExpatError` or `UnicodeEncodeError`
+before anything is written; no file is created. This exporter does not validate
+GraphML schema.
 
 ## Compatibility
 
@@ -444,7 +491,7 @@ exporter.graph_attrs["description"] = "Code analysis results"
 
 ```python
 # Add only specific chunk types
-filtered_chunks = [c for c in chunks if c.metadata.get("chunk_type") == "function"]
+filtered_chunks = [c for c in chunks if c.node_type == "function_definition"]
 exporter.add_chunks(filtered_chunks)
 ```
 
@@ -454,6 +501,9 @@ The generated GraphML is standard XML and can be further processed:
 
 ```python
 import xml.etree.ElementTree as ET
+
+# Keep GraphML as the default namespace when writing the XML again
+ET.register_namespace("", "http://graphml.graphdrawing.org/xmlns")
 
 # Export and parse
 graphml_str = exporter.export_string()

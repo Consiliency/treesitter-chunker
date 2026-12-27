@@ -13,24 +13,41 @@ a file, and to applications that pass the resulting settings to plugin APIs. The
 ## CLI and Grammar Discovery
 
 `CHUNKER_QUIET` suppresses CLI configuration-load warning messages; it is not
-a guarantee of error-free stdout. `CHUNKER_GRAMMAR_BUILD_DIR` adds a native
-grammar discovery directory for development/testing; it does not bypass
-compatibility checks or change the pinned installed parser stack. Like every
-scan directory it confers no trust: a library found there is used only under
-an approved pin in the user-config pin file (treesitter-chunker#362), and a pin
-file inside it is rejected.
+a guarantee of error-free stdout.
 
-`CHUNKER_WHEEL_LANGS` selects comma-separated languages for the auxiliary
-`scripts/fetch_grammars.py` and `scripts/build_lib.py` workflows (default:
-`python,javascript,rust`). Both scripts exit non-zero for unknown languages or
-failed fetches. The build script also exits non-zero if a build fails or
-produces no library. The installed CLI uses the release's parser pairing
-independently of this variable. There are no current consumers of
-`CHUNKER_BUILD_VERBOSE` or `CHUNKER_BUILD_TIMEOUT`.
+`CHUNKER_GRAMMAR_BUILD_DIR` adds a native grammar discovery directory for
+development/testing. It is also the default build directory of
+`treesitter-chunker setup grammars`, `status` and `clean`, which then use the
+sibling directory `grammars` for sources, and of the two scripts below. `clean`
+deletes the whole build directory, `clean --sources` the whole `grammars` directory
+and `clean --all` both, so do not keep other files there. The variable does
+not bypass compatibility checks or change the pinned installed parser stack.
+Like every scan directory it confers no trust: a library found there is used
+only under an [approved pin](grammar_management.md#approved-pins)
+(treesitter-chunker#362), and a pin file inside it is rejected. `XDG_CONFIG_HOME`
+(Linux) and `APPDATA` (Windows) set the location of the user-config pin file.
+
+`TREE_SITTER_LANGUAGE_PACK_CACHE_DIR`, `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL`
+and `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS` set the cache directory, download
+mirror and TLS roots for language-pack parsers. See
+[Packaging](packaging.md#prewarm-a-slow-or-offline-installation).
+
+`CHUNKER_WHEEL_LANGS` selects comma-separated languages, without spaces, for the
+auxiliary `scripts/fetch_grammars.py` and `scripts/build_lib.py` workflows. They
+support only `python`, `javascript` and `rust`; the default is all three. Both
+scripts exit non-zero for unknown languages or failed fetches. The build script
+also exits non-zero if a build fails or produces no library. The installed CLI
+uses the release's parser pairing independently of this variable.
+
+`BuildSystem.build_wheel()` in `chunker.build.builder` also reads
+`CHUNKER_WHEEL_LANGS`, but skips unavailable languages. If
+`CHUNKER_BUILD_VERBOSE` is not empty, it prints the selected languages and
+compile errors. `CHUNKER_BUILD_TIMEOUT` limits that class's compiler run on
+Linux and macOS, in whole seconds (default: no limit).
 
 ## Variable Expansion in Config Files
 
-You can use environment variables directly in your configuration files using the `${VAR}` or `${VAR:default}` syntax.
+You can use environment variables directly in your configuration files using the `${VAR}` or `${VAR:default}` syntax. If a variable is unset and has no default, a warning is logged and the text `${VAR}` stays in the value.
 
 ### Basic Syntax
 
@@ -43,7 +60,7 @@ plugin_dirs = ["${HOME}/.chunker/plugins", "${CUSTOM_PLUGIN_DIR}"]
 
 ```toml
 [chunker.default_plugin_config]
-include_docstrings = "${INCLUDE_DOCSTRINGS:true}"  # Custom option string; plugin must consume it
+example_label = "${EXAMPLE_LABEL:custom}"  # Custom option string; plugin must consume it
 ```
 
 ### Examples
@@ -70,14 +87,14 @@ languages:
 
 ## Configuration Overrides
 
-Environment variables with the `CHUNKER_` prefix can override configuration values at runtime.
+Environment variables with the `CHUNKER_` prefix override configuration values when `ChunkerConfig` loads a file. A later change takes effect at the next `load()`; `ChunkerConfig()` without a file ignores them. Write comma-separated languages and chunk types without spaces.
 
 ### Global Settings
 
 | Environment Variable | Description | Example |
 |---------------------|-------------|---------|
 | `CHUNKER_ENABLED_LANGUAGES` | Comma-separated list of enabled languages | `python,rust,javascript` |
-| `CHUNKER_PLUGIN_DIRS` | Comma-separated list of plugin directories | `/path/one,/path/two` |
+| `CHUNKER_PLUGIN_DIRS` | Comma-separated list of plugin directories. Use absolute paths: `~` is not expanded, and relative paths are not resolved against the config file | `/path/one,/path/two` |
 
 ### REST API Security
 
@@ -88,14 +105,15 @@ filesystem-backed endpoints can serve requests.
 |---------------------|-------------|---------|
 | `TREE_SITTER_CHUNKER_API_TOKEN` | Required Bearer token for `/chunk/file`, `/graph/xref`, `/export/postgres`, and `/nearest-tests` | `change-me` |
 | `TREE_SITTER_CHUNKER_API_ROOT` | Canonical root for relative filesystem paths; defaults to the process working directory | `/srv/source` |
-| `TREE_SITTER_CHUNKER_API_CORS_ORIGINS` | Comma-separated allowed browser origins; wildcard origins are ignored | `https://app.example.com` |
-| `TREE_SITTER_CHUNKER_POSTGRES_HOSTS` | Exact comma-separated host allowlist for direct Postgres exports | `db.internal,localhost` |
+| `TREE_SITTER_CHUNKER_API_CORS_ORIGINS` | Comma-separated allowed browser origins, read when the server starts; `*` is ignored | `https://app.example.com` |
+| `TREE_SITTER_CHUNKER_POSTGRES_HOSTS` | Exact comma-separated host allowlist for direct Postgres exports; replaces the default `localhost,127.0.0.1,::1` | `db.internal,localhost` |
 
 The API rejects absolute paths, `..` traversal, and symlink escapes.
 `/graph/xref` detects each file's language by extension using the same rules
 as `/chunk/file`. An existing file with an unknown extension makes the entire
 xref request return HTTP 400 before any file is parsed. If a detected language
 has no available parser, xref returns HTTP 400 naming the file and language.
+Paths that do not exist or are not regular files are skipped without an error.
 
 `/graph/cut` accepts the graph's `nodes` and `edges` directly and returns a
 bounded subgraph around the supplied seed IDs. Omitted or null `params.radius`
@@ -112,14 +130,16 @@ bounds produce HTTP 422.
 
 ### Language-Specific Settings
 
-For any language, you can set:
+For a language whose name has no underscore, you can set the variables below. Configure other languages, such as `c_sharp`, in the file: `CHUNKER_LANGUAGES_C_SHARP_...` is read as language `c`.
 
 | Environment Variable Pattern | Description | Example |
 |----------------------------|-------------|---------|
-| `CHUNKER_LANGUAGES_<LANG>_ENABLED` | Enable/disable language | `CHUNKER_LANGUAGES_PYTHON_ENABLED=true` |
+| `CHUNKER_LANGUAGES_<LANG>_ENABLED` | `true` (any case) enables the language, any other value (also `1`) disables it. `PluginManager` does not enforce this; your application must check it | `CHUNKER_LANGUAGES_PYTHON_ENABLED=true` |
 | `CHUNKER_LANGUAGES_<LANG>_MIN_CHUNK_SIZE` | Minimum chunk size | `CHUNKER_LANGUAGES_RUST_MIN_CHUNK_SIZE=10` |
 | `CHUNKER_LANGUAGES_<LANG>_MAX_CHUNK_SIZE` | Maximum chunk size | `CHUNKER_LANGUAGES_RUST_MAX_CHUNK_SIZE=500` |
 | `CHUNKER_LANGUAGES_<LANG>_CHUNK_TYPES` | Comma-separated chunk types | `CHUNKER_LANGUAGES_PYTHON_CHUNK_TYPES=function_definition,class_definition` |
+
+A language with any setting of its own, from the file or from these variables, does not use the default plugin configuration. Repeat every value that it needs.
 
 ### Custom Language Options
 
@@ -127,12 +147,11 @@ Custom language overrides are stored as strings in `custom_options`; a plugin
 must consume them to affect behavior:
 
 ```bash
-# Python custom options
-export CHUNKER_LANGUAGES_PYTHON_INCLUDE_DOCSTRINGS=true
-
-# JavaScript custom options  
-export CHUNKER_LANGUAGES_JAVASCRIPT_INCLUDE_JSX=false
+# custom_options["example_label"] becomes "from-env"
+export CHUNKER_LANGUAGES_PYTHON_EXAMPLE_LABEL=from-env
 ```
+
+The string `"false"` counts as true in a plain Python truth test. Set boolean options, such as `include_tests` of the Rust plugin, in the configuration file.
 
 ## Usage Examples
 
@@ -140,12 +159,14 @@ export CHUNKER_LANGUAGES_JAVASCRIPT_INCLUDE_JSX=false
 
 ```bash
 # Development environment
-export CHUNKER_ENABLED_LANGUAGES=python,rust,javascript,go,java
+export CHUNKER_ENABLED_LANGUAGES=python,rust,javascript,c,cpp
 export CHUNKER_DEFAULT_PLUGIN_CONFIG_MIN_CHUNK_SIZE=1
 
 # Production environment
 export CHUNKER_ENABLED_LANGUAGES=python,rust
 export CHUNKER_DEFAULT_PLUGIN_CONFIG_MIN_CHUNK_SIZE=5
+# Python has its own settings, so the default minimum does not apply to it
+export CHUNKER_LANGUAGES_PYTHON_MIN_CHUNK_SIZE=5
 export CHUNKER_LANGUAGES_PYTHON_MAX_CHUNK_SIZE=1000
 ```
 
@@ -170,7 +191,7 @@ ENV CHUNKER_DEFAULT_PLUGIN_CONFIG_MAX_CHUNK_SIZE=2000
 services:
   chunker:
     environment:
-      - CHUNKER_ENABLED_LANGUAGES=python,rust,go
+      - CHUNKER_ENABLED_LANGUAGES=python,rust,javascript
       - CHUNKER_PLUGIN_DIRS=/app/plugins,/opt/plugins
 ```
 
@@ -183,7 +204,7 @@ services:
 export CHUNKER_DEFAULT_PLUGIN_CONFIG_MAX_CHUNK_SIZE=5000
 export CHUNKER_LANGUAGES_PYTHON_MAX_CHUNK_SIZE=3000
 
-# Run with custom plugin directory
+# Available as ${CUSTOM_PLUGINS} in the configuration file
 export CUSTOM_PLUGINS=/opt/custom-chunker-plugins
 
 # These variables affect a PluginManager configured from a loaded file.
@@ -206,15 +227,16 @@ This means environment variable overrides have the highest precedence.
 If you need to disable environment variable support (e.g., for security reasons), you can do so programmatically:
 
 ```python
+from pathlib import Path
 from chunker.chunker_config import ChunkerConfig
 
 # Load config without environment variable support
-config = ChunkerConfig(config_path, use_env_vars=False)
+config = ChunkerConfig(Path("chunker.config.toml"), use_env_vars=False)
 ```
 
 ## Debugging
 
-To see which environment variables are being used:
+To list the supported override variables:
 
 ```python
 from chunker.chunker_config import ChunkerConfig
@@ -225,6 +247,8 @@ for var, description in env_info.items():
     print(f"{var}: {description}")
 ```
 
+The list does not show which variables are set. The `chunker.chunker_config` logger reports each applied override at INFO level.
+
 ## Best Practices
 
 1. **Use descriptive variable names**: When using custom environment variables in config files, use clear names like `${CHUNKER_WORKSPACE}` instead of `${DIR}`
@@ -233,6 +257,6 @@ for var, description in env_info.items():
 
 3. **Document your variables**: If you're using custom environment variables, document them in your project
 
-4. **Validate values**: Supported numeric override fields are converted to integers; `${VAR}` expansion itself remains a string
+4. **Validate values**: Supported numeric override fields are converted to integers, and any other value makes loading fail with `ValueError`; `${VAR}` expansion itself remains a string
 
 5. **Security**: Be cautious about accepting environment variables from untrusted sources, especially in production environments
