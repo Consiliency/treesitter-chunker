@@ -22,7 +22,7 @@ This module finds, reads and chunks the source files of a whole repository.
 - Automatic language detection from extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.c`, `.h`, `.cpp`, `.cc`, `.cxx`, `.hpp`, `.hxx`, `.rs`, `.go`, `.java`, `.rb`, and `.baml` if the BAML grammar package is installed. Other files are left out without a message
 - Configurable file patterns (glob support)
 - Exclude patterns for fine-grained control
-- Always leaves out common tool and output directories such as `node_modules`, `venv`, `env`, `dist` and `build`
+- By default, leaves out common tool and output directories such as `node_modules`, `venv`, `env`, `dist` and `build`
 
 ## Quick Start
 
@@ -53,10 +53,11 @@ result = processor.process_repository(
 )
 ```
 
-The first run processes all files. Later runs compare the checkpoint with `HEAD`,
-so they don't see uncommitted edits or untracked files; use `incremental=False`
-to include them. `RepoProcessorImpl` has no checkpoint and always processes all
-files.
+The first run processes all files. Later runs process the files that differ
+between the checkpoint and `HEAD`, and read them from the working tree, so
+uncommitted edits in these files are included. Uncommitted edits in other files
+and new untracked files are not seen; use `incremental=False` to include them.
+`RepoProcessorImpl` has no checkpoint and always processes all files.
 
 The checkpoint is stored in `.chunker_state.json` in the repository root. Add
 that file to your `.gitignore`.
@@ -65,6 +66,7 @@ When a file fails, the next incremental run retries changes from the previous
 checkpoint. With `tsc repo process --output result.json`, the checkpoint advances
 after the JSON file is written successfully. In Python, pass a function as
 `on_result` to store the result: if it raises, the checkpoint does not advance.
+Version 8.0.0 has no `on_result` and advances the checkpoint even if files fail.
 
 ### Memory-Efficient Processing
 
@@ -109,7 +111,8 @@ from chunker.repo import GitAwareProcessorImpl
 
 git_processor = GitAwareProcessorImpl()
 
-# Get files changed in commits (raises git.BadName if the commit doesn't exist)
+# Get files changed in commits (raises git.BadName or ValueError if the commit
+# doesn't exist)
 changed = git_processor.get_changed_files(
     repo_path,
     since_commit="HEAD~10"  # Last 10 commits
@@ -122,8 +125,10 @@ if git_processor.should_process_file(file_path, repo_path):
 ```
 
 `get_file_history()` returns the commits of one file. `watch_repository()` polls
-for new commits and passes the changed chunks to a callback; it uses and advances
-the same checkpoint as incremental runs.
+for new commits. After every poll it calls your callback with a dictionary that
+describes the chunks of the changed files as nodes, edges and spans, without their
+text. `nodes_removed` always stays empty (treesitter-chunker#1042). It uses the same
+checkpoint as incremental runs and advances it even if the callback raises.
 
 On the command line, `tsc repo changed` lists changed files, and
 `tsc repo estimate` counts the files and gives a rough time from their number
@@ -143,14 +148,17 @@ result = processor.process_repository(repo_path, max_workers=2)
 
 ## Gitignore Support
 
-`RepoProcessorImpl` does not read `.gitignore`. `GitAwareProcessorImpl` asks Git
-which files are ignored, so nested `.gitignore` files count too. Two conditions
-apply:
+`RepoProcessorImpl` does not read `.gitignore`. `GitAwareProcessorImpl` leaves out
+the files that Git ignores, also through nested `.gitignore` files. In addition, it
+leaves out every file that matches the root `.gitignore` or the file in Git's
+`core.excludesFile` setting. A pattern such as `!keep.py` in a nested `.gitignore`
+does not bring such a file back, and tracked files are left out too. Two
+conditions apply:
 
 - The path must be the root of the Git repository. In a subdirectory, no ignore
   rules and no checkpoint are used.
-- The root `.gitignore` or the file in Git's `core.excludesFile` setting must
-  have at least one pattern. Otherwise nested `.gitignore` files have no effect.
+- The root `.gitignore` or the `core.excludesFile` file must have at least one
+  pattern. Otherwise nested `.gitignore` files have no effect.
 
 `load_gitignore_patterns()` returns a separate matcher that works without Git.
 It combines chunker defaults (such as `*.pyc`) with `.gitignore` rules. Each

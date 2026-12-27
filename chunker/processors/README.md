@@ -14,7 +14,7 @@ The processors module provides a framework for implementing file-type-specific c
 | `LogProcessor` | Log files | [docs/log_processor.md](../../docs/log_processor.md) |
 | `MarkdownProcessor` | Markdown | [docs/markdown_processor.md](../../docs/markdown_processor.md) |
 
-Call them directly: `IntelligentFallbackChunker` does not return their chunks today, but splits these files by lines.
+Call them directly: `IntelligentFallbackChunker` does not return their chunks today, but splits these files by lines (treesitter-chunker#1041). For a configuration file, errors of `ConfigProcessor` still reach the caller, and the result is empty if it finds no chunks.
 
 ### MarkdownProcessor
 

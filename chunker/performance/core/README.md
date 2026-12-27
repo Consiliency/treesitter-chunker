@@ -17,7 +17,7 @@ The performance core framework offers comprehensive performance monitoring, anal
 ### 2. Performance Analysis & Optimization
 - **Bottleneck detection**: Automatically identify performance issues
 - **Optimization strategies**: Built-in and extensible optimization algorithms
-- **Validation**: `PerformanceManager.validate_optimizations()` compares the last two profiles from continuous monitoring; `OptimizationEngine.validate_optimization()` only checks that the strategy reported success
+- **Validation**: `PerformanceManager.validate_optimizations()` compares the last two profiles from continuous monitoring; `OptimizationEngine.validate_optimization()` only checks whether the strategy reported success at least once in the last ten recorded optimizations
 
 ### 3. Budget Management
 - **Performance budgets**: Set limits for key performance metrics
@@ -107,7 +107,7 @@ if analysis['overall_health'] != 'good':
     print(f"Applied {len(result['optimizations_applied'])} optimizations")
 ```
 
-Known limit: absolute values such as `memory_total` are rated as percentages, so `overall_health` is `critical` on practically every machine, and `optimize_system()` always applies something. It changes the current process and does not undo it: it can raise the garbage collection thresholds, print collection statistics to stderr (`gc.DEBUG_STATS`), limit the process to CPU cores 0-3 and set the thread stack size to 512 KB.
+Known limit: absolute values such as `memory_total` are rated as percentages, so `overall_health` is `critical` on practically every machine, and `optimize_system()` tries to change settings even on a healthy one. It changes the current process and does not undo it: it can raise the garbage collection thresholds, print collection statistics to stderr (`gc.DEBUG_STATS`), limit the process to CPU cores 0-3 and set the thread stack size to 512 KB.
 
 ### Budget Management
 ```python

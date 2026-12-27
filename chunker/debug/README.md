@@ -191,6 +191,6 @@ python -m pytest tests/test_debug_tools_integration.py -xvs
 ## Performance Considerations
 
 - AST visualization can be memory-intensive for large files
-- Use the `max_depth` parameter of `ASTVisualizer.visualize_file` to limit the depth of `tree` and `json` output; `DebugVisualizationImpl.visualize_ast` always returns the full tree
+- Use the `max_depth` parameter of `ASTVisualizer.visualize_file` to limit the depth of `tree`, `graph` and `json` output; `DebugVisualizationImpl.visualize_ast` always returns the full tree
 - Profile results include memory usage to help identify issues
 - Strategy comparison runs multiple chunking passes, so it's slower on large files

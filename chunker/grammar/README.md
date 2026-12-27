@@ -2,11 +2,11 @@
 
 The Universal Language Registry wraps the base `LanguageRegistry` with explicit install, update and metadata operations. It uses the Grammar Discovery and Download services only when you call those operations or `list_available_languages()`.
 
-No grammar source is downloaded or built on demand. This automatic download-and-build was retired by a maintainer decision of 2026-11-01, extending M2 of treesitter-chunker#362. `get_parser()` uses package-supplied grammars and local grammars under their own pins (passed as `trusted_artifacts`), then the installed Python, JavaScript, TypeScript and TSX wheels, then the language pack. The language pack downloads its precompiled parser libraries on first use; for offline use, run `treesitter-chunker setup prewarm --deadline 600` while online. For any other language `get_parser()` raises `LanguageNotFoundError` with the cause and guidance. The `auto_download` argument is still accepted but has no effect, and passing it emits a `DeprecationWarning`.
+No grammar source is downloaded or built on demand. This automatic download-and-build was retired by a maintainer decision of 2026-11-01, extending M2 of treesitter-chunker#362. `get_parser()` uses package-supplied grammars and local grammars under their own pins (passed as `trusted_artifacts`), then the installed wheels for Python, JavaScript, TypeScript and TSX, or the language pack for other languages. If one of these wheels is missing or broken, it raises `ParserInitError` and does not try the language pack. (Version 8.0.0 takes TypeScript and TSX from the language pack.) The language pack downloads its precompiled parser libraries on first use; for offline use, run `treesitter-chunker setup prewarm --deadline 600` while online. If none of these has the language, `get_parser()` raises `LanguageNotFoundError` with the cause and guidance. The `auto_download` argument is still accepted but has no effect, and passing it emits a `DeprecationWarning`.
 
 ## Features
 
-- **Explicit installs**: `install_language()` downloads and compiles on request, but only a language that the registry cannot already load; the result is used only under its pin
+- **Explicit installs**: `install_language()` downloads and compiles on request. If the registry can already load the language, or has a record of an earlier install, it only returns `True`, even if that install is not usable. The result is used only under its pin
 - **Version management**: Tracks the versions of recorded installs
 - **Metadata persistence**: Stores installation information in `~/.cache/treesitter-chunker/registry_metadata.json`
 - **Separate from the parser API**: `chunker.parser.get_parser()` does not use this registry or its `trusted_artifacts`; it takes pins from the user-config pin file (see [Approved pins](../../docs/grammar_management.md#approved-pins))
@@ -39,7 +39,8 @@ parser = registry.get_parser("go")  # LanguageNotFoundError if unavailable
 installed = registry.list_installed_languages()
 available = registry.list_available_languages()  # Asks GitHub or its cached list
 
-# Install: returns True without a download if the registry can already load Java
+# Install: returns True without compiling if the registry can already load Java.
+# This check can download the compiled Java parser of the language pack.
 registry.install_language("java", "v0.20.2")  # A tag or commit of the grammar
 
 # Uninstall: removes only what install_language() recorded, otherwise False
@@ -60,7 +61,7 @@ metadata = registry.get_language_metadata("python")
 Limits of installs and updates:
 
 - Always pass `version` to `install_language()`. The default comes from the discovery service, which reports the fixed value `0.20.0` for every grammar, not a real release.
-- `update_language()` always installs that fixed version, so it is not a way to get a newer grammar. Call it only for a language that `install_language()` recorded; for any other it can raise `KeyError`.
+- `update_language()` installs that same fixed version, or nothing if it is the recorded one, so it is not a way to get a newer grammar. Call it only for a language that `install_language()` recorded; for any other it can raise `KeyError`.
 - `list_installed_languages()` and `is_language_installed()` include recorded installs that have no pin. `get_parser()` does not load those.
 
 ## Architecture
@@ -102,5 +103,6 @@ The registry stores metadata in `~/.cache/treesitter-chunker/registry_metadata.j
 ## Error Handling
 
 - Raises `LanguageNotFoundError` when no installed, admitted source provides a language, with the cause and the build-and-pin guidance; for BAML without its optional package it raises `BamlExtraRequiredError`
+- Raises `ParserInitError` when the wheel for Python, JavaScript, TypeScript or TSX is missing or broken
 - `install_language()` and `update_language()` raise `RuntimeError` if the download request fails. For other failures, such as a compile error, `install_language()` logs an error and returns `False`, and `update_language()` returns `(False, message)`
 - Preserves old versions if updates fail

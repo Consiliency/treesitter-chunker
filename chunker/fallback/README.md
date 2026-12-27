@@ -6,7 +6,7 @@ The fallback chunking system provides last-resort chunking strategies for files 
 
 The system does not check this itself: grammars exist for Markdown, CSV, JSON, YAML, XML, TOML and INI too, and `FallbackManager` also splits code files such as `.py` as plain text.
 
-**Important**: `FallbackManager.chunk_file()` and `chunk_text()` emit a `FallbackWarning` to encourage users to request or contribute Tree-sitter grammar support instead.
+**Important**: `FallbackManager.chunk_file()` and `FallbackChunker.chunk_text()` emit a `FallbackWarning` to encourage users to request or contribute Tree-sitter grammar support instead.
 
 ## Architecture
 
@@ -124,7 +124,7 @@ file_type = detector.detect_file_type("config.yaml")
 should_fallback, reason = detector.should_use_fallback("config.yaml")
 ```
 
-`should_use_fallback()` looks only at the file and its type, not at the available grammars: it also returns `True` for YAML and Python files, and for a missing file. `chunker.list_languages()` lists the available grammars.
+`should_use_fallback()` looks at the file, its type and the optional `language` argument, not at the available grammars: it always returns `True` for Python files and for a missing file, and for YAML files unless you pass `language`. `chunker.list_languages()` lists the available grammars.
 
 ## Warning System
 
@@ -134,7 +134,7 @@ should_fallback, reason = detector.should_use_fallback("config.yaml")
 Using fallback chunking for data.log (type: log, reason: FallbackReason.NO_GRAMMAR)
 ```
 
-`chunk_text()` emits a longer one, once per chunker instance:
+`FallbackChunker.chunk_text()` emits a longer one, once per chunker instance:
 
 ```
 WARNING: Using fallback chunking for data.log

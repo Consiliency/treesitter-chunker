@@ -27,9 +27,10 @@ The build system handles:
 - **PlatformSupport**: Platform detection and setup
   - Detects OS, architecture, Python version
   - Manages compiler detection
-  - Checks for platform-specific build tools. On macOS it starts
-    `xcode-select --install` if they are missing; on Linux and Windows, install the
-    compiler yourself
+  - Checks for platform-specific build tools with `install_build_dependencies()`.
+    On macOS it starts `xcode-select --install` if they are missing. On Linux it
+    runs `sudo apt-get` or `sudo yum` if `gcc` is there but fails. If `gcc` is
+    missing, or on Windows, install the compiler yourself
 
 - **BuildSystemImpl**: Contract-compliant wrapper implementing `BuildSystemContract`
   - Provides the exact interface required by the contract
@@ -174,6 +175,6 @@ pytest tests/test_supported_wheel_verification.py -v
 ## Dependencies
 
 - **Build tools**: Platform-specific compilers
-- **Python packages**: packaging; `wheel` for the legacy `build_wheel()`
+- **Python packages**: packaging; `wheel` is optional, for the legacy `build_wheel()`
 - **Optional**: conda-build plus a caller-supplied `conda/meta.yaml` at the
   root of a source checkout, for the legacy local conda builder

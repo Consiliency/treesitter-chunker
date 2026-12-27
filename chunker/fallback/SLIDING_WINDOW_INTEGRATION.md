@@ -4,10 +4,10 @@
 
 The Sliding Window Fallback system provides a unified framework for processing text files that cannot be parsed by Tree-sitter. It selects a registered text processor by file type, extension and content, and splits the file by lines if none fits.
 
-**The built-in processors add no structure today.** Without a custom processor, every file is split into blocks of 50 lines:
+**The built-in processors add no structure today** (treesitter-chunker#1041). Without a custom processor and with the default configuration, files are split into blocks of 50 lines:
 
 - `markdown_processor` and `log_processor` are registered, but split by lines
-- `config_processor` is registered, but its result can't be converted, so the line-based fallback takes over
+- `config_processor` is registered, but its result can't be converted, so the line-based fallback takes over. If it finds no chunks, as in a YAML file with a list at the top level, the result is empty. Its errors reach the caller, such as `JSONDecodeError` for invalid JSON, or `ImportError` for a TOML file if the `toml` package is not installed
 - No sliding window processor is registered
 
 For structured chunks, call a processor from `chunker.processors` or a chunker from [README.md](README.md) directly. For overlapping windows, use [`OverlappingFallbackChunker`](../fallback_overlap/README.md).
@@ -80,7 +80,7 @@ No matches → Generic fallback
 
 ### ChunkerConfig Integration
 
-Pass a `ChunkerConfig` to set `enabled`, `priority` and `config` of processors and to load plugin directories:
+Pass a `ChunkerConfig` to set `enabled`, `priority` and `config` of processors and to load plugin directories. The configuration file must exist:
 
 ```python
 from pathlib import Path
@@ -116,7 +116,7 @@ The built-in fallbacks of `chunk_text()` and the zero-config API are created wit
 
 ### Processor Configuration
 
-A processor gets its `config` mapping in the constructor, as `self.config`. The built-in `markdown_processor` and `log_processor` ignore it.
+A processor gets its `config` mapping in the constructor, as `self.config`. The built-in `markdown_processor` and `log_processor` ignore it. They also ignore the `FallbackConfig` that you pass to `SlidingWindowFallback`, and always use 50 lines.
 
 ## Custom Processor Development
 
@@ -213,7 +213,7 @@ class SlidingWindowFallback(FallbackChunker):
     def __init__(self, config: FallbackConfig | None = None, chunker_config: ChunkerConfig | None = None)
     def chunk_text(self, content: str, file_path: str, language: str | None = None) -> list[CodeChunk]
     def chunk_file(self, file_path: str) -> list[CodeChunk]  # reads the file as UTF-8
-    def chunk_in_memory(self, content: str) -> list[CodeChunk]  # by lines, without processors
+    def chunk_in_memory(self, content: str) -> list[CodeChunk]  # without processors
     def register_custom_processor(self, name: str, processor_class: type[TextProcessor],
                                   file_types: set[FileType], extensions: set[str], priority: int = 50) -> None
     def enable_processor(self, name: str) -> None
@@ -279,7 +279,7 @@ class ProcessorRegistry:
 
 The SlidingWindowFallback is used by:
 
-1. The zero-config API, if it detects no language, the grammar is not available or parsing raises `ParserError`. For text without a file it splits by lines, without processors
+1. The zero-config API, if it detects no language, the grammar is not available or parsing raises `ParserError`. If the language is BAML, it raises the error instead. For text without a file it splits by lines, without processors
 2. `IntelligentFallbackChunker`, if it decides for text chunking
 3. `chunk_text()` and `chunk_file()`, only if the syntax tree is too deep to walk (`RecursionError`). For an unknown language they raise `LanguageNotFoundError`
 

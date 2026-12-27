@@ -71,7 +71,7 @@ Combines multiple strategies using configurable fusion methods.
 - Quality-based filtering
 - Strategy weighting
 
-The default fusion method, `consensus`, keeps only chunks that at least two strategies agree on. For languages that HierarchicalChunker does not support, such as TypeScript and Go, the result can be empty. Set `fusion_method` to `union` to combine the chunks of all strategies.
+The default fusion method, `consensus`, looks for at least two chunks with the same node type that start in the same block of five lines and end in the same block of five lines, and keeps one of them. Usually they come from different strategies, but two short neighboring functions from one strategy count too, and then one of the functions is missing. The result can also be empty, in any language (treesitter-chunker#1043). Set `fusion_method` to `union` to combine the chunks of all strategies.
 
 **Best for:**
 - Production systems needing robustness

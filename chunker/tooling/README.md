@@ -24,9 +24,9 @@ Runs all quality checks on the specified files:
 - Linting (Ruff)
 - Type checking (mypy)
 
-Returns a tuple of (success, results). `results` holds counts for `formatting`, `linting` and `type_checking`, a list `errors`, and a `tests` entry that is always zero because no tests are run. Call the methods below to get the issues themselves.
+Returns a tuple of (success, results). `results` holds counts for `formatting`, `linting` and `type_checking`, a list `errors`, and a dict `tests` whose counts are always zero because no tests are run. Call the methods below to get the issues themselves.
 
-- `success` is `False` for formatter failures (including a missing Black), lint issues with severity `error`, type errors, and when no existing Python file is given
+- `success` is `False` for formatter failures (including a missing Black), lint issues with severity `error`, any mypy message (a note counts as an error too), and when no existing Python file is given
 - `success` stays `True` when files only need reformatting (counted in `formatting["formatted"]`), when Ruff finds only issues with severity `warning`, and when Ruff or mypy is not installed
 
 #### `format_code(files: List[Path], fix: bool = False) -> Dict[str, Any]`
@@ -46,9 +46,9 @@ Runs Ruff linter on Python files.
 #### `run_type_checking(files: List[Path]) -> Dict[str, List[Dict[str, Any]]]`
 
 Runs mypy type checker on Python files.
-- Returns a dict mapping file paths to lists of type errors
-- Each error contains line, column, message, and severity
-- Finds errors only if the mypy configuration sets `show_column_numbers = true`, as this repository does
+- Returns a dict mapping file paths to lists of mypy messages
+- Each one contains line, column, message, and severity (`error`, `warning` or `note`)
+- Finds messages only if the mypy configuration sets `show_column_numbers = true`, as this repository does. With `pretty = true`, which is also set here, long messages are cut off or empty
 
 ## Configuration
 
