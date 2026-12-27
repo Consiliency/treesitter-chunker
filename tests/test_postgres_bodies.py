@@ -29,7 +29,9 @@ needs_plpgsql = pytest.mark.skipif(
 def test_ci_has_the_package_of_the_extra() -> None:
     """Without it, CI would skip the tests of PL/pgSQL bodies and stay green."""
     project = Path(__file__).parents[1] / "pyproject.toml"
-    extras = tomllib.loads(project.read_text())["project"]["optional-dependencies"]
+    extras = tomllib.loads(project.read_text("utf-8"))["project"][
+        "optional-dependencies"
+    ]
     (requirement,) = extras["postgres"]
     name, _, version = requirement.partition("==")
     try:
@@ -638,12 +640,23 @@ def test_without_the_grammar_plpgsql_is_not_read(
     assert _listed(source, _read(source)) == ["call g"]
 
 
+def _in_eight_functions(statement: str) -> str:
+    for level in range(8):
+        statement = (
+            f"CREATE FUNCTION f{level}() RETURNS void LANGUAGE sql "
+            f"AS $s{level}${statement}$s{level}$"
+        )
+    return statement
+
+
 @pytest.mark.parametrize("installed", [False, pytest.param(True, marks=needs_plpgsql)])
 @pytest.mark.parametrize(
     ("source", "reason"),
     [
         (r"DO E'BEGIN\n DELETE FROM t; END'", "inexact_offsets"),
         ("DO $$ BEGIN DELETE FROM t; /* END $$", "body_syntax_error"),
+        ("DO $$ BEGIN 'unclosed $$;", "body_syntax_error"),
+        (_in_eight_functions("DO $$ BEGIN PERFORM f(1); END $$"), "too_large"),
     ],
 )
 def test_a_body_that_the_grammar_would_not_help_keeps_its_reason(

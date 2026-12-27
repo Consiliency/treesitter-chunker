@@ -59,6 +59,9 @@ pip install "treesitter-chunker[viz]"
 # With the BAML grammar
 pip install "treesitter-chunker[baml]"
 
+# With the PL/pgSQL grammar for PostgreSQL files (versions after 8.0.0)
+pip install "treesitter-chunker[postgres]"
+
 # With all other optional dependencies, including the development tools
 pip install "treesitter-chunker[all]"
 ```
