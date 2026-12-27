@@ -11,6 +11,7 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ._internal.sql_setting import sql_language
 from .languages.plugin_base import LanguagePlugin
 from .parser import get_parser
 
@@ -279,7 +280,12 @@ class PluginRegistry:
         # Special-case: treat .tsx as javascript for legacy integration tests
         if ext == ".tsx":
             return "javascript"
-        return self._extension_map.get(ext)
+        language = self._extension_map.get(ext)
+        if ext == ".sql" and language == "sql":
+            # No plugin reads PostgreSQL, so chunk_file() then raises an error. That is
+            # better than chunks that differ from those of all other ways to read it.
+            return sql_language(file_path)
+        return language
 
     def list_languages(self) -> list[str]:
         """List all registered languages."""

@@ -17,6 +17,7 @@ from typing import Any
 
 from .auto import ZeroConfigAPI
 from ._internal.registry import baml_companion_available
+from ._internal.sql_setting import SqlSetting
 from .call_resolution import engine as call_resolution_engine
 from .call_resolution.modules import JS_EXTENSION_LANGUAGES
 from .call_resolution.facts import (
@@ -248,14 +249,25 @@ def collect_source_files(
     return sorted(files, key=lambda p: p.parts)
 
 
+def _sql_setting(root: Path, dialect: str | None = None) -> SqlSetting:
+    """Return the setting for a run on `root`. It never looks above that folder."""
+    return SqlSetting(root if root.is_dir() else root.parent, dialect)
+
+
 def _detect_language(
-    file_path: Path, fallback_language: str | None = None
+    file_path: Path,
+    fallback_language: str | None,
+    root: Path,
+    sql: SqlSetting | None = None,
 ) -> str | None:
     if fallback_language:
         return fallback_language.lower()
     if file_path.suffix.lower() == ".baml" and not baml_companion_available():
         return None
-    return ZeroConfigAPI.EXTENSION_MAP.get(file_path.suffix.lower())
+    language = ZeroConfigAPI.EXTENSION_MAP.get(file_path.suffix.lower())
+    if language == "sql":
+        return (sql or _sql_setting(root)).language(file_path)
+    return language
 
 
 def _module_name(file_path: Path, root: Path) -> str:
@@ -666,7 +678,7 @@ def empty_symbol_facts(
     call_resolution: CallResolution,
 ) -> dict[str, Any]:
     """Return the facts of a file from which nothing was extracted."""
-    detected_language = _detect_language(file_path, language)
+    detected_language = _detect_language(file_path, language, root)
     display_file = _display_file(file_path, root)
     call_resolution_on = call_resolution != "name"
     supported_family = call_resolution_engine.language_family(detected_language) in (
@@ -1130,6 +1142,7 @@ def extract_symbol_graph(
     *,
     call_resolution: CallResolution = "name",
     exclude_dir: Path | None = None,
+    _boundary_sql: SqlSetting | None = None,
 ) -> dict[str, Any]:
     """Extract a language-agnostic symbol graph from chunk metadata.
 
@@ -1165,16 +1178,26 @@ def extract_symbol_graph(
             "errors": [f"No source files found in {root}"],
         }
 
-    facts = [
-        extract_symbol_facts_for_file(
-            file_path,
-            root,
-            language,
-            fail_fast=fail_fast,
-            call_resolution=call_resolution,
+    sql = _boundary_sql or _sql_setting(root)
+    # All before the first file is read, so that a wrong setting shows at once.
+    languages = [_detect_language(path, language, root, sql) for path in files]
+    facts = []
+    for file_path, detected_language in zip(files, languages, strict=True):
+        if detected_language == "postgres" and _boundary_sql is not None:
+            # Boundary IR reads these files itself. The graph has no edges for them.
+            facts.append(
+                empty_symbol_facts(file_path, root, "postgres", call_resolution)
+            )
+            continue
+        facts.append(
+            extract_symbol_facts_for_file(
+                file_path,
+                root,
+                detected_language,
+                fail_fast=fail_fast,
+                call_resolution=call_resolution,
+            )
         )
-        for file_path in files
-    ]
     links, variants = module_layout(root, exclude_dir=exclude_dir)
     return assemble_symbol_graph(
         facts,
