@@ -5,27 +5,35 @@ Tree-sitter Chunker supports multiple export formats to integrate with different
 ## Table of Contents
 
 1. [Overview](#overview)
-2. [JSON Export](#json-export)
-3. [JSONL Export](#jsonl-export)
-4. [Parquet Export](#parquet-export)
-5. [GraphML Walkthrough](#graphml-walkthrough)
-6. [Neo4j Walkthrough](#neo4j-walkthrough)
+2. [GraphML Walkthrough](#graphml-walkthrough)
+3. [Neo4j Walkthrough](#neo4j-walkthrough)
+4. [JSON Export](#json-export)
+5. [JSONL Export](#jsonl-export)
+6. [Parquet Export](#parquet-export)
 7. [Format Comparison](#format-comparison)
 8. [Schema Types](#schema-types)
 9. [Compression Options](#compression-options)
 10. [Streaming Export](#streaming-export)
 11. [Custom Export Formats](#custom-export-formats)
 12. [Integration Examples](#integration-examples)
+13. [SemanticGraphBundle (semantic-lens)](#semanticgraphbundle-semantic-lens)
+14. [Transforming structured exports](#transforming-structured-exports)
 
 ## Overview
 
-Tree-sitter Chunker provides three main export formats:
+Tree-sitter Chunker provides these export formats:
 
 - **JSON**: Human-readable, supports nested structures, ideal for small to medium datasets
 - **JSONL**: Line-delimited JSON, perfect for streaming and log processing
 - **Parquet**: Columnar format, excellent for analytics and big data workflows
+- **GraphML, DOT and Neo4j**: Graph formats for visualization and graph databases
+- **SQLite and PostgreSQL**: Database exports with example queries
+- **SemanticGraphBundle**: Input for semantic-lens
+- **Boundary IR**: Written with `chunker.export.write_boundary_ir`; see the
+  [Boundary IR specification](interface-boundary-spec.md)
 
-Each format supports different schema types and compression options.
+JSON and JSONL support several schema types and gzip compression. Parquet has a
+fixed schema and several compression codecs.
 
 ## GraphML Walkthrough
 
@@ -52,7 +60,30 @@ exporter.extract_relationships(chunks)
 exporter.export(Path("chunks.graphml"))
 ```
 
-Open `chunks.graphml` in yEd/Gephi to explore the call/import graph.
+Open `chunks.graphml` in yEd/Gephi to explore the containment graph, with
+`DEFINES` and `HAS_METHOD` edges. `extract_relationships` adds `CALLS` and
+`IMPORTS` edges only to chunks with a matching `metadata["name"]`, which
+`chunk_file` does not set. To include inferred relationships such as calls, add
+them before `export`:
+
+```python
+from chunker.export import ASTRelationshipTracker
+
+by_id = {chunk.chunk_id: chunk for chunk in chunks}
+for rel in ASTRelationshipTracker().infer_relationships(chunks):
+    exporter.add_relationship(
+        by_id[rel.source_chunk_id],
+        by_id[rel.target_chunk_id],
+        rel.relationship_type.name,
+    )
+```
+
+`ASTRelationshipTracker` infers relationships for Python, JavaScript, C, C++ and
+Rust. For other languages it returns none.
+
+`chunker.export.dot_exporter.DotExporter` (Graphviz) and
+`chunker.export.graphml_yed_exporter.GraphMLyEdExporter` (yEd styling) are used
+the same way.
 
 ## Neo4j Walkthrough
 
@@ -71,7 +102,9 @@ exporter.extract_relationships(chunks)
 exporter.export(Path("chunks.cypher"), fmt="cypher")
 ```
 
-Inspect the generated file before importing it with your Neo4j tooling.
+Inspect the generated file before importing it with your Neo4j tooling. Each
+node statement currently ends in `}});`, with one closing brace too many. Change
+it to `});` before importing, or use the CSV files.
 
 For CSV files, use the same direct exporter:
 
@@ -114,18 +147,18 @@ from chunker.export import JSONExporter, SchemaType
 # Get chunks
 chunks = chunk_file("example.py", "python")
 
-# Export with default settings
+# Export with default settings (indented by 2 spaces)
 exporter = JSONExporter()
 exporter.export(chunks, "output.json")
 
-# Export with pretty printing
-exporter.export(chunks, "output.json", indent=2)
+# Export compact JSON
+exporter.export(chunks, "output.json", indent=None)
 
-# Export with compression
+# Export with compression (writes output.json.gz)
 exporter.export(chunks, "output.json", compress=True)
 ```
 
-### Schema Types
+### JSON Output by Schema
 
 #### Flat Schema (Default)
 
@@ -138,26 +171,29 @@ exporter.export(chunks, "flat.json")
 
 Output structure:
 ```json
-{
-  "chunks": [
-    {
-      "chunk_id": "abc123",
-      "language": "python",
-      "file_path": "/path/to/file.py",
-      "node_type": "function_definition",
-      "start_line": 10,
-      "end_line": 20,
-      "parent_context": "class:MyClass",
-      "content": "def my_function():\n    pass"
-    }
-  ],
-  "metadata": {
-    "total_chunks": 42,
-    "export_time": "2024-01-13T10:30:00Z",
-    "chunker_version": "1.0.0"
+[
+  {
+    "chunk_id": "abc123",
+    "language": "python",
+    "file_path": "/path/to/file.py",
+    "node_type": "function_definition",
+    "start_line": 10,
+    "end_line": 20,
+    "byte_start": 180,
+    "byte_end": 420,
+    "parent_context": "class_definition",
+    "parent_chunk_id": "def456",
+    "references": [],
+    "dependencies": [],
+    "content": "def my_function():\n    pass",
+    "metadata": {"type": "function_definition"}
   }
-}
+]
 ```
+
+`parent_context` is normally the node type of the enclosing chunk, and empty when
+there is none.
+`metadata` is present only when the chunk has metadata.
 
 #### Nested Schema
 
@@ -170,68 +206,80 @@ exporter.export(chunks, "nested.json")
 
 Output structure:
 ```json
-{
-  "files": {
-    "/path/to/file.py": {
-      "language": "python",
-      "chunks": [
-        {
-          "chunk_id": "abc123",
-          "node_type": "class_definition",
-          "start_line": 5,
-          "end_line": 50,
-          "children": [
-            {
-              "chunk_id": "def456",
-              "node_type": "function_definition",
-              "start_line": 10,
-              "end_line": 20,
-              "content": "def method(self):\n    pass"
-            }
-          ]
-        }
-      ]
-    }
+[
+  {
+    "chunk_id": "abc123",
+    "language": "python",
+    "file_path": "/path/to/file.py",
+    "node_type": "class_definition",
+    "start_line": 5,
+    "end_line": 50,
+    "content": "class MyClass: ...",
+    "children": [
+      {
+        "chunk_id": "def456",
+        "language": "python",
+        "file_path": "/path/to/file.py",
+        "node_type": "function_definition",
+        "start_line": 10,
+        "end_line": 20,
+        "content": "def method(self):\n    pass",
+        "children": []
+      }
+    ]
   }
-}
+]
 ```
 
-#### Relational Schema
+#### Minimal Schema
 
-Normalized structure suitable for relational databases:
+Only the essential fields of each chunk:
 
 ```python
-exporter = JSONExporter(schema_type=SchemaType.RELATIONAL)
-exporter.export(chunks, "relational.json")
+exporter = JSONExporter(schema_type=SchemaType.MINIMAL)
+exporter.export(chunks, "minimal.json")
 ```
 
 Output structure:
 ```json
+[
+  {
+    "id": "abc123",
+    "type": "function_definition",
+    "file": "/path/to/file.py",
+    "lines": "10-20",
+    "content": "def my_function():\n    pass"
+  }
+]
+```
+
+#### Full Schema
+
+Chunks with summary metadata and relationship lists:
+
+```python
+exporter = JSONExporter(schema_type=SchemaType.FULL)
+exporter.export(chunks, "full.json")
+```
+
+Output structure (each entry in `chunks` has the same fields as in the flat schema):
+```json
 {
+  "metadata": {
+    "total_chunks": 2,
+    "languages": ["python"],
+    "files": ["/path/to/file.py"],
+    "node_types": ["class_definition", "function_definition"]
+  },
   "chunks": [
-    {
-      "chunk_id": "abc123",
-      "file_id": "file_001",
-      "parent_chunk_id": null,
-      "node_type": "class_definition",
-      "start_line": 5,
-      "end_line": 50
-    }
+    {"chunk_id": "abc123", "node_type": "class_definition"},
+    {"chunk_id": "def456", "node_type": "function_definition"}
   ],
-  "files": [
-    {
-      "file_id": "file_001",
-      "file_path": "/path/to/file.py",
-      "language": "python"
-    }
-  ],
-  "relationships": [
-    {
-      "parent_id": "abc123",
-      "child_id": "def456",
-      "relationship_type": "contains"
-    }
-  ]
+  "relationships": {
+    "parent_child": [{"parent": "abc123", "child": "def456"}],
+    "references": [],
+    "dependencies": [{"from": "def456", "to": "helper"}]
+  }
 }
 ```
 
@@ -244,9 +292,12 @@ import json
 class CustomJSONExporter(JSONExporter):
     """Extended JSON exporter with custom features."""
     
+    def __init__(self):
+        super().__init__(SchemaType.FULL)  # A dict with a "metadata" key
+
     def export_with_metadata(self, chunks, output_path, custom_metadata=None):
         """Export with additional metadata."""
-        data = self._prepare_data(chunks)
+        data = self.formatter.format(chunks)
         
         # Add custom metadata
         if custom_metadata:
@@ -297,11 +348,11 @@ from chunker.export import JSONLExporter
 exporter = JSONLExporter()
 exporter.export(chunks, "output.jsonl")
 
-# Export with compression
+# Export with compression (writes output.jsonl.gz)
 exporter.export(chunks, "output.jsonl", compress=True)
 ```
 
-### Streaming Export
+### Streaming JSONL
 
 Process and export large datasets without loading everything into memory:
 
@@ -309,18 +360,18 @@ Process and export large datasets without loading everything into memory:
 from chunker import chunk_file_streaming
 from chunker.export import JSONLExporter
 
-def export_large_codebase(directory, language):
-    """Export large codebase using streaming."""
+def export_large_codebase(directory, language, pattern):
+    """Export files matching a glob pattern using streaming."""
     exporter = JSONLExporter()
     
     # Create generator for all chunks
     def chunk_generator():
         from pathlib import Path
-        for file_path in Path(directory).rglob(f"*.{language[:2]}"):
+        for file_path in Path(directory).rglob(pattern):
             for chunk in chunk_file_streaming(file_path, language):
                 yield chunk
     
-    # Stream export
+    # Stream export (writes large_export.jsonl.gz)
     exporter.stream_export(
         chunk_generator(),
         "large_export.jsonl",
@@ -328,8 +379,12 @@ def export_large_codebase(directory, language):
     )
 
 # Use it
-export_large_codebase("src/", "python")
+export_large_codebase("src/", "python", "*.py")
 ```
+
+Streamed chunks have empty `metadata` by default. Pass
+`include_retrieval_metadata=True` to `chunk_file_streaming` for symbol and
+signature metadata.
 
 ### JSONL with Filtering
 
@@ -394,12 +449,17 @@ exporter.export(chunks, "output.parquet")
 
 # Export with specific columns
 exporter = ParquetExporter(
-    columns=["language", "file_path", "node_type", "content", "start_line", "end_line"]
+    columns=["language", "file_path", "node_type", "content", "metadata"]
 )
 exporter.export(chunks, "output.parquet")
 ```
 
-### Compression Options
+The columns are `language`, `file_path`, `node_type`, `content`,
+`parent_context`, `metadata`, `lines_of_code` and `byte_size`. `metadata` is a
+struct with `start_line`, `end_line`, `byte_start` and `byte_end`. Unknown column
+names are ignored without an error.
+
+### Parquet Compression
 
 Parquet supports multiple compression algorithms:
 
@@ -437,25 +497,30 @@ exporter.export(chunks, "output_dir/")
 #   _common_metadata
 #   language=python/
 #     node_type=function_definition/
-#       part-0.parquet
+#       <unique id>-0.parquet
 #     node_type=class_definition/
-#       part-0.parquet
+#       <unique id>-0.parquet
 #   language=javascript/
 #     node_type=function_declaration/
-#       part-0.parquet
+#       <unique id>-0.parquet
 ```
+
+Use a directory name without a dot. A path with a suffix, such as `data.v1`, is
+treated as a file name, and the dataset is written to its parent directory.
 
 ### Structured Parquet exports
 
 `StructuredParquetExporter` writes chunks and relationships separately. For
-example, read a partitioned chunks dataset directly with PyArrow:
+example, infer the relationships and read a partitioned chunks dataset directly
+with PyArrow:
 
 ```python
 from pathlib import Path
 
 import pyarrow.dataset as ds
-from chunker.export import StructuredParquetExporter
+from chunker.export import ASTRelationshipTracker, StructuredParquetExporter
 
+relationships = ASTRelationshipTracker().infer_relationships(chunks)
 exporter = StructuredParquetExporter(partition_by=["language", "file_path"])
 exporter.export(chunks, relationships, Path("run.v1.parquet"))
 table = ds.dataset("run.v1_chunks", format="parquet").to_table()
@@ -485,6 +550,9 @@ when it yields zero rows.
 
 Parquet export requires PyArrow 22.0.0 or newer. The project's lock file pins
 23.0.1, which is the version the locked test suite runs with.
+
+The rules for partitioned exports in this section apply to `ParquetExporter`, not
+to `StructuredParquetExporter`.
 
 Partitioned exports save their complete schema in `_common_metadata`. Read with
 that schema explicitly, as shown below. PyArrow's default Hive discovery does not
@@ -517,6 +585,8 @@ such as `trailing.` can still be stored in non-partition columns or flat exports
 select different partition columns when these values are needed.
 
 ```python
+import json
+
 import pyarrow as pa
 import pyarrow.parquet as pq
 from chunker.exporters import ParquetExporter
@@ -527,7 +597,22 @@ class AdvancedParquetExporter(ParquetExporter):
     def export_with_schema(self, chunks, output_path, custom_schema=None):
         """Export with custom schema."""
         # Convert chunks to records
-        records = [self._chunk_to_record(chunk) for chunk in chunks]
+        records = [
+            {
+                'chunk_id': chunk.chunk_id,
+                'language': chunk.language,
+                'file_path': chunk.file_path,
+                'node_type': chunk.node_type,
+                'start_line': chunk.start_line,
+                'end_line': chunk.end_line,
+                'byte_start': chunk.byte_start,
+                'byte_end': chunk.byte_end,
+                'content': chunk.content,
+                'parent_context': chunk.parent_context,
+                'metadata': json.dumps(chunk.metadata),
+            }
+            for chunk in chunks
+        ]
         
         # Define schema if not provided
         if custom_schema is None:
@@ -561,8 +646,8 @@ class AdvancedParquetExporter(ParquetExporter):
     
     def export_with_statistics(self, chunks, output_path):
         """Export with column statistics for query optimization."""
-        records = [self._chunk_to_record(chunk) for chunk in chunks]
-        table = pa.Table.from_pylist(records)
+        records = [self._chunk_to_dict(chunk) for chunk in chunks]
+        table = pa.Table.from_pylist(records, schema=self._schema)
         
         # Write with statistics
         pq.write_table(
@@ -570,13 +655,18 @@ class AdvancedParquetExporter(ParquetExporter):
             output_path,
             compression=self.compression,
             write_statistics=True,
+            use_dictionary=['language', 'node_type'],
             column_encoding={'content': 'PLAIN'},  # No dictionary for content
         )
 ```
 
 ### Reading Parquet Files
 
+These functions read files written by `ParquetExporter`. Pandas is not installed
+with the chunker; install it separately for `read_parquet_pandas` and `to_pandas`.
+
 ```python
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pandas as pd
 from pathlib import Path
@@ -587,9 +677,9 @@ def read_parquet_pyarrow(file_path):
     table = pq.read_table(file_path)
     
     # Filter example
+    lines = pc.field('metadata', 'end_line') - pc.field('metadata', 'start_line')
     filtered = table.filter(
-        (table['node_type'] == 'function_definition') & 
-        (table['end_line'] - table['start_line'] > 50)
+        (pc.field('node_type') == 'function_definition') & (lines > 50)
     )
     
     return filtered.to_pylist()
@@ -599,7 +689,7 @@ def read_parquet_pandas(file_path):
     """Read Parquet file using Pandas."""
     df = pd.read_parquet(
         file_path,
-        columns=['file_path', 'node_type', 'start_line', 'end_line']
+        columns=['file_path', 'node_type', 'metadata.start_line', 'metadata.end_line']
     )
     
     # Analysis example
@@ -644,7 +734,7 @@ The explicit schema is part of the partitioned readback contract; see
 | Streaming | ❌ | ✅ | ✅ |
 | Schema Evolution | ✅ | ✅ | Limited |
 | Query Performance | Poor | Medium | Excellent |
-| Compression | External | External | Built-in |
+| Compression | gzip (`compress=True`) | gzip (`compress=True`) | Built-in codecs |
 | Partial Reads | ❌ | ✅ | ✅ |
 | Column Selection | ❌ | ❌ | ✅ |
 
@@ -670,54 +760,20 @@ The explicit schema is part of the partitioned readback contract; see
 
 ## Schema Types
 
-### Flat Schema
+`JSONExporter` and `JSONLExporter` take a `schema_type`. See
+[JSON Output by Schema](#json-output-by-schema) for examples.
 
-Best for simple use cases and direct database imports:
+| `SchemaType` | JSON output | Best for |
+|--------------|-------------|----------|
+| `FLAT` (default) | Array of chunks with all fields | Simple use cases and direct database imports |
+| `NESTED` | Array of root chunks, each with `children` | Preserving hierarchy |
+| `MINIMAL` | Array of `id`, `type`, `file`, `lines` and `content` | Compact output |
+| `FULL` | Object with `metadata`, `chunks` and `relationships` | Chunks with their relationships |
 
-```python
-# Flat schema example
-{
-    "chunks": [
-        {
-            "chunk_id": "...",
-            "all_fields": "..."
-        }
-    ]
-}
-```
-
-### Nested Schema
-
-Preserves relationships and hierarchy:
-
-```python
-# Nested schema example
-{
-    "files": {
-        "path": {
-            "chunks": [
-                {
-                    "chunk": "...",
-                    "children": [...]
-                }
-            ]
-        }
-    }
-}
-```
-
-### Relational Schema
-
-Normalized for relational databases:
-
-```python
-# Relational schema example
-{
-    "chunks": [...],
-    "files": [...],
-    "relationships": [...]
-}
-```
+`JSONLExporter.export` writes one array item per line. With `FULL` it writes one
+`{"type": ..., "data": ...}` record per line: the metadata, each chunk, then the
+relationships. `stream_export` formats each chunk on its own, so `NESTED` leaves
+`children` empty and `FULL` writes the same records as `FLAT`.
 
 ## Compression Options
 
@@ -765,12 +821,12 @@ from chunker.exporters import ParquetExporter
 class StreamingExporter:
     """Memory-efficient export for large codebases."""
     
-    def export_directory_streaming(self, directory, language, output_format="jsonl"):
-        """Export entire directory with minimal memory usage."""
+    def export_directory_streaming(self, directory, language, pattern, output_format="jsonl"):
+        """Export files matching a glob pattern with minimal memory usage."""
         from pathlib import Path
         
         def chunk_generator():
-            for file_path in Path(directory).rglob(f"*.{language[:2]}"):
+            for file_path in Path(directory).rglob(pattern):
                 print(f"Processing {file_path}")
                 for chunk in chunk_file_streaming(file_path, language):
                     yield chunk
@@ -789,7 +845,14 @@ class StreamingExporter:
                 f"export.{output_format}",
                 batch_size=10000  # Write in batches
             )
+
+# Use it (writes export.jsonl.gz)
+StreamingExporter().export_directory_streaming("src/", "python", "*.py")
 ```
+
+`ParquetExporter.export_streaming` always writes one file and ignores
+`partition_by`. With `columns`, unselected columns stay in the file as nulls. An
+empty iterator writes no file.
 
 ### Parallel Streaming Export
 
@@ -797,6 +860,8 @@ class StreamingExporter:
 from concurrent.futures import ThreadPoolExecutor
 import queue
 import threading
+
+from chunker import chunk_file_streaming
 
 class ParallelStreamingExporter:
     """Export with parallel processing and streaming."""
@@ -815,20 +880,21 @@ class ParallelStreamingExporter:
         )
         export_thread.start()
         
-        # Process files in parallel
-        with ThreadPoolExecutor(max_workers=self.num_workers) as executor:
-            futures = []
-            for file_path in files:
-                future = executor.submit(self._process_file, file_path, language)
-                futures.append(future)
-            
-            # Wait for all processing to complete
-            for future in futures:
-                future.result()
-        
-        # Signal completion and wait for export to finish
-        self.done.set()
-        export_thread.join()
+        try:
+            # Process files in parallel
+            with ThreadPoolExecutor(max_workers=self.num_workers) as executor:
+                futures = []
+                for file_path in files:
+                    future = executor.submit(self._process_file, file_path, language)
+                    futures.append(future)
+
+                # Wait for all processing to complete
+                for future in futures:
+                    future.result()
+        finally:
+            # Signal completion and wait for export to finish
+            self.done.set()
+            export_thread.join()
     
     def _process_file(self, file_path, language):
         """Process a single file and queue chunks."""
@@ -908,7 +974,7 @@ class XMLExporter:
             ET.SubElement(chunk_elem, 'start_line').text = str(chunk.start_line)
             ET.SubElement(chunk_elem, 'end_line').text = str(chunk.end_line)
             
-            # Add content as CDATA
+            # Add content (escaped automatically)
             content_elem = ET.SubElement(chunk_elem, 'content')
             content_elem.text = chunk.content
         
@@ -969,6 +1035,9 @@ with connection.cursor() as cursor:
 ```
 
 ## Integration Examples
+
+These examples need `elasticsearch`, `chromadb` or `apache-beam`, which are not
+installed with the chunker. Check the client calls against the version you install.
 
 ### Elasticsearch Integration
 
@@ -1122,7 +1191,7 @@ def create_beam_pipeline(input_files, language):
 
 ## SemanticGraphBundle (semantic-lens)
 
-Export to SemanticGraphBundle format for visualization in [semantic-lens](https://github.com/semantic-lens/semantic-lens), a code analysis and visualization platform.
+Export to SemanticGraphBundle format for visualization in [semantic-lens](https://github.com/Consiliency/semantic-lens), a code analysis and visualization platform.
 
 ### File Extensions
 
@@ -1131,11 +1200,12 @@ Export to SemanticGraphBundle format for visualization in [semantic-lens](https:
 ### Usage
 
 ```python
-from chunker.export import SemanticLensExporter
+from chunker.export import ASTRelationshipTracker, SemanticLensExporter
 
+relationships = ASTRelationshipTracker().infer_relationships(chunks)
 exporter = SemanticLensExporter(
     indent=2,                                    # JSON indentation (None for compact)
-    include_content=False,                       # Include source code in annotations
+    include_content=False,                       # True adds the line count as content_lines
     repo_url="https://github.com/org/repo",     # Optional repo metadata
     repo_commit="abc1234",                       # Optional commit hash
     repo_branch="main",                          # Optional branch
@@ -1143,6 +1213,10 @@ exporter = SemanticLensExporter(
 
 exporter.export(chunks, relationships, "output.slb")
 ```
+
+The bundle has `repo` metadata only when both `repo_url` and `repo_commit` are set;
+otherwise `repo` is `null`. If `relationships` is empty or `None`, the exporter
+infers them from the chunks.
 
 ### Output Structure
 
@@ -1163,8 +1237,8 @@ exporter.export(chunks, relationships, "output.slb")
       "language": "typescript",
       "file": "src/user.ts",
       "span": [0, 1000],
-      "visibility": "public",
-      "route": "module:user::class_definition:UserService"
+      "visibility": "unknown",
+      "route": "class_declaration:UserService"
     }
   ],
   "edges": [
@@ -1180,7 +1254,7 @@ exporter.export(chunks, relationships, "output.slb")
   "annotations": [
     {
       "target_id": "abc12345678",
-      "tags": ["type:class_definition"]
+      "tags": ["type:class_declaration"]
     }
   ],
   "patterns": []
@@ -1204,6 +1278,10 @@ The following treesitter-chunker node types are mapped to semantic-lens node kin
 | lexical_declaration, variable_declaration | property |
 | type_alias_declaration | interface |
 | enum_declaration | class |
+
+Chunks with any other node type, and edges to or from them, are left out without
+an error. For example, Rust `function_item`, `struct_item` and `impl_item` are not
+mapped, so a Rust-only export can have no nodes.
 
 ### Edge Kind Mapping
 
@@ -1232,7 +1310,7 @@ node dist/cli/index.js serve --port 3000 --bundle path/to/output.slb
 
 Register an export transformer on `StructuredExportOrchestrator` to project
 retained chunks and relationships before they reach a structured writer.
-For example, given extracted `chunks` and `relationships`:
+For example, given `chunks` and `relationships` from `ASTRelationshipTracker`:
 
 ```python
 import json
@@ -1292,5 +1370,5 @@ buffering and the order in which the two iterators are consumed.
 
 - [API Reference](api-reference.md) - Export API documentation
 - [User Guide](user-guide.md) - Basic export examples
-- [Performance Guide](performance-guide.md) - Export performance tips
-- [Configuration](configuration.md) - Export configuration options
+- [Performance Guide](performance-guide.md) - Performance measurements and caching
+- [Configuration](configuration.md) - Configuration files

@@ -4,15 +4,17 @@
 
 ```bash
 python -c "from importlib.metadata import version; print(version('treesitter-chunker')); print(version('tree-sitter')); print(version('tree-sitter-language-pack'))"
-python -m pip check
+python -m pip check  # in a uv environment: uv pip check
 treesitter-chunker --help
 ```
 
 Use the same interpreter/environment for installation and execution. The
-5.2.0 stack pins Tree-sitter 0.26 and language-pack 1.20. In a source checkout,
-restore the locked environment with `uv sync --locked --all-extras`; do not
-install py-tree-sitter from Git to work around an ABI mismatch. Linux parser
-wheels require glibc 2.34 or newer. See [packaging](packaging.md).
+current stack requires Python 3.14 or newer and pins Tree-sitter 0.26 and
+language-pack 1.20. On Python 3.11 to 3.13, pip can only select version 6.0.0 or
+older. In a source checkout, restore the locked environment with
+`uv sync --locked --all-extras`; do not install py-tree-sitter from Git to work
+around an ABI mismatch. Linux parser wheels require glibc 2.34 or newer. See
+[packaging](packaging.md).
 
 ## Import Errors
 
@@ -25,10 +27,12 @@ from chunker.streaming import StreamingChunker
 from chunker.auto import ZeroConfigAPI
 ```
 
-`chunker.cache`, `chunker.factory` and `chunker.registry` are old paths; prefer
-public APIs. `chunker.chunker` contains token helpers, not `chunk_file`.
-`ZeroConfigAPI` requires a registry; it is not a top-level export or a universal
-no-argument grammar installer. See [Zero-Config API](zero_config_api.md).
+`chunker.cache`, `chunker.factory` and `chunker.registry` do not exist; importing
+them raises `ModuleNotFoundError`. Import public names such as `ASTCache`,
+`get_parser` and `clear_cache` from `chunker`. `chunker.chunker` contains token
+helpers, not `chunk_file`. `ZeroConfigAPI` requires a registry; it is not a
+top-level export or a universal no-argument grammar installer. See
+[Zero-Config API](zero_config_api.md).
 
 ## No Chunks Returned
 
@@ -46,31 +50,55 @@ For Python, verify that the file contains a function or class; a file of only
 assignments may correctly produce no semantic chunks. The CLI's size limits
 filter chunks; they do not split large chunks into smaller ones.
 
+If a readable file gives no chunks, `chunk` exits 1 with its default table, but 0
+with `--quiet` or with JSON, JSONL or minimal output. `batch` exits 0. Status 0
+therefore does not prove that chunks were found.
+
 ## Parser or Grammar Failures
 
-First try prefetching the required pack grammar while online:
+Python, JavaScript, TypeScript and TSX load from grammar packages that are
+installed with Chunker, not from the language pack. If one fails to load,
+reinstall the package and version that the error names; prefetching does not help.
+
+Most other languages come from the language pack, which downloads parsers on
+first use with a fixed 60-second limit. If that fails or times out, cache the
+verified bundle for your platform while online:
 
 ```bash
-python -c "import tree_sitter_language_pack as p; p.prefetch(['python'])"
+treesitter-chunker setup prewarm --deadline 600
 ```
+
+See [packaging](packaging.md#prewarm-a-slow-or-offline-installation) for mirrors,
+proxies and cache directories. To fetch only the grammars you need, prefetch them:
+
+```bash
+python -c "import tree_sitter_language_pack as p; p.prefetch(['rust', 'go'])"
+```
+
+COBOL is not available from the pack: Chunker refuses that grammar because it can
+hang on malformed input.
 
 BAML needs the companion extra:
 
 ```bash
-python -m pip install 'treesitter-chunker[baml]==5.2.0'
+python -m pip install 'treesitter-chunker[baml]'
 ```
 
 Local grammar compilation is an auxiliary workflow. Check pinned provenance,
-compiler availability and the recorded error before building. Do not delete
+compiler availability and the recorded error before building. A compiled library
+is not used until its SHA-256 is approved: `untrusted` usually means that this
+pin is missing. See [approved pins](grammar_management.md#approved-pins). Do not delete
 cache trees or replace a loaded native library as a generic recovery step.
-See [grammar management](grammar_management.md).
 
 ## CLI Output and Subprocesses
 
-`chunk` and `batch` already detect languages when `--lang` is omitted. There are
-no `auto-chunk` or `auto-batch` commands. Use `--help` on the installed command
+`chunk` and `batch` detect the language from the file extension when `--lang` is
+omitted. For an unknown extension they print a warning on stderr and return no
+chunks; pass `--lang`. `chunk --stdin` always needs `--lang`. There are no
+`auto-chunk` or `auto-batch` commands. Use `--help` on the installed command
 rather than older examples. Use `--quiet --output-format json` (or `jsonl`) for
-successful machine-readable output; always check the exit status and validate the payload before parsing.
+successful machine-readable output; always check the exit status and validate the
+payload before parsing.
 
 CLI JSON is an array of chunk objects. The source REST server wraps chunks in
 an object containing `chunks`, `total_chunks` and `language`. These are
@@ -81,7 +109,8 @@ different response shapes; see [cross-language usage](cross-language-usage.md).
 Direct `chunk_file()` does not automatically use the SQLite chunk cache.
 See [performance](performance-guide.md) for explicit caching and correctly
 configured process pools. Streaming saves chunk-list memory but still builds
-a whole syntax tree.
+a whole syntax tree. For `postgres` it builds all chunks before it returns the
+first one.
 
 ```python
 from chunker import chunk_file_streaming

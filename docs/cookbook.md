@@ -1,15 +1,15 @@
 # Tree-sitter Chunker Cookbook
 
-This cookbook contains practical recipes for common use cases with Tree-sitter Chunker. Each recipe is self-contained and can be adapted to your specific needs.
+This cookbook contains practical recipes for common use cases with Tree-sitter Chunker. Adapt each recipe to your specific needs. Most need only treesitter-chunker; a recipe that needs another package or code from the recipe before it says so.
 
 ## Table of Contents
 
 1. [Code Search and Indexing](#code-search-and-indexing)
 2. [Documentation Generation](#documentation-generation)
 3. [Code Quality Analysis](#code-quality-analysis)
-4. [AI/ML Integration](#aiml-integration)
-5. [Plugin Development Recipes](#plugin-development-recipes)
-6. [Export Format Recipes](#export-format-recipes)
+4. [Plugin Development Recipes](#plugin-development-recipes)
+5. [Export Format Recipes](#export-format-recipes)
+6. [AI/ML Integration](#aiml-integration)
 7. [Performance Optimization](#performance-optimization)
 8. [Configuration Recipes](#configuration-recipes)
 9. [Language-Specific Recipes](#language-specific-recipes)
@@ -86,6 +86,10 @@ class CodeSearchEngine:
                     
                 try:
                     chunks = chunk_file(str(file_path), language)
+                    # Replace the rows of an earlier run
+                    self.conn.execute(
+                        'DELETE FROM chunks WHERE file_path = ?', (str(file_path),)
+                    )
                     for chunk in chunks:
                         self._index_chunk(chunk, file_path)
                         indexed_count += 1
@@ -128,9 +132,9 @@ class CodeSearchEngine:
         patterns = {
             'python': r'(?:def|class)\s+(\w+)',
             'javascript': r'(?:function|class|const|let|var)\s+(\w+)',
-            'rust': r'(?:fn|struct|impl|trait)\s+(\w+)',
+            'rust': r'(?:fn|struct|trait|impl(?:<[^>]*>)?)\s+(\w+)',
             'c': r'(?:\w+\s+)?(\w+)\s*\(',
-            'cpp': r'(?:class|struct|(?:\w+\s+)?(\w+)\s*\()'
+            'cpp': r'(?:(?:class|struct)\s+|(?:\w+\s+)?(?=\w+\s*\())(\w+)'
         }
         
         pattern = patterns.get(chunk.language, r'(\w+)')
@@ -275,16 +279,20 @@ class SymbolNavigator:
                             'line': chunk.start_line,
                             'end_line': chunk.end_line,
                             'is_async': 'async def' in chunk.content.split('\n')[0],
-                            'decorators': self._extract_decorators(chunk)
+                            'decorators': chunk.metadata.get('signature', {}).get('decorators', [])
                         }
                         
-                        if chunk.parent_context:
+                        # Enclosing scopes, such as 'class_definition:Config'
+                        scopes = [
+                            scope for scope in chunk.qualified_route[:-1]
+                            if not scope.startswith('decorated_definition:')
+                        ]
+                        if scopes and scopes[-1].startswith('class_definition:'):
                             # It's a method
-                            class_name = chunk.parent_context.split(':')[1]
-                            if class_name in file_symbols['classes']:
-                                file_symbols['classes'][class_name]['methods'].append(func_info)
+                            class_name = scopes[-1].split(':', 1)[1]
+                            file_symbols['classes'][class_name]['methods'].append(func_info)
                         else:
-                            # It's a standalone function
+                            # It's a standalone or nested function
                             file_symbols['functions'].append(func_info)
                 
                 # Calculate total lines
@@ -309,18 +317,6 @@ class SymbolNavigator:
             if '"""' in line or "'''" in line:
                 return line.strip().strip('"""').strip("'''")
         return None
-    
-    def _extract_decorators(self, chunk):
-        """Extract decorator names."""
-        decorators = []
-        lines = chunk.content.split('\n')
-        for line in lines:
-            if line.strip().startswith('@'):
-                decorator = line.strip().lstrip('@').split('(')[0]
-                decorators.append(decorator)
-            elif line.strip().startswith('def '):
-                break
-        return decorators
     
     def print_tree(self):
         """Print symbol tree in a nice format."""
@@ -418,49 +414,55 @@ class APIDocGenerator:
     
     def process_file(self, file_path: str) -> List[Dict[str, Any]]:
         """Process a Python file and extract API documentation."""
+        try:
+            tree = ast.parse(Path(file_path).read_bytes())
+        except SyntaxError as e:
+            print(f"Skipping {file_path}: {e}")
+            return []
+        
+        # Take the syntax nodes from the whole file: the chunk of a decorated
+        # function or class does not contain its decorators
+        nodes = {
+            node.lineno: node for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        }
+        
         chunks = chunk_file(file_path, "python")
         file_docs = []
         
         for chunk in chunks:
             if chunk.node_type in ["function_definition", "class_definition"]:
                 try:
-                    doc = self._extract_documentation(chunk, file_path)
-                    if doc:
-                        file_docs.append(doc)
+                    node = nodes[chunk.start_line]
+                    file_docs.append(self._extract_documentation(chunk, file_path, node))
                 except Exception as e:
                     print(f"Error processing {chunk.node_type} at line {chunk.start_line}: {e}")
         
         return file_docs
     
-    def _extract_documentation(self, chunk, file_path):
+    def _extract_documentation(self, chunk, file_path, node):
         """Extract comprehensive documentation from a chunk."""
-        try:
-            tree = ast.parse(chunk.content)
-            if not tree.body:
-                return None
-                
-            node = tree.body[0]
-            
-            doc = {
-                'name': node.name if hasattr(node, 'name') else 'unknown',
-                'type': chunk.node_type,
-                'file': file_path,
-                'line': chunk.start_line,
-                'end_line': chunk.end_line,
-                'parent': chunk.parent_context,
-                'docstring': ast.get_docstring(node),
-                'source': chunk.content
-            }
-            
-            if isinstance(node, ast.FunctionDef) or isinstance(node, ast.AsyncFunctionDef):
-                doc.update(self._extract_function_details(node))
-            elif isinstance(node, ast.ClassDef):
-                doc.update(self._extract_class_details(node, chunk))
-            
-            return doc
-            
-        except Exception as e:
-            return None
+        doc = {
+            'name': node.name,
+            'type': chunk.node_type,
+            'file': file_path,
+            'line': chunk.start_line,
+            'end_line': chunk.end_line,
+            # Names of the enclosing classes and functions
+            'parent': '.'.join(
+                scope.split(':', 1)[1] for scope in chunk.qualified_route[:-1]
+                if not scope.startswith('decorated_definition:')
+            ),
+            'docstring': ast.get_docstring(node),
+            'source': chunk.content
+        }
+        
+        if isinstance(node, ast.ClassDef):
+            doc.update(self._extract_class_details(node, chunk))
+        else:
+            doc.update(self._extract_function_details(node))
+        
+        return doc
     
     def _extract_function_details(self, node):
         """Extract function-specific details."""
@@ -502,7 +504,8 @@ class APIDocGenerator:
         args = func_node.args
         
         # Regular arguments
-        for i, arg in enumerate(args.args):
+        regular_args = args.posonlyargs + args.args
+        for i, arg in enumerate(regular_args):
             param = {
                 'name': arg.arg,
                 'type': ast.unparse(arg.annotation) if arg.annotation else None,
@@ -510,12 +513,14 @@ class APIDocGenerator:
             }
             
             # Check for defaults
-            defaults_start = len(args.args) - len(args.defaults)
+            defaults_start = len(regular_args) - len(args.defaults)
             if i >= defaults_start:
                 default_index = i - defaults_start
                 param['default'] = ast.unparse(args.defaults[default_index])
             
             params.append(param)
+            if i + 1 == len(args.posonlyargs):
+                params.append({'name': '/', 'type': None, 'default': None})
         
         # *args
         if args.vararg:
@@ -523,6 +528,16 @@ class APIDocGenerator:
                 'name': f"*{args.vararg.arg}",
                 'type': ast.unparse(args.vararg.annotation) if args.vararg.annotation else None,
                 'default': None
+            })
+        
+        # Keyword-only arguments
+        if args.kwonlyargs and not args.vararg:
+            params.append({'name': '*', 'type': None, 'default': None})
+        for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+            params.append({
+                'name': arg.arg,
+                'type': ast.unparse(arg.annotation) if arg.annotation else None,
+                'default': ast.unparse(default) if default else None
             })
         
         # **kwargs
@@ -667,7 +682,7 @@ class APIDocGenerator:
         """Format function documentation."""
         name = doc['name']
         if doc.get('parent'):
-            name = f"{doc['parent'].split(':')[1]}.{name}"
+            name = f"{doc['parent']}.{name}"
         
         lines = [f"\n### {'async ' if doc.get('is_async') else ''}function `{name}`\n"]
         
@@ -836,7 +851,9 @@ class ReadmeGenerator:
                 # Find public classes and functions
                 for chunk in chunks:
                     if chunk.node_type in ["class_definition", "function_definition"]:
-                        if not chunk.parent_context:  # Top-level only
+                        # Top-level only; a decorator adds its own enclosing scope
+                        if all(scope.startswith('decorated_definition:')
+                               for scope in chunk.qualified_route[:-1]):
                             name = self._extract_name(chunk)
                             if name and not name.startswith('_'):
                                 docstring = self._extract_first_line_docstring(chunk)
@@ -977,7 +994,7 @@ Analyze code complexity using various metrics.
 
 ```python
 from chunker import chunk_file
-from chunker.parser import get_parser
+from pathlib import Path
 import ast
 from dataclasses import dataclass
 from typing import List
@@ -1033,7 +1050,9 @@ class ComplexityAnalyzer:
                 cognitive_complexity=self._cognitive_complexity(func),
                 lines_of_code=chunk.end_line - chunk.start_line + 1,
                 max_nesting=self._max_nesting_depth(func),
-                parameter_count=len(func.args.args),
+                parameter_count=len(
+                    func.args.posonlyargs + func.args.args + func.args.kwonlyargs
+                ),
                 return_points=self._count_returns(func)
             )
         except Exception as e:
@@ -1098,11 +1117,9 @@ class ComplexityAnalyzer:
         max_depth = depth
         
         for child in ast.iter_child_nodes(node):
-            if isinstance(child, (ast.If, ast.For, ast.While, ast.With, ast.Try)):
-                if hasattr(child, 'body'):
-                    for nested in child.body:
-                        child_depth = self._max_nesting_depth(nested, depth + 1)
-                        max_depth = max(max_depth, child_depth)
+            nests = isinstance(child, (ast.If, ast.For, ast.While, ast.With, ast.Try))
+            child_depth = self._max_nesting_depth(child, depth + 1 if nests else depth)
+            max_depth = max(max_depth, child_depth)
         
         return max_depth
     
@@ -1210,7 +1227,7 @@ class DuplicationDetector:
             try:
                 chunks = chunk_file(str(py_file), "python")
                 for chunk in chunks:
-                    if chunk.node_type in ["function_definition", "method_definition"]:
+                    if chunk.node_type == "function_definition":
                         # Normalize content for comparison
                         normalized = self._normalize_code(chunk.content)
                         chunk_hash = hashlib.md5(normalized.encode()).hexdigest()
@@ -1260,6 +1277,9 @@ class DuplicationDetector:
                 if pair_key in checked_pairs:
                     continue
                     
+                if self._normalize_code(chunk1.content) == self._normalize_code(chunk2.content):
+                    continue  # Exact duplicates are reported separately
+                
                 similarity = self._calculate_similarity(chunk1.content, chunk2.content)
                 if similarity >= self.similarity_threshold:
                     similar_chunks.append({
@@ -1336,7 +1356,7 @@ class DuplicationDetector:
         print(f"\n📊 Summary:")
         print(f"  Total functions analyzed: {total_chunks}")
         print(f"  Exact duplicate functions: {duplicate_chunks}")
-        print(f"  Duplication rate: {duplicate_chunks/total_chunks*100:.1f}%")
+        print(f"  Duplication rate: {duplicate_chunks / max(total_chunks, 1):.1%}")
         
         # Calculate saved lines
         saved_lines = 0
@@ -1400,12 +1420,15 @@ if suggestions:
 
 ### Creating a Custom Language Plugin
 
-Create a plugin for a language not yet supported.
+Write a language plugin with your own chunk types and filters. This example
+replaces the built-in Swift plugin (`chunker/languages/swift.py`) in the plugin
+manager. For another language, use its name, file extensions and node types.
 
 ```python
+from pathlib import Path
 from chunker.languages.plugin_base import LanguagePlugin
-from chunker import get_plugin_manager, chunk_file
-from typing import Set, Optional, Dict, Any
+from chunker import get_plugin_manager
+from typing import Set, Optional
 from tree_sitter import Node
 import re
 
@@ -1415,8 +1438,7 @@ class SwiftPlugin(LanguagePlugin):
     def __init__(self, config=None):
         super().__init__(config)
         self.function_pattern = re.compile(r'func\s+(\w+)')
-        self.class_pattern = re.compile(r'class\s+(\w+)')
-        self.struct_pattern = re.compile(r'struct\s+(\w+)')
+        self.class_pattern = re.compile(r'(?:class|struct|enum|extension|actor)\s+(\w+)')
     
     @property
     def language_name(self) -> str:
@@ -1431,11 +1453,9 @@ class SwiftPlugin(LanguagePlugin):
         return {
             "function_declaration",
             "init_declaration",
+            # Also structs, enums, extensions and actors
             "class_declaration",
-            "struct_declaration",
-            "enum_declaration",
-            "protocol_declaration",
-            "extension_declaration"
+            "protocol_declaration"
         }
     
     def get_node_name(self, node: Node, source: bytes) -> Optional[str]:
@@ -1446,8 +1466,7 @@ class SwiftPlugin(LanguagePlugin):
         # Try different patterns
         patterns = {
             'function_declaration': self.function_pattern,
-            'class_declaration': self.class_pattern,
-            'struct_declaration': self.struct_pattern
+            'class_declaration': self.class_pattern
         }
         
         pattern = patterns.get(node.type)
@@ -1458,7 +1477,7 @@ class SwiftPlugin(LanguagePlugin):
         
         # Fallback: extract identifier
         for child in node.children:
-            if child.type == "identifier":
+            if child.type == "type_identifier":
                 return source[child.start_byte:child.end_byte].decode('utf-8')
         
         return None
@@ -1476,20 +1495,6 @@ class SwiftPlugin(LanguagePlugin):
                 return False
         
         return super().should_include_chunk(chunk)
-    
-    def process_node(self, node: Node, source: bytes, file_path: str, parent_context=None):
-        """Process Swift nodes with special handling."""
-        chunk = super().process_node(node, source, file_path, parent_context)
-        
-        if chunk and node.type == "computed_property":
-            # Add metadata for computed properties
-            chunk.metadata = {
-                'property_type': 'computed',
-                'has_getter': 'get {' in chunk.content,
-                'has_setter': 'set {' in chunk.content
-            }
-        
-        return chunk
 
 # Usage example
 class SwiftProjectAnalyzer:
@@ -1501,8 +1506,6 @@ class SwiftProjectAnalyzer:
     
     def analyze_swift_project(self, project_path: str):
         """Analyze a Swift project structure."""
-        from pathlib import Path
-        
         swift_files = list(Path(project_path).rglob("*.swift"))
         print(f"Found {len(swift_files)} Swift files\n")
         
@@ -1530,7 +1533,7 @@ class SwiftProjectAnalyzer:
                 # Collect protocols and extensions
                 if chunk.node_type == "protocol_declaration":
                     stats['protocols'].append(self._extract_name(chunk))
-                elif chunk.node_type == "extension_declaration":
+                elif re.match(r'(?:\w+\s+)*?extension\b', chunk.content):
                     stats['extensions'].append(self._extract_name(chunk))
         
         # Print analysis
@@ -1593,7 +1596,9 @@ from chunker.parallel import chunk_directory_parallel
 from chunker.export import JSONExporter, JSONLExporter, SchemaType
 from chunker.exporters import ParquetExporter
 from pathlib import Path
-import pandas as pd
+from collections import Counter
+import csv
+import pyarrow.parquet as pq
 from typing import List, Dict, Any
 import json
 
@@ -1625,7 +1630,7 @@ class MultiFormatExporter:
         self.exporters['jsonl'].export(enriched_chunks, jsonl_path)
         outputs['jsonl'] = jsonl_path
         
-        # Parquet for analytics
+        # Parquet for analytics (fixed columns, without the additional metadata)
         parquet_path = f"{base_name}_analytics.parquet"
         self.exporters['parquet'].export(enriched_chunks, parquet_path)
         outputs['parquet'] = parquet_path
@@ -1703,8 +1708,10 @@ class MultiFormatExporter:
                 'has_docstring': chunk.metadata.get('has_docstring', False)
             })
         
-        df = pd.DataFrame(data)
-        df.to_csv(output_path, index=False)
+        with open(output_path, 'w', newline='', encoding='utf-8') as f:
+            writer = csv.DictWriter(f, fieldnames=list(data[0]) if data else [])
+            writer.writeheader()
+            writer.writerows(data)
     
     def _generate_summary_report(self, chunks: List, outputs: Dict[str, str]):
         """Generate a summary report of the export."""
@@ -1713,7 +1720,7 @@ class MultiFormatExporter:
                 'total_chunks': len(chunks),
                 'total_lines': sum(c.end_line - c.start_line + 1 for c in chunks),
                 'languages': list(set(c.language for c in chunks)),
-                'chunk_types': dict(pd.Series([c.node_type for c in chunks]).value_counts()),
+                'chunk_types': dict(Counter(c.node_type for c in chunks).most_common()),
                 'files_processed': len(set(c.file_path for c in chunks))
             },
             'complexity_stats': {
@@ -1805,9 +1812,9 @@ if __name__ == "__main__":
         outputs = exporter.export_project("my_project", "exports")
     
         # Read back the Parquet file for analysis
-        df = pd.read_parquet(outputs['parquet'])
-        print(f"\nDataFrame shape: {df.shape}")
-        print(f"Columns: {df.columns.tolist()}")
+        table = pq.read_table(outputs['parquet'])
+        print(f"\nTable shape: {table.shape}")
+        print(f"Columns: {table.column_names}")
 ```
 
 ### Custom Export Format for Documentation
@@ -1885,6 +1892,7 @@ class MarkdownDocExporter:
         file_name = Path(file_path).name
         
         # File header
+        lines.append(f'<a id="{self._make_anchor(file_name)}"></a>\n')
         lines.append(f"## {file_name}")
         lines.append(f"*{file_path}*\n")
         
@@ -1925,14 +1933,18 @@ class MarkdownDocExporter:
             return lines
         
         # Section header
-        level = "###" if chunk.parent_context else "###"
         anchor = self._make_anchor(f"{file_name}-{name}")
-        lines.append(f"{level} {name}")
+        lines.append(f'<a id="{anchor}"></a>\n')
+        lines.append(f"### {name}")
         
         # Metadata
         metadata = []
-        if chunk.parent_context:
-            metadata.append(f"*Parent: {chunk.parent_context}*")
+        parents = [
+            scope.split(':', 1)[1] for scope in chunk.qualified_route[:-1]
+            if not scope.startswith('decorated_definition:')
+        ]
+        if parents:
+            metadata.append(f"*Parent: {'.'.join(parents)}*")
         metadata.append(f"*Lines {chunk.start_line}-{chunk.end_line}*")
         if metadata:
             lines.append(" | ".join(metadata))
@@ -2097,7 +2109,11 @@ if __name__ == "__main__":
 
 ### Generate Code Embeddings for Semantic Search
 
-Create vector embeddings for semantic code search.
+Create vector embeddings for semantic code search. This recipe also needs
+`sentence-transformers`, `faiss-cpu` and `numpy`. It builds its own embedding
+text; `chunk_file(..., include_retrieval_metadata=True)` adds ready-made fields
+such as `semantic_text` and `qualified_name` to `chunk.metadata`. For models
+with an input limit, see [Token Limits](token_limits.md).
 
 ```python
 from chunker import chunk_file
@@ -2600,7 +2616,7 @@ class CodeDatasetGenerator:
         
         # Save
         base_path = Path(output_path)
-        base_path.mkdir(exist_ok=True)
+        base_path.mkdir(parents=True, exist_ok=True)
         
         with open(base_path / "train.jsonl", "w") as f:
             for item in train_data:
@@ -2664,7 +2680,11 @@ comparisons that separate warm caches from parser work.
 
 ### Streaming Processing for Huge Files
 
-Handle files too large for memory using the streaming API.
+Process the chunks of a large file one at a time with the streaming API, without
+keeping them all in memory. The whole syntax tree is still built in memory, so
+this does not handle files that are too large to parse. See
+[Streaming Large Files](performance-guide.md#streaming-large-files) for the
+differences from `chunk_file()`.
 
 ```python
 from chunker import chunk_file_streaming
@@ -2673,7 +2693,7 @@ import psutil
 import os
 
 class MemoryEfficientProcessor:
-    """Process huge files without loading them entirely into memory."""
+    """Process large files without keeping all chunks in memory."""
     
     def __init__(self, memory_limit_mb: int = 1000):
         self.memory_limit_bytes = memory_limit_mb * 1024 * 1024
@@ -2810,7 +2830,6 @@ Process large codebases efficiently with detailed progress tracking.
 
 ```python
 from chunker import chunk_file
-from chunker.parser import get_parser, return_parser, clear_cache
 from pathlib import Path
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from multiprocessing import cpu_count, Manager
@@ -2917,7 +2936,8 @@ class ParallelProcessor:
         ext_map = {
             '.py': 'python',
             '.js': 'javascript',
-            '.ts': 'javascript',
+            '.ts': 'typescript',
+            '.tsx': 'tsx',
             '.rs': 'rust',
             '.c': 'c',
             '.h': 'c',
@@ -2962,101 +2982,40 @@ class ParallelProcessor:
         print(f"Speed: {files_per_second:.2f} files/second")
         print(f"Memory usage: {psutil.Process(os.getpid()).memory_info().rss / 1024 / 1024:.1f} MB")
 
-class OptimizedChunker:
-    """Memory-efficient chunker for large files."""
+# Usage example: parallel processing with a custom function. Worker processes
+# import this script, so define the function at module level.
+def analyze_complexity(file_path: str) -> Dict[str, Any]:
+    """Custom processing function."""
+    language = Path(file_path).suffix.lstrip('.')
+    language_map = {'py': 'python', 'js': 'javascript', 'rs': 'rust'}
+    language = language_map.get(language, 'python')
     
-    def __init__(self, chunk_size_mb: int = 10):
-        self.chunk_size_bytes = chunk_size_mb * 1024 * 1024
+    chunks = chunk_file(file_path, language)
     
-    def chunk_large_file(self, file_path: str, language: str) -> List:
-        """Chunk large files in parts to manage memory."""
-        file_size = Path(file_path).stat().st_size
-        
-        if file_size <= self.chunk_size_bytes:
-            # Small file - process normally
-            return chunk_file(file_path, language)
-        
-        # Large file - process in parts
-        print(f"Large file detected ({file_size / 1024 / 1024:.1f} MB), processing in chunks...")
-        
-        all_chunks = []
-        parser = get_parser(language)
-        
-        try:
-            with open(file_path, 'rb') as f:
-                offset = 0
-                
-                while offset < file_size:
-                    # Read chunk
-                    f.seek(offset)
-                    data = f.read(self.chunk_size_bytes)
-                    
-                    # Find good break point (end of line)
-                    if offset + len(data) < file_size:
-                        last_newline = data.rfind(b'\n')
-                        if last_newline != -1:
-                            data = data[:last_newline + 1]
-                    
-                    # Parse chunk
-                    tree = parser.parse(data)
-                    
-                    # Extract chunks (adjust line numbers)
-                    line_offset = data[:offset].count(b'\n') if offset > 0 else 0
-                    chunks = self._extract_chunks_from_tree(
-                        tree, data, file_path, language, line_offset
-                    )
-                    all_chunks.extend(chunks)
-                    
-                    # Move to next chunk
-                    offset += len(data)
-        
-        finally:
-            return_parser(language, parser)
-        
-        return all_chunks
+    # Calculate complexity metrics
+    complexity_scores = []
+    for chunk in chunks:
+        if chunk.node_type in ["function_definition", "method_definition",
+                               "function_declaration", "function_item"]:
+            lines = chunk.end_line - chunk.start_line + 1
+            # Simple complexity heuristic
+            complexity = lines * 0.1 + chunk.content.count('if ') * 2
+            complexity_scores.append({
+                'name': chunk.content.split('\n')[0],
+                'complexity': complexity,
+                'lines': lines
+            })
     
-    def _extract_chunks_from_tree(self, tree, data, file_path, language, line_offset):
-        """Extract chunks from parse tree."""
-        # This is a simplified version - real implementation would
-        # properly walk the tree and extract chunks
-        chunks = []
-        
-        # ... chunk extraction logic ...
-        
-        return chunks
+    return {
+        'file': file_path,
+        'chunks': chunks,
+        'chunks_count': len(chunks),
+        'complexity_scores': complexity_scores,
+        'avg_complexity': sum(s['complexity'] for s in complexity_scores) / len(complexity_scores) 
+                         if complexity_scores else 0
+    }
 
-# Usage examples
 if __name__ == "__main__":
-    # Example 1: Parallel processing with custom function
-    def analyze_complexity(file_path: str) -> Dict[str, Any]:
-        """Custom processing function."""
-        language = Path(file_path).suffix.lstrip('.')
-        language_map = {'py': 'python', 'js': 'javascript', 'rs': 'rust'}
-        language = language_map.get(language, 'python')
-        
-        chunks = chunk_file(file_path, language)
-        
-        # Calculate complexity metrics
-        complexity_scores = []
-        for chunk in chunks:
-            if chunk.node_type in ["function_definition", "method_definition"]:
-                lines = chunk.end_line - chunk.start_line + 1
-                # Simple complexity heuristic
-                complexity = lines * 0.1 + chunk.content.count('if ') * 2
-                complexity_scores.append({
-                    'name': chunk.content.split('\n')[0],
-                    'complexity': complexity,
-                    'lines': lines
-                })
-        
-        return {
-            'file': file_path,
-            'chunks': chunks,
-            'complexity_scores': complexity_scores,
-            'avg_complexity': sum(s['complexity'] for s in complexity_scores) / len(complexity_scores) 
-                             if complexity_scores else 0
-        }
-    
     # Run parallel processing
     processor = ParallelProcessor(max_workers=8, use_processes=True)
     results = processor.process_directory(
@@ -3093,8 +3052,7 @@ import hashlib
 import json
 import time
 from datetime import datetime
-from typing import Dict, List, Set
-import git
+from typing import Any, Dict, Set
 
 class IncrementalProcessor:
     """Process only changed files since last run."""
@@ -3102,13 +3060,6 @@ class IncrementalProcessor:
     def __init__(self, cache_file: str = ".chunker_cache.json"):
         self.cache_file = cache_file
         self.cache = self._load_cache()
-        self.repo = None
-        
-        # Try to initialize git repo
-        try:
-            self.repo = git.Repo(search_parent_directories=True)
-        except:
-            print("Git repository not found, using file modification times")
     
     def _load_cache(self) -> Dict:
         """Load processing cache."""
@@ -3137,61 +3088,21 @@ class IncrementalProcessor:
     
     def _get_changed_files(self, directory: str, pattern: str = "*.py") -> Set[Path]:
         """Get files that have changed since last run."""
-        changed_files = set()
-        all_files = set()
+        all_files = {
+            file_path for file_path in Path(directory).rglob(pattern)
+            if "__pycache__" not in str(file_path)
+        }
+        changed_files = self._check_by_hash(all_files)
         
-        # Get all matching files
-        for file_path in Path(directory).rglob(pattern):
-            if "__pycache__" not in str(file_path):
-                all_files.add(file_path)
-        
-        # Check using git if available
-        if self.repo and self.cache.get('last_run'):
-            try:
-                # Get changed files since last run
-                last_run = datetime.fromisoformat(self.cache['last_run'])
-                diff = self.repo.index.diff(None)  # Unstaged changes
-                
-                for item in diff:
-                    file_path = Path(self.repo.working_dir) / item.a_path
-                    if file_path in all_files:
-                        changed_files.add(file_path)
-                
-                # Also check committed changes
-                if self.cache.get('last_commit'):
-                    commits = list(self.repo.iter_commits(
-                        f"{self.cache['last_commit']}..HEAD"
-                    ))
-                    for commit in commits:
-                        for item in commit.diff(commit.parents[0] if commit.parents else None):
-                            file_path = Path(self.repo.working_dir) / item.a_path
-                            if file_path in all_files:
-                                changed_files.add(file_path)
-                
-                # Update last commit
-                self.cache['last_commit'] = self.repo.head.commit.hexsha
-                
-            except Exception as e:
-                print(f"Git diff failed: {e}, falling back to hash comparison")
-                changed_files = self._check_by_hash(all_files)
-        else:
-            # Fall back to hash comparison
-            changed_files = self._check_by_hash(all_files)
-        
-        # Check for new files
-        cached_files = set(Path(f) for f in self.cache['files'].keys())
-        new_files = all_files - cached_files
-        changed_files.update(new_files)
-        
-        # Check for deleted files
-        deleted_files = cached_files - all_files
-        for file_path in deleted_files:
-            del self.cache['files'][str(file_path)]
+        # Forget deleted files
+        for file_str in list(self.cache['files']):
+            if not Path(file_str).exists():
+                del self.cache['files'][file_str]
         
         return changed_files
     
     def _check_by_hash(self, files: Set[Path]) -> Set[Path]:
-        """Check which files changed by comparing hashes."""
+        """Check which files are new or changed by comparing hashes."""
         changed = set()
         
         for file_path in files:
@@ -3210,11 +3121,11 @@ class IncrementalProcessor:
         start_time = time.time()
         
         # Get changed files
+        pattern = {'python': '*.py', 'javascript': '*.js', 'rust': '*.rs'}[language]
         if force_all:
-            pattern = {'python': '*.py', 'javascript': '*.js', 'rust': '*.rs'}.get(language, '*')
             changed_files = set(Path(directory).rglob(pattern))
         else:
-            changed_files = self._get_changed_files(directory)
+            changed_files = self._get_changed_files(directory, pattern)
         
         print(f"Found {len(changed_files)} changed files")
         
@@ -3310,7 +3221,7 @@ class IncrementalProcessor:
     
     def get_file_history(self, file_path: str) -> Dict[str, Any]:
         """Get processing history for a file."""
-        file_str = str(file_path)
+        file_str = str(Path(file_path))
         if file_str in self.cache['files']:
             return self.cache['files'][file_str]
         return None
@@ -3354,7 +3265,7 @@ class PythonAnalyzer:
         results = []
         
         for chunk in chunks:
-            if chunk.node_type in ["function_definition", "method_definition"]:
+            if chunk.node_type == "function_definition":
                 try:
                     tree = ast.parse(chunk.content)
                     func = tree.body[0]
@@ -3365,7 +3276,8 @@ class PythonAnalyzer:
                         'parameters': self._extract_param_types(func),
                         'return_type': ast.unparse(func.returns) if func.returns else None,
                         'has_complete_hints': self._check_complete_hints(func),
-                        'decorators': [ast.unparse(d) for d in func.decorator_list]
+                        # The chunk text starts at "def", without the decorators
+                        'decorators': chunk.metadata.get('signature', {}).get('decorators', [])
                     }
                     
                     results.append(analysis)
@@ -3377,7 +3289,8 @@ class PythonAnalyzer:
     def _extract_param_types(self, func_node):
         """Extract parameter type hints."""
         params = []
-        for arg in func_node.args.args:
+        args = func_node.args
+        for arg in args.posonlyargs + args.args + args.kwonlyargs:
             params.append({
                 'name': arg.arg,
                 'type': ast.unparse(arg.annotation) if arg.annotation else None
@@ -3387,8 +3300,9 @@ class PythonAnalyzer:
     def _check_complete_hints(self, func_node):
         """Check if function has complete type hints."""
         # Check all parameters
-        for arg in func_node.args.args:
-            if arg.arg != 'self' and not arg.annotation:
+        args = func_node.args
+        for arg in args.posonlyargs + args.args + args.kwonlyargs:
+            if arg.arg not in ('self', 'cls') and not arg.annotation:
                 return False
         
         # Check return type (except for __init__)
@@ -3401,6 +3315,8 @@ class PythonAnalyzer:
 ### JavaScript/TypeScript: Extract Exports and Imports
 
 ```python
+from pathlib import Path
+from typing import Any, Dict, List
 from chunker import chunk_file
 import re
 
@@ -3409,7 +3325,10 @@ class JavaScriptAnalyzer:
     
     def analyze_module_structure(self, file_path: str) -> Dict[str, Any]:
         """Analyze module imports and exports."""
-        chunks = chunk_file(file_path, "javascript")
+        language = {'.ts': 'typescript', '.tsx': 'tsx'}.get(
+            Path(file_path).suffix, 'javascript'
+        )
+        chunks = chunk_file(file_path, language)
         
         with open(file_path, 'r') as f:
             content = f.read()
@@ -3443,7 +3362,7 @@ class JavaScriptAnalyzer:
         exports = []
         
         for chunk in chunks:
-            if 'export' in chunk.content.split('\n')[0]:
+            if chunk.node_type == "export_statement":
                 exports.append({
                     'type': chunk.node_type,
                     'line': chunk.start_line,
@@ -3452,6 +3371,23 @@ class JavaScriptAnalyzer:
                 })
         
         return exports
+    
+    def _extract_export_name(self, content: str) -> str | None:
+        """Extract the exported name; None for lists such as `export { a, b }`."""
+        match = re.match(
+            r'export\s+(?:default\s+)?(?:async\s+)?'
+            r'(?:function\*?|class|const|let|var|interface|type|enum)\s+(\w+)',
+            content
+        )
+        return match.group(1) if match else None
+    
+    def _find_async_functions(self, chunks) -> List[str]:
+        """Find async functions and methods."""
+        return [
+            chunk.content.split('\n')[0] for chunk in chunks
+            if chunk.node_type in ["function_declaration", "method_definition", "arrow_function"]
+            and re.match(r'(?:static\s+)?async\b', chunk.content)
+        ]
     
     def _find_react_components(self, chunks) -> List[str]:
         """Find React components."""
@@ -3473,6 +3409,8 @@ class JavaScriptAnalyzer:
 ### Rust: Analyze Traits and Implementations
 
 ```python
+from pathlib import Path
+from typing import Any, Dict
 from chunker import chunk_file
 import re
 
@@ -3482,14 +3420,16 @@ class RustAnalyzer:
     def analyze_rust_code(self, file_path: str) -> Dict[str, Any]:
         """Analyze Rust code structure."""
         chunks = chunk_file(file_path, "rust")
+        source = Path(file_path).read_text(encoding="utf-8")
         
         analysis = {
             'structs': [],
             'traits': [],
             'impls': [],
             'functions': [],
-            'unsafe_blocks': 0,
-            'lifetimes': set()
+            'unsafe_blocks': source.count('unsafe {'),
+            # Not character literals such as 'a'
+            'lifetimes': sorted(set(re.findall(r"'([a-zA-Z_]\w*)\b(?!')", source)))
         }
         
         for chunk in chunks:
@@ -3501,15 +3441,7 @@ class RustAnalyzer:
                 analysis['impls'].append(self._analyze_impl(chunk))
             elif chunk.node_type == "function_item":
                 analysis['functions'].append(self._analyze_function(chunk))
-            
-            # Count unsafe blocks
-            analysis['unsafe_blocks'] += chunk.content.count('unsafe {')
-            
-            # Extract lifetimes
-            lifetimes = re.findall(r"'(\w+)", chunk.content)
-            analysis['lifetimes'].update(lifetimes)
         
-        analysis['lifetimes'] = list(analysis['lifetimes'])
         return analysis
     
     def _analyze_struct(self, chunk):
@@ -3519,6 +3451,30 @@ class RustAnalyzer:
             'name': re.search(r'struct\s+(\w+)', first_line).group(1),
             'is_public': first_line.startswith('pub '),
             'has_generics': '<' in first_line,
+            'line': chunk.start_line
+        }
+    
+    def _analyze_trait(self, chunk):
+        """Analyze trait definition."""
+        first_line = chunk.content.split('\n')[0]
+        return {
+            'name': re.search(r'trait\s+(\w+)', first_line).group(1),
+            'is_public': first_line.startswith('pub '),
+            'line': chunk.start_line
+        }
+    
+    def _analyze_impl(self, chunk):
+        """Return the impl header, such as `impl Display for Point`."""
+        return {
+            'header': chunk.content.split('{')[0].strip(),
+            'line': chunk.start_line
+        }
+    
+    def _analyze_function(self, chunk):
+        """Analyze function definition."""
+        return {
+            'name': re.search(r'fn\s+(\w+)', chunk.content).group(1),
+            'is_public': chunk.content.startswith('pub '),
             'line': chunk.start_line
         }
 ```
@@ -3542,7 +3498,6 @@ from chunker.exceptions import ChunkerError
 
 # Configuration
 MAX_FUNCTION_LENGTH = 50
-MAX_COMPLEXITY = 10
 MAX_FILE_LENGTH = 500
 
 def get_staged_files():
@@ -3571,7 +3526,8 @@ def check_file(file_path):
         
         # Check function length
         for chunk in chunks:
-            if chunk.node_type in ["function_definition", "method_definition"]:
+            if chunk.node_type in ["function_definition", "method_definition",
+                                   "function_declaration", "function_item"]:
                 length = chunk.end_line - chunk.start_line + 1
                 if length > MAX_FUNCTION_LENGTH:
                     issues.append({
@@ -3582,19 +3538,19 @@ def check_file(file_path):
                     })
         
         # Check file length
-        if chunks:
-            total_lines = max(c.end_line for c in chunks)
-            if total_lines > MAX_FILE_LENGTH:
-                issues.append({
-                    'file': file_path,
-                    'line': 1,
-                    'type': 'long_file',
-                    'message': f'File is {total_lines} lines (max: {MAX_FILE_LENGTH})'
-                })
+        total_lines = len(Path(file_path).read_bytes().splitlines())
+        if total_lines > MAX_FILE_LENGTH:
+            issues.append({
+                'file': file_path,
+                'line': 1,
+                'type': 'long_file',
+                'message': f'File is {total_lines} lines (max: {MAX_FILE_LENGTH})'
+            })
         
     except ChunkerError as e:
-        # Syntax error - let other tools handle this
-        pass
+        # The file could not be chunked. Syntax errors do not end up here:
+        # the parser recovers from them, so use another tool to report them.
+        print(f"Skipping {file_path}: {e}", file=sys.stderr)
     
     return issues
 
@@ -3627,6 +3583,10 @@ if __name__ == "__main__":
 
 ### GitHub Actions Workflow
 
+Write your own `.github/scripts/analyze_code.py` that creates the two report
+files. The recipes under [Code Quality Analysis](#code-quality-analysis) are a
+starting point.
+
 ```yaml
 # .github/workflows/code-quality.yml
 name: Code Quality Check
@@ -3638,25 +3598,22 @@ jobs:
     runs-on: ubuntu-latest
     
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v6
     
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v6
       with:
         python-version: '3.14'
     
     - name: Install dependencies
-      run: |
-        pip install uv
-        uv sync --locked --all-extras
+      run: pip install treesitter-chunker
     
     - name: Run code analysis
-      run: |
-        uv run --locked python .github/scripts/analyze_code.py
+      run: python .github/scripts/analyze_code.py
     
     - name: Upload results
       if: always()
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v7
       with:
         name: code-analysis-results
         path: |
@@ -3691,9 +3648,8 @@ class CustomChunker:
     def __init__(self):
         self.custom_extractors = {
             'python': {
-                'test_function': self._extract_python_tests,
-                'dataclass': self._extract_dataclasses,
-                'api_endpoint': self._extract_api_endpoints
+                # Add your own chunk types and extractors here
+                'test_function': self._extract_python_tests
             }
         }
     
@@ -3721,15 +3677,18 @@ class CustomChunker:
         def walk(node):
             if node.type == "function_definition":
                 func_content = content[node.start_byte:node.end_byte].decode('utf-8')
-                if func_content.startswith('def test_') or '@pytest.mark' in func_content:
+                if func_content.startswith(('def test_', 'async def test_')):
                     chunks.append(CustomChunk(
                         type='test_function',
-                        name=self._get_function_name(func_content),
+                        name=node.child_by_field_name("name").text.decode('utf-8'),
                         content=func_content,
                         start_line=node.start_point[0] + 1,
                         end_line=node.end_point[0] + 1,
-                        complexity=self._calculate_complexity(func_content),
-                        dependencies=self._extract_dependencies(func_content)
+                        complexity=1 + sum(
+                            func_content.count(word)
+                            for word in ('if ', 'for ', 'while ', 'except')
+                        ),
+                        dependencies=[]  # Add your own import or call analysis
                     ))
             
             for child in node.children:
@@ -3790,8 +3749,9 @@ resolved target. Application classification is a separate heuristic. See
 
 ### Cross-Language Call Pattern Analysis
 
-Reuse `collect_calls()` on supported-language fixtures. Count syntax records
-without inferring an argument count or a runtime signature from missing data:
+Add this to the script of the recipe before it, to reuse `collect_calls()` on
+supported-language fixtures. Count syntax records without inferring an argument
+count or a runtime signature from missing data:
 
 ```python
 from collections import Counter
@@ -3819,5 +3779,9 @@ that all top-level or dynamic calls were found.
 - [User Guide](user-guide.md) - Comprehensive usage guide
 - [Getting Started](getting-started.md) - Quick start tutorial
 - [Architecture](architecture.md) - System design and internals
+- [CLI Reference](cli-reference.md) - Commands and options
+- [Token Limits](token_limits.md) - Split chunks to fit a model's input limit
+- [Export Formats](export-formats.md) - All exporters and their output
+- [Boundary IR](interface-boundary-spec.md) and [Call Resolution](call-resolution.md) - Definitions, calls and imports across files
 
 Happy coding! 🚀

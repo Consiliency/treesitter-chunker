@@ -10,9 +10,12 @@
 6. [Working with Chunks](#working-with-chunks)
 7. [Advanced Features](#advanced-features)
 8. [Integration Patterns](#integration-patterns)
-9. [Performance Best Practices](#performance-best-practices)
-10. [Configuration](#configuration)
-11. [Troubleshooting](#troubleshooting)
+9. [Plugin System](#plugin-system)
+10. [Performance Features](#performance-features)
+11. [Export Formats](#export-formats)
+12. [Performance Best Practices](#performance-best-practices)
+13. [Configuration](#configuration)
+14. [Troubleshooting](#troubleshooting)
 
 ## Introduction
 
@@ -20,7 +23,7 @@ Tree-sitter Chunker is a powerful library for semantically chunking source code 
 
 ### Key Features
 
-- **Dynamic Language Discovery**: Automatically discovers available languages from compiled grammars
+- **Dynamic Language Discovery**: Lists the languages of the installed grammar packages
 - **Efficient Parser Management**: LRU caching and pooling for optimal performance
 - **Thread-Safe Operation**: Designed for concurrent processing
 - **Rich Error Handling**: Comprehensive exception hierarchy with recovery suggestions
@@ -59,12 +62,17 @@ pip install treesitter-chunker
 # With visualization tools (requires graphviz)
 pip install "treesitter-chunker[viz]"
 
-# With all optional dependencies
+# With the BAML grammar
+pip install "treesitter-chunker[baml]"
+
+# With all other optional dependencies, including the development tools
 pip install "treesitter-chunker[all]"
 ```
 
-The main wheel is pure Python. The pinned grammar pack supplies native parsers
-and may download them on first use; see [packaging](packaging.md).
+The main wheel is pure Python. The Python, JavaScript, TypeScript and TSX grammars
+are installed with it. The pinned grammar pack supplies the other parsers and may download
+them on first use. To fetch them beforehand, run `treesitter-chunker setup prewarm`;
+see [packaging](packaging.md#prewarm-a-slow-or-offline-installation).
 
 ### Development Installation
 
@@ -113,8 +121,8 @@ A chunk is a semantic unit of code with:
 ### Parser Management
 
 The library uses several optimization strategies:
-- **Caching**: Recently used parsers are kept in memory
-- **Pooling**: Multiple parsers per language for concurrent use
+- **Per-thread parsers**: `get_parser()` keeps one parser per thread and language
+- **Caching and pooling**: `acquire_parser()` leases parsers from a cache and a pool for exclusive use
 - **Lazy Loading**: Languages are loaded only when needed
 
 ## Basic Usage
@@ -123,13 +131,13 @@ The library uses several optimization strategies:
 
 ```bash
 # Basic chunking
-python cli/main.py chunk example.py -l python
+treesitter-chunker chunk example.py -l python
 
 # Output as JSON
-python cli/main.py chunk src/main.rs -l rust --json
+treesitter-chunker chunk src/main.rs -l rust --json
 
 # Process JavaScript file
-python cli/main.py chunk app.js -l javascript
+treesitter-chunker chunk app.js -l javascript
 
 # Generate Boundary IR
 treesitter-chunker boundary src/ --lang python --output boundary.json
@@ -138,6 +146,8 @@ treesitter-chunker boundary src/ --lang python --output boundary.json
 treesitter-chunker boundary src/ --lang python --include-timings
 treesitter-chunker boundary src/ --lang python --fail-fast
 ```
+
+See the [CLI Reference](cli-reference.md) for the other commands and options.
 
 ### Python API - Simple
 
@@ -177,7 +187,9 @@ with an exact source reference, byte/line location and stable `call_site_id`;
 their top-level `file` matches `metadata.file`. Repeated and self-resolved calls
 therefore remain visible and may increase derived counts and clustering weights.
 Python and JS/TS member references require a proven receiver in the default graph.
-Import statements remain visible as unresolved observations. In other languages, chains joined by `.`, `::` or `->` keep
+In Python, an import statement inside a function or class gives an unresolved
+`imports` edge, and a module-level import gives none. In JS/TS, module-level
+imports are `import_statement` nodes. In other languages, chains joined by `.`, `::` or `->` keep
 their literal spelling as unresolved targets. Bare-name matches can still point
 to an unrelated symbol. Re-extract stored graphs and recompute derived counts
 and parity digests. Boundary cache version 4 uses the `boundary:v4:` key
@@ -190,37 +202,39 @@ stdout unless `--output` is provided.
 ### Python API - Advanced
 
 ```python
-from chunker.parser import get_parser, return_parser
-from chunker.exceptions import LanguageNotFoundError
+from chunker.parser import acquire_parser
 
-# Manual parser management for better control
-try:
-    parser = get_parser("python")
-    
+# Lease a parser for exclusive use; the end of the block releases it
+with acquire_parser("python") as parser:
     with open("example.py", "rb") as f:
         tree = parser.parse(f.read())
-    
+
     # Process the AST
     root = tree.root_node
     print(f"Root type: {root.type}")
     print(f"Children: {root.child_count}")
-    
-finally:
-    # Return parser for reuse
-    return_parser("python", parser)
 ```
 
 ## Supported Languages
 
+`list_languages()` names every available language. The sections below show the
+main node types that `chunk_file()` extracts for five of them. See
+[language coverage](language-coverage.md) for the others.
+
+Versions after 8.0.0 chunk PostgreSQL files by statement if you name the
+language: `chunk_file("schema.sql", "postgres")`. See
+[PostgreSQL chunks](chunk-identity.md#postgresql).
+
 ### Python
 ```python
 # Extracted node types:
-# - function_definition (functions)
+# - function_definition (functions and methods)
 # - class_definition (classes)
-# - method_definition (methods within classes)
+# - decorated_definition (a decorated function or class; the definition inside is also a chunk)
+# - lambda (lambda expressions)
 
 class Calculator:  # class_definition
-    def add(self, a, b):  # method_definition
+    def add(self, a, b):  # function_definition
         return a + b
     
 def main():  # function_definition
@@ -233,7 +247,9 @@ def main():  # function_definition
 // - function_declaration
 // - class_declaration
 // - method_definition
-// - arrow_function
+// - arrow_function, function_expression, generator_function_declaration
+// - variable_declarator
+// - import_statement, export_statement
 
 class Component {  // class_declaration
     render() {  // method_definition
@@ -241,7 +257,7 @@ class Component {  // class_declaration
     }
 }
 
-const handler = () => {  // arrow_function
+const handler = () => {  // variable_declarator that contains an arrow_function
     console.log("clicked");
 };
 ```
@@ -253,6 +269,10 @@ const handler = () => {  // arrow_function
 // - impl_item
 // - struct_item
 // - trait_item
+// - enum_item, union_item
+// - mod_item, foreign_mod_item
+// - const_item, static_item, type_item
+// - macro_definition
 
 struct Data {  // struct_item
     value: i32,
@@ -267,8 +287,10 @@ impl Data {  // impl_item
 
 ### C/C++
 ```cpp
-// C extracts: function_definition
-// C++ adds: class_specifier, method_declaration
+// C extracts: function_definition, struct_specifier, union_specifier,
+//   enum_specifier, type_definition
+// C++ adds: class_specifier, method_declaration, field_declaration,
+//   namespace_definition, template_declaration
 
 class Widget {  // class_specifier (C++ only)
 public:
@@ -296,7 +318,7 @@ chunk = CodeChunk(
     end_line=15,
     byte_start=234,
     byte_end=456,
-    parent_context="class:Calculator",
+    parent_context="class_definition",
     content="def add(self, a, b):\n    return a + b"
 )
 
@@ -310,17 +332,32 @@ print(f"Size: {chunk.byte_end - chunk.byte_start} bytes")
 
 ```python
 from collections import defaultdict
+from chunker import chunk_file
 
-chunks = chunk_file("project.py", "python")
+chunks = chunk_file("example.py", "python")
 
 # Group by type
 by_type = defaultdict(list)
 for chunk in chunks:
     by_type[chunk.node_type].append(chunk)
 
-print(f"Functions: {len(by_type['function_definition'])}")
+def enclosing_definition(chunk):
+    """Return the definition around a chunk, such as "class_definition:MyClass"."""
+    route = [
+        part for part in chunk.qualified_route[:-1]
+        if not part.startswith("decorated_definition:")
+    ]
+    return route[-1] if route else ""
+
+# Python methods are function_definition chunks inside a class
+methods = [
+    c for c in by_type["function_definition"]
+    if enclosing_definition(c).startswith("class_definition:")
+]
+
+print(f"Functions: {len(by_type['function_definition']) - len(methods)}")
 print(f"Classes: {len(by_type['class_definition'])}")
-print(f"Methods: {len(by_type['method_definition'])}")
+print(f"Methods: {len(methods)}")
 
 # Find large functions
 large_functions = [
@@ -331,14 +368,16 @@ large_functions = [
 
 # Get methods of a specific class
 class_methods = [
-    c for c in chunks 
-    if c.parent_context == "class:MyClass"
+    c for c in methods
+    if enclosing_definition(c) == "class_definition:MyClass"
 ]
 ```
 
 ### Analyzing Code Structure
 
 ```python
+from chunker import chunk_file
+
 def analyze_file_structure(file_path, language):
     """Analyze the structure of a code file."""
     chunks = chunk_file(file_path, language)
@@ -367,24 +406,20 @@ def analyze_file_structure(file_path, language):
 ### Working with the Language Registry
 
 ```python
-from chunker._internal.registry import LanguageRegistry
-from pathlib import Path
+from chunker.parser import get_language_info, get_parser, list_languages
 
-# Access the registry directly
-registry = LanguageRegistry(Path("build/my-languages.so"))
+# Discover all languages; this does not load their grammars
+languages = list_languages()
+print(f"{len(languages)} languages")
 
-# Discover all languages
-languages = registry.discover_languages()
-for name, metadata in languages.items():
-    print(f"{name}:")
-    print(f"  Version: {metadata.version}")
-    print(f"  Node types: {metadata.node_types_count}")
-    print(f"  Has scanner: {metadata.has_scanner}")
+# Load one grammar and read its details
+info = get_language_info("python")
+print(f"Version: {info.version}")
+print(f"Node types: {info.node_types_count}")
 
 # Check specific language
-if registry.has_language("python"):
-    lang = registry.get_language("python")
-    # Use with tree-sitter parser
+if "python" in languages:
+    parser = get_parser("python")
 ```
 
 ### Custom Parser Configuration
@@ -413,10 +448,11 @@ Python application logging separately; this parser supplies no parse deadline.
 ```python
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from chunker import chunk_file
 
-def process_directory(directory, language, max_workers=4):
-    """Process all files in directory concurrently."""
-    files = list(Path(directory).rglob(f"*.{language[:2]}"))
+def process_directory(directory, language, pattern, max_workers=4):
+    """Process all matching files in directory concurrently."""
+    files = list(Path(directory).rglob(pattern))
     
     def process_file(file_path):
         try:
@@ -438,7 +474,7 @@ def process_directory(directory, language, max_workers=4):
     return all_chunks
 
 # Process entire codebase
-chunks = process_directory("src", "python", max_workers=8)
+chunks = process_directory("src", "python", "*.py", max_workers=8)
 ```
 
 ### Cache Management
@@ -473,7 +509,7 @@ def create_code_embeddings(file_path, language, embedding_model):
         embedding = embedding_model.encode(context)
         
         embeddings.append({
-            "chunk_id": f"{chunk.file_path}:{chunk.start_line}",
+            "chunk_id": chunk.chunk_id,
             "metadata": {
                 "type": chunk.node_type,
                 "parent": chunk.parent_context,
@@ -613,12 +649,12 @@ def analyze_code_quality(file_path, language):
     return issues
 
 # Generate report
-def generate_quality_report(directory, language):
-    """Generate code quality report for directory."""
+def generate_quality_report(directory, language, pattern):
+    """Generate code quality report for matching files in directory."""
     from pathlib import Path
     
     all_issues = []
-    for file in Path(directory).rglob(f"*.{language[:2]}"):
+    for file in Path(directory).rglob(pattern):
         issues = analyze_code_quality(file, language)
         all_issues.extend(issues)
     
@@ -666,28 +702,31 @@ chunks = manager.chunk_file(Path("example.py"), "python")
 
 ### Plugin Configuration
 
-Configure plugins through configuration files or programmatically:
+Configure plugins through configuration files or programmatically, then pass the
+configuration to the plugin manager. `chunk_file()` does not read it:
 
 ```python
-from chunker.chunker_config import ChunkerConfig
-from chunker import PluginConfig
+from pathlib import Path
+from chunker import ChunkerConfig, PluginConfig, get_plugin_manager
 
-# Load configuration from file
-config = ChunkerConfig("chunker.config.toml")
-
-# Or configure programmatically
+# Configure programmatically
 config = ChunkerConfig()
 config.set_plugin_config("python", PluginConfig(
-    enabled=True,
     chunk_types={"function_definition", "class_definition"},
-    min_chunk_size=5,
+    min_chunk_size=5,  # lines
     max_chunk_size=300,
-    custom_options={
-        "include_docstrings": True,
-        "skip_private": False
-    }
 ))
+
+# Or load the configuration from a file:
+# config = ChunkerConfig("chunker.config.toml")
+
+chunks = get_plugin_manager().chunk_file(
+    Path("example.py"), "python", config=config.get_plugin_config("python")
+)
 ```
+
+See [Plugin Configuration](configuration.md#plugin-configuration) for the file
+format and all settings.
 
 ### Loading Custom Plugins
 
@@ -709,8 +748,11 @@ manager.registry.register(SwiftPlugin)
 ### AST Caching
 
 `ASTCache` stores chunk lists in SQLite. Direct `chunk_file()` does not consult
-it automatically. See [Performance Guide](performance-guide.md#ast-caching)
-for an explicit cache example and invalidation limits.
+it automatically. The parallel functions below do by default, in
+`~/.cache/treesitter-chunker/ast_cache.db`; pass `use_cache=False` to turn this
+off or `cache_dir=` to choose another folder. See
+[Performance Guide](performance-guide.md#ast-caching) for an explicit cache
+example and invalidation limits.
 
 ### Parallel File Processing
 
@@ -741,7 +783,8 @@ for chunk in chunk_file_streaming("example.py", "python"):
 ```
 
 Streaming yields chunks lazily but still parses a complete syntax tree. It
-cannot promise files larger than available memory will fit. See
+cannot promise files larger than available memory will fit. For `postgres`
+files, all chunks are built before the first one is yielded. See
 [performance](performance-guide.md) for extraction parity and measurement.
 
 ## Export Formats
@@ -766,8 +809,8 @@ exporter.export(chunks, "output.json", indent=2)
 exporter = JSONExporter(schema_type=SchemaType.NESTED)
 exporter.export(chunks, "output_nested.json")
 
-# Export with compression
-exporter.export(chunks, "output.json.gz", compress=True)
+# Export with compression; this writes output.json.gz
+exporter.export(chunks, "output.json", compress=True)
 ```
 
 ### JSONL Export
@@ -815,6 +858,7 @@ ParquetExporter(partition_by=["language", "node_type"]).export(
 )
 
 # Stream export for memory efficiency
+# Leave out `columns` here: the stream always writes all columns
 from chunker.parallel import chunk_directory_parallel
 
 def process_directory(directory):
@@ -824,7 +868,7 @@ def process_directory(directory):
             yield chunk
 
 if __name__ == "__main__":
-    exporter.export_streaming(
+    ParquetExporter().export_streaming(
         process_directory("large_codebase/"),
         "streaming_output.parquet",
         batch_size=1000
@@ -845,7 +889,7 @@ if __name__ == "__main__":
 from datetime import datetime
 # Export chunks with filtering and transformation
 from chunker.parallel import chunk_directory_parallel
-from chunker.exporters import ParquetExporter
+from chunker.export.json_export import JSONLExporter
 
 if __name__ == "__main__":
     # Process a project
@@ -859,16 +903,15 @@ if __name__ == "__main__":
             if chunk.node_type in ["function_definition", "class_definition"]:
                 # Add custom metadata
                 chunk.metadata = {
+                    **(chunk.metadata or {}),
                     "project": "myproject",
                     "version": "1.0.0",
                     "extracted_at": datetime.now().isoformat()
                 }
                 processed_chunks.append(chunk)
 
-    # Export to Parquet with partitioning
-    ParquetExporter(compression="zstd", partition_by=["node_type"]).export(
-        processed_chunks, "exports/myproject/"
-    )
+    # JSON and JSONL keep chunk.metadata; Parquet has fixed columns without it
+    JSONLExporter().export(processed_chunks, "myproject.jsonl")
 ```
 
 ## Performance Best Practices
@@ -876,25 +919,26 @@ if __name__ == "__main__":
 ### 1. Reuse Parsers
 
 ```python
+from chunker import chunk_file
+from chunker.parser import get_parser
+
 # Good - parser reused automatically
 for file in files:
     chunks = chunk_file(file, "python")
 
-# Also good - manual control
+# Also good - manual control; use this parser only in the current thread
 parser = get_parser("python")
-try:
-    for file in files:
-        # Use same parser for multiple files
-        with open(file, 'rb') as f:
-            tree = parser.parse(f.read())
-finally:
-    return_parser("python", parser)
+for file in files:
+    # Use same parser for multiple files
+    with open(file, 'rb') as f:
+        tree = parser.parse(f.read())
 ```
 
 ### 2. Process in Parallel
 
 ```python
 from concurrent.futures import ThreadPoolExecutor
+from chunker import chunk_file
 
 # Process multiple files concurrently
 with ThreadPoolExecutor(max_workers=8) as executor:
@@ -944,6 +988,7 @@ config = ParserConfig()
 #### Language Not Found
 
 ```python
+from chunker import chunk_file
 from chunker.parser import list_languages
 from chunker.exceptions import LanguageNotFoundError
 
@@ -953,23 +998,24 @@ except LanguageNotFoundError as e:
     print(f"Error: {e}")
     available = list_languages()
     print(f"Available languages: {', '.join(available)}")
-    # Suggestion: Check if language is compiled into .so file
+    # Suggestion: Use one of these names
 ```
 
-#### Library Not Found
+#### Grammar Download Failed
+
+`LanguageNotFoundError` for a language that `list_languages()` names can mean
+that its grammar could not be downloaded, for example offline or when the
+download took longer than 60 seconds. Fetch the grammars while online, then retry:
 
 ```bash
-# Error: LibraryNotFoundError: Shared library not found: build/my-languages.so
-
-# Solution: Build the library
-python scripts/fetch_grammars.py
-python scripts/build_lib.py
+treesitter-chunker setup prewarm --deadline 600
 ```
 
 #### Parser Version Mismatch
 
 ```bash
-# Error: Language 'python' ABI version 14 doesn't match parser version 13
+# Error: Failed to initialize parser for 'python': Required
+# tree-sitter-python==0.25.0 could not be loaded: Incompatible Language version ...
 
 # Solution in a source checkout: restore the locked stack
 uv sync --locked --all-extras
@@ -980,6 +1026,8 @@ uv sync --locked --all-extras
 ```python
 # Debug why no chunks are returned
 import logging
+from chunker import chunk_file
+from chunker.parser import get_parser
 logging.basicConfig(level=logging.DEBUG)
 
 chunks = chunk_file("file.py", "python")

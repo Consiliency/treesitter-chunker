@@ -23,16 +23,19 @@ TreeSitter Chunker is a powerful Python library for semantically chunking source
 
    api/chunker
 
+The user guides, the CLI reference and the full API reference are in the
+`docs folder on GitHub <https://github.com/Consiliency/treesitter-chunker/blob/main/docs/index.md>`_.
+
 Key Features
 ------------
 
 * **Semantic Understanding**: Extracts functions, classes, methods based on AST
-* **High Performance**: Efficient parser caching and pooling (11.9x speedup)
-* **Language Support**: Python, JavaScript, Rust, C, C++ with plugin architecture
+* **High Performance**: Efficient parser caching and pooling
+* **Language Support**: Extraction verified for 28 languages, including Python, JavaScript, TypeScript, Go, Java, Rust, C and C++
 * **Multiple Export Formats**: JSON, JSONL, Parquet, GraphML, Neo4j, SQLite
 * **Thread Safe**: Designed for concurrent processing
 * **Zero Config**: Works out of the box with sensible defaults
-* **Universal Language Support**: 100+ languages through the pinned grammar pack
+* **Broad Grammar Coverage**: 370 languages load through the pinned grammar pack; the `coverage report <https://github.com/Consiliency/treesitter-chunker/blob/main/docs/language-coverage.md>`_ gives the extraction results
 
 Quick Example
 -------------
@@ -52,18 +55,20 @@ Quick Example
 Installation
 ------------
 
+Requires Python 3.14 or newer.
+
 .. code-block:: bash
 
    # Using pip
    pip install treesitter-chunker
 
-   # Using uv (recommended for development)
+   # Using uv
    uv pip install treesitter-chunker
 
-   # From source
-   git clone https://github.com/Consiliency/treesitter-chunker
+   # Development setup from source
+   git clone https://github.com/Consiliency/treesitter-chunker.git
    cd treesitter-chunker
-   pip install -e ".[dev]"
+   uv sync --locked --all-extras
 
 Indices and tables
 ==================

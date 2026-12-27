@@ -11,10 +11,15 @@ Tree-sitter Chunker provides a comprehensive API for semantically chunking sourc
 - [Core APIs](#core-apis)
   - [chunk_file](#chunk_file)
   - [CodeChunk](#codechunk)
+  - [Other entry points](#other-entry-points)
+  - [Python symbol lookup](#python-symbol-lookup)
+  - [JavaScript reference lookup](#javascript-reference-lookup)
+  - [JavaScript parent context](#javascript-parent-context)
 - [Parser Management](#parser-management)
   - [get_parser](#get_parser)
   - [list_languages](#list_languages)
   - [get_language_info](#get_language_info)
+  - [acquire_parser](#acquire_parser)
   - [return_parser](#return_parser)
   - [clear_cache](#clear_cache)
   - [ParserConfig](#parserconfig)
@@ -42,6 +47,8 @@ Tree-sitter Chunker provides a comprehensive API for semantically chunking sourc
 
 ## Installation
 
+Python 3.14 or newer is required.
+
 ```bash
 # Install from PyPI (recommended)
 pip install treesitter-chunker
@@ -49,12 +56,16 @@ pip install treesitter-chunker
 # With visualization tools (requires graphviz)
 pip install "treesitter-chunker[viz]"
 
-# With all optional dependencies
+# With the BAML grammar
+pip install "treesitter-chunker[baml]"
+
+# With all other optional dependencies, including the development tools
 pip install "treesitter-chunker[all]"
 ```
 
-The main wheel is pure Python. The pinned grammar pack loads native parsers,
-which may be downloaded on first use; prefetch for offline operation. See
+The main wheel is pure Python. The Python, JavaScript, TypeScript and TSX grammars
+are installed with it. The pinned grammar pack supplies the other parsers and may download
+them on first use; prefetch for offline operation. See
 [packaging](packaging.md) for platform requirements.
 
 ### Development Installation
@@ -100,7 +111,13 @@ if __name__ == "__main__":
 ### chunk_file
 
 ```python
-chunk_file(path: str | Path, language: str) -> list[CodeChunk]
+chunk_file(
+    path: str | Path,
+    language: str,
+    extract_metadata: bool = True,
+    include_retrieval_metadata: bool = False,
+    identity_path: str | None = None,
+) -> list[CodeChunk]
 ```
 
 Parse a file and extract semantic code chunks. This is the main function for extracting meaningful code blocks from source files.
@@ -108,9 +125,24 @@ Parse a file and extract semantic code chunks. This is the main function for ext
 **Parameters:**
 - `path` (str | Path): Path to the file to chunk
 - `language` (str): Programming language of the file
+- `extract_metadata` (bool): Fill `metadata` and `dependencies`
+- `include_retrieval_metadata` (bool): Add fields for retrieval to `metadata`, such as `qualified_name` and `semantic_text`
+- `identity_path` (str | None): Path to use instead of `path` in `file_path` and the chunk IDs
+
+Versions after 8.0.0 chunk PostgreSQL files by statement with the language
+`"postgres"`; `"sql"` selects the generic SQL grammar. See
+[PostgreSQL chunks](chunk-identity.md#postgresql).
 
 **Returns:**
 - `list[CodeChunk]`: List of extracted code chunks
+
+**Raises:**
+- `LanguageNotFoundError`: If the language is not available
+- `BamlExtraRequiredError`: If the language is `baml` and the `baml` extra is not installed
+- `FileNotFoundError`: If the file does not exist
+- `NonRegularFileError`: If `path` is a directory, FIFO, device or socket
+- `ParserError`: If parser initialization fails
+- `ParsingError`: If BAML source has a syntax error
 
 **Example:**
 ```python
@@ -139,6 +171,13 @@ class CodeChunk:
     parent_chunk_id: str | None = None
     references: list[str] = field(default_factory=list)
     dependencies: list[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
+    node_id: str = ""
+    file_id: str = ""
+    symbol_id: str | None = None
+    parent_route: list[str] = field(default_factory=list)
+    qualified_route: list[str] = field(default_factory=list)
+    definition_id: str = ""
 ```
 
 Represents a semantic chunk of code extracted from a file.
@@ -151,19 +190,40 @@ Represents a semantic chunk of code extracted from a file.
 - `end_line` (int): Ending line number (1-indexed)
 - `byte_start` (int): Starting byte offset in the file
 - `byte_end` (int): Ending byte offset in the file
-- `parent_context` (str): Parent node context (e.g., "class:MyClass" for methods)
+- `parent_context` (str): Node type of the enclosing chunk (e.g., "class_definition" for a Python method), or an empty string. Chunks from the plugin manager can hold a name instead (e.g., "MyClass")
 - `content` (str): The actual code content
 - `chunk_id` (str): Unique identifier for the chunk (auto-generated if not provided)
 - `parent_chunk_id` (str | None): ID of the parent chunk if nested
-- `references` (list[str]): List of references to other chunks
-- `dependencies` (list[str]): List of dependencies on other chunks
+- `references` (list[str]): Not filled by `chunk_file()`
+- `dependencies` (list[str]): Sorted names of symbols that the chunk uses, not chunk IDs
+- `metadata` (dict[str, Any]): Extracted details such as signature, docstring and calls; see [metadata extraction](metadata-extraction.md)
+- `node_id` (str): Same value as `chunk_id` in extracted chunks
+- `file_id` (str): ID derived from the file path
+- `symbol_id` (str | None): ID derived from language, file path and symbol name, if a name was extracted
+- `parent_route` (list[str]): Node types from the outermost enclosing chunk to this one
+- `qualified_route` (list[str]): The same route with names (e.g., `["class_definition:MyClass", "function_definition:add"]`)
+- `definition_id` (str): ID that stays the same when only the body changes; see [chunk identity](chunk-identity.md)
 
 **Methods:**
-- `generate_id() -> str`: Generate a unique ID based on content and location
+- `generate_id() -> str`: Generate an ID from file path, language, route, byte offset and content
+
+### Other entry points
+
+These functions can be imported from `chunker`:
+
+- `chunk_text(text, language, file_path="")` chunks a string. It also accepts
+  `extract_metadata` and `include_retrieval_metadata`.
+- `chunk_text_with_token_limit(text, language, max_tokens)` and
+  `count_chunk_tokens(chunk, model="gpt-4")` work with token budgets. The variant
+  for files is `chunker.chunker.chunk_file_with_token_limit`. See
+  [token limits](token_limits.md).
+- `extract_boundary_ir(path, language=None)` returns the Boundary IR of a file or
+  repository as a dictionary. See the
+  [Boundary IR specification](interface-boundary-spec.md).
 
 ### Python symbol lookup
 
-`find_symbol_definition(name, scope_node, ast)` returns the first syntactic binding in the owning lexical scope. The API takes a scope and has no use-position argument.
+`find_symbol_definition(symbol_name, scope_node, ast)` returns the first syntactic binding in the owning lexical scope. The API takes a scope and has no use-position argument.
 
 ```python
 from chunker import get_parser
@@ -207,7 +267,8 @@ Get a parser instance for the specified language with optional configuration. De
 
 **Raises:**
 - `LanguageNotFoundError`: If the language is not available
-- `ParserError`: If parser initialization fails
+- `BamlExtraRequiredError`: If the language is `baml` and the `baml` extra is not installed
+- `ParserError`: If parser initialization fails or `config` is not valid
 
 ### list_languages
 
@@ -233,13 +294,32 @@ print(languages)  # Availability depends on the installed grammars
 get_language_info(language: str) -> LanguageMetadata
 ```
 
-Get detailed metadata about a specific language including version, capabilities, and node types.
+Get metadata about a specific language, including the ABI version of its grammar, its capabilities and the number of node types.
 
 **Parameters:**
 - `language` (str): The name of the language
 
 **Returns:**
 - `LanguageMetadata`: Language metadata object with detailed information
+
+**Raises:**
+- `LanguageNotFoundError`: If the language is not available
+
+### acquire_parser
+
+```python
+acquire_parser(language: str, config: Optional[ParserConfig] = None) -> ParserLease
+```
+
+Lease a parser for exclusive use. Import it from `chunker.parser`; `chunker`
+does not export it. The end of the `with` block releases the parser:
+
+```python
+from chunker.parser import acquire_parser
+
+with acquire_parser("python") as parser:
+    tree = parser.parse(b"x = 1")
+```
 
 ### return_parser
 
@@ -320,18 +400,19 @@ class LanguagePlugin(ABC):
     @abstractmethod
     def default_chunk_types(self) -> Set[str]
     
+    @staticmethod
     @abstractmethod
-    def get_node_name(self, node: Node, source: bytes) -> Optional[str]
+    def get_node_name(node: Node, source: bytes) -> Optional[str]
 ```
 
 Abstract base class for language plugins. All language plugins must inherit from this class.
 
-**Built-in Plugins:**
-- `PythonPlugin`: Python language support
-- `RustPlugin`: Rust language support
-- `JavaScriptPlugin`: JavaScript/TypeScript support
-- `CPlugin`: C language support
-- `CppPlugin`: C++ language support
+**Built-in Plugins:** `load_builtin_plugins()` registers plugins for `c`,
+`c_sharp`, `clojure`, `cpp`, `dart`, `dockerfile`, `elixir`, `haskell`,
+`javascript`, `julia`, `kotlin`, `matlab`, `nasm`, `ocaml`, `php`, `python`,
+`r`, `rust`, `scala`, `sql`, `svelte`, `swift`, `typescript`, `vue`, `wat` and
+`zig`. For a language without a plugin, such as Go, Java or Ruby,
+`get_plugin()` raises `ValueError`; use `chunk_file()` from `chunker` instead.
 
 ### PluginConfig
 
@@ -370,7 +451,7 @@ manager = get_plugin_manager()  # Built-ins are already loaded
 
 # List available plugins
 plugins = manager.registry.list_languages()
-print(plugins)  # ['python', 'rust', 'javascript', 'c', 'cpp']
+print(sorted(plugins))  # ['c', 'c_sharp', 'clojure', 'cpp', ...]
 ```
 
 ## Configuration
@@ -379,17 +460,20 @@ print(plugins)  # ['python', 'rust', 'javascript', 'c', 'cpp']
 
 ```python
 class ChunkerConfig:
-    def __init__(self, config_path: Optional[Path] = None)
+    def __init__(self, config_path: Optional[Path] = None, use_env_vars: bool = True)
     def load(self, config_path: Path) -> None
     def save(self, config_path: Optional[Path] = None) -> None
     def set_plugin_config(self, language: str, config: PluginConfig) -> None
     def get_plugin_config(self, language: str) -> PluginConfig
     
     @classmethod
-    def find_config(cls, start_path: Path = Path.cwd()) -> Optional[Path]
+    def find_config(cls, start_path: Optional[Path] = None) -> Optional[Path]
 ```
 
-Configuration manager supporting TOML, YAML, and JSON formats.
+Configuration manager supporting TOML, YAML, and JSON formats. By default,
+loading a file expands `${VAR}` references and applies `CHUNKER_*` environment
+variables; `use_env_vars=False` turns both off. `find_config()` starts in the
+current directory if `start_path` is omitted.
 
 **Supported Formats:**
 - `.toml` - TOML configuration
@@ -424,8 +508,10 @@ print(cache.get_cache_stats())
 (chunks from `chunk_file_streaming()`). An entry is returned only for the same
 mode, runtime/grammar pairing and language configuration. Without a reliable
 identity, `get_cached_chunks()` returns `None` and `cache_chunks()` stores
-nothing and returns `False`. Python, JavaScript, TypeScript and TSX grammars
-always have an identity. See [performance](performance-guide.md#ast-caching).
+nothing and returns `False`. Python, JavaScript, TypeScript and TSX have an
+identity, and a pinned local grammar on Linux or macOS can have one. Language-pack
+grammars and the BAML companion have none. See
+[performance](performance-guide.md#ast-caching).
 `get_cache_stats()` returns `total_files` (stored entries), `total_size_bytes`
 and `cache_db_size`. `invalidate_cache(path)` removes a file's entries for every
 mode; `invalidate_cache()` removes all entries.
@@ -438,10 +524,10 @@ Parallel helpers default to `use_cache=True` and
 the cache in a private directory, or `use_cache=False` to disable it.
 Automatic stores bind chunks to the source bytes used for extraction. A cold
 streaming worker copies the source to private temporary storage and falls back
-to uncached streaming if scratch storage is unavailable. Version 3.1 refreshes
-each eligible file, language and mode on first use after upgrade. With manual
-`cache_chunks()` calls, keep the path representative of the supplied chunks
-until the store completes.
+to uncached streaming if scratch storage is unavailable. Cache version 3.1
+refreshes each eligible file, language and mode on first use after upgrade. With
+manual `cache_chunks()` calls, keep the path representative of the supplied
+chunks until the store completes.
 
 ### chunk_files_parallel
 
@@ -463,11 +549,12 @@ if __name__ == "__main__":
 Keep the `if __name__ == "__main__":` guard around calls to
 `chunk_files_parallel`, `chunk_directory_parallel` and `ParallelChunker` in a
 script. macOS and Windows already start workers with `spawn`, and from Python
-3.14 Linux defaults to `forkserver`. Both re-import the main module in each new
-process. Without the guard, that import re-runs the call, and Python prints a
-`RuntimeError` about the bootstrapping phase to stderr. Under the 3.14 Linux
-forkserver, the call then raises in the caller (for example
-`ConnectionResetError`). Under `spawn` it returns empty chunk lists.
+3.14 Linux defaults to `forkserver`. `spawn` re-imports the main module in each
+worker, and `forkserver` imports it once in its server process. Without the
+guard, that import re-runs the call, and Python prints a `RuntimeError` about
+the bootstrapping phase to stderr. Under the 3.14 Linux forkserver, the call
+then raises in the caller (for example `ConnectionResetError`). Under `spawn` it
+returns empty chunk lists.
 
 ### chunk_directory_parallel
 
@@ -480,20 +567,22 @@ It recurses through the directory; it does not accept `pattern` or `show_progres
 
 Import from `chunker` or `chunker.streaming`. Takes `path`, `language` and
 `include_retrieval_metadata=False`; yields `CodeChunk` objects. It memory-maps
-source and parses a whole tree, then yields chunks lazily. It does not accept a
+source and parses a whole tree, then yields chunks lazily. For `postgres`, all
+chunks are built before the first one is yielded. It does not accept a
 read-buffer `chunk_size`. See [performance](performance-guide.md) for language
 parity limitations.
 
 ### StreamingChunker
 
 Import from `chunker.streaming`. Construct with `StreamingChunker(language)`;
-call `chunk_file_streaming(Path(...))`. There is no `process_stream()` method.
+call `chunk_file_streaming(Path(...), include_retrieval_metadata=False)`. There
+is no `process_stream()` method.
 
 ### ParallelChunker
 
 Import from `chunker.parallel`. Construct with `language`, `num_workers`,
-`use_cache`, `use_streaming` and optional `timeout_seconds`. Methods are
-`chunk_files_parallel(list[Path])` and
+`use_cache`, `use_streaming` and optional `timeout_seconds` and `cache_dir`.
+Methods are `chunk_files_parallel(list[Path])` and
 `chunk_directory_parallel(Path, extensions=None)`. Time spent submitting
 files counts against the timeout. When the budget expires, the caller collects
 available results and stops waiting for outstanding work. An already running
@@ -508,12 +597,13 @@ reported individually with empty chunk lists.
 from chunker.export import JSONExporter, SchemaType
 
 exporter = JSONExporter(schema_type=SchemaType.FLAT)
-exporter.export(chunks, "output.json", compress=True, indent=2)
+exporter.export(chunks, "output.json", compress=True, indent=2)  # writes output.json.gz
 
 # Available schema types:
 # - SchemaType.FLAT: Simple flat structure
-# - SchemaType.NESTED: Nested hierarchy preserving relationships
-# - SchemaType.RELATIONAL: Normalized relational structure
+# - SchemaType.NESTED: Nested hierarchy with child chunks inside their parent
+# - SchemaType.MINIMAL: Only ID, type, file, line range and content
+# - SchemaType.FULL: Flat chunks plus summary metadata and relationships
 ```
 
 **JSONExporter Methods:**
@@ -531,7 +621,7 @@ class JSONExporter:
 from chunker.export import JSONLExporter
 
 exporter = JSONLExporter(schema_type=SchemaType.FLAT)
-exporter.export(chunks, "output.jsonl", compress=True)
+exporter.export(chunks, "output.jsonl", compress=True)  # writes output.jsonl.gz
 
 # Streaming export for large datasets
 exporter.stream_export(chunk_iterator, "large_output.jsonl")
@@ -543,7 +633,7 @@ class JSONLExporter:
     def __init__(self, schema_type: SchemaType = SchemaType.FLAT)
     def export(self, chunks: list[CodeChunk], output: Union[str, Path, IO[str]], 
                compress: bool = False) -> None
-    def stream_export(self, chunks: Iterator[CodeChunk],
+    def stream_export(self, chunks_generator: Iterator[CodeChunk],
                         output: Union[str, Path, IO[str]], compress: bool = False) -> None
 ```
 
@@ -574,9 +664,12 @@ class ParquetExporter:
                  partition_by: Optional[List[str]] = None,
                  compression: str = "snappy")
     def export(self, chunks: List[CodeChunk], output_path: Union[str, Path]) -> None
-    def export_streaming(self, chunk_iterator: Iterator[CodeChunk],
+    def export_streaming(self, chunks_iterator: Iterator[CodeChunk],
                         output_path: Union[str, Path], batch_size: int = 1000) -> None
 ```
+
+`export_streaming()` writes one file and ignores `partition_by`. Columns that
+`columns` leaves out stay in that file as nulls.
 
 **Compression Options:**
 - `"snappy"` - Fast compression (default)
@@ -588,7 +681,8 @@ class ParquetExporter:
 
 ## Exception Handling
 
-The library provides a comprehensive exception hierarchy for precise error handling:
+The main exceptions are listed here. Import them from `chunker.exceptions`, which
+also has a few more specific subclasses.
 
 ### Base Exception
 
@@ -605,6 +699,9 @@ class LanguageError(ChunkerError):
 
 class LanguageNotFoundError(LanguageError):
     """Raised when requested language is not available"""
+
+class BamlExtraRequiredError(LanguageError):
+    """Raised when BAML parsing needs the optional `baml` extra"""
 ```
 
 ### Parser Errors
@@ -612,6 +709,12 @@ class LanguageNotFoundError(LanguageError):
 ```python
 class ParserError(ChunkerError):
     """Base class for parser-related errors"""
+
+class ParserInitError(ParserError):
+    """Raised when parser initialization fails"""
+
+class ParserConfigError(ParserError):
+    """Raised when parser configuration is invalid or unsupported"""
 ```
 
 ### Library Errors
@@ -621,7 +724,17 @@ class LibraryError(ChunkerError):
     """Base class for shared library errors"""
 
 class LibraryNotFoundError(LibraryError):
-    """Raised when .so file is missing"""
+    """Kept for compatibility; the library does not raise it"""
+```
+
+### File and Source Errors
+
+```python
+class NonRegularFileError(ChunkerError):
+    """Raised by `chunk_file()` for a directory, FIFO, device or socket"""
+
+class ParsingError(ChunkerError):
+    """Raised when BAML source has a syntax error"""
 ```
 
 ### Error Handling Examples
@@ -629,7 +742,7 @@ class LibraryNotFoundError(LibraryError):
 ```python
 from chunker.core import chunk_file
 from chunker.parser import list_languages
-from chunker.exceptions import LanguageNotFoundError, LibraryNotFoundError
+from chunker.exceptions import LanguageNotFoundError, ParserError
 
 try:
     chunks = chunk_file("example.py", "python")
@@ -637,8 +750,8 @@ except LanguageNotFoundError as e:
     print(f"Language not available: {e}")
     available = list_languages()
     print(f"Available languages: {', '.join(available)}")
-except LibraryNotFoundError as e:
-    print(f"Library not found: {e}")
+except ParserError as e:
+    print(f"Parser could not be created: {e}")
     print("Check the locked parser stack and grammar availability")
 ```
 

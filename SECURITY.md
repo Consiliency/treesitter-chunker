@@ -2,12 +2,8 @@
 
 ## 🛡️ Supported Versions
 
-We actively maintain security updates for the following versions:
-
-| Version | Supported          | Security Updates Until |
-| ------- | ------------------ | ---------------------- |
-| 1.0.x   | ✅ Yes             | 2026-01-27             |
-| < 1.0   | ❌ No              | N/A                    |
+Only the latest release on [PyPI](https://pypi.org/project/treesitter-chunker/) gets
+security fixes. A fix comes in a new release, so update to the newest version.
 
 ## 🚨 Reporting a Vulnerability
 
@@ -15,13 +11,12 @@ We take security vulnerabilities seriously. If you discover a security issue, pl
 
 ### **1. DO NOT Create a Public Issue**
 
-**Never** report security vulnerabilities through public GitHub issues, discussions, or other public channels.
+**Never** report security vulnerabilities through public GitHub issues, pull requests, or other public channels.
 
 ### **2. Report Privately**
 
-Send a detailed report to our security team at:
-- **Email**: security@consiliency.com
-- **Subject**: `[SECURITY] Tree-sitter Chunker Vulnerability Report`
+[Report the vulnerability privately on GitHub](https://github.com/Consiliency/treesitter-chunker/security/advisories/new). You
+need a GitHub account. Only you and the maintainers can read the report.
 
 ### **3. Include in Your Report**
 
@@ -32,97 +27,96 @@ Send a detailed report to our security team at:
 - **Affected Versions**: Which versions are affected
 - **Suggested Fix**: If you have ideas for fixing the issue
 
-### **4. Response Timeline**
+### **4. What Happens Next**
 
-- **Initial Response**: Within 24 hours
-- **Assessment**: Within 3 business days
-- **Fix Development**: Depends on complexity
-- **Public Disclosure**: After fix is available
+We answer in the private report as soon as possible. There is no fixed response time.
+Please keep the vulnerability private until a fix is available.
 
 ## 🔒 Security Features
 
 ### **Input Validation**
 
-- **File Paths**: Strict validation of file paths to prevent path traversal attacks
-- **API Filesystem Access**: Filesystem-backed REST endpoints require Bearer
-  authentication and canonically confine relative paths to the configured API
-  root, including rejection of symlink escapes
+- **File Paths**: The REST API and `LocalFileSystem(root_path)` reject paths
+  outside their root. The CLI and `chunk_file()` open any regular file that the
+  process can read
+- **API Filesystem Access**: `/chunk/file`, `/graph/xref`, `/export/postgres` and
+  `/nearest-tests` require the Bearer token from `TREE_SITTER_CHUNKER_API_TOKEN`
+  and refuse every request when it is not set. Paths must be relative and stay
+  inside `TREE_SITTER_CHUNKER_API_ROOT` (default: the working directory); symlink
+  escapes are rejected
 - **API Exposure**: The directly-run server binds loopback by default, limits
-  request bodies to 1 MiB, and does not allow credentialed wildcard CORS
-- **PostgreSQL Exports**: Direct connections require an exact host allowlist;
-  generated SQL escapes every interpolated string literal
+  request bodies to 1 MiB, and does not allow credentialed wildcard CORS.
+  `/chunk/text` and `/graph/cut` need no token, so do not expose the server to
+  untrusted networks
+- **PostgreSQL Exports**: For `/export/postgres`, direct connections require an
+  exact host allowlist (`TREE_SITTER_CHUNKER_POSTGRES_HOSTS`), and the generated
+  SQL file escapes every string literal
 - **Language Detection**: Safe language detection without code execution
 - **Configuration Files**: Secure parsing of configuration files
-- **Grammar Sources**: Exact-host HTTPS validation, immutable-version checksum
-  manifests, and verification before grammar archives are extracted or compiled
-- **Plugin Directories**: Custom plugin directories require explicit opt-in
-  before their Python modules are executed
+- **Grammar Sources**: Grammar repositories must be HTTPS URLs on exactly
+  `github.com`. A local compiled grammar is loaded only when its SHA-256 matches an
+  [approved pin](docs/grammar_management.md#approved-pins).
+  `GrammarDownloadManager` does not check downloaded source archives against a
+  checksum; pass it a full commit SHA instead of a branch or tag
+- **Plugin Directories**: No custom plugin directory is loaded by default. Naming
+  one in `plugin_dirs` or passing it to `load_plugins_from_directory()` can execute
+  its Python files with your permissions
 
 ### **Sandboxing**
 
-- **Parser Isolation**: Tree-sitter parsers run in isolated environments
-- **Memory Limits**: Configurable memory limits for large files
-- **Execution Restrictions**: No arbitrary code execution capabilities
+- **Parser Isolation**: Parsing runs inside your process, without a sandbox. Only
+  the check of a pinned local grammar before its first use runs in a child process
+- **Memory Limits**: Not built in. Limit memory with the operating system or a
+  container
+- **Code Execution**: Chunking parses source files and does not run them. Plugin
+  directories, grammar builds, local compiled grammars and chunk caches
+  (`ast_cache.db`, `.chunker_cache`, read with `pickle`) can run code, so use them
+  only with content you trust
 
 ### **Data Protection**
 
 - **No Data Collection**: We do not collect or transmit user data
 - **Local Processing**: All processing happens locally on your machine
-- **Secure Caching**: Local cache with proper file permissions
+- **Caching**: Chunk caches contain source text and get the default permissions of
+  your umask, so other local users may be able to read them. Put them in a
+  directory that only you can access
 
 ## 🧪 Security Testing
 
 ### **Automated Security Checks**
 
-- **Dependency Scanning**: Regular scanning for vulnerable dependencies
-- **Code Analysis**: Static analysis for security issues
-- **Fuzzing**: Automated fuzzing of parser inputs
-- **Penetration Testing**: Regular security assessments
-
-### **Manual Security Reviews**
-
-- **Code Reviews**: Security-focused code reviews
-- **Architecture Reviews**: Security architecture assessments
-- **Third-Party Audits**: External security audits
+- **Dependency Versions**: CI checks that the lock file keeps the fixed versions for
+  a list of known advisories
+- **Code Analysis**: CI runs Ruff with its security rules (`S`); `pyproject.toml`
+  lists the exceptions
+- **Security Tests**: CI tests cover API authentication, path confinement, grammar
+  sources and PostgreSQL exports
 
 ## 🔄 Security Update Process
 
-### **1. Vulnerability Assessment**
-
-- Severity classification (Critical, High, Medium, Low)
-- Impact analysis
-- Affected version identification
-
-### **2. Fix Development**
-
-- Security patch development
-- Testing and validation
-- Backward compatibility assessment
-
-### **3. Release Process**
-
-- Security patch release
-- Public disclosure (after fix availability)
-- CVE assignment if applicable
-
-### **4. Communication**
-
-- Security advisory publication
-- User notification through multiple channels
-- Documentation updates
+1. We check the report, its impact and the affected versions
+2. We correct the problem and add tests
+3. We publish the fix in a new release and name it under "Security" in the
+   [changelog](CHANGELOG.md)
 
 ## 🚫 Known Security Limitations
 
 ### **Current Limitations**
 
 - **File System Access**: Requires read access to source files
-- **Network Access**: May download grammar files from GitHub
+- **Network Access**: The first use of most languages downloads a parser library
+  (native code) from GitHub; Python, JavaScript, TypeScript and TSX need no download.
+  Grammar commands can contact `github.com`, `api.github.com` and the npm registry.
+  Token counting downloads tiktoken encoding files from
+  `openaipublic.blob.core.windows.net` when they are not cached
 - **Memory Usage**: Large files may consume significant memory
 
 ### **Mitigation Strategies**
 
 - **File Permissions**: Use appropriate file permissions
-- **Network Security**: Configure firewall rules for grammar downloads
+- **Network Security**: Configure firewall rules for these downloads, or
+  [prewarm the parsers](docs/packaging.md#prewarm-a-slow-or-offline-installation)
+  for offline use
 - **Resource Limits**: Set appropriate memory and CPU limits
 
 ## 🔐 Best Practices for Users
@@ -130,11 +124,13 @@ Send a detailed report to our security team at:
 ### **Installation Security**
 
 ```bash
-# Use official sources only
+# Use official sources only. Needs Python 3.14 or newer; on older versions
+# pip installs an older release
 pip install treesitter-chunker
 
-# Verify package integrity
-pip install --require-hashes treesitter-chunker
+# Verify package integrity: requirements.txt must pin every package,
+# also the dependencies, with == and --hash
+pip install --require-hashes -r requirements.txt
 
 # Use virtual environments
 python -m venv venv
@@ -145,32 +141,28 @@ pip install treesitter-chunker
 ### **Runtime Security**
 
 ```python
-# Limit file access to trusted directories
-import os
-os.chdir('/trusted/source/directory')
+# Limit file access to a trusted directory: chunk_file() does not do this
+from pathlib import Path
+from chunker import chunk_file
 
-# Use appropriate file permissions
-# chmod 644 source_files/*.py
+root = Path('/trusted/source/directory').resolve()
+path = (root / 'example.py').resolve()  # the untrusted path
+if not path.is_relative_to(root):
+    raise ValueError('Path is outside the trusted directory')
 
-# Monitor resource usage
+# Limit memory to 1GB (Linux), keeping the hard limit
 import resource
-resource.setrlimit(resource.RLIMIT_AS, (1024*1024*1024, -1))  # 1GB memory limit
+_, hard = resource.getrlimit(resource.RLIMIT_AS)
+resource.setrlimit(resource.RLIMIT_AS, (1024*1024*1024, hard))
+
+chunks = chunk_file(path, 'python')
 ```
 
 ### **Configuration Security**
 
-```toml
-# .chunkerrc
-# Restrict grammar sources to trusted repositories
-grammar_sources = [
-    "https://github.com/tree-sitter/tree-sitter-python",
-    "https://github.com/tree-sitter/tree-sitter-javascript"
-]
-
-# Set appropriate limits
-max_file_size = 100000000  # 100MB
-max_memory_usage = 1073741824  # 1GB
-```
+`.chunkerrc` has no security settings: it cannot restrict grammar sources, file size
+or memory. Unknown keys are ignored without a warning. See the
+[configuration reference](docs/configuration.md) for the supported keys.
 
 ## 🏆 Security Acknowledgments
 
@@ -182,36 +174,20 @@ We thank security researchers and users who responsibly report vulnerabilities:
 
 ## 📞 Security Contact Information
 
-### **Primary Security Contact**
-
-- **Email**: security@consiliency.com
-- **Response Time**: Within 24 hours
-- **PGP Key**: Available upon request
-
-### **Alternative Contacts**
-
-- **GitHub Security**: Use GitHub's security advisory system
-- **Maintainers**: Direct contact for urgent issues
-
-### **Emergency Response**
-
-For critical security issues requiring immediate attention:
-- **Email**: security-emergency@consiliency.com
-- **Response Time**: Within 4 hours
+Use [private vulnerability reporting on GitHub](https://github.com/Consiliency/treesitter-chunker/security/advisories/new), also for urgent issues.
 
 ## 📚 Security Resources
 
 ### **Additional Information**
 
-- **Security Documentation**: [Security Guide](docs/security-guide.md)
-- **Best Practices**: [Security Best Practices](docs/security-best-practices.md)
-- **Vulnerability Database**: [CVE Database](https://cve.mitre.org/)
+- **REST API**: [Security settings](docs/environment_variables.md#rest-api-security)
+- **Parser Downloads**: [Parser artifact integrity](docs/packaging.md#parser-artifact-integrity-and-offline-custody)
+- **Vulnerability Database**: [CVE Database](https://www.cve.org/)
 
 ### **External Resources**
 
 - [OWASP Security Guidelines](https://owasp.org/)
 - [Python Security Best Practices](https://python-security.readthedocs.io/)
-- [Tree-sitter Security](https://tree-sitter.github.io/tree-sitter/security)
 
 ---
 
