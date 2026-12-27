@@ -2,7 +2,7 @@
 
 - **File**: `specs/active/v4-preprod-finalization-spec.md`
 - **Owner**: Core Chunker Team
-- **Status**: Historical proposals. See the [current dispositions](../../docs/development/traceability-matrix.md#other-residuals) for implemented JSON migrations and compatibility-sensitive follow-ups.
+- **Status**: Historical proposals. The decode changes in 1.2 and the JSON changes in 2.2 to 2.4 are implemented; code shown there as current is the code before the change. See the [current dispositions](../../docs/development/traceability-matrix.md#other-residuals) for the compatibility-sensitive follow-ups.
 - **Scope**:
   - Finish remaining consistency work from earlier cleanup specs on the live codebase.
   - Tighten failure semantics for configs and data paths.
@@ -17,7 +17,7 @@
 - **Reuse over duplication**: Prefer `chunker/utils/text.py` and `chunker/utils/json.py` rather than local helpers.
 - **Fail fast where practical**: Surface invalid configs/data as explicit exceptions; only use silent fallbacks where strongly justified.
 - **Backwards compatible by default**: Do not change signatures of exported functions/classes in `chunker/__init__.py` or HTTP endpoints unless necessary; add deprecations instead of silent removals.
-- **Security first**: Preserve guarantees from `tests/test_security.py` (no `shell=True`, no bare `except:`, presence of escape/parameterization helpers).
+- **Security first**: No `shell=True`, no bare `except:`, and keep the escape/parameterization helpers. (`tests/test_security.py`, which checked this, was removed on 2026-07-11.)
 
 ---
 
@@ -355,9 +355,10 @@ elif path.suffix in {".yaml", ".yml"}:
   - **Public functions/types** of interest:
     - `chunk_file(...) -> list[CodeChunk]`
     - `chunk_text(...) -> list[CodeChunk]`
-    - `chunk_directory(...)`, `chunk_files_parallel(...)` (if exported)
+    - `chunk_directory(...)`
     - `CodeChunk` dataclass (from `chunker.types`)
-    - Repo and incremental processors: `RepoProcessorImpl`, `GitAwareProcessorImpl`, `DefaultIncrementalProcessor`, etc.
+    - Incremental processor: `DefaultIncrementalProcessor`
+  - Exported elsewhere: `RepoProcessorImpl` and `GitAwareProcessorImpl` by `chunker.repo`, `chunk_files_parallel(...)` by `chunker.parallel`
   - **Plan**:
     - **Do not change function signatures** or return types as part of this spec.
     - Ensure docstrings and type hints still match `docs/api-reference.md`.
@@ -398,7 +399,7 @@ elif path.suffix in {".yaml", ".yml"}:
 3. **Repo processing**:
    - `RepoProcessor.process_repository(...)` (full and incremental).
    - `GitAwareRepoProcessor.get_changed_files(...)` correctness across branches.
-   - `RepoProcessor.watch_repository(...)` deltas under edits/renames.
+   - `GitAwareRepoProcessor.watch_repository(...)` deltas under edits/renames.
 4. **Graph & APIs**:
    - `/graph/xref` + `/graph/cut` + `/nearest-tests` hit on a real repo.
    - `build_xref` → `PostgresExporter` / `postgres_spec_exporter.export(...)` round‑trip into a test Postgres instance.
@@ -406,12 +407,11 @@ elif path.suffix in {".yaml", ".yml"}:
 ### 4.3 Testing Requirements
 
 - All existing tests:
-  - `pytest -q -k "not integration"` (unit + fast integration).
-  - Integration tests as configured (`-m integration`), especially:
+  - `pytest -q -m "not integration"` (unit + fast integration).
+  - Integration tests as configured (`-m integration`), and these files by path:
     - `tests/test_phase12_integration.py`
     - `tests/test_performance_features.py`
     - `tests/test_intelligent_fallback.py`
-    - `tests/test_security.py`
 - New or extended tests (if needed) to:
   - Cover any newly migrated decode/json paths if not already indirectly covered.
 
@@ -424,5 +424,5 @@ elif path.suffix in {".yaml", ".yml"}:
   - For JSON loader changes, reverting a file restores previous `json.load` + try/except behavior.
 - If a regression is observed in a particular language plugin or config reader:
   - Revert that file only.
-  - Re‑run targeted tests for that module plus `tests/test_security.py` to ensure no regressions on hardening guarantees.
+  - Re‑run targeted tests for that module.
 

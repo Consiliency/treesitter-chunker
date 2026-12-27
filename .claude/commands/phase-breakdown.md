@@ -1,12 +1,9 @@
-# phase-breakdown.md - Custom Slash Command for Claude Code
-
-Place this file at: `.claude/commands/phase-breakdown.md`
-
 ---
-allowed-tools: Bash(git worktree:*), Bash(git branch:*), Bash(git status:*), Bash(git add:*), Bash(git commit:*), Bash(git push:*), Bash(cat:*), Bash(mkdir:*), Bash(echo:*), Bash(cd:*), Bash(ls:*), Bash(test:*), Bash(if:*), Bash(for:*), Task, TodoWrite, Write, MultiEdit, Read, Glob, Grep
 description: Break down a development phase into parallel tasks with clear interface boundaries
 argument-hint: [phase-name]
 ---
+
+# phase-breakdown.md - Custom Slash Command for Claude Code
 
 ## Context
 
@@ -16,11 +13,15 @@ Existing worktrees: !`git worktree list`
 
 ## Roadmap Content
 
-!`cat ./specs/ROADMAP.md`
+Phases in `specs/phase-plans-v5.md`, with line numbers:
+
+!`grep -nE '^(## Lane Plans|### Phase )' ./specs/phase-plans-v5.md`
+
+Read the section of the phase to implement, and the rows of that phase in the "Lane Plans" table. Base the tasks on the lane plans in `plans/` that the table links.
 
 ## Instructions
 
-You are a Claude Code custom slash command designed to help break down a problem into parallel tasks and manage the development process. Your goal is to guide the implementation of the next phase of development based on the ROADMAP.md file above.
+You are a Claude Code custom slash command designed to help break down a problem into parallel tasks and manage the development process. Your goal is to guide the implementation of the next phase of development based on the roadmap `specs/phase-plans-v5.md` above.
 
 The phase to implement is: **$ARGUMENTS**
 
@@ -36,25 +37,25 @@ Follow these steps:
 - Focus on clear interface boundaries between components
 - Ensure these tasks align with the phase objectives from the roadmap
 
-### 3. Create concrete interface implementations in main branch
+### 3. Create concrete interface implementations first
 - Generate actual interface code files (not just TypeScript definitions)
 - Create stub implementations with clear method signatures
-- Each method should throw "Not implemented" errors initially
-- Commit and push these to main branch before creating worktrees
+- Each method should return a valid default of its declared return type (see the stub template below)
+- Commit these on a task branch and merge it to main through a pull request before creating the task worktrees (main is protected and requires `CI gate`)
 - This ensures all teams work from the same concrete implementation
 
 ### 4. Write and commit integration tests first
 - Create comprehensive integration tests that define expected behavior
 - Tests should cover all cross-component interactions
-- Tests will fail initially (this is expected)
-- Commit and push tests to main branch
+- Tests must pass with the stub implementations, and still pass with the real ones
+- Merge the tests to main through the same pull request
 - Each team's success is measured by making these tests pass
 
 ### 5. Create work trees and launch sub-agents
 - Verify interfaces and tests exist in main branch before proceeding
-- For each identified task, create a separate git worktree inside the project
-- Use naming convention: `./worktrees/task-{name}` for worktree directories
-- Use the Task tool to spawn Claude agents for each worktree
+- For each identified task, create a separate git worktree in the folder that "Worktrees" in `CONTRIBUTING.md` gives for this host, written `[worktrees]` below
+- Use naming convention: `[worktrees]/treesitter-chunker-{name}` for worktree directories
+- Use the Agent tool to spawn Claude agents for each worktree
 - Include explicit references to interface files and integration tests in agent prompts
 
 ### 6. Merging and integration plan
@@ -86,10 +87,10 @@ List separable tasks with clear boundaries:
    - Deliverables: [what it provides]
 
 ### Contract Definitions
-Create concrete contract files AND stub implementations in the main branch before parallel work:
+Create concrete contract files AND stub implementations, and merge them to main before parallel work:
 
     ```python
-    # File: [project]/contracts/[component]_contract.py
+    # File: chunker/contracts/[component]_contract.py
     # Purpose: Define the boundary between components
     # Team responsible: [Team Name]
     
@@ -118,7 +119,7 @@ Create concrete contract files AND stub implementations in the main branch befor
             """
             pass
     
-    # File: [project]/contracts/[component]_stub.py
+    # File: chunker/contracts/[component]_stub.py
     # Purpose: Concrete stub implementation for testing
     
     class [ComponentStub]([ComponentContract]):
@@ -152,8 +153,8 @@ Define expected behavior using ACTUAL stub implementations (NOT mocks!):
     # Expected behavior: [Description]
     
     # CRITICAL: Import stub implementations, not Mock!
-    from [project].contracts.[component1]_stub import [Component1Stub]
-    from [project].contracts.[component2]_stub import [Component2Stub]
+    from chunker.contracts.[component1]_stub import [Component1Stub]
+    from chunker.contracts.[component2]_stub import [Component2Stub]
     
     def test_[scenario]_integration():
         """Test integration between components using real stubs"""
@@ -184,135 +185,110 @@ Create tests that verify implementations match contracts exactly:
     # File: tests/test_contract_compliance.py
     
     import inspect
-    from [project].contracts.[component]_contract import [ComponentContract]
     
+    import pytest
+
+    from chunker.contracts.[component]_contract import [ComponentContract]
+    from chunker.contracts.[component]_stub import [ComponentStub]
+
+    # Add the real implementation to this list when it exists
+    @pytest.mark.parametrize("implementation_class", [[ComponentStub]])
     def test_[component]_contract_compliance(implementation_class):
         """Verify implementation matches contract exactly"""
         contract = [ComponentContract]
         
-        # Get all abstract methods from contract
-        abstract_methods = [
-            name for name, method in inspect.getmembers(contract)
-            if hasattr(method, '__isabstractmethod__') and method.__isabstractmethod__
-        ]
-        
         # Check all abstract methods are implemented
-        for method_name in abstract_methods:
-            assert hasattr(implementation_class, method_name), \
-                f"Missing implementation for {method_name}"
-            
-            # Verify signatures match exactly
-            contract_method = getattr(contract, method_name)
-            impl_method = getattr(implementation_class, method_name)
-            
-            contract_sig = inspect.signature(contract_method)
-            impl_sig = inspect.signature(impl_method)
-            
-            # Remove 'self' parameter for comparison
-            contract_params = list(contract_sig.parameters.values())[1:]
-            impl_params = list(impl_sig.parameters.values())[1:]
-            
-            assert len(contract_params) == len(impl_params), \
-                f"Parameter count mismatch for {method_name}"
-            
-            # Check return type annotation
-            assert contract_sig.return_annotation == impl_sig.return_annotation, \
-                f"Return type mismatch for {method_name}"
+        assert issubclass(implementation_class, contract)
+        assert not implementation_class.__abstractmethods__, \
+            f"Missing implementations: {set(implementation_class.__abstractmethods__)}"
+
+        # Verify signatures match exactly: parameters, defaults and annotations
+        for method_name in contract.__abstractmethods__:
+            contract_sig = inspect.signature(getattr(contract, method_name))
+            impl_sig = inspect.signature(getattr(implementation_class, method_name))
+            assert contract_sig == impl_sig, \
+                f"Signature mismatch for {method_name}: {contract_sig} != {impl_sig}"
     ```
 
 ### Permissions Setup
 
-**CRITICAL: Configure permissions first to enable automated workflows.**
-
-Create or update `.claude/settings.json` with these permissions:
+The tracked `.claude/settings.json` already allows the git, worktree, test and sub-agent commands under `permissions.allow`, next to a `deny` list and hooks. Do not replace the file. If a rule is missing, add it to that list:
 
     ```json
     {
-      "allow": [
-        "Bash(git worktree:*)",
-        "Bash(git branch:*)",
-        "Bash(git status:*)",
-        "Bash(git commit:*)",
-        "Bash(git push:*)",
-        "Bash(git merge:*)",
-        "Bash(cd worktrees/*)",
-        "Bash(ls worktrees/*)",
-        "Bash(mkdir worktrees/*)",
-        "Edit(worktrees/**)",
-        "Read(worktrees/**)",
-        "Bash(npm:*)",
-        "Bash(npm run:*)",
-        "Task"
-      ]
+      "permissions": {
+        "allow": [
+          "Bash(git worktree:*)"
+        ]
+      }
     }
     ```
 
+To give a session file access to worktrees outside its project directory, start it with `claude --add-dir [worktrees]`.
+
 ### Work Tree Setup Commands
 
-**Step 0: Create and Commit Contracts First**
+**Step 0: Create and Merge Contracts First**
 
     ```bash
-    # CRITICAL: Create contract files and tests BEFORE creating worktrees
+    # CRITICAL: Merge contract files and tests BEFORE creating the task worktrees
     # This ensures all teams work from the same interface definitions
+    git fetch origin
+    git worktree add [worktrees]/treesitter-chunker-[phase]-contracts -b feature/[phase]-contracts origin/main
+    cd [worktrees]/treesitter-chunker-[phase]-contracts
     
     # Create contract files using the Write tool
     # Create integration test files using the Write tool
     
-    # Commit contracts AND stub implementations to main branch
-    git add [project]/contracts/*_contract.py
-    git add [project]/contracts/*_stub.py
+    # Verify stubs work with integration tests
+    uv run --locked --all-extras pytest tests/test_[phase]_integration.py tests/test_contract_compliance.py -v
+    # These should pass with stub implementations!
+
+    # Commit contracts AND stub implementations
+    git add chunker/contracts/[component]_contract.py chunker/contracts/[component]_stub.py
     git commit -m "feat: define component contracts and stub implementations"
     
     # Commit integration tests (using stubs, not mocks!)
-    git add tests/test_*_integration.py
-    git add tests/test_contract_compliance.py
+    git add tests/test_[phase]_integration.py tests/test_contract_compliance.py
     git commit -m "test: add integration tests with real stub implementations"
     
-    # Push to main - this is REQUIRED before creating worktrees
-    git push origin main
-    
-    # Verify stubs work with integration tests BEFORE creating worktrees
-    pytest tests/test_*_integration.py -v
-    # These should pass with stub implementations!
+    # Main is protected: open a pull request and merge it when it is approved and `CI gate` is green
+    # This is REQUIRED before creating the task worktrees
+    git push -u origin feature/[phase]-contracts
+    gh pr create --base main --title "[title]" --body "[summary]"
     ```
 
-**Step 1: Create Internal Work Trees**
+**Step 1: Create Task Work Trees**
 
     ```bash
     # NOW create worktrees - they will inherit the contracts from main
-    mkdir -p worktrees
+    git fetch origin
     
-    # Create work trees inside project directory (replace with actual task names)
-    git worktree add ./worktrees/task1-[name] -b feature/[name]
-    git worktree add ./worktrees/task2-[name] -b feature/[name]  
-    git worktree add ./worktrees/task3-[name] -b feature/[name]
+    # One worktree and one branch per task (replace with actual task names)
+    git worktree add [worktrees]/treesitter-chunker-[name1] -b feature/[name1] origin/main
+    git worktree add [worktrees]/treesitter-chunker-[name2] -b feature/[name2] origin/main
+    git worktree add [worktrees]/treesitter-chunker-[name3] -b feature/[name3] origin/main
     
     # Verify creation
     git worktree list
-    ls -la worktrees/
     ```
 
-**Step 2: Launch Sub-Agents Using Task Tool**
+**Step 2: Launch Sub-Agents Using the Agent Tool**
 
-**IMPORTANT**: Use the Task tool to spawn agents - do NOT use manual `claude -p` commands which can incorrectly charge API keys instead of using your Max subscription.
-
-    ```bash
-    # Task tool spawns sub-agents automatically within current Claude session
-    # No manual terminal navigation required
-    ```
+**IMPORTANT**: Use the Agent tool to spawn agents - do NOT use manual `claude -p` commands which can incorrectly charge API keys instead of using your Max subscription. The Agent tool runs sub-agents within the current Claude session, so no manual terminal navigation is required.
 
 ### Sub-Agent Task Spawning
 
 #### Task 1: [Component Name]
     ```
-    Task("You are working on [Component Name] in the ./worktrees/task1-[name] directory.
+    Agent("You are working on [Component Name] in the [worktrees]/treesitter-chunker-[name1] directory.
 
-    **Working Directory**: ./worktrees/task1-[name]
+    **Working Directory**: [worktrees]/treesitter-chunker-[name1]
     **Phase**: $ARGUMENTS
     **Your Component Boundaries**: [List the specific areas this component owns]
     
     **Contract to Implement**: 
-    - Review the contract file: [path to contract file in main branch]
+    - Review the contract file: [path to contract file]
     - You must implement ALL methods defined in the contract
     - Do NOT change method signatures - they are frozen
     - Your implementation must make the integration tests pass
@@ -342,15 +318,15 @@ Create or update `.claude/settings.json` with these permissions:
     
     **Contract Compliance Requirements**:
     - Your implementation MUST have the EXACT same method signatures as the contract
-    - Run contract compliance tests frequently: pytest tests/test_contract_compliance.py
+    - Run contract compliance tests frequently: uv run --locked --all-extras pytest tests/test_contract_compliance.py
     - If compliance tests fail, fix YOUR implementation signature to match
     - Do NOT modify return type annotations or parameter types
     - Return actual values of the correct type, not Mock objects
     - Ensure all return values match the contract's type hints exactly
 
     **Workflow**:
-    1. Navigate to worktree: cd ./worktrees/task1-[name]
-    2. Review the contract file from main branch
+    1. Navigate to worktree: cd [worktrees]/treesitter-chunker-[name1]
+    2. Review the contract file
     3. Review integration tests to understand expected behavior
     4. Implement contract methods one by one
     5. Run integration tests frequently
@@ -362,9 +338,9 @@ Create or update `.claude/settings.json` with these permissions:
 
 #### Task 2: [Component Name]
     ```
-    Task("You are working on [Component Name] in the ./worktrees/task2-[name] directory.
+    Agent("You are working on [Component Name] in the [worktrees]/treesitter-chunker-[name2] directory.
 
-    **Working Directory**: ./worktrees/task2-[name]
+    **Working Directory**: [worktrees]/treesitter-chunker-[name2]
     **Phase**: $ARGUMENTS
     **Your Component Boundaries**: [Specific areas this component owns]
     
@@ -383,7 +359,7 @@ Create or update `.claude/settings.json` with these permissions:
 
 #### Task 3: [Component Name]
     ```
-    Task("You are working on [Component Name] in the ./worktrees/task3-[name] directory.
+    Agent("You are working on [Component Name] in the [worktrees]/treesitter-chunker-[name3] directory.
 
     **Phase**: $ARGUMENTS
     **Contract**: [path to contract file]
@@ -401,10 +377,10 @@ Create or update `.claude/settings.json` with these permissions:
     git worktree list
     
     echo -e "\n=== INDIVIDUAL WORKTREE STATUS ==="
-    for worktree in ./worktrees/*/; do
+    for worktree in [worktrees]/treesitter-chunker-*/; do
         if [ -d "$worktree" ]; then
             echo "--- $(basename "$worktree") ---"
-            cd "$worktree" && git status --short && cd - > /dev/null
+            git -C "$worktree" status --short
         fi
     done
     
@@ -414,11 +390,9 @@ Create or update `.claude/settings.json` with these permissions:
 
 **Check Individual Worktree**:
     ```bash
-    # Check specific worktree (replace task1-auth with actual name)
-    cd ./worktrees/task1-auth
-    git status
-    git log --oneline -5
-    cd ../..
+    # Check specific worktree (replace auth-system with actual name)
+    git -C [worktrees]/treesitter-chunker-auth-system status
+    git -C [worktrees]/treesitter-chunker-auth-system log --oneline -5
     ```
 
 ### Merge and Integration Plan
@@ -436,54 +410,36 @@ Create or update `.claude/settings.json` with these permissions:
    - [ ] Code review completed focusing on contract compliance
    - [ ] No conflicts with main branch
 
-**Integration Sequence** (merge foundational tasks first):
+**Integration Sequence** (one pull request per task, foundational tasks first):
 
     ```bash
-    # 1. Update main branch first
-    git checkout main
-    git pull origin main
+    # In the worktree of the task: bring the branch up to date, main requires it
+    git fetch origin
+    git merge origin/main
     
-    # 2. Merge tasks in dependency order (foundational first)
-    echo "=== Merging [Component 1] (foundational) ==="
-    git merge feature/[branch-name] --no-ff -m "feat: integrate [component description]"
-    
-    # Run integration tests after EVERY merge
-    # Replace with your test command
+    # Run the tests after EVERY update from main
     [test command]
     [integration test command]
     
-    # Push immediately to catch integration issues early
-    git push origin main
+    # Open the pull request
+    git push -u origin feature/[branch-name]
+    gh pr create --base main --title "feat: integrate [component description]" --body "[summary]"
     
-    echo "=== Merging [Component 2] ==="
-    git merge feature/[branch-name] --no-ff -m "feat: integrate [component description]"
-    [test command]
-    git push origin main
-    
-    echo "=== Merging [Component 3] ==="
-    git merge feature/[branch-name] --no-ff -m "feat: integrate [component description]"
-    [test command]
-    git push origin main
-    
-    echo "=== Final Integration Validation ==="
-    # Run all integration tests one final time
-    [full test suite command]
+    # Merge it when it is approved and `CI gate` is green, then repeat for the next task
+    gh pr checks
+    gh pr merge --merge
     ```
 
 **Integration Testing Commands**:
     ```bash
-    # Run integration tests frequently during development
-    [your test command for integration tests]
+    # Run the affected tests frequently during development
+    uv run --locked --all-extras pytest tests/test_[phase]_integration.py
     
     # Verify contract compliance
-    [your command to verify contracts are satisfied]
-    
-    # Full validation suite
-    [unit tests command]           # Component-level tests
-    [integration tests command]    # Cross-component tests
-    [contract tests command]       # Contract compliance
-    [build command]               # Build verification
+    uv run --locked --all-extras pytest tests/test_contract_compliance.py
     ```
+
+Before pushing, also run the local checks in "Validate locally before pushing" in `CONTRIBUTING.md`.
 
 ### Worktree Cleanup
 
@@ -493,9 +449,9 @@ Create or update `.claude/settings.json` with these permissions:
     git worktree list
     
     # Remove completed worktrees (they're now integrated)
-    git worktree remove ./worktrees/task1-auth
-    git worktree remove ./worktrees/task2-api  
-    git worktree remove ./worktrees/task3-frontend
+    git worktree remove [worktrees]/treesitter-chunker-auth-system
+    git worktree remove [worktrees]/treesitter-chunker-api-endpoints
+    git worktree remove [worktrees]/treesitter-chunker-frontend-components
     
     # Clean up any stale references
     git worktree prune
@@ -504,9 +460,6 @@ Create or update `.claude/settings.json` with these permissions:
     git branch -d feature/auth-system
     git branch -d feature/api-endpoints
     git branch -d feature/frontend-components
-    
-    # Clean up worktrees directory if empty
-    rmdir worktrees 2>/dev/null || echo "Worktrees directory not empty or doesn't exist"
     
     echo "=== Cleanup Complete ==="
     git status
@@ -520,15 +473,15 @@ Create or update `.claude/settings.json` with these permissions:
 
 ## Important Notes
 
-**Permissions**: The `.claude/settings.json` configuration enables automated workflows without manual approval prompts.
+**Permissions**: The rules in `.claude/settings.json` let the allowed commands run without manual approval prompts. `gh` commands are not among them.
 
-**Task Tool Usage**: Use the Task tool to spawn sub-agents rather than manual terminal commands. This ensures proper session management and Max subscription usage.
+**Agent Tool Usage**: Use the Agent tool to spawn sub-agents rather than manual terminal commands. This ensures proper session management and Max subscription usage.
 
-**Directory Structure**: All parallel work happens in `./worktrees/` subdirectories within your project, avoiding Claude Code's security restrictions.
+**Directory Structure**: All parallel work happens in separate worktrees, in the folder that `CONTRIBUTING.md` gives for this host.
 
 **Integration Strategy**: Merge in dependency order (foundational components first) with comprehensive testing after each integration.
 
-**Error Recovery**: If a Task agent encounters issues, the main Claude session can inspect the worktree and provide guidance.
+**Error Recovery**: If a sub-agent encounters issues, the main Claude session can inspect the worktree and provide guidance.
 
 ## Interface Testing Best Practices
 
@@ -565,60 +518,6 @@ Remember: The goal is to enable truly parallel development with minimal merge co
 
     ```bash
     # In Claude Code main project directory:
-    /phase-breakdown Phase 1: Foundation Setup
-    /phase-breakdown "Phase 2: API Implementation"
-    /phase-breakdown Phase 3: Frontend Development
+    /phase-breakdown Phase 5: Workflow and CI policy (WFPOL)
+    /phase-breakdown "Phase 6: Lint, type and packaging gates (GATES)"
     ```
-
-## Additional Setup Instructions
-
-### 1. Create the command file:
-    ```bash
-    mkdir -p .claude/commands
-    # Copy this entire markdown content into:
-    # .claude/commands/phase-breakdown.md
-    ```
-
-### 2. Ensure your project has the expected structure:
-    ```
-    project-root/
-    ├── specs/
-    │   └── ROADMAP.md
-    ├── .claude/
-    │   ├── commands/
-    │   │   └── phase-breakdown.md
-    │   └── settings.json
-    ├── worktrees/           # Created automatically
-    │   ├── task1-name/      # Git worktrees for parallel work
-    │   ├── task2-name/
-    │   └── task3-name/
-    └── src/
-        └── ... (project files)
-    ```
-
-### 3. ROADMAP.md format should include clear phase definitions:
-    ```markdown
-    # Project Roadmap
-
-    ## Phase 1: Foundation Setup
-    - Initialize project structure
-    - Set up development environment
-    - Define core architecture
-    - Establish coding standards
-
-    ## Phase 2: API Implementation  
-    - Design RESTful endpoints
-    - Implement GraphQL schema
-    - Create authentication system
-    - Set up database models
-    - Build data validation layer
-
-    ## Phase 3: Frontend Development
-    - Create React component library
-    - Implement state management
-    - Build API integration layer
-    - Design responsive UI/UX
-    ```
-
-The command will read this roadmap and help break down whichever phase you specify into parallel, non-conflicting tasks with automated agent orchestration using the Task tool.
-```

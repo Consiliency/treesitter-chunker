@@ -7,5 +7,5 @@
 This is an L0 presence-only stub. Its existence satisfies the Consiliency `dev-setup` document surface at maturity `presence-only` -- it declares that this surface is tracked, not that its content has been authored.
 
 <!-- consiliency:authored-zone:start -->
-TODO: author this document's real content.
+Development setup is described in [CONTRIBUTING.md](../../CONTRIBUTING.md#setup).
 <!-- consiliency:authored-zone:end -->

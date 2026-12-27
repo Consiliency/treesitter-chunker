@@ -3,24 +3,30 @@
 > Maintainer/internal documentation. This page is intentionally omitted from
 > public navigation and is linked from packaging and deployment guidance.
 
-Use this checklist for any production PyPI release.
+Use this checklist for a production PyPI release of the main `treesitter-chunker`
+package. The grammar companions have their own workflows and tags; see
+[packaging](../packaging.md#current-release-model).
 
 ## Before You Release
 
-- `main` is green in GitHub Actions
+- the CI workflow is green on the exact release commit; start it manually, because
+  a push to `main` does not run it
 - choose one `TARGET_VERSION` in `X.Y.Z` form
 - `pyproject.toml` has `TARGET_VERSION`
 - the `chunker/__init__.py` fallback, `chunker/_version.py` mirrors, and
   project entry in `uv.lock` match `TARGET_VERSION`
-- the top `CHANGELOG.md` heading matches `TARGET_VERSION`
+- `_WHEEL_PAYLOAD_VERSION` in `chunker/build/builder.py` and the versions in
+  `tests/test_supported_wheel_verification.py` match `TARGET_VERSION`
+- the top `CHANGELOG.md` heading matches `TARGET_VERSION`; no workflow checks this
 - no uncommitted local changes remain in the release branch
 
 ## Release Prep
 
 ```bash
-uv run --with toml --all-extras pytest tests/test_phase13_contracts.py -q
-uv run --with toml --all-extras python -m build --outdir "dist/phase9-release-check-${TARGET_VERSION}"
-uv run --with toml --all-extras python -m twine check "dist/phase9-release-check-${TARGET_VERSION}"/*
+TARGET_VERSION=X.Y.Z  # Use the version in pyproject.toml
+uv run --locked --all-extras pytest tests/test_phase13_contracts.py -q
+uv run --locked --all-extras python -m build --outdir "dist/phase9-release-check-${TARGET_VERSION}"
+uv run --locked --all-extras python -m twine check "dist/phase9-release-check-${TARGET_VERSION}"/*
 ```
 
 Confirm the fresh wheel and sdist filenames both contain `TARGET_VERSION`.
@@ -46,14 +52,14 @@ Use `workflow_dispatch` only when you intentionally want a controlled release ru
 
 - the entered version must match `pyproject.toml`
 - the release prep commit and local validation should already be complete
-- prerelease runs should be used only for prerelease artifacts and validation
+- prerelease runs should be used only for prerelease artifacts and validation; they
+  create a GitHub Release, skip the PyPI version check and do not publish to PyPI
 - production publishing still follows the guarded release workflow
 
 ## Guards That Must Pass
 
 - tag format is `vX.Y.Z`
 - tag version matches `pyproject.toml`
-- the top `CHANGELOG.md` heading matches `TARGET_VERSION`
 - version does not already exist on PyPI
 - build and package checks succeed
 - the release workflow's Python 3.14 full validation succeeds
@@ -67,15 +73,15 @@ Use `workflow_dispatch` only when you intentionally want a controlled release ru
 
 ## Release Hygiene Gates
 
-- `uv run --locked --with toml --all-extras --with mkdocs --with mkdocs-material --with mkdocstrings-python mkdocs build --strict --site-dir "$(mktemp -d)"`
-- `uv run --with toml --all-extras pytest tests/test_release_hygiene_policy.py tests/test_auto.py tests/test_fallback_chunking.py tests/test_overlapping_fallback.py -q`
+- `uv run --locked --all-extras --with mkdocs --with mkdocs-material --with mkdocstrings-python mkdocs build --strict --site-dir "$(mktemp -d)"`
+- `uv run --locked --all-extras pytest tests/test_release_hygiene_policy.py tests/test_auto.py tests/test_fallback_chunking.py tests/test_overlapping_fallback.py -q`
 - no xpass results in focused tests or smoke validation; any xfail is listed in the capped `docs/development/xfail-inventory.md` with its clearing phase
 
 ## Registry Compatibility Gates
 
-- `uv run --with toml --all-extras pytest -W error::DeprecationWarning tests/test_registry_fallback.py tests/test_registry.py -q`
-- `uv run --with toml --all-extras pytest -W error::DeprecationWarning tests/test_factory.py tests/test_parser.py tests/test_chunking.py -q`
-- `uv run --with toml --all-extras pytest -W error::DeprecationWarning tests/test_cli.py tests/test_boundary_ir_golden_snapshots.py -q`
+- `uv run --locked --all-extras pytest -W error::DeprecationWarning tests/test_registry_fallback.py tests/test_registry.py -q`
+- `uv run --locked --all-extras pytest -W error::DeprecationWarning tests/test_factory.py tests/test_parser.py tests/test_chunking.py -q`
+- `uv run --locked --all-extras pytest -W error::DeprecationWarning tests/test_cli.py tests/test_boundary_ir_golden_snapshots.py -q`
 
 ## Local-First Validation
 
@@ -83,10 +89,10 @@ Use `workflow_dispatch` only when you intentionally want a controlled release ru
 - `uv run --locked --all-extras black --check chunker/ chunker/build/__init__.py chunker/build/builder.py chunker/build/platform.py chunker/build/system.py cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py`
 - `uv run --locked --all-extras python scripts/mypy_gate.py`
 - `uv run --locked --all-extras mypy --follow-imports=silent --allow-untyped-defs --allow-incomplete-defs --allow-untyped-calls --check-untyped-defs --no-pretty --no-error-summary --show-error-codes tools/sync_governed_test_transport.py`
-- `uv run --with toml --all-extras python scripts/run_ci_smoke.py`
-- `uv run --with toml --all-extras python scripts/run_platform_core.py --platform linux`
-- `uv run --with toml --all-extras python scripts/run_full_suite.py` (nightly tier; includes `spec_tests/`)
-- `ssh win 'powershell -NoProfile -Command "cd $HOME\\code\\treesitter-chunker; git fetch origin; git checkout main; git pull --ff-only; uv run --with toml --all-extras python scripts/run_windows_preflight.py"'`
+- `uv run --locked --all-extras python scripts/run_ci_smoke.py`
+- `uv run --locked --all-extras python scripts/run_platform_core.py --platform linux`
+- `uv run --locked --all-extras python scripts/run_full_suite.py` (nightly tier; includes `spec_tests/`)
+- `ssh win 'powershell -NoProfile -Command "cd $HOME\\code\\treesitter-chunker; git fetch origin; git checkout main; git pull --ff-only; uv run --locked --all-extras python scripts/run_windows_preflight.py"'`
 
 Confirm `git status --short` is clean before creating or pushing the release tag. Ignored package artifacts under `dist/` may remain locally.
 
@@ -104,13 +110,14 @@ Confirm `git status --short` is clean before creating or pushing the release tag
 
 - tag/version mismatch: fix `pyproject.toml` or retag
 - version already exists: bump version and retry with a new tag
-- build issue: reproduce locally with `uv run --with toml --all-extras python -m build` and `uv run --with toml --all-extras python -m twine check`
+- build issue: reproduce locally with `uv run --locked --all-extras python -m build` and `uv run --locked --all-extras python -m twine check dist/*`
 
 
 CI routing (Consiliency/treesitter-chunker#647): the CI workflow owns the
 `test`, three platform checks, `controlled-linux`, `policy`, `docs`, and
-`CI gate` checks. Phase A runs every lane on PRs while validating classification;
-Phase C enables lightweight prose routing after gate-only protection is active.
+`CI gate` checks. Branch protection requires only `CI gate`. PRs that change only
+lightweight prose skip the test, platform and `controlled-linux` lanes; every
+other PR runs them all.
 Stacked code PRs run the full 3-OS matrix, even when only prose differs from
 their parent. Unknown paths, executable documentation and deleted build inputs
 run all lanes. The gate rejects failed, cancelled or unexpectedly skipped jobs.
@@ -133,5 +140,4 @@ Interpreters stay fixed across events. Main publication builds its docs artifact
 once for deployment; it does not run another test suite. Publication may coalesce
 pending revisions while an active deploy finishes. A targeted three-OS cache
 warmer and nightly maintain language-pack caches; eviction and a cold new key
-can still require working upstream downloads. Phase C must wait for a green
-full dispatch on main or explicit owner acceptance of tracked failures.
+can still require working upstream downloads.

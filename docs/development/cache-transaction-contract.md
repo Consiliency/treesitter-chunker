@@ -4,20 +4,20 @@
 
 Status: **accepted interface freeze IF-0-TXNSPEC-1** (roadmap
 `specs/phase-plans-v4.md`, Phase 3 TXNSPEC; treesitter-chunker#540, merge
-`d681d8bf`). Phase TXN implements it. TXN PRs edit this text only to answer
-the non-blocking findings that the treesitter-chunker#540 panel carried over to
-TXN, and to refresh merged facts. The one rule change is amendment **A1**,
-per-namespace staging and retirement (maintainer decision, 2026-11-01),
-reviewed in treesitter-chunker#323 and treesitter-chunker#363. It replaces the
+`d681d8bf`). Phase TXN implemented it, released in 7.0.0. TXN PRs edit this
+text only to answer the non-blocking findings that the treesitter-chunker#540
+panel carried over to TXN, and to refresh merged facts. The one rule change is
+amendment **A1**, per-namespace staging and retirement (maintainer decision,
+2026-11-01), reviewed in treesitter-chunker#323 and treesitter-chunker#363. It replaces the
 earlier same-device refusal and changes one signature: `StagingArea.path` is
 now a per-namespace method. See [Amendments](#amendments).
 
 The helper module `chunker/grammar_management/_transactions.py` was created by
 TXN lane SL-cache in its first PR (treesitter-chunker#370). Each public
-function lands with the PR of the consumer that first uses it, with the
+function landed with the PR of the consumer that first uses it, with the
 signature frozen in [Signatures](#signatures).
 
-Phase TXN implements the contract for treesitter-chunker#370,
+Phase TXN implemented the contract for treesitter-chunker#370,
 treesitter-chunker#323 and treesitter-chunker#363. It succeeds the rejected
 treesitter-chunker#364 CLEANUP design; wherever the two differ, this document
 takes precedence. The successor narrows that design rather than proposing it
@@ -46,12 +46,13 @@ claim concurrency safety for them.
 
 | Path | Why it is outside the contract | Consequence |
 |---|---|---|
-| `ComprehensiveGrammarCLI._cleanup_cache_fallback` (`cli.py`) | Runs only when the core manager is unavailable. It is not one of the three consumers. | Running it concurrently with a participating writer on the same root is unsupported. It keeps its static no-follow behavior from treesitter-chunker#324. It skips every `.txn*` name, so it never touches a namespace's `.txn-staging/` or `.txn-retired/`. Routing it through the helper is a separately filed follow-up. The helper has no core import, so that routing remains possible. |
+| `ComprehensiveGrammarCLI._cleanup_cache_fallback` (`cli.py`) | Runs only when the core manager is unavailable. It is not one of the three consumers. | Running it concurrently with a participating writer on the same root is unsupported. It keeps its static no-follow behavior from treesitter-chunker#324. It skips every `.txn*` name, so it never touches a namespace's `.txn-staging/` or `.txn-retired/`. Routing it through the helper is a separately filed follow-up. The helper has no module-level core import, so that routing remains possible. |
+| `ComprehensiveGrammarCLI.remove_grammar` (`cli.py`), the CLI's `remove` command | It deletes the language's source directory and libraries under `grammars/user/`, and by default `grammars/build/tree_sitter_<language>.so`. It takes no lock and reads no installation metadata. | Running it while a participant uses those folders is unsupported. |
 | `DirectoryManager.cleanup_empty_directories` (`config.py`), called by `CacheManager` | It walks `DirectoryManager.base_dir`. By default that **is** the core root (`~/.cache/treesitter-chunker`). It runs `rmdir` on every empty directory except those named `grammars`, `cache`, `logs`, `backups` or `tmp` and `base/cache/{downloads,builds}`. It deletes no files. | **Overlap:** it can remove any empty directory under the core root. Roadmap runner decision D-c leaves `config.py` unchanged. Instead, every control directory the helper creates (`.txn/` and each namespace's `.txn-staging/` and `.txn-retired/` trees) gets the marker file `.txn-keep` immediately after `mkdir` and before any other use, so an in-use control directory is never empty (see [Control area](#control-area)). **Remaining consequences:** (1) A sweep that wins the race between `mkdir` and writing the marker removes the new directory. The helper then fails to write the marker, retries `mkdir` plus marker once, and otherwise raises `CacheTransactionError`. The operation fails before using that directory. (2) An empty directory created by a subprocess inside staging, before the subprocess writes into it, can be removed. That subprocess then fails, and the operation fails before publication. (3) Empty published entries and empty `downloads/` or `builds/` namespaces can be removed. No bytes are lost; the helper re-creates a missing namespace directory, no-follow, under the lock. |
 | `CacheManager` age, size and clear (`config.py`) | Uses `directory_manager.get_directory("cache")`, by default `<core root>/cache/`. Its `downloads`/`builds` are not core namespaces. | Not protected. With the default layout it touches no core namespace. If an operator points it at the core root's `downloads/` or `builds/`, it becomes a non-participating deleter on that root, which is unsupported. |
-| `GrammarDownloadManager.clean_cache` (`chunker/grammar/download.py`) | Its default cache directory is `~/.cache/treesitter-chunker/grammars`, the core manager's default `grammars/`. It removes `-`-named directories beyond the newest few and old `*.so` files. It takes no lock. | A non-participating deleter on that folder: running it while a participant installs or removes grammars is unsupported. It skips every `.txn*` name, so it never removes `grammars/.txn-retired/` (treesitter-chunker#363). |
+| `GrammarDownloadManager.clean_cache` (`chunker/grammar/download.py`) | Its default cache directory on Linux and macOS is `~/.cache/treesitter-chunker/grammars`, the core manager's default `grammars/`. On Windows it is `%LOCALAPPDATA%\treesitter-chunker\grammars`, which the core manager does not use by default. It removes `-`-named directories beyond the newest few and old `*.so` files. It takes no lock. | A non-participating deleter on that folder: running it while a participant installs or removes grammars is unsupported. It skips every `.txn*` name, so it never removes `grammars/.txn-retired/` (treesitter-chunker#363). |
 | `chunker/_internal/cache.py` (AST cache), `chunker/boundary/cache.py` | Roadmap non-goals. HOTFIX owns the AST cache. | None |
-| `UserGrammarTools` (`chunker/_internal/user_grammar_tools.py`) | It writes `~/.cache/treesitter-chunker/build`, which is not a core namespace. It publishes through IF-0-HOTFIX-1. | None for this contract |
+| `UserGrammarTools` (`chunker/_internal/user_grammar_tools.py`) | It writes the `build_dir` its caller passes. The grammar commands pass `chunker/data/grammars/build`, which is not a core namespace. It publishes through IF-0-HOTFIX-1. | None for this contract |
 | `GrammarRegistry` artifact discovery (`_discover_in_directory`) | It reads artifact files only, never metadata. | It sees either the previous or the new artifact, because `os.replace` is atomic. It never sees a partial file, and it is not pair-consistent with metadata (see [Remaining windows](#remaining-windows)). |
 | Older package versions, external tools, and hostile processes running as the same user | They do not take the lock. | Stop them before using a root with a participating version. The `superseded` outcome of `restore` exists only for these. |
 
@@ -81,10 +82,11 @@ The cache root must be writable. Every reader takes the exclusive lock, so a
 read-only root (for example, a pre-populated image) loads no records; the
 validator then keeps records it computes in its in-memory read cache only.
 
-If a required primitive is unavailable, the operation raises
-`CacheTransactionError` and changes nothing; it never passes silently.
-Examples are a lock call that fails with `ENOLCK` or `EOPNOTSUPP`, a missing
-`DirEntry.is_junction`, and a failure to create a process group or job object.
+If the lock or a Windows job object is unavailable, the operation raises
+`CacheTransactionError` and publishes nothing; it never passes silently.
+Examples are a lock call that fails with `ENOLCK` or `EOPNOTSUPP`, and a job
+object that cannot be created or configured. A subprocess that cannot be
+launched raises the `OSError` from `Popen` unchanged.
 
 ## Roots, lock file and control area
 
@@ -152,9 +154,11 @@ the lock. They must not start subprocesses, block on another participant,
 acquire another root, or call helper functions on another root.
 
 **Acquisition.** Acquisition is bounded by `timeout`, with default
-`DEFAULT_LOCK_TIMEOUT = 60.0` seconds. That exceeds the longest critical
-section's bound: two default probe timeouts, each probe's stop grace (about
-1 s, plus up to 5 s to confirm its process tree is gone), and copying.
+`DEFAULT_LOCK_TIMEOUT = 60.0` seconds. That exceeds a commit with one default
+probe: its 30 s timeout, its stop grace (about 1 s, plus up to 5 s to confirm
+its process tree is gone), and copying. A commit that fails after its artifact
+replace probes again in `restore`. Its bound is about 72 s plus copying, so a
+waiter can time out behind it.
 Acquisition uses non-blocking attempts with a short backoff, so it is not fair:
 a waiter can be overtaken. The bounded timeout makes that acceptable. Seam
 point `lock.contended` fires after the first failed attempt. A timeout raises `CacheLockTimeoutError`, and
@@ -175,8 +179,9 @@ The lock is held only for critical sections, including:
 4. one cache-entry publication;
 5. one installation removal;
 6. **one installation commit**, as one `cache_lock` section: capture the
-   rollback point, publish the metadata, call `publish_native_grammar`, then
-   either discard the rollback point (success) or `restore` (failure). See
+   rollback point, publish the metadata, call `publish_native_grammar`, and
+   `restore` on failure. On success, the rollback point is discarded right
+   after, in a lock section of its own. See
    [Installation commit](#installation-commit).
 
 **Only one subprocess may run under the lock: the IF-0-HOTFIX-1 probe child.**
@@ -234,7 +239,7 @@ the cases below. The remaining risk is stated.
    returning. A root whose directory was moved or claimed during
    initialization fails here, before any operation writes into it.
 3. **Reserved names.** `.txn.lock`, `.txn` and any name starting with `.txn`
-   are never namespace entries. Enumeration skips and reports them.
+   are never namespace entries. Enumeration skips them without a report.
    `remove_entry` and `publish_entry` refuse such names with
    `ContainmentError`. Installer names cannot produce them, because
    `_valid_language_name` requires a leading alphanumeric.
@@ -293,7 +298,7 @@ renames or deletes.
 
    A dangling link is an ordinary leaf.
 5. **Anchored deletion.**
-   - POSIX walks opened directory descriptors (`os.scandir(fd)`,
+   - POSIX walks opened directory descriptors (`os.listdir(fd)`,
      `O_DIRECTORY | O_NOFOLLOW`, `unlink`/`rmdir` with `dir_fd`) and rechecks
      each directory's identity after opening it.
    - Windows walks validated non-reparse directories by path, treating every
@@ -354,17 +359,11 @@ lock. A malformed document always raises.
   whose `timestamp` is greater than the cutoff, so the expiration rule is
   unchanged. Removed-entry counts still go into `files_removed`.
 - **Record keys and eligibility are main's.** The helper does not define the
-  record key or which results are stored; the validator does. Until ADMIT
-  SL-core-2 lands, `_get_cache_key` includes the artifact path, so a
-  validation inside staging writes a record keyed by a
-  `<namespace>/.txn-staging/<operation-id>/...` path that is never looked up again; such
-  records expire through normal age pruning. After ADMIT SL-core-2, the key
-  follows the merged ADMITPIN contract (`native-validation-contract.md`,
-  "Verdict-reuse key": content, pin and environment, never a path) and only
-  `ok` verdicts are stored, so staging-path records stop appearing. Nothing
-  here requires keeping the path-based key. ADMIT's verdict-reuse edit and
-  TXN's `_cache_validation_result` touch neighboring `core.py` code; the
-  `core.py` merge window serializes them.
+  record key or which results are stored; the validator does. The key follows
+  the ADMITPIN contract (`native-validation-contract.md`, "Verdict-reuse key":
+  content, pin and environment, never a path), and only valid results of a
+  pinned, matching file are stored. Records with path-based keys, written
+  before 7.0.0, are never looked up and expire through normal age pruning.
 
 ## Primitive 2 — staging, owned subprocesses and cache-entry publication (treesitter-chunker#323)
 
@@ -415,8 +414,8 @@ inside `staging.path(namespace)` for `downloads` or `builds`.
      the leader.
    - Windows: the job's `ActiveProcesses` is 0.
 
-   Seam points: `run.after_exit` after step 2, `run.after_group_empty` after
-   step 4.
+   Seam points: `run.after_exit` after step 2 (also after a timeout), and
+   `run.after_group_empty` after step 5, only if shutdown is confirmed.
 5. **Drain the output.** Each stream is registered before its reader starts.
    Confirmation requires group/job shutdown, direct-child reap **and both
    readers complete**. Join each attempted reader with a bounded wait; close
@@ -430,15 +429,16 @@ inside `staging.path(namespace)` for `downloads` or `builds`.
 
 **Interruption.** Before the launch, the staging is marked unpublishable and
 retained, conservatively: a child may exist as soon as it is created. The
-guard that kills and confirms (steps 3 and 4, in a `finally`) opens with the
-first statement after `Popen` returns, so an exception or `KeyboardInterrupt`
-at any later point still kills and confirms the group (or job) before it
-propagates. The marks are cleared only by confirmed shutdown (retention) or a
-completed, confirmed, untimed run (both), or by a launch that started nothing
-(an `OSError` from `Popen`, or a job object that could not be set up). So
-`discard_staging`, which the installer runs on every exit, never deletes
-staging under a live writer. Here confirmation includes both readers, not
-just group/job shutdown. An interruption at POSIX `run.after_launch` with an
+guard that kills and confirms (steps 3 and 4, in a `finally`) opens a few local
+assignments after `Popen` returns. From there on, an exception or
+`KeyboardInterrupt` still kills and confirms the group (or job) before it
+propagates. One in the short gap before it does not kill the child, but the
+staging stays marked. The marks are cleared only by confirmed shutdown
+(retention) or a completed, confirmed, untimed run (both), or by a launch that
+started nothing (an `OSError` from `Popen`, or a job object that could not be
+set up). So `discard_staging`, which the installer runs on every exit, never
+deletes staging under a live writer. Here confirmation includes both readers,
+not just group/job shutdown. An interruption at POSIX `run.after_launch` with an
 empty reader registry, or Windows pre-assignment kill/assignment failure,
 therefore retains staging. Proven-no-launch restoration remains distinct:
 it restores the previous marks rather than introducing retention. No later
@@ -596,9 +596,10 @@ therefore counted at most once, by the deleter whose `unlink` succeeded.
 
 ## Primitive 3 — installation commit and rollback (treesitter-chunker#363)
 
-Today `_create_rollback_point` records metadata only, `_perform_rollback`
-deletes the previous metadata while logging that it restored, and
-`_install_grammar_file` copies in place. The contract replaces all three.
+Before TXN, `_create_rollback_point` recorded metadata only,
+`_perform_rollback` deleted the previous metadata while logging that it
+restored, and `_install_grammar_file` copied in place. The contract replaced all
+three.
 
 ### Pins (roadmap runner decision D-a)
 
@@ -607,8 +608,7 @@ The installer gets pins through ADMIT SL-core's constructor change,
 trusted_artifacts=None)`, which treesitter-chunker#538 (merged) fixes in
 `docs/development/native-validation-contract.md`. Forwarding follows
 `GrammarManager` → `GrammarRegistry` → `GrammarInstaller`. Every installer
-publication through `publish_native_grammar` therefore merges only after that
-change is on main.
+publication through `publish_native_grammar` uses these pins.
 
 For the language being installed, the installer applies treesitter-chunker#538's
 per-probe rule:
@@ -704,7 +704,9 @@ file no-follow under the lock. It returns the parsed document, or `None` if the
 file is absent. `_load_installation_info` calls it. Today's rule is kept: a
 malformed document or a `ContainmentError` is warned about and treated as
 `None`. `CacheLockTimeoutError` propagates. Callers report it as an error and
-never as "not installed".
+never as "not installed". Two callers do not meet this yet: they log the error,
+and then `GrammarManager.get_grammar_metadata` returns `None` and
+`_discover_candidates` in `compatibility.py` returns no candidates.
 
 **Rollback manifest.** The manifest is
 `.txn/rollback/<operation-id>/rollback.json`. It is written last, through a
@@ -747,8 +749,8 @@ warning), leaves one behind (treesitter-chunker#619).
 ### Installation commit
 
 After the build has completed in staging, with its group confirmed empty, and
-the pin record has been obtained, the installer runs one `cache_lock` section
-with the steps below.
+the pin record has been obtained, the installer runs steps 1–4 below in one
+`cache_lock` section, and step 5 in a second one.
 
 1. **Capture.**
    `create_rollback_point(root, language=..., artifact=<destination>,
@@ -772,8 +774,8 @@ with the steps below.
 3. **Publish the artifact** with
    `publish_native_grammar(<staged artifact>, destination, language,
    provenance=<pin record>)`. This is the last fallible mutation.
-   `invalidate(destination)` then runs once, and is **non-fatal** (below).
-   - If the result is supported, go to step 5.
+   - If the result is supported, `invalidate(destination)` runs once, and is
+     **non-fatal** (below). Go to step 5.
    - If it is unsupported (a False-returning failure) or raised `OSError`,
      the destination is unchanged (an IF-0-HOTFIX-1 guarantee). Go to step 4.
    - Any other exception from step 2 or 3, including a `BaseException` such
@@ -783,17 +785,18 @@ with the steps below.
    `restore(point, provenance=<pin record>, invalidate=...)`. The install
    returns failure, with the restore outcome in its message. If the restore
    did not verify, the message includes the retained rollback path.
-5. **Discard on success.** `discard_rollback_point(point)`. A discard failure
-   is a warning naming the retained path; the install still succeeds.
+5. **Discard on success.** `discard_rollback_point(point)` takes the lock
+   again. A discard failure is a warning naming the retained path; the install
+   still succeeds.
 
-After the section, the operation publishes its cache entries (Primitive 2)
+After these steps, the operation publishes its cache entries (Primitive 2)
 and discards its staging.
 
-**Invalidation is non-fatal.** If `invalidate` raises, the exception is logged
-and added as a warning to the result (`RestoreResult.warnings`, or the
-install's warnings). It never triggers a restore and never changes the
-outcome. Nothing fallible follows step 3 in the forward path, because step 5
-cannot fail the install.
+**Invalidation is non-fatal.** If `invalidate` raises, the exception is logged;
+`restore` also adds it to `RestoreResult.warnings` (an install result has no
+warnings). It never triggers a restore and never changes the outcome. Nothing
+fallible follows step 3 in the forward path, because step 5 cannot fail the
+install.
 
 **Supersession.** All participants serialize on the lock, so between steps 1
 and 4 the pair can change only through a non-participant. `restore` still
@@ -991,9 +994,10 @@ acquires, or waits on, that lock.
 This contract uses the function unchanged for forward publication and artifact
 restoration. It defines no second native publish path and splits out no
 admission-free replacement step. The primitives check containment before the
-call: a link at the destination or metadata path refuses the install before
-the commit section, so IF-0-HOTFIX-1's "replaced, not followed" behavior never
-applies to a contained installation.
+call: a link at the destination or metadata path refuses the install inside
+the commit section, before anything is captured or changed, so
+IF-0-HOTFIX-1's "replaced, not followed" behavior never applies to a contained
+installation.
 
 **Re-review trigger (discharged).** treesitter-chunker#539 merged at
 `60a5518f` before IF-0-TXNSPEC-1 was approved, with the signature and
@@ -1068,10 +1072,12 @@ The helper module has a private seam,
 production. When set, the helper calls it with a stable point name and a
 context mapping:
 
-- `primitive`: the public helper function that hit the point, or `cache_lock`;
+- `primitive`: the public helper function that hit the point, `cache_lock`, or
+  `installation_artifact_digest` (the hash that `_save_installation_info` takes);
 - `root`;
 - `operation_id`;
-- where relevant, `namespace` and `name`.
+- where relevant, `namespace` and `name`, `program` (the command name, for
+  `run_in_staging`) and `section` (`commit`, for the commit section).
 
 Tests install the seam inside a subprocess, filter on the context, and block on
 a pipe or event file, never on sleeps. The seam only pauses execution (or, in
@@ -1089,10 +1095,10 @@ diagnostic and includes any exit timeout or status other than 70.
 lifecycle tests may wrap `threading.Thread.start` only inside the isolated
 transaction-runner subprocess R, never in pytest or an xdist worker. The wrapper
 selects a thread only when its target is `_transactions._read_stream` and its
-stream argument is the selected stdout or stderr stream. It fires once. An
-after-return fault invokes the real start, waits for that call to return, then
-pauses on a controller event and raises `KeyboardInterrupt` directly before
-returning to `_start_readers`. A pre-start fault pauses after registration and
+position in the start order is the selected one: stdout starts first, then
+stderr. It fires once. An after-return fault invokes the real start, waits for
+that call to return, then pauses on a controller event and raises
+`KeyboardInterrupt` directly before returning to `_start_readers`. A pre-start fault pauses after registration and
 the start-attempted write, then raises without invoking the real start. Every
 fault release requires the pause acknowledgement and the writer's
 sentinel-plus-PID/creation-time receipt; holder cases also require validated
@@ -1116,7 +1122,7 @@ analytic coverage only; these faults do not exercise it empirically.
 | `lock.acquired` | After the root lock is taken |
 | `root.after_init` | After lock and control-area creation, before the post-initialization check |
 | `json.after_read` / `json.before_replace` | Primitive 1 steps 3 and 5 |
-| `run.after_exit` / `run.after_group_empty` | `run_in_staging` steps 2 and 4 |
+| `run.after_exit` / `run.after_group_empty` | `run_in_staging` steps 2 and 5 |
 | `run.after_launch` / `run.waiting` | Private: the first statement inside the launch guard, and just before the guarded wait |
 | `publish.after_retire` / `publish.before_promote` | `publish_entry` steps 3 and 4 |
 | `prune.after_enumerate` / `prune.after_recheck` | Pruner steps 1 and 2 |
@@ -1145,7 +1151,7 @@ both runs (VB-2).
 
 | Consumer | Deterministic barrier test | Named mutation that must fail it |
 |---|---|---|
-| treesitter-chunker#370 | **Two writers.** Two real `GrammarValidator` instances are created before either writes. Writer A persists a unique record through `validate_grammar` and pauses at `json.before_replace` while holding the lock. Writer B starts, and the test observes B's `lock.contended`. A resumes. Both records are on disk, checked by exact key or `any(...)` (the treesitter-chunker#401 note). Run in both orders. The records are `ok` results from two distinct real compiled fixture revisions, so the test holds under main's key and under ADMITPIN's content-based key (pinned once ADMIT SL-core-2 lands). | `stale_validation_snapshot`: write the instance snapshot instead of merging. |
+| treesitter-chunker#370 | **Two writers.** Two real `GrammarValidator` instances are created before either writes. Writer A persists a unique record through `validate_grammar` and pauses at `json.before_replace` while holding the lock. Writer B starts, and the test observes B's `lock.contended`. A resumes. Both records are on disk, checked by exact key or `any(...)` (the treesitter-chunker#401 note). Run in both orders. The records are `ok` results from two distinct real compiled fixture revisions, so they have different keys under ADMITPIN's content-based key. | `stale_validation_snapshot`: write the instance snapshot instead of merging. |
 | treesitter-chunker#370 | **Writer and pruner.** Writer A pauses at `json.before_replace`. `cleanup_cache` starts, and the test observes its `lock.contended`. A resumes. A's fresh record survives, and expired records are pruned by the existing cutoff rule. | `pruner_stale_rewrite`: the pruner reads before taking the lock and writes that read. |
 | treesitter-chunker#370 | **Outside-symlink sentinel.** `validation_cache.json` is a symlink to an outside sentinel. The writer and the pruner each report a containment error, the sentinel's bytes are unchanged, and constructing a validator still succeeds. | `follow_validation_symlink`: open the target following links. |
 | treesitter-chunker#323 | **Writer and pruner.** `cleanup_cache` pauses at `prune.after_enumerate` with an expired candidate. A real `install_grammar` (with the shim producing old-mtime sources) republishes the same name. Resume: the new entry survives and is not counted in `bytes_freed`. Separate cases cover entries that are fully expired, exactly at the cutoff, and denied deletion, each with truthful counts. | `prune_without_recheck`: use enumeration-time eligibility. `trust_copied_mtime`: skip the stamp. `overcount_failed_removal`: count bytes before unlink. |
@@ -1183,8 +1189,9 @@ and treesitter-chunker#363).** It replaces the earlier same-device refusal
 - *Reserved names.* Every `.txn*` name is a control folder, never an entry.
   Participants and the scans that list namespaces or grammars skip it: the
   pruner, `_cleanup_cache_fallback`, `GrammarDownloadManager.clean_cache`, the
-  CLI grammar listing, registry discovery and the grammar analyzer (the last
-  two match `lib*.so` files and named priority subdirectories only).
+  CLI grammar listing, registry discovery (which matches `lib*` and
+  `tree_sitter_*` libraries and named priority subdirectories only) and the
+  grammar analyzer (which matches `*.so` files only).
 - *Signature change.* `StagingArea` keeps `root` and `operation_id`; its
   `path` attribute becomes the method `path(namespace)`.
 - *Compatibility.* Split-mount roots, with a separate filesystem at any of
@@ -1203,12 +1210,9 @@ and treesitter-chunker#363).** It replaces the earlier same-device refusal
 ## Signatures
 
 These are the public signatures of `chunker/grammar_management/_transactions.py`,
-frozen here as text only. This PR adds no stub module: a new package file
-would change the pinned wheel payload inventory in
-`tests/test_supported_wheel_verification.py`. TXN SL-cache creates the module
-and updates that inventory in the same PR. The module imports only the
-standard library at module level. It imports IF-0-HOTFIX-1 lazily, inside
-`restore`.
+frozen here as text before the module existed. The module imports only the
+standard library at module level. It imports IF-0-HOTFIX-1 (inside `restore`),
+`_valid_language_name` and `psutil` lazily.
 
 ```python
 DEFAULT_LOCK_TIMEOUT: Final[float] = 60.0
@@ -1289,7 +1293,7 @@ def discard_rollback_point(point: RollbackPoint, *, timeout: float = DEFAULT_LOC
   before and after initialization, and returns the root path unchanged. Every
   other function performs the same validation implicitly. Consumers call
   `open_cache_root` at construction so that they fail early.
-- **Reentrancy.** `cache_lock` is reentrant on one root within a process, and
+- **Reentrancy.** `cache_lock` is reentrant on one root within a thread, and
   it is how the installation commit holds one section. The other functions
   take the lock themselves, reusing it if it is already held.
 - **Language names.** `language` arguments must pass `_valid_language_name`.
@@ -1314,8 +1318,8 @@ Execution Notes (`specs/phase-plans-v4.md`):
   `_install_grammar_file`, `_save_installation_info`,
   `_load_installation_info`, `_remove_installation_info`, and
   `GrammarInstaller.remove_grammar`/`GrammarManager.remove_grammar`.
-  treesitter-chunker#363 merges only after ADMIT SL-core's
-  `GrammarInstaller(trusted_artifacts=)` change (decision D-a). It rebases on
+  treesitter-chunker#363 merged after ADMIT SL-core's
+  `GrammarInstaller(trusted_artifacts=)` change (decision D-a) and after
   treesitter-chunker#323.
 
 ## Compiled grammar cache identity (Consiliency/treesitter-chunker#543)
@@ -1365,16 +1369,18 @@ Separate tests in the module retain actual process-worker coverage. Pack loading
 parser creation, prefetch and download entrypoints explicitly fail this test.
 
 Primary production mutation **`read_serves_any_row`**: in
-`ASTCache.get_cached_chunks`, remove the `identity is None` early return and
-remove `AND extraction_identity = ?` (and its bound identity argument) from
-the SQL read. This serves the stale identified row for an unidentified grammar.
-The regression must fail at the fresh-chunk comparison with `content='stale'`.
-This mutates the production identity admission and query, independently of the
-test's metadata seam.
+`ASTCache.get_cached_chunks`, remove the `identity is None` early return, and in
+`ASTCache._lookup` remove `AND extraction_identity = ?` (and its bound identity
+argument) from the SQL read. This serves the stale identified row for an
+unidentified grammar. The regression must fail at the direct read,
+`assert cache.get_cached_chunks(source_file, "python") is None`. The worker
+checks the identity itself and does not call `get_cached_chunks`. This mutates
+the production identity admission and query, independently of the test's
+metadata seam.
 
 Secondary seam mutation **`serves_no_identity_from_cache`**: wrap
-`ASTCache.get_cached_chunks` so it temporarily restores the original
-`parser.get_language_info` during the read, then restores the test's metadata
+`ParallelChunker._process_single_file` so it temporarily restores the original
+`parser.get_language_info` during the call, then restores the test's metadata
 seam in `finally`. This deliberately serves the identified stale row even when
 the selected grammar has no identity. The regression must fail at the comparison
 of served chunks with fresh chunks (`content='stale'`). A disposable pytest
@@ -1382,22 +1388,22 @@ plugin can install this mutation without editing production code:
 
 ```python
 import chunker.parser as parser
-from chunker._internal.cache import ASTCache
+from chunker.parallel import ParallelChunker
 
 
 def pytest_configure(config):
     original_info = parser.get_language_info
-    original_read = ASTCache.get_cached_chunks
+    original_process = ParallelChunker._process_single_file
 
     def serves_no_identity_from_cache(self, *args, **kwargs):
         unidentified_info = parser.get_language_info
         parser.get_language_info = original_info
         try:
-            return original_read(self, *args, **kwargs)
+            return original_process(self, *args, **kwargs)
         finally:
             parser.get_language_info = unidentified_info
 
-    ASTCache.get_cached_chunks = serves_no_identity_from_cache
+    ParallelChunker._process_single_file = serves_no_identity_from_cache
 ```
 
 Save as `serves_no_identity_from_cache.py` under private `TMPDIR`, put that
@@ -1436,8 +1442,8 @@ behavior (a cold pack cache can require network):
   two plus `test_492_incremental_tracks_actual_official_and_custom_sources`
   copy real Python, JavaScript, TypeScript and TSX libraries from the pack cache.
 - `test_call_reference_guard.py::CallReferenceGuard`: C/C++ cases
-  `test_c_and_cpp_pointer_members_keep_simple_resolution` and
-  `test_scope_and_multiline_simple_chains_keep_resolution`.
+  `test_c_and_cpp_pointer_members_keep_raw_reference` and
+  `test_unproved_scope_and_multiline_chains_keep_raw_reference`.
 - The real-parser assertions in `test_go_version_hints_contract.py`,
   `test_java_version_hints_contract.py`, and `test_cpp_version_hints_contract.py`
   require Go, Java, and C++ respectively. These include numeric build-constraint,
@@ -1454,13 +1460,13 @@ behavior (a cold pack cache can require network):
   binaries. The explicit offline-cache-miss test is already hermetic.
 
 `test_rust_version_hints_contract.py::test_cargo_rust_version_precedes_source_rustc_hint`
-uses a real Rust parser; Rust is fetched/built by both workflows, with the pack
-as fallback if the local artifact is not admitted. Rust in the factory's LRU
-checks is just a mocked cache key. Go names in configuration tests and
-`test_boundary_cache_key.py` use synthetic state or metadata and do not
-themselves imply grammar downloads.
+uses a real Rust parser; Rust is fetched/built by the `test` and `platform` jobs
+in `ci.yml`, with the pack as fallback if the local artifact is not admitted.
+Rust in the factory's LRU checks is just a mocked cache key. Go names in
+configuration tests and `test_boundary_cache_key.py` use synthetic state or
+metadata and do not themselves imply grammar downloads.
 
-Both CI workflows restore the pack's versioned downloaded manifest and extracted
+Both jobs restore the pack's versioned downloaded manifest and extracted
 archive contents from the native OS cache directory, then prefetch the entire
 pack with three attempts and bounded backoff, then save before running tests
 when there was no exact hit. OS/architecture restore prefixes permit reuse
@@ -1472,6 +1478,9 @@ Warm caches survive an outage. A cold or evicted cache during an outage still
 fails, with an explicit upstream-unavailable diagnostic. Exact hits additionally
 run whole-pack prefetch with unreachable proxies as an offline reuse check.
 Prefetch remains fatal because real pack smoke gates require these binaries.
+`language-pack-cache.yml` runs the same pack steps, without tests, on main when
+`uv.lock`, `pyproject.toml`, `ci.yml` or that workflow changes, so later runs
+find a warm cache.
 The remaining cold-cache dependencies and mirror work are tracked in
 treesitter-chunker#643 and treesitter-chunker#644 respectively.
 
