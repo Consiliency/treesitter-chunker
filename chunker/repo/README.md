@@ -1,26 +1,28 @@
 # Repository-Level Processing
 
-This module provides scalable, Git-aware processing capabilities for analyzing entire code repositories efficiently.
+This module finds, reads and chunks the source files of a whole repository.
+
+- `RepoProcessorImpl` walks a directory and chunks every supported file.
+- `GitAwareProcessorImpl` adds Git ignore rules, incremental runs and Git history. `tsc repo process` uses it.
 
 ## Key Features
 
 ### 1. **Scalable Processing**
-- Parallel processing with configurable worker pools
-- Memory-aware processing with limits and monitoring
-- Iterator-based processing for massive repositories
-- Batch processing for optimal performance
+- Parallel processing with a configurable number of threads
+- Iterator-based processing for large repositories
+- Optional progress bar (`show_progress`)
 
-### 2. **Git Integration**
+### 2. **Git Integration** (`GitAwareProcessorImpl`)
 - Incremental processing (only changed files)
-- Respects `.gitignore` patterns at all levels
+- Leaves out files that Git ignores (see [Gitignore Support](#gitignore-support))
 - Tracks file history and changes
-- Persistent state for resumable processing
+- Saves the last processed commit as the checkpoint for the next run
 
 ### 3. **Smart File Detection**
-- Automatic language detection from extensions
+- Automatic language detection from extensions: `.py`, `.js`, `.jsx`, `.ts`, `.tsx`, `.c`, `.h`, `.cpp`, `.cc`, `.cxx`, `.hpp`, `.hxx`, `.rs`, `.go`, `.java`, `.rb`, and `.baml` if the BAML grammar package is installed. Other files are left out without a message
 - Configurable file patterns (glob support)
 - Exclude patterns for fine-grained control
-- Virtual file system support
+- Always leaves out common tool and output directories such as `node_modules`, `venv`, `env`, `dist` and `build`
 
 ## Quick Start
 
@@ -39,7 +41,7 @@ print(f"Extracted {result.total_chunks} chunks")
 
 ### Incremental Processing
 
-Process only files that changed since the last successful incremental run:
+Process only files that changed in commits since the last successful incremental run:
 
 ```python
 from chunker.repo import GitAwareProcessorImpl
@@ -47,39 +49,58 @@ from chunker.repo import GitAwareProcessorImpl
 processor = GitAwareProcessorImpl()
 result = processor.process_repository(
     repo_path,
-    incremental=True  # Only process changed files
+    incremental=True  # Default: only process changed files
 )
 ```
 
+The first run processes all files. Later runs compare the checkpoint with `HEAD`,
+so they don't see uncommitted edits or untracked files; use `incremental=False`
+to include them. `RepoProcessorImpl` has no checkpoint and always processes all
+files.
+
+The checkpoint is stored in `.chunker_state.json` in the repository root. Add
+that file to your `.gitignore`.
+
 When a file fails, the next incremental run retries changes from the previous
 checkpoint. With `tsc repo process --output result.json`, the checkpoint advances
-after the JSON file is written successfully.
+after the JSON file is written successfully. In Python, pass a function as
+`on_result` to store the result: if it raises, the checkpoint does not advance.
 
 ### Memory-Efficient Processing
 
-For very large repositories:
+For very large repositories, process one file at a time instead of keeping all
+results in memory:
 
 ```python
-processor = RepoProcessorImpl(
-    memory_limit_mb=1024  # Limit to 1GB
-)
+processor = RepoProcessorImpl()
 
-# Use iterator to process one file at a time
 for file_result in processor.process_files_iterator(repo_path):
+    if file_result.error:
+        print(f"{file_result.file_path}: {file_result.error}")
+        continue
     # Process chunks immediately
     for chunk in file_result.chunks:
         save_to_database(chunk)
 ```
+
+The iterator uses one thread and always covers all files, not only changed ones.
+Parse errors are reported in `file_result.error`; an unreadable file raises
+`PermissionError` and ends the iteration.
 
 ### Custom File Selection
 
 ```python
 result = processor.process_repository(
     repo_path,
-    file_pattern="src/**/*.py",  # Only Python files in src/
+    file_pattern="*.py",  # Only Python files, at any depth
     exclude_patterns=["**/test_*.py", "**/migrations/**"]
 )
 ```
+
+`exclude_patterns` use gitignore syntax. `file_pattern` uses `Path.match`, where
+`**` stands for exactly one directory: `src/**/*.py` matches `src/api/app.py`
+but neither `src/app.py` nor `src/api/v1/app.py`. To process only `src/`, pass
+that directory to `RepoProcessorImpl` as the path.
 
 ### Git-Aware Features
 
@@ -88,43 +109,54 @@ from chunker.repo import GitAwareProcessorImpl
 
 git_processor = GitAwareProcessorImpl()
 
-# Get changed files
+# Get files changed in commits (raises git.BadName if the commit doesn't exist)
 changed = git_processor.get_changed_files(
     repo_path,
     since_commit="HEAD~10"  # Last 10 commits
 )
 
-# Check if file should be processed
+# Check that Git does not ignore the file.
+# file_path must start with repo_path, such as Path(repo_path) / "src/app.py"
 if git_processor.should_process_file(file_path, repo_path):
-    # Process the file
+    print(f"Process {file_path}")
 ```
+
+`get_file_history()` returns the commits of one file. `watch_repository()` polls
+for new commits and passes the changed chunks to a callback; it uses and advances
+the same checkpoint as incremental runs.
+
+On the command line, `tsc repo changed` lists changed files, and
+`tsc repo estimate` counts the files and gives a rough time from their number
+and size.
 
 ## Performance Optimization
 
 ### Parallel Processing
 
 ```python
-# Use multiple workers
-processor = RepoProcessorImpl(
-    max_workers=8,  # 8 parallel workers
-    use_multiprocessing=True  # Use processes for CPU-bound work
-)
-```
+# Use up to 8 threads
+processor = RepoProcessorImpl(max_workers=8)
 
-### Batch Processing
-
-```python
-processor = RepoProcessorImpl(
-    chunk_batch_size=200  # Process 200 files per batch
-)
+# Or set the number for one run
+result = processor.process_repository(repo_path, max_workers=2)
 ```
 
 ## Gitignore Support
 
-The filesystem matcher combines chunker defaults (such as `*.pyc`) with
-`.gitignore` rules. Each file applies below its own directory. Later lines
-override earlier ones, and a deeper file can override its ancestors. An
-excluded directory hides its descendants, including its own `.gitignore`.
+`RepoProcessorImpl` does not read `.gitignore`. `GitAwareProcessorImpl` asks Git
+which files are ignored, so nested `.gitignore` files count too. Two conditions
+apply:
+
+- The path must be the root of the Git repository. In a subdirectory, no ignore
+  rules and no checkpoint are used.
+- The root `.gitignore` or the file in Git's `core.excludesFile` setting must
+  have at least one pattern. Otherwise nested `.gitignore` files have no effect.
+
+`load_gitignore_patterns()` returns a separate matcher that works without Git.
+It combines chunker defaults (such as `*.pyc`) with `.gitignore` rules. Each
+file applies below its own directory. Later lines override earlier ones, and a
+deeper file can override its ancestors. An excluded directory hides its
+descendants, including its own `.gitignore`.
 
 With `/generated.py` in `pkg/.gitignore`:
 
@@ -143,34 +175,28 @@ assert not matcher.should_ignore("pkg2/generated.py")
 
 ### Components
 
-1. **RepoProcessor**: Main interface for repository processing
-2. **GitAwareProcessor**: Git integration and incremental processing
-3. **GitignoreMatcher**: Efficient gitignore pattern matching
-4. **ProcessingStats**: Real-time statistics and monitoring
+1. **RepoProcessor** (also `RepoProcessorImpl`): Main class for repository processing
+2. **GitAwareRepoProcessor** (also `GitAwareProcessorImpl`): Git integration and incremental processing
+3. **GitignoreMatcher**: Gitignore pattern matching without Git
+4. **RepoChunkResult** (in `chunker.interfaces.repo`): Results per file, totals, errors and processing time
 
 ### Design Principles
 
-- **Scalability**: Handle millions of files efficiently
-- **Memory Safety**: Configurable limits and monitoring
+- **Scalability**: Files are processed in parallel
+- **Memory Safety**: The iterator holds the chunks of one file at a time
 - **Fault Tolerance**: Graceful error handling
 - **Extensibility**: Easy to add new features
 
 ## Configuration
 
-### Environment Variables
-
-- `CHUNKER_MAX_WORKERS`: Default number of workers
-- `CHUNKER_MEMORY_LIMIT_MB`: Default memory limit
-- `CHUNKER_BATCH_SIZE`: Default batch size
-
-### Processing Options
+Both processors take the same options. These are the defaults:
 
 ```python
 processor = RepoProcessorImpl(
-    max_workers=None,          # Auto-detect CPU count
-    use_multiprocessing=False, # Use threads by default
-    chunk_batch_size=100,      # Files per batch
-    memory_limit_mb=None       # 50% of available RAM
+    chunker=None,                      # Object with chunk(content, language); None: built-in
+    max_workers=4,                     # Number of threads
+    show_progress=True,                # Show a progress bar
+    traversal_strategy="depth-first"   # Or "breadth-first"
 )
 ```
 
@@ -193,17 +219,11 @@ status 1 after writing partial results.
 ## Best Practices
 
 1. **Use incremental processing** for repositories under active development
-2. **Set memory limits** for large repositories
-3. **Use iterators** when processing results immediately
-4. **Configure workers** based on your system (I/O vs CPU bound)
-5. **Monitor progress** for long-running processes
+2. **Use the iterator** for large repositories, or when you process results immediately
+3. **Set `max_workers`** to suit your system
+4. **Keep the progress bar on** for long-running processes
 
-## Performance Benchmarks
-
-Typical performance on modern hardware:
-- Small repos (<1K files): ~50-100 files/second
-- Medium repos (10K files): ~30-50 files/second  
-- Large repos (100K+ files): ~20-30 files/second
+## Performance
 
 Factors affecting performance:
 - File size and complexity

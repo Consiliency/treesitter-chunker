@@ -14,7 +14,7 @@ The Debug & Visualization Tools component implements two main contracts:
 Generate visual representations of Abstract Syntax Trees in multiple formats:
 - **JSON**: Structured JSON representation of the AST
 - **DOT**: Graphviz DOT format for graph visualization
-- **SVG/PNG**: Rendered visualizations (requires Graphviz)
+- **SVG/PNG**: Rendered visualizations (requires the Graphviz program `dot`)
 - **Text**: Text-based representation (JSON format)
 
 ### Chunk Inspection
@@ -26,33 +26,35 @@ Detailed analysis of individual chunks:
 
 ### Performance Profiling
 Profile chunking operations to identify bottlenecks:
-- Timing metrics for each phase (parsing, chunking, metadata)
-- Memory usage statistics
+- Timing metrics: `parsing` (a separate parse), `chunking` (the full `chunk_file` call, with its own parsing and metadata extraction) and `metadata` (only counts the chunks that have metadata)
+- Python memory usage from `tracemalloc`, without the native memory of Tree-sitter
 - File and chunk statistics
 - Detailed performance breakdown
 
 ### Debug Mode Chunking
-Step-by-step trace of the chunking process:
+Step-by-step trace of a walk over the AST with the chunk rules of the language:
 - Node visitation trace
 - Decision points and rule applications
-- Breakpoint support for specific node types
-- Detailed debugging information
+- Breakpoint markers: steps for the given node types get `"breakpoint": True`; the walk does not pause
+- `chunks_created` counts the nodes that match a chunk rule and can differ from the number of chunks that `chunk_file` returns
 
 ### Strategy Comparison
 Compare different chunking strategies:
 - Side-by-side metrics comparison
 - Overlap analysis between strategies
-- Difference detection
+- Difference detection (only when exactly two strategies are compared, at most 10 entries)
 - Support for multiple strategy types:
   - default
   - adaptive
   - composite
   - hierarchical
   - semantic
-  - token_aware
+  - token_aware (currently always fails, see [Strategy Comparison](#strategy-comparison-1))
   - fallback
 
 ## Usage
+
+The examples run from the repository root.
 
 ### AST Visualization
 
@@ -62,22 +64,27 @@ from chunker.debug import DebugVisualizationImpl
 visualizer = DebugVisualizationImpl()
 
 # Generate JSON representation
-json_ast = visualizer.visualize_ast("example.py", "python", "json")
+json_ast = visualizer.visualize_ast("examples/example.py", "python", "json")
 
-# Generate SVG visualization
-svg_ast = visualizer.visualize_ast("example.py", "python", "svg")
+# Generate SVG visualization (requires `dot`)
+svg_ast = visualizer.visualize_ast("examples/example.py", "python", "svg")
 
 # Generate DOT format
-dot_ast = visualizer.visualize_ast("example.py", "python", "dot")
+dot_ast = visualizer.visualize_ast("examples/example.py", "python", "dot")
 ```
 
 ### Chunk Inspection
 
 ```python
+from chunker import chunk_file
+
+# Use the same path in both calls: it is part of the chunk ID
+chunk_id = chunk_file("examples/example.py", "python")[0].chunk_id
+
 # Inspect a specific chunk
 chunk_info = visualizer.inspect_chunk(
-    "example.py",
-    "chunk_id_123",
+    "examples/example.py",
+    chunk_id,
     include_context=True
 )
 
@@ -86,11 +93,15 @@ print(f"Lines: {chunk_info['start_line']}-{chunk_info['end_line']}")
 print(f"Parent: {chunk_info['relationships']['parent']}")
 ```
 
+`inspect_chunk` takes the language from the file extension (`.py`, `.js`, `.ts`,
+`.c`, `.cpp`, `.cc`, `.rs`, `.go`, `.rb`, `.java`) and treats every other file as
+Python. An unknown chunk ID raises `ValueError`.
+
 ### Performance Profiling
 
 ```python
 # Profile chunking performance
-profile = visualizer.profile_chunking("large_file.py", "python")
+profile = visualizer.profile_chunking("examples/example.py", "python")
 
 print(f"Total time: {profile['total_time']:.3f}s")
 print(f"Memory peak: {profile['memory_peak'] / 1024 / 1024:.1f}MB")
@@ -100,15 +111,15 @@ print(f"Chunks created: {profile['chunk_count']}")
 ### Debug Mode
 
 ```python
-# Run with breakpoints
+# Mark the steps for these node types
 trace = visualizer.debug_mode_chunking(
-    "example.py",
+    "examples/example.py",
     "python",
     breakpoints=["function_definition", "class_definition"]
 )
 
 print(f"Nodes visited: {trace['node_visits']}")
-print(f"Chunks created: {trace['chunks_created']}")
+print(f"Nodes that match a chunk rule: {trace['chunks_created']}")
 ```
 
 ### Strategy Comparison
@@ -120,14 +131,21 @@ comparator = ChunkComparisonImpl()
 
 # Compare different strategies
 result = comparator.compare_strategies(
-    "example.py",
+    "examples/example.py",
     "python",
-    ["default", "adaptive", "token_aware"]
+    ["default", "adaptive", "semantic"]
 )
 
 for strategy, metrics in result['strategies'].items():
-    print(f"{strategy}: {metrics['chunk_count']} chunks")
+    if "error" in metrics:
+        print(f"{strategy}: failed ({metrics['error']})")
+    else:
+        print(f"{strategy}: {metrics['chunk_count']} chunks")
 ```
+
+A strategy that fails does not always raise an exception: its entry can hold an
+`error` and a `chunk_count` of 0. This is currently always the case for
+`token_aware`.
 
 ## Implementation Details
 
@@ -150,7 +168,8 @@ The component is structured as follows:
 ## Dependencies
 
 - **tree-sitter**: For AST parsing
-- **graphviz** (optional): For SVG/PNG visualization
+- **graphviz** (Python package, `pip install "treesitter-chunker[viz]"`): Required to import `chunker.debug`
+- **Graphviz program `dot`** (optional): For SVG/PNG visualization
 - **rich**: For console output formatting
 - **tracemalloc**: For memory profiling
 
@@ -159,9 +178,11 @@ The component is structured as follows:
 The component includes comprehensive tests:
 - Unit tests: `tests/test_debug_contract_impl.py`
 - Integration tests: `tests/test_debug_tools_integration.py`
-- Contract compliance: `tests/test_phase15_contract_compliance.py`
+- Interactive tools: `tests/test_debug_tools.py`, `tests/test_debug_repl_contract.py`, `tests/test_node_explorer_contract.py`
+- Strategy comparison: `tests/unit/test_chunk_comparison.py`
+- Contract stubs only: `tests/test_phase15_contract_compliance.py`
 
-Run tests with:
+Run tests with (the SVG and PNG tests need `dot`):
 ```bash
 python -m pytest tests/test_debug_contract_impl.py -xvs
 python -m pytest tests/test_debug_tools_integration.py -xvs
@@ -170,14 +191,6 @@ python -m pytest tests/test_debug_tools_integration.py -xvs
 ## Performance Considerations
 
 - AST visualization can be memory-intensive for large files
-- Use `max_depth` parameter to limit visualization depth
+- Use the `max_depth` parameter of `ASTVisualizer.visualize_file` to limit the depth of `tree` and `json` output; `DebugVisualizationImpl.visualize_ast` always returns the full tree
 - Profile results include memory usage to help identify issues
 - Strategy comparison runs multiple chunking passes, so it's slower on large files
-
-## Future Enhancements
-
-- Real-time visualization updates
-- Interactive debugging UI
-- Export visualizations to more formats
-- Performance comparison over time
-- Integration with IDE plugins

@@ -4,20 +4,26 @@ This module contains specialized processors for handling different file types th
 
 ## Overview
 
-The processors module provides a framework for implementing file-type-specific chunking strategies. Each processor understands the unique structure and semantics of its target format.
+The processors module provides a framework for implementing file-type-specific chunking strategies. Each processor understands the structure of its target format.
 
 ## Available Processors
 
+| Processor | Files | Documentation |
+|-----------|-------|---------------|
+| `ConfigProcessor` | INI, TOML, YAML, JSON | [docs/config_processor.md](../../docs/config_processor.md) |
+| `LogProcessor` | Log files | [docs/log_processor.md](../../docs/log_processor.md) |
+| `MarkdownProcessor` | Markdown | [docs/markdown_processor.md](../../docs/markdown_processor.md) |
+
+Call them directly: `IntelligentFallbackChunker` does not return their chunks today, but splits these files by lines.
+
 ### MarkdownProcessor
 
-The `MarkdownProcessor` handles Markdown files with intelligent structure-aware chunking.
+The `MarkdownProcessor` handles Markdown files with structure-aware chunking.
 
 **Features:**
-- Header-based section detection
-- Atomic element preservation (code blocks, tables)
-- Smart boundary detection
-- Context-preserving overlap
-- Support for CommonMark and GFM
+- Section detection by `#` headers
+- Atomic element preservation (fenced code blocks, simple tables, YAML front matter)
+- Optional overlap
 
 **Usage:**
 ```python
@@ -26,10 +32,8 @@ from chunker.processors import ProcessorConfig
 
 # Configure processor
 config = ProcessorConfig(
-    max_chunk_size=1500,  # Maximum tokens per chunk
-    min_chunk_size=100,   # Minimum tokens per chunk
-    overlap_size=100,     # Overlap between chunks
-    preserve_structure=True  # Preserve document structure
+    chunk_size=200,   # Target words per chunk
+    overlap_size=20,  # Words repeated from the previous chunk
 )
 
 # Create processor
@@ -47,73 +51,76 @@ chunks = processor.process(markdown_content, "document.md")
 
 Abstract base class for all specialized processors.
 
-**Required Methods:**
-- `can_process(file_path, content)`: Check if processor can handle content
-- `process(content, file_path)`: Process content into chunks
-- `extract_structure(content)`: Extract structural information
-- `find_boundaries(content)`: Find natural chunk boundaries
+**Required Method:**
+- `can_handle(file_path, content=None)`: Check if processor can handle the file (`can_process` is an alias)
+
+**And one of:**
+- `detect_format(file_path, content)`, `parse_structure(content, fmt)` and `chunk_content(content, structure, file_path)`, which the inherited `process(file_path, content)` calls in this order. `ConfigProcessor` implements these
+- An own `process`, as in `LogProcessor` and `MarkdownProcessor`
+
+The inherited `process_file()` and `process_stream()` call `process(file_path, content)`. If your `process` takes `(content, file_path)`, override them too. The inherited `process_stream()` reads the whole stream first and yields only `TextChunk` objects, no `CodeChunk` objects.
 
 #### ProcessorConfig
 
-Configuration dataclass for processors.
+Configuration dataclass for processors. Each processor uses only some of the fields.
 
 **Fields:**
-- `max_chunk_size`: Maximum tokens per chunk (default: 1500)
-- `min_chunk_size`: Minimum tokens per chunk (default: 100)
-- `overlap_size`: Overlap tokens between chunks (default: 100)
-- `preserve_structure`: Preserve document structure (default: True)
+- `chunk_size`: Target size (default: 50): words in `MarkdownProcessor`, items of large JSON arrays in `ConfigProcessor`
+- `overlap_size`: Words repeated from the previous chunk, in `MarkdownProcessor` (default: None)
+- `preserve_structure`: Keep small JSON objects in one chunk, in `ConfigProcessor` (default: True)
+- `group_related`: Group INI sections with related names, in `ConfigProcessor` (default: True)
+- `format_specific`: Dict with options of a single processor, such as those of `LogProcessor` (default: empty)
+- `min_chunk_size`, `max_chunk_size` (default: None) and `include_comments` (default: True): Not used by the processors of this module
 
-### Integration Points
+A processor also accepts a plain dict; keys that are not fields go into `format_specific`.
 
-#### SlidingWindowEngine
+#### TextChunk
 
-Interface for sliding window text processing (implementation in sliding-window worktree).
-
-```python
-engine = SlidingWindowEngine(window_size=1000, overlap=100)
-positions = engine.process_text(text, boundaries)
-```
+Chunk of a text file, returned by `LogProcessor` and by `process_file()`. It has `chunk_type`, `start_byte` and `end_byte` where `CodeChunk` has `node_type`, `byte_start` and `byte_end`.
 
 ## Implementing a New Processor
 
 To create a new specialized processor:
 
-1. **Extend SpecializedProcessor:**
+1. **Extend SpecializedProcessor and implement its methods:**
 ```python
-from . import SpecializedProcessor, ProcessorConfig
-from ..types import CodeChunk
+from chunker.processors import SpecializedProcessor
+from chunker.types import CodeChunk
+
 
 class MyProcessor(SpecializedProcessor):
-    def __init__(self, config=None):
-        super().__init__(config)
-        # Initialize processor-specific attributes
+    def can_handle(self, file_path, content=None):
+        # Check file extension or content patterns
+        return str(file_path).endswith(".myext")
+
+    def detect_format(self, file_path, content):
+        return "myext"
+
+    def parse_structure(self, content, fmt):
+        # Identify natural chunk boundaries: (start, end, type)
+        return {"blocks": [(0, len(content), "block")]}
+
+    def chunk_content(self, content, structure, file_path):
+        return [
+            CodeChunk(
+                language="myext",
+                file_path=file_path,
+                node_type=kind,
+                start_line=content.count("\n", 0, start) + 1,
+                end_line=content.count("\n", 0, end) + 1,
+                byte_start=len(content[:start].encode()),
+                byte_end=len(content[:end].encode()),
+                parent_context="",
+                content=content[start:end],
+            )
+            for start, end, kind in structure["blocks"]
+        ]
+
+
+chunks = MyProcessor().process_file("example.myext")
 ```
 
-2. **Implement Required Methods:**
-```python
-def can_process(self, file_path: str, content: str) -> bool:
-    # Check file extension or content patterns
-    return file_path.endswith('.myext')
-    
-def extract_structure(self, content: str) -> Dict[str, Any]:
-    # Parse and extract structural elements
-    return {
-        'elements': [],
-        'metadata': {}
-    }
-    
-def find_boundaries(self, content: str) -> List[Tuple[int, int, str]]:
-    # Identify natural chunk boundaries
-    return [(start, end, boundary_type), ...]
-    
-def process(self, content: str, file_path: str) -> List[CodeChunk]:
-    # Main processing logic
-    structure = self.extract_structure(content)
-    boundaries = self.find_boundaries(content)
-    return self._create_chunks(content, boundaries, file_path)
-```
-
-3. **Handle Special Cases:**
+2. **Handle Special Cases:**
 - Atomic elements that shouldn't be split
 - Nested structures requiring special handling
 - Format-specific validation rules
@@ -121,73 +128,34 @@ def process(self, content: str, file_path: str) -> List[CodeChunk]:
 ## Best Practices
 
 ### 1. Structure Preservation
-Always identify and preserve atomic elements:
-```python
-ATOMIC_ELEMENTS = {'code_block', 'table', 'diagram'}
-
-def is_atomic(self, element_type: str) -> bool:
-    return element_type in self.ATOMIC_ELEMENTS
-```
+Always identify and preserve atomic elements, such as code blocks, tables and diagrams.
 
 ### 2. Boundary Detection
 Use natural document boundaries:
-```python
-def find_boundaries(self, content: str):
-    # Headers, sections, paragraphs
-    # Don't split in middle of sentences
-    # Respect document hierarchy
-```
+- Headers, sections, paragraphs
+- Don't split in the middle of sentences
+- Respect the document hierarchy
 
 ### 3. Context Maintenance
-Apply intelligent overlap:
-```python
-def apply_overlap(self, chunks: List[CodeChunk]) -> List[CodeChunk]:
-    # Add context from previous chunk
-    # Mark overlap in metadata
-    # Avoid duplicating atomic elements
-```
+If you add overlap from the previous chunk, mark it in the metadata and avoid duplicating atomic elements.
 
 ### 4. Validation
-Validate chunk quality:
-```python
-def validate_chunk(self, chunk: CodeChunk) -> bool:
-    # Check minimum size
-    # Verify structural integrity
-    # Ensure atomic elements are complete
-```
+Validate chunk quality: minimum size, structural integrity, complete atomic elements.
 
 ## Testing
 
 Each processor should have comprehensive tests:
 
-```python
-class TestMyProcessor:
-    def test_can_process(self):
-        # Test file type detection
-        
-    def test_extract_structure(self):
-        # Test structure extraction
-        
-    def test_atomic_preservation(self):
-        # Ensure atomic elements aren't split
-        
-    def test_boundary_detection(self):
-        # Test boundary identification
-        
-    def test_edge_cases(self):
-        # Empty files, malformed content, etc.
-```
+- File type detection
+- Structure extraction and boundary identification
+- Atomic elements aren't split
+- `process_file()` as well as `process()`
+- Edge cases: empty files, malformed content, etc.
 
-## Future Processors
+## Formats Without a Processor
 
-Planned processors for future phases:
-
-- **ReSTProcessor**: reStructuredText documents
-- **LaTeXProcessor**: LaTeX documents  
-- **AsciiDocProcessor**: AsciiDoc format
-- **HTMLProcessor**: HTML with structure preservation
-- **JSONProcessor**: Large JSON files with schema awareness
-- **XMLProcessor**: XML with DTD/schema validation
+There are no processors for reStructuredText, LaTeX, AsciiDoc, HTML or XML, and none are
+scheduled.
 
 ## Performance Considerations
 
@@ -200,7 +168,9 @@ Planned processors for future phases:
 
 Specialized processors complement tree-sitter parsing:
 
-```python
+````python
+from chunker.processors import MarkdownProcessor
+
 # Markdown with embedded code
 content = """
 # Example
@@ -217,22 +187,30 @@ chunks = markdown_processor.process(content, "example.md")
 
 # Code blocks can be further processed with tree-sitter
 for chunk in chunks:
-    if chunk.chunk_type == 'code_block':
-        language = chunk.metadata.get('language')
+    if chunk.node_type == 'code_block':
+        fence, *lines, _ = chunk.content.split('\n')
+        language = fence.strip('`')
+        code = '\n'.join(lines)
         # Use tree-sitter for code analysis
-```
+````
 
 ## Error Handling
 
-Processors should handle errors gracefully:
+The processors have no common exception class: they raise `ValueError`, `ImportError` and the errors of the YAML, TOML and JSON parsers. Callers should be able to continue without them:
 
 ```python
+import logging
+
+from chunker.fallback.base import FallbackChunker
+
+logger = logging.getLogger(__name__)
+
 try:
     chunks = processor.process(content, file_path)
-except ProcessorError as e:
+except Exception as e:
     logger.error(f"Processing failed: {e}")
     # Fall back to simple chunking
-    chunks = fallback_chunker.process(content)
+    chunks = FallbackChunker().chunk_text(content, file_path)
 ```
 
 ## Contributing
