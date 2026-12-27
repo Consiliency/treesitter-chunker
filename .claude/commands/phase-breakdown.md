@@ -30,8 +30,8 @@ The lane plans decide. Take the tasks, files, interfaces, order, tests, gates an
 - Consider dependencies, constraints, risks and expected outcomes
 
 ### 2. Break it down into separable, non-interfering tasks
-- Use one task per lane that is still open and whose gate in the "Lane Plans" table is met
-- Report lanes that wait for an `[owner]` or `[executive]` step; do not clear that gate yourself
+- Use one task per open lane whose prerequisites for the implementation are met. Follow the order in the lane plan, and meet the "Gate before merge" column before you merge
+- Report pending `[owner]` and `[executive]` steps. Stop where the lane plan requires them; do not clear them yourself
 - Check "File Ownership and Serialization" in the roadmap: lanes that write the same file run one after the other
 
 ### 3. Settle shared interfaces first
@@ -40,9 +40,8 @@ The lane plans decide. Take the tasks, files, interfaces, order, tests, gates an
 - Create a separate contract pull request only if a lane plan asks for one (see "Contract pull request" below)
 
 ### 4. Write the tests first
-- Write the tests that the lane plan names before the implementation. They define the expected behavior, and some fail until it exists
-- Cover the interactions between components
-- Use real objects, not `Mock()`, because mocks hide type mismatches
+- Where the lane plan calls for new tests, write them before the implementation, with real objects and not `Mock()`, because mocks hide type mismatches
+- Otherwise run the existing tests and the checks that the lane plan names. Keep the fixtures and stubs that it needs
 
 ### 5. Create worktrees and launch sub-agents
 - Create one worktree and one branch per task, in the folder that "Worktrees" in `CONTRIBUTING.md` gives for this host, written `[worktrees]` below
@@ -103,7 +102,7 @@ One prompt per task:
     - NEVER change a frozen interface: signatures, parameter types and return annotations stay as they are
     - If a test that defines the interface fails, fix YOUR implementation, not the test
     - Return actual values of the declared types, never Mock objects
-    - Handle error cases, add unit tests and document the behavior
+    - Add error handling, tests and documentation where the lane plan asks for them
     - Run the affected tests often: uv run --locked --all-extras pytest [paths]
     - Commit frequently with clear messages
 
@@ -124,9 +123,9 @@ If a sub-agent encounters issues, inspect its worktree and give guidance.
 
 **Pre-merge checklist**:
    - [ ] Acceptance criteria of the lane plan are met
-   - [ ] The tests that were written first pass with the REAL implementation (no mocks, no stubs left)
-   - [ ] Signatures and return types match the interface exactly, and no frozen interface changed
-   - [ ] Unit tests added for implementation details
+   - [ ] All tests and checks that the lane plan names pass
+   - [ ] Frozen interfaces are unchanged, and only files that the lane may change are changed
+   - [ ] The implementation, tests and documentation that the lane plan asks for are complete
    - [ ] Local checks in "Validate locally before pushing" in `CONTRIBUTING.md` pass
    - [ ] Code review completed
    - [ ] No conflicts with main

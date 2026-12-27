@@ -138,7 +138,7 @@ Back-compat:
 ### Watch mode (`chunker/repo/processor.py`)
 
 - Add `watch_repository(repo_path: str, on_update: Callable, poll_interval: float = 1.0)`
-  - Detect changes between git commits. The first scan, without saved state, processes every eligible file. An uncommitted edit alone does not trigger an update, but a selected file is read from the working tree, with its uncommitted edits. A directory without git is scanned once.
+  - Detect changes between git commits. Without a saved commit, a poll scans every eligible file; in a repository that has no commit yet, every poll does so. With a saved commit, an uncommitted edit alone normally does not select a file, but a selected file is read from the working tree, with its uncommitted edits. A directory without git is scanned once.
   - Re-chunk only changed files.
   - Emit deltas: `nodes_added`, `nodes_updated`, `nodes_removed`, `edges`, `spans`, `errors`. `nodes_removed` is not implemented yet and is always empty.
   - Optionally integrate `chunker/incremental.py` for diffs.
