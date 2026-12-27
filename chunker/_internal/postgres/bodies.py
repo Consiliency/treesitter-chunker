@@ -176,9 +176,9 @@ _NOT_USED = frozenset(
 # Where a statement only names an object, and does not run a function or touch rows:
 # nowhere, everywhere, or everywhere but in the parts that it runs at once.
 _Naming = Literal["nowhere", "everywhere", "outside_code"]
-# These run nothing of what they contain. For example, CREATE VIEW and CREATE TRIGGER
-# only store it. A statement that is not here counts as one that uses its names: it is
-# worse to miss a use than to report one too many.
+# These run nothing of what they contain, but for the exceptions below. For example,
+# CREATE VIEW and CREATE TRIGGER only store it. A statement that is not here counts as
+# one that uses its names: it is worse to miss a use than to report one too many.
 _ONLY_NAMING = frozenset(
     {"CommentStmt", "SecLabelStmt", "GrantStmt", "RevokeStmt", "LockStmt"}
     | {"DropStmt", "RemoveFuncStmt", "RemoveAggrStmt"}
@@ -198,9 +198,12 @@ _NAMING_AND_RUNNING = frozenset({"AlterTableStmt", "IndexStmt"})
 _CODE_IN_THOSE = frozenset(
     {"a_expr", "func_expr_windowless", "ConstraintElem", "ColConstraintElem"},
 )
-# The bounds of a partition are computed at once. In a routine that the body creates,
-# each statement counts by itself.
-_CODE_ANYWHERE = frozenset({"PartitionBoundSpec", "opt_routine_body"})
+# PostgreSQL computes the bounds of a partition at once, and also what is constant in a
+# partition key, a generated column or an exclusion constraint, such as f(1) in a + f(1).
+# In a routine that the body creates, each statement counts by itself.
+_CODE_ANYWHERE = frozenset({"PartitionBoundSpec", "PartitionSpec", "opt_routine_body"})
+_CONSTRAINTS = frozenset({"ConstraintElem", "ColConstraintElem"})
+_COMPUTED_CONSTRAINTS = frozenset({"kw_generated", "kw_exclude"})
 # These only hold relations.
 _RELATION_HOLDERS = frozenset(
     {"relation_expr", "extended_relation_expr", "qualified_name_list"},
@@ -749,6 +752,8 @@ def _naming_below(node: Node, naming: _Naming) -> _Naming:
         return "outside_code"
     if node.type in _CODE_ANYWHERE:
         return "nowhere"
+    if node.type in _CONSTRAINTS and node.children[0].type in _COMPUTED_CONSTRAINTS:
+        return "nowhere"
     if naming == "outside_code" and node.type in _CODE_IN_THOSE:
         return "nowhere"
     return naming
@@ -768,7 +773,17 @@ def _steps(
     children = node.children
     clause = next((child for child in children if child.type in _WITH), None)
     if clause is None:
-        return [_Visit(child, kind, naming) for child in children]
+        # PostgreSQL calls the function after TABLESAMPLE to read the query, so also when
+        # it only stores the query. It does not compute the arguments then.
+        sampling = node.type == "tablesample_clause"
+        return [
+            _Visit(
+                child,
+                kind,
+                "nowhere" if sampling and child.type == "func_name" else naming,
+            )
+            for child in children
+        ]
     clause = _child(clause.children, "with_clause") or clause
     ctes = [
         cte for cte in _descend(clause, _CTE_LISTS) if cte.type == "common_table_expr"

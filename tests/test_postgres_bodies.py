@@ -138,6 +138,9 @@ SQL = [
     ("CREATE STATISTICS s ON a, b FROM t", "~read t"),
     ("PREPARE q AS SELECT * FROM t", "read t"),
     ("EXPLAIN SELECT * FROM t", "read t"),
+    # In PL/pgSQL, DECLARE and EXECUTE mean something else.
+    ("DECLARE c CURSOR FOR SELECT f(1) FROM t", "call f, read t"),
+    ("EXECUTE q(f(1))", "call f"),
     # What looks like a table or function and is not
     ("SELECT x.a, f, 'FROM t', $$f(1)$$ FROM t AS x -- , u", "read t"),
     ("SELECT 1 FROM t /* /* */ , u */ FOR UPDATE OF t, x", "read t"),
@@ -304,6 +307,21 @@ NAMING = [
     ("ALTER TABLE t ADD CHECK (f(a)), DROP b", "~write t, call f"),
     ("ALTER TABLE t ADD EXCLUDE USING gist (f(a) WITH =)", "~write t, call f"),
     ("ALTER TABLE t ALTER a TYPE int USING f(a)", "~write t, call f"),
+    ("ALTER TABLE t ALTER a SET EXPRESSION AS (f(a))", "~write t, call f"),
+    (
+        "ALTER TABLE t ADD a int GENERATED ALWAYS AS (f(b)) STORED",
+        "~write t, call f",
+    ),
+    # An option that makes PostgreSQL skip the work makes no difference here.
+    ("ALTER TABLE t ADD CHECK (f(a)) NOT VALID", "~write t, call f"),
+    ("ALTER TABLE t ALTER a SET DEFAULT f(1)", "~write t, call f"),
+    ("ALTER VIEW v ALTER a SET DEFAULT f(1)", "~write v, call f"),
+    ("ALTER DOMAIN d SET DEFAULT f(1)", "call f"),
+    ("CREATE TABLE n AS SELECT f(1) FROM t WITH NO DATA", "write n, call f, read t"),
+    (
+        "CREATE MATERIALIZED VIEW v AS SELECT f(1) FROM t WITH NO DATA",
+        "write v, call f, read t",
+    ),
     (
         "ALTER TABLE t ATTACH PARTITION u FOR VALUES FROM (f(1)) TO (2)",
         "~write t, ~write u, call f",
@@ -318,9 +336,32 @@ NAMING = [
     ("CREATE TABLE n (a int DEFAULT f(1) CHECK (g(a)))", "~write n, ~call f, ~call g"),
     ("CREATE TABLE n (a int REFERENCES u)", "~write n, ~read u"),
     ("CREATE FOREIGN TABLE n (a int DEFAULT f(1)) SERVER s", "~write n, ~call f"),
-    # But the bounds of a partition are computed at once.
+    # But PostgreSQL computes the bounds of a partition at once, and what is constant in
+    # a partition key, a generated column or an exclusion constraint.
     (
         "CREATE TABLE n PARTITION OF t FOR VALUES FROM (f(1)) TO (2)",
+        "~write n, ~write t, call f",
+    ),
+    (
+        "CREATE TABLE n (a int DEFAULT f(1)) PARTITION BY RANGE (g(a), (a + h(1)))",
+        "~write n, ~call f, call g, call h",
+    ),
+    (
+        "CREATE TABLE n (a int GENERATED ALWAYS AS (f(1)) STORED CHECK (g(a)), "
+        "b int GENERATED ALWAYS AS (h(1)) VIRTUAL DEFAULT i(1))",
+        "~write n, call f, ~call g, call h, ~call i",
+    ),
+    (
+        "CREATE TABLE n (EXCLUDE USING gist (f(a) WITH =, (a + g(1)) WITH =) "
+        "WHERE (h(1)), CHECK (i(a)), FOREIGN KEY (a) REFERENCES u)",
+        "~write n, call f, call g, call h, ~call i, ~read u",
+    ),
+    (
+        "CREATE FOREIGN TABLE n (a int GENERATED ALWAYS AS (f(1)) STORED) SERVER s",
+        "~write n, call f",
+    ),
+    (
+        "CREATE FOREIGN TABLE n PARTITION OF t FOR VALUES IN (f(1)) SERVER s",
         "~write n, ~write t, call f",
     ),
     ("CREATE DOMAIN d AS int DEFAULT f(1) CHECK (g(VALUE))", "~call f, ~call g"),
@@ -330,6 +371,16 @@ NAMING = [
         "CREATE VIEW v AS WITH a AS (SELECT f(1) FROM t) SELECT g(1) FROM a, u",
         "~write v, ~call f, ~read t, ~call g, ~read u",
     ),
+    # The function after TABLESAMPLE is called to read the query, but not its arguments.
+    (
+        "CREATE VIEW v AS SELECT g(1) FROM t TABLESAMPLE m(f(1)) REPEATABLE (h(1))",
+        "~write v, ~call g, ~read t, call m, ~call f, ~call h",
+    ),
+    (
+        "CREATE POLICY p ON t USING (EXISTS (SELECT 1 FROM u TABLESAMPLE s.m(f(1))))",
+        "~write t, ~read u, call s.m, ~call f",
+    ),
+    ("SELECT 1 FROM t TABLESAMPLE m(f(1))", "read t, call m, call f"),
     ("CREATE RULE r AS ON INSERT TO t DO SELECT f(1)", "~write t, ~call f"),
     (
         "CREATE POLICY p ON t USING (f(a) AND EXISTS (TABLE u))",
@@ -373,6 +424,7 @@ NAMING = [
     ("REFRESH MATERIALIZED VIEW v", "write v"),
     ("EXPLAIN ANALYZE DELETE FROM t WHERE f(a)", "write t, call f"),
     ("PREPARE q AS SELECT f(1) FROM t", "call f, read t"),
+    ("CREATE TABLE n AS EXECUTE q(f(1))", "write n, call f"),
     ("CLUSTER t; REINDEX TABLE t", "write t, write t"),
     ("VACUUM t; ANALYZE t", "write t, write t"),
     # In a routine that the body creates, each statement counts by itself.
