@@ -119,6 +119,7 @@ COMMON_TESTS = [
     "tests/test_supported_wheel_verification.py",
     "tests/test_platform_core_pack_partition.py",
     "tests/test_language_pack_mirror.py",
+    "tests/test_postgres_export_safety.py",
 ]
 
 WINDOWS_EXTRA_TESTS = [
