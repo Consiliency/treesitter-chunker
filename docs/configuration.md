@@ -1,6 +1,6 @@
 # Configuration Reference
 
-Version 5.2.0 has two configuration interfaces. Their discovery, schemas and
+Chunker has two configuration interfaces. Their discovery, schemas and
 consumers differ; loading a configuration object does not configure every API.
 
 ## CLI Configuration
@@ -32,6 +32,10 @@ parallel_workers = 2
 | `exclude_patterns` | `batch` | Exclude paths matching shell patterns |
 | `parallel_workers` | `batch` | Thread-pool size; defaults to CPU count |
 
+Patterns are compared with the whole path as given or found, not relative to
+the input folder. `batch src/` finds `src/vendor/a.py`, which `*/vendor/*`
+excludes. `batch .` finds `vendor/a.py`, which needs the pattern `vendor/*`.
+
 ```bash
 treesitter-chunker chunk example.py --lang python --config .chunkerrc --json
 treesitter-chunker batch src/ --lang python --config .chunkerrc --parallel 2 --quiet --output-format jsonl
@@ -43,21 +47,25 @@ interpret `[languages]` plugin settings, `${VAR}` expansion, or the
 are not supported. `cache_size`, `cache_enabled`, `log_level`, export settings
 and memory limits are not consumed by this CLI loader.
 
-`boundary`, `repo` and the auxiliary `python -m chunker.cli` commands have their
-own options; consult their `--help` rather than assuming this schema applies.
+`boundary`, `repo`, `setup`, `debug` and the auxiliary `python -m chunker.cli`
+commands do not read `.chunkerrc`. They have their own options; consult their
+`--help`.
 
 ## Plugin Configuration
 
 `ChunkerConfig` supports TOML, YAML and JSON and provides `PluginConfig` objects that you pass to `PluginManager.chunk_file()`.
-Calling `ChunkerConfig.find_config()` returns a path; pass that path to the
-constructor to load it. Construction without a path does not discover or load
-files or apply environment overrides. Calling `config.load(path)` again replaces
-the plugin settings with those from the new file and reapplies current environment
-overrides when enabled. If the load fails, the previous path and settings remain active.
+Calling `ChunkerConfig.find_config()` returns a path, or `None` if there is no
+file; pass the path to the constructor to load it. Construction without a path
+does not discover or load files or apply environment overrides. Calling
+`config.load(path)` again replaces the plugin settings with those from the new
+file and reapplies current environment overrides when enabled. If the load
+fails, the previous path and settings remain active.
 
 Discovery searches for `chunker.config.toml`, `.yaml`, `.yml` or `.json` in the
-starting directory and parents, then `~/.chunker/config.*`. It does not search
-`.chunkerrc` or `/etc/chunker`.
+starting directory and its parents except the filesystem root, then
+`~/.chunker/config.*`. It does not search `.chunkerrc` or `/etc/chunker`. Keep
+only one of these files per directory: with several, the choice can change
+between runs.
 
 ```toml
 # chunker.config.toml
@@ -89,7 +97,11 @@ print(len(chunks))
 ```
 
 Plugin defaults are `enabled=True`, `chunk_types=None`, `min_chunk_size=1` and
-`max_chunk_size=None`. Additional language keys become `custom_options`; they
+`max_chunk_size=None`. `[chunker.default_plugin_config]` replaces them for
+languages without settings of their own. It is not merged into a
+`[languages.<name>]` table: keys missing there get the plugin defaults. For a
+language missing from a non-empty `enabled_languages`, `get_plugin_config()`
+returns `enabled=False`. Additional language keys become `custom_options`; they
 only affect behavior when a plugin actually reads them. Unknown options are
 not automatic implementations of progress, logging, memory or export controls.
 Core `chunk_file()` and `chunk_text()` do not take a `ChunkerConfig` argument.
