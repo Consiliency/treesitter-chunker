@@ -53,7 +53,7 @@ publishes them through the `typescript-grammar-pypi` environment.
 
 The PL/pgSQL grammar for PostgreSQL function bodies has its own companion source at
 `packages/plpgsql-grammar`, `treesitter-chunker-plpgsql-grammar`
-(treesitter-chunker#1019). `treesitter-chunker` does not use it yet.
+(treesitter-chunker#1019). If it is installed, Boundary IR reads PL/pgSQL bodies with it.
 `.github/workflows/plpgsql-grammar-wheels.yml` builds and tests an sdist and
 `cp314-abi3` wheels for the same five native targets as the BAML companion. A
 `plpgsql-grammar-v*` tag publishes them through the `plpgsql-grammar-pypi`

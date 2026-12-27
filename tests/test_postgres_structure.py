@@ -503,6 +503,35 @@ def test_a_body_that_was_not_read_is_an_error():
     assert (structure.bodies, structure.errors) == ((), (PgSpan(3, 11),))
 
 
+@pytest.mark.parametrize(
+    ("clauses", "body", "errors"),
+    [
+        ("LANGUAGE sql AS 'a', 'b'", "a", ["'b'"]),
+        ("AS 'a', $$b$$ LANGUAGE sql", "a", ["$$b$$"]),
+        ("LANGUAGE sql AS 'a' RETURN g()", "a", ["g()"]),
+        ("LANGUAGE sql AS 'a', 'b' RETURN 1", "a", ["'b'", "1"]),
+        ("LANGUAGE sql AS 'a' BEGIN ATOMIC SELECT 1; END", "a", [" SELECT 1; "]),
+        ("LANGUAGE c AS 'a', 'b'", "a", []),
+        ("LANGUAGE c AS 'a', 'b' RETURN 1", "a", ["1"]),
+        ("LANGUAGE internal AS 'a', 'b'", "a", ["'b'"]),
+        ("LANGUAGE sql AS 'a'", "a", []),
+        ("LANGUAGE sql RETURN g()", "g()", []),
+    ],
+)
+def test_a_routine_has_one_body(clauses, body, errors):
+    # The grammar takes all of these, but PostgreSQL only those without an error here.
+    sql = f"CREATE FUNCTION f() RETURNS int {clauses};"
+    structure = read_structure(sql.encode())
+    assert [_cut(sql, found.span) for found in structure.bodies] == [body]
+    assert [_cut(sql, error) for error in structure.errors] == errors
+
+
+def test_two_languages_are_as_good_as_none():
+    for clauses in ("sql LANGUAGE plpgsql", "sql LANGUAGE sql"):
+        (body,) = _read(f"DO LANGUAGE {clauses} 'a';").bodies
+        assert body.language is None
+
+
 def test_a_variable_does_not_run_into_a_body():
     (body,) = _read("DO LANGUAGE :lang$$BEGIN END$$;").bodies
     assert (body.language, body.exact) == (None, True)

@@ -13,7 +13,13 @@ from chunker.boundary import _canon
 # These are volatile / provenance data (wall-clock, absolute paths, tool build,
 # timings) that MUST NOT enter hashed content -- otherwise the same logical code
 # hashes differently across machines, checkouts, and runs (false negatives).
-_PARITY_EXCLUDED_RUN_FIELDS = ("root", "created_at", "tool_version", "timings")
+_PARITY_EXCLUDED_RUN_FIELDS = (
+    "root",
+    "created_at",
+    "tool_version",
+    "timings",
+    "grammars",
+)
 # canon profile for Boundary-IR semantic content (the meaning-bearing structure).
 _PARITY_DIGEST_PROFILE = "semantic-content"
 
@@ -130,7 +136,7 @@ def _strip_parity_volatile(canonical: dict[str, Any]) -> dict[str, Any]:
     """Drop volatile/provenance fields that must not enter the parity hash (BUG-2).
 
     Excludes the absolute ``source.path`` and the volatile ``run`` fields
-    (root, created_at, tool_version, timings). The fields stay in the full
+    (root, created_at, tool_version, timings, grammars). The fields stay in the full
     emitted document (``dumps_boundary_ir``) for humans/debuggers -- only the
     parity view drops them.
     """
@@ -205,7 +211,7 @@ def canonicalize_for_parity(ir: dict[str, Any]) -> dict[str, Any]:
     """Return the parity-hashable view of a Boundary IR (BUG-2).
 
     Pipeline: canonicalize (apply the top-level + set-semantic sorts) -> strip
-    volatile fields (source.path, run.{root,created_at,tool_version,timings}) ->
+    volatile fields (source.path and `_PARITY_EXCLUDED_RUN_FIELDS`) ->
     pre-represent floats as strings. The result is a canon-compatible value: feed
     it to ``canonicalize_for_parity_bytes`` / ``parity_digest`` for the actual
     hash. This is the first-class API ``spec`` and other canon consumers call so
