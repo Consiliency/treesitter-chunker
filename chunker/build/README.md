@@ -29,7 +29,7 @@ The build system handles:
   - Manages compiler detection
   - Checks for platform-specific build tools with `install_build_dependencies()`.
     On macOS it starts `xcode-select --install` if they are missing. On Linux it
-    runs `sudo apt-get` or `sudo yum` if `gcc` is there but fails. If `gcc` is
+    can run `sudo apt-get` or `sudo yum` if `gcc` is there but fails. If `gcc` is
     missing, or on Windows, install the compiler yourself
 
 - **BuildSystemImpl**: Contract-compliant wrapper implementing `BuildSystemContract`

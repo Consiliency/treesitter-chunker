@@ -148,7 +148,7 @@ stats = chunker.get_stats()
 
 Its chunks are not identical to those of `chunker.core.chunk_file`: `metadata`, `file_id`, `symbol_id` and `definition_id` are not filled, and `chunk_id` and `node_id` differ. PostgreSQL files are passed to `chunker.core.chunk_file` and are not cached.
 
-Known limit (treesitter-chunker#1039): `chunk_file_incremental` can return wrong chunks, and it caches them. If an edit touches no existing chunk, such as a function added at the end or a comment at the top, new chunks are missing and positions are out of date. After edits in several places, chunks can be cut off. Call `chunker.chunk_file(path, language, force_reparse=True)` to parse the file from scratch instead. For the standard chunks and positions, use `chunker.core.chunk_file(path, language)`.
+Known limit (treesitter-chunker#1039): `chunk_file_incremental` can return wrong chunks, and it caches them. If an edit touches no existing chunk, such as a function added at the end or a comment at the top, new chunks are missing and positions are out of date. After edits in several places, chunks can be cut off. Call `chunker.chunk_file(path, language, force_reparse=True)` to parse the file from scratch instead. For the standard chunks and positions, use `chunk_file(path, language)` from `chunker.core`.
 
 ## Performance Benchmarks
 

@@ -26,7 +26,7 @@ Runs all quality checks on the specified files:
 
 Returns a tuple of (success, results). `results` holds counts for `formatting`, `linting` and `type_checking`, a list `errors`, and a dict `tests` whose counts are always zero because no tests are run. Call the methods below to get the issues themselves.
 
-- `success` is `False` for formatter failures (including a missing Black), lint issues with severity `error`, any mypy message (a note counts as an error too), and when no existing Python file is given
+- `success` is `False` for formatter failures (including a missing Black), lint issues with severity `error`, any mypy message that it can read (a note counts as an error too), and when no existing Python file is given
 - `success` stays `True` when files only need reformatting (counted in `formatting["formatted"]`), when Ruff finds only issues with severity `warning`, and when Ruff or mypy is not installed
 
 #### `format_code(files: List[Path], fix: bool = False) -> Dict[str, Any]`

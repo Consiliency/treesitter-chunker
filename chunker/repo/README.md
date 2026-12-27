@@ -55,8 +55,8 @@ result = processor.process_repository(
 
 The first run processes all files. Later runs process the files that differ
 between the checkpoint and `HEAD`, and read them from the working tree, so
-uncommitted edits in these files are included. Uncommitted edits in other files
-and new untracked files are not seen; use `incremental=False` to include them.
+uncommitted edits in these files are included. Uncommitted edits and untracked
+files alone do not select a file; use `incremental=False` to include them.
 `RepoProcessorImpl` has no checkpoint and always processes all files.
 
 The checkpoint is stored in `.chunker_state.json` in the repository root. Add
@@ -148,12 +148,13 @@ result = processor.process_repository(repo_path, max_workers=2)
 
 ## Gitignore Support
 
-`RepoProcessorImpl` does not read `.gitignore`. `GitAwareProcessorImpl` leaves out
-the files that Git ignores, also through nested `.gitignore` files. In addition, it
-leaves out every file that matches the root `.gitignore` or the file in Git's
-`core.excludesFile` setting. A pattern such as `!keep.py` in a nested `.gitignore`
-does not bring such a file back, and tracked files are left out too. Two
-conditions apply:
+`RepoProcessorImpl` does not read `.gitignore`. When `GitAwareProcessorImpl` scans a
+repository, it leaves out the files that Git ignores, also through nested
+`.gitignore` files. In addition, it applies its own filter: the patterns of the root
+`.gitignore`, followed by those of the file in Git's `core.excludesFile` setting. This
+filter also leaves out tracked files, and a pattern such as `!keep.py` in a nested
+`.gitignore` does not bring a file back. `watch_repository()` does not use the filter
+for new commits. Two conditions apply to scans:
 
 - The path must be the root of the Git repository. In a subdirectory, no ignore
   rules and no checkpoint are used.
