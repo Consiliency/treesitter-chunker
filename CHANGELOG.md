@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the ASGI server address when the host is rejected. `/openapi.json` now
   lists the `input` and `ctx` fields that validation errors already returned.
   Applies to source-checkout deployments run with `uv run --locked`.
+- `chunker.export.PostgreSQLExporter` now escapes every string in the SQL script.
+  Before, only the content and the parent context were escaped. So a file with a
+  crafted name could run its own SQL when the script was loaded. A NUL character in
+  the content could do the same with `psql`. Load only scripts that were written
+  after this fix, or from code that you trust. The CLI and the REST API do not use
+  this class. A chunk without a parent context now gives `NULL` instead of the text
+  `NULL`.
 
 ### Added
 

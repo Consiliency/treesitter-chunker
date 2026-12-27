@@ -56,7 +56,8 @@ INSERT_SPAN = (
 def _sql_literal(value: object) -> str:
     if value is None:
         return "NULL"
-    return "'" + str(value).replace("'", "''") + "'"
+    # psql drops the rest of a line after a NUL character, with the closing quote.
+    return "'" + str(value).replace("\0", "").replace("'", "''") + "'"
 
 
 def _allowed_dsn_hosts() -> set[str]:
