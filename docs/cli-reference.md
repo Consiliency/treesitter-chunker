@@ -80,9 +80,10 @@ for every unknown extension; see [language coverage](language-coverage.md).
 
 There are no `auto-chunk` or `auto-batch` commands.
 
-`.sql` files use the generic `sql` grammar. Versions after 8.0.0 chunk PostgreSQL
-files by statement with `--lang postgres`; see
-[PostgreSQL chunks](chunk-identity.md#postgresql).
+`.sql` files use the generic `sql` grammar, unless a
+[`[sql]` table in `.chunkerrc`](configuration.md#sql-dialect) says that they are
+PostgreSQL. Versions after 8.0.0 have this table, and chunk PostgreSQL files by
+statement with `--lang postgres`; see [PostgreSQL chunks](chunk-identity.md#postgresql).
 
 ### List available languages
 
@@ -277,6 +278,18 @@ treesitter-chunker chunk example.py --config .chunkerrc --lang python
 The `chunk`/`batch` CLI loader accepts TOML and ignores a missing file without a
 message. Plugin configuration is a separate TOML/YAML/JSON interface; see
 [Configuration](configuration.md).
+
+`chunk`, `batch` and `boundary` read `.sql` files as generic SQL. To read them as
+PostgreSQL, name the language with `--lang postgres`, or put this in a `.chunkerrc` in
+the root of the repository:
+
+```toml
+[sql]
+dialect = "postgres"
+```
+
+[SQL dialect](configuration.md#sql-dialect) describes patterns for single folders, which
+file decides, and when `chunk` and `boundary` can differ.
 
 ### Grammar commands and approved pins
 

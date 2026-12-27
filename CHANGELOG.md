@@ -40,8 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Each function, table, trigger, `DO` block or other statement is one chunk.
   [PostgreSQL chunks](docs/chunk-identity.md#postgresql) lists the chunk types
   and the exception for `CREATE SCHEMA`.
-  Before, this language gave no chunks. `.sql` files without a named language still use
-  the generic `sql` grammar (treesitter-chunker#1019).
+  Before, this language gave no chunks (treesitter-chunker#1019).
 - Boundary IR reads PostgreSQL files with `tsc boundary --lang postgres` or
   `extract_boundary_ir(path, "postgres")`. It lists the statements, and which tables
   and functions the bodies of functions, procedures and `DO` blocks use.
@@ -52,6 +51,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `treesitter-chunker-plpgsql-grammar`. See the
   [specification](docs/interface-boundary-spec.md#postgresql-extension)
   (treesitter-chunker#1019).
+- A `[sql]` table with `dialect = "postgres"` in `.chunkerrc` makes `.sql` files
+  PostgreSQL wherever the language of a file is found: `chunk`, `batch`, `boundary`, the
+  symbol graph, the REST API and the Python API. `overrides` sets the dialect of single
+  folders. Without the table, `.sql` files still use the generic `sql` grammar.
+  `extract_boundary_ir()` has the new parameter `sql_dialect`, which sets the dialect
+  without a `.chunkerrc`, and `run.sql` says what decided. A `.chunkerrc` that is a
+  symbolic link does not count for this table. See
+  [Configuration](docs/configuration.md#sql-dialect) (treesitter-chunker#1019).
 
 ### Changed
 
@@ -73,6 +80,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `process_mixed_file()` of the multi-language processor now honors a primary language
+  that is not empty for `.sql` files. Before, it ignored the parameter, which is now
+  named `primary_language` as in the interface.
+- `chunk` and `batch` show a warning for a `.chunkerrc` that is not UTF-8 or is nested
+  too deeply, as for other broken files, and no longer end with a traceback.
 - A value that is exactly `\N` is no longer loaded as NULL from the `COPY` files of
   `chunker.export.postgres_exporter`.
 - The SQL script of `chunker.export.postgres_exporter` no longer doubles backslashes in

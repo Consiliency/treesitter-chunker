@@ -120,6 +120,7 @@ COMMON_TESTS = [
     "tests/test_platform_core_pack_partition.py",
     "tests/test_language_pack_mirror.py",
     "tests/test_postgres_export_safety.py",
+    "tests/test_sql_setting.py",
 ]
 
 WINDOWS_EXTRA_TESTS = [

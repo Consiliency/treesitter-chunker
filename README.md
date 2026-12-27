@@ -99,7 +99,9 @@ per-language results and remaining extraction gaps.
 ### PostgreSQL
 
 Versions after 8.0.0 chunk PostgreSQL files by statement if you name the
-language. Without `--lang`, `.sql` files use the generic `sql` grammar.
+language. Without `--lang`, `.sql` files use the generic `sql` grammar, unless a
+[`[sql]` table in `.chunkerrc`](docs/configuration.md#sql-dialect) says that they are
+PostgreSQL.
 
 ```bash
 treesitter-chunker chunk schema.sql --lang postgres --json

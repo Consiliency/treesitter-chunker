@@ -479,7 +479,8 @@ targets against current files, exports, layouts and writers on every run.
 
 With the language `postgres`, `.sql` files are read as PostgreSQL. The fields below are
 only in the output for such files, so `schema_version` stays `"3.0"`. Without a named
-language, `.sql` files are read as generic `sql`, as before.
+language, `.sql` files are read as generic `sql`, as before, unless a setting says that
+they are PostgreSQL. Then a run can hold `postgres` files among those of other languages.
 
 **Nodes.** Each statement is one node, with the kind `function`, `procedure`, `table`,
 `view`, `materialized_view`, `trigger`, `policy`, `type`, `domain`, `index`,
@@ -614,6 +615,25 @@ quoted form counts as a value.
 cache key. It ends the PL/pgSQL part with `plpgsql=missing` without that package. The
 parity view leaves `run.grammars` out. A cached record is not used after the package is
 added, removed or changes its version, nor if it has a `reader_failed`.
+
+**Setting.** Without a named language, the `[sql]` table of a `.chunkerrc` can give
+`.sql` files the language `postgres`. [Configuration](configuration.md#sql-dialect)
+describes the table and which file decides. Boundary IR never looks above `source.path`,
+or above its folder if that is a file. A wrong table ends the run with
+`ConfigurationError`, also without `fail_fast`, because the language of the files is then
+unknown. `extract_boundary_ir(path, sql_dialect="postgres")` or `"generic"` sets the
+dialect of all `.sql` files instead, and no `.chunkerrc` is read.
+
+`run.sql` says what decided. It is only there if something did, and the parity view leaves
+it out:
+
+| `source` | Other field |
+| --- | --- |
+| `config` | `files`: each `.chunkerrc` that decided for a `.sql` file, relative to the root of the run |
+| `explicit` | `dialect`: the value of `sql_dialect` |
+
+A cached record is used only for a file that still has the same language, so the cache
+needs no rebuild when the setting changes.
 
 ### Observability extension
 
