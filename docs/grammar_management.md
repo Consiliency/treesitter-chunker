@@ -133,8 +133,9 @@ for embedding callers (see [Approved pins](#approved-pins)).
 
 Official and package-supplied grammars are unaffected. They are loaded without
 going through this publication path and need no pin: the official
-`tree-sitter-python`/`tree-sitter-javascript` wheels, language-pack grammars
-and the BAML companion.
+`tree-sitter-python`/`tree-sitter-javascript` wheels, our own
+`treesitter-chunker-typescript-grammar`, language-pack grammars and the BAML
+companion.
 
 Registry discovery, the central validator, dependency inspection, other loaders
 and the central installer remain treesitter-chunker#362 work. This change does
@@ -472,7 +473,8 @@ when the pin file pins its language, or when it is a package-supplied file of
 our own wheel (below). It is then loaded from a verified, admitted private copy
 named `chunker-admitted-*` in the temporary directory, never from the
 candidate path. Other local libraries are ignored, and resolution continues to
-the official `tree-sitter-python`/`tree-sitter-javascript` wheels, the
+the official `tree-sitter-python`/`tree-sitter-javascript` wheels,
+`treesitter-chunker-typescript-grammar` (TypeScript and TSX), the
 language-pack and the BAML companion. A combined library is admitted per
 language: pinning one language in it admits no other.
 

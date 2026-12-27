@@ -25,6 +25,14 @@ The companion uses BoundaryML's pinned official grammar plus a one-rule
 temporary overlay for BAML 0.20.1 backtick prompts. The companion distribution
 remains necessary until a reviewed language-pack migration includes BAML.
 
+## TypeScript and TSX
+
+The census below loads every grammar from the language pack. Chunker itself does
+not use the pack's `typescript` and `tsx` grammars: it loads both from the
+required `treesitter-chunker-typescript-grammar==0.1.0`
+(treesitter-chunker#1017). The extraction result for `typescript` comes from that
+package.
+
 ## PostgreSQL
 
 Name the language `postgres` to chunk a PostgreSQL file by statement, for
@@ -37,8 +45,7 @@ PostgreSQL.
 `tsc boundary --lang postgres` also lists which tables and functions the bodies of
 functions, procedures and `DO` blocks use, and says what it did not read. The
 [Boundary IR specification](interface-boundary-spec.md#postgresql-extension) describes
-this. PL/pgSQL bodies need the package `treesitter-chunker-plpgsql-grammar`, which is not
-published yet.
+this. PL/pgSQL bodies need the package `treesitter-chunker-plpgsql-grammar`.
 
 ## Headline
 

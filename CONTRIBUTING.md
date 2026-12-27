@@ -17,14 +17,15 @@ uv sync --locked --all-extras
 An older checkout may still have a 3.12 `.venv`; `uv sync` recreates it for
 3.14.
 
-The lock pairs Tree-sitter 0.26 with language-pack 1.20 and the official
-`tree-sitter-python==0.25.0` and `tree-sitter-javascript==0.25.0` wheels. Those
-official wheels are the default Python/JavaScript providers; the pack remains
-the fallback for other languages. Prefetch other languages needed by your work
+The lock pairs Tree-sitter 0.26 with language-pack 1.20, the official
+`tree-sitter-python==0.25.0` and `tree-sitter-javascript==0.25.0` wheels, and
+our own `treesitter-chunker-typescript-grammar==0.1.0`. Those wheels are the
+only default providers for Python, JavaScript, TypeScript and TSX; the pack
+provides the other languages. Prefetch other languages needed by your work
 while online; the default parser path does not require local grammar compilation.
 
 ```bash
-uv run --locked python -c "import tree_sitter_language_pack as p; p.prefetch(['typescript'])"
+uv run --locked python -c "import tree_sitter_language_pack as p; p.prefetch(['go'])"
 ```
 
 Source grammar development needs a C compiler. See

@@ -514,9 +514,13 @@ to call a function: a default value of a parameter must be a constant, `SUPPORT`
 `TRANSFORM` may not be there, and the modifiers of a type, as in `numeric(9, 2)`, must
 be constants or names. `1::int` counts as a constant, but `-1` and `CAST(1 AS int)` do
 not. It is also `false` if a syntax error or a `psql` command or variable touches the
-statement, and in all of the file after a place where it depends on a branch of an `\if`
-whether text is `COPY` data. For all other statements it is `false`, also if they use nothing. So "no
-edge" means "not used" only for a node with `true`.
+statement, or a variable can come right before it, as in `:prefix CREATE FUNCTION`, also
+on only one path through an `\if`, and in all of the file after a place where it depends
+on a branch of an `\if` whether text is `COPY` data or whether a statement ends, or
+after a string that ends elsewhere for `psql`, or nowhere, or after a command inside a
+word or symbol, or after which `psql` adds text to a comment. For all other statements
+it is `false`, also if they use nothing. So "no edge" means "not used" only for a node
+with `true`.
 
 Some uses are never an edge, also not with `true`:
 
@@ -543,7 +547,7 @@ and one of these in `details.reason`:
 
 | `details.reason` | What was not read |
 | --- | --- |
-| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a place where it depends on the branch that `psql` runs whether a statement ends, or whether the lines after it are `COPY` data or SQL |
+| `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a place where it depends on the branch that `psql` runs whether a statement ends, or whether the lines after it are `COPY` data or SQL. And a later part of an `E'...'` string that ends elsewhere for `psql` than for the server, or nowhere, as in `E'a'` and `'b\'c'` on the next line, also if that is so in only one branch. And a command inside a word or symbol, as in `a\echo x\\b`, because `psql` then joins the text around it. And a command with more on its line after `\\`, if the statement before it can end in a `--` comment, because `psql` then adds that text to the comment |
 | `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
 | `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed |
 | `body_missing` | A function, procedure or `DO` block without a body |
@@ -560,19 +564,21 @@ and one of these in `details.reason`:
 `reader_failed` has no location.
 
 `files[].skipped_spans` lists what is not SQL. An entry can have its own diagnostic for
-`\gexec`, a variable under `psql_variable`, or a command where the interpretation of
-the following lines as `COPY` data depends on a branch. A variable in a body can also be
-why that body has a `body_syntax_error` or `inexact_offsets`, as in `BEGIN ATOMIC SELECT
-:v; END` and `AS :'body'`. The list has the `psql` commands (`command`,
-with the name of the command in `command`, such as `"i"` for `\i other.sql`), the `psql`
-variables (`variable`) and the data lines of `COPY` (`copy_data`). Text that `psql`
-never runs, such as all after `\q` and the statement before `\r`, is part of the span of
-its command. An `\i` before that `\r` can run, so it keeps its own entry, and the span
-around it is split. In a branch of an `\if` that was not read, only `\i` and similar
-commands and what comes before its first SQL keep their own entries. A variable counts as a
-value if it is quoted as `:'name'` or stands alone where a value can be, as in `WHERE id
-= :id`. Then it is only in this list, although it can hold any SQL. In `ORDER BY`,
-`GROUP BY`, `PARTITION BY` and `DISTINCT ON` only the quoted form counts as a value.
+`\gexec`, a variable under `psql_variable`, or a command where it depends on a branch
+what is `COPY` data or where a statement ends, or that is inside a word or symbol, or
+after which `psql` adds text to a comment. A
+variable in a body can also be why that body has a `body_syntax_error` or
+`inexact_offsets`, as in `BEGIN ATOMIC SELECT :v; END` and `AS :'body'`. The list has
+the `psql` commands (`command`, with the name of the command in `command`, such as `"i"`
+for `\i other.sql`), the `psql` variables (`variable`) and the data lines of `COPY`
+(`copy_data`). Text that `psql` never runs, such as all after `\q` and the statement
+before `\r`, is part of the span of its command. An `\i` before that `\r` can run, so it
+keeps its own entry, and the span around it is split. In a branch of an `\if` that was
+not read, only `\i` and similar commands and what comes before its first SQL keep their
+own entries. A variable counts as a value if it is quoted as `:'name'` or stands alone
+where a value can be, as in `WHERE id = :id`. Then it is only in this list, although it
+can hold any SQL. In `ORDER BY`, `GROUP BY`, `PARTITION BY` and `DISTINCT ON` only the
+quoted form counts as a value.
 
 **Grammars.** `run.grammars.postgres` names the grammars and their versions, as in the
 cache key. It ends the PL/pgSQL part with `plpgsql=missing` without that package. The
@@ -624,17 +630,17 @@ chunks report the source line that produced them. Their stored byte offsets
 retain the legacy calculation.
 
 Each cache key includes the installed `tree-sitter-language-pack` and
-`tree-sitter` runtime versions. Python and JavaScript keys additionally bind the
-actual selected grammar source: either the exact official distribution/version
-or the SHA-256 digest of the successfully loaded custom library. A grammar-pack,
-runtime, official grammar, or selected custom-library change therefore
-invalidates persisted per-file records instead of combining stale records with
-new extraction output. Existing Python/JavaScript records without that source
-identity are re-extracted. This changes cache eligibility only: source bytes,
-half-open UTF-8 spans, node identities, schema vocabulary and canonical output
-rules are unchanged.
+`tree-sitter` runtime versions. Python, JavaScript, TypeScript and TSX keys
+additionally bind the actual selected grammar source: either the exact required
+distribution/version or the SHA-256 digest of the successfully loaded custom
+library. A grammar-pack, runtime, required grammar, or selected custom-library
+change therefore invalidates persisted per-file records instead of combining
+stale records with new extraction output. Existing records for these languages
+without that source identity are re-extracted. This changes cache eligibility
+only: source bytes, half-open UTF-8 spans, node identities, schema vocabulary
+and canonical output rules are unchanged.
 
-If Python/JavaScript provider selection fails before key construction,
+If provider selection for one of these languages fails before key construction,
 `fail_fast=true` raises the typed initialization error. Non-fail-fast extraction
 returns the normal per-file structured diagnostics, continues unaffected files,
 and does not use or mutate an incremental cache under an invented identity.

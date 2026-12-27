@@ -231,7 +231,11 @@ def _read_in_full(
         # Up to the semicolon, because an unread option can follow the last one.
         semicolon = prepared.text.find(b";", span.end, after)
         end = after if semicolon < 0 else semicolon
-        if not errors.touch(before, end) and not skipped.touch(span.start + 1, end - 1):
+        if (
+            span.start not in prepared.after_variable
+            and not errors.touch(before, end)
+            and not skipped.touch(span.start + 1, end - 1)
+        ):
             read.add(index)
     return read
 

@@ -45,7 +45,7 @@ Tree-sitter Chunker is ideal for:
 - Python 3.14 or higher (published 6.0.0 also supports 3.11). Python 3.12 and
   3.13 are no longer supported from 7.0.0 (treesitter-chunker#599).
 - ~~uv package manager (recommended) or pip~~ **pip is sufficient for PyPI installation**
-- ~~C compiler (for building tree-sitter grammars)~~ **No longer required for basic usage!**
+- ~~C compiler (for building tree-sitter grammars)~~ **No longer required for basic usage**, except on [platforms without a TypeScript grammar wheel](packaging.md#parser-artifact-integrity-and-offline-custody)
 - ~~Git (for fetching grammar repositories)~~ **No longer required for basic usage!**
 
 ### Install from PyPI (Recommended)

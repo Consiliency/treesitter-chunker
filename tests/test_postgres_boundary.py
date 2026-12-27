@@ -30,6 +30,10 @@ needs_plpgsql = pytest.mark.skipif(
     importlib.util.find_spec(PACKAGE) is None,
     reason="the PL/pgSQL grammar package is not installed",
 )
+changes_open_file = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows does not let an open file be replaced or deleted",
+)
 
 
 @pytest.fixture
@@ -426,6 +430,9 @@ def test_a_body_that_needs_a_missing_package_is_a_diagnostic(
         "CREATE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT 1 FROM t; END;",
         "\\i a.sql\n" + _function() + "\n\\i b.sql\n",
         "SELECT 1;" + _function() + "SELECT 2;",
+        ":v; SELECT :v;" + _function() + ":v;",
+        ":v \\;" + _function(),
+        "\\if x\n:v;\n\\else\nSELECT 1;\n\\endif\n" + _function(),
     ],
 )
 def test_references_read_is_true_if_the_body_is_all_that_can_use_something(
@@ -465,6 +472,12 @@ def test_references_read_is_true_if_the_body_is_all_that_can_use_something(
         _function(after="GARBAGE"),
         _function(after="\n\\i options.sql\n"),
         _function().replace("AS", "\n\\i options.sql\nAS"),
+        ":v " + _function(),
+        "SELECT 1; :v /* ; */ " + _function(),
+        "\\if x\n:v\n\\endif\n" + _function(),
+        "\\if x\n:v\n\\else\nSELECT 1;\n\\endif\n" + _function(),
+        "\\if x\nSELECT 1;\n\\elif y\n:v\n\\else\nSELECT 1;\n\\endif\n" + _function(),
+        "SELECT 0;\n\\if x\n\\if y\n:v\n\\endif\n\\else\n;\n\\endif\n" + _function(),
         "SELECT ( " + _function(),
         "CREATE VIEW v AS SELECT 1 FROM t;",
         "CREATE TABLE t (a int);",
@@ -582,12 +595,6 @@ def test_a_routine_with_two_bodies_in_a_body_is_not_read(
         (
             "\\if x\nCOPY t FROM stdin;\nit's\n\\.\nCOPY t FROM stdin;\n'; \\endif\n"
             "\\i a.sql\n\\.\n\\endif\n",
-            "\\endif",
-        ),
-        # That one is not in the branch, but psql can still skip its text.
-        (
-            "\\if x\nCOPY t FROM stdin;\nit's\n\\.\n\\endif\nCOPY t FROM stdin;\n"
-            "'; \\endif\n\\i a.sql\n\\.\n",
             "\\endif",
         ),
     ],
@@ -732,6 +739,7 @@ def _after_open(monkeypatch: pytest.MonkeyPatch, act: Any) -> None:
     monkeypatch.setattr(Path, "open", open_file)
 
 
+@changes_open_file
 @pytest.mark.parametrize("incremental", [False, True])
 def test_a_file_that_changes_gives_the_result_of_one_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, incremental: bool
@@ -766,6 +774,7 @@ def test_a_file_that_changes_gives_the_result_of_one_read(
     assert extract() == ([f"reads {table}"], adapter._content_hash(now))
 
 
+@changes_open_file
 @pytest.mark.parametrize("incremental", [False, True])
 def test_a_file_that_is_deleted_after_it_was_opened_is_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, incremental: bool

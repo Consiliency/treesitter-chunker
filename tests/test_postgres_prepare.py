@@ -623,9 +623,46 @@ def test_places_that_can_be_a_variable_or_sql_are_listed(
             [b"BEGIN"],
         ),
         (
-            b"CREATE\n\\if x\nOR REPLACE\n\\endif\nFUNCTION f() BEGIN ATOMIC\n"
-            b"SELECT 1; END;\nCOPY t FROM STDIN;\n1\n\\.\n",
+            b"CREATE\n\\if x\nOR\n\\endif\nREPLACE FUNCTION f() BEGIN ATOMIC\n"
+            b"SELECT 1; END;",
+            [b"BEGIN"],
+        ),
+        (
+            b"CREATE\n\\if x\nOR REPLACE\n\\endif\nFUNCTION f() RETURNS int\n"
+            b"RETURN 1;\nCOPY t FROM STDIN;\n1\n\\.\n",
             [],
+        ),
+        # A comment does not change a COPY, but "\\g" sends it instead of the COPY.
+        (b"\\if x\n/* a */\n\\endif\nCOPY t FROM STDIN;\n1\n\\.\n", []),
+        (b"COPY t FROM STDIN;\n\\.\n\\if x\n/* a */\n\\endif\n\\g\n", [b"\\g"]),
+        (
+            b"COPY t FROM STDIN;\n\\.\n\\if x\n/* a */\n\\else\n\\q\n\\endif\n\\g\n",
+            [b"\\g"],
+        ),
+        (
+            b"COPY t FROM STDIN;\n\\.\n\\if x\n/* a */\n\\if x\nSELECT 1;\n\\endif\n"
+            b"\\endif\n\\g\n",
+            [b"\\g"],
+        ),
+        # A variable can hold any SQL.
+        (b"\\if x\n:a\n\\endif\nCOPY t FROM STDIN;\n", [b";"]),
+        # psql finds only the last command if it skips the first branch.
+        (
+            b"SELECT 1;\n\\if x\nCOPY t FROM STDIN;\n'\n\\.\n\\else\n"
+            b"COPY t FROM STDIN;\n\\.\n-- '\n\\endif\n\\g\nSELECT 2;",
+            [b"\\else", b";", b"\\g"],
+        ),
+        # The same if the branch ends with "\\q".
+        (
+            b"\\if x\nCOPY t FROM STDIN;\n'\n\\.\n\\q\n\\endif\n-- '\n\\endif\n"
+            b"SELECT 1;",
+            [b"\\endif"],
+        ),
+        # The second COPY is not in the branch, but psql can still skip its text.
+        (
+            b"\\if x\nCOPY t FROM STDIN;\nit's\n\\.\n\\endif\nCOPY t FROM STDIN;\n"
+            b"'; \\endif\nSELECT 1;\n\\.\n",
+            [b"\\endif", b";"],
         ),
         (
             b"CREATE\n\\if x\nUNLOGGED\n\\endif\nTABLE t (a int);\n"
@@ -637,6 +674,115 @@ def test_places_that_can_be_a_variable_or_sql_are_listed(
             b"SELECT (1\n\\if x\n)\n\\endif\n;\nCOPY t FROM STDIN;\n1\n\\.\n",
             [b"\\endif", b";"],
         ),
+        # The same if psql quits in the branch that closes the bracket.
+        (b"SELECT (1\n\\if x\n);\n\\q\n\\endif\n, 2;\nSELECT 1;", [b"\\endif"]),
+        (
+            b"CREATE FUNCTION f() RETURNS int BEGIN ATOMIC\n\\if x\nRETURN 1; END\n"
+            b"\\q\n\\endif\nSELECT 1;",
+            [b"\\endif"],
+        ),
+        # psql forgets the E on the next line, so it runs the \\endif.
+        (
+            b"\\if x\nSELECT E'a'\n'b\\' || '\n';\n\\endif\nSELECT 1;\n-- ';",
+            [b"'b\\' || '"],
+        ),
+        (b"\\echo a\nSELECT E'a'\n'b\\'';\nSELECT 1; -- '", [b"'b\\''"]),
+        (b"SELECT E'a'\n'b\\'';\nCOPY t FROM STDIN;\n1\n'", [b"'b\\''"]),
+        # Also if the string has no end for psql.
+        (b"\\echo a\nSELECT E'a'\n'b\\'';\nSELECT 1;", [b"'b\\''"]),
+        # Such a part is no problem if both read the same.
+        (b"\\echo a\nSELECT E'a'\n'b\\n''c';\nSELECT 1; -- '", []),
+        # Also if the scan sees a command or a statement only as a part of a string.
+        (
+            b"SELECT E'a'\n'b\\' || ';\nSELECT '\n\\r\nCREATE TABLE t();\n-- ';\n",
+            [b"'b\\' || '"],
+        ),
+        (
+            b"SELECT E'a'\n'b\\' || ';\nSELECT ';\nCREATE TABLE t();\n-- ';\n",
+            [b"'b\\' || '"],
+        ),
+        (b"SELECT E'a'\n'b\\'c';\nSELECT 1; -- '", [b"'b\\'c'"]),
+        # A string can also be such a part on only some paths, or after a command.
+        (
+            b"SELECT E'a'\n\\if x\n/* c */\n\\endif\n'b\\' \\;\nSELECT 1; -- '",
+            [b"'b\\'"],
+        ),
+        (
+            b"SELECT E'a'\n\\if x\n'x';\n\\else\n'b\\' \\;\n\\endif\nSELECT 1; -- '",
+            [b"'b\\'"],
+        ),
+        (
+            b"SELECT\n\\if x\nE'a'\n\\else\n1,\n\\endif\n'b\\' \\;\nSELECT 1; -- '",
+            [b"'b\\' \\;\nSELECT 1; -- '"],
+        ),
+        (b"SELECT E'a'\n  \\echo x\\\\ 'b\\' \\;\nSELECT 1; -- '", [b"'b\\'"]),
+        (
+            b"SELECT E'a'\n  \\echo x\\\\ 'b'\n'c\\' \\;\nSELECT 1; -- '",
+            [b"'c\\'"],
+        ),
+        (b"SELECT E'a', 'b\\';\nSELECT 1; -- '", []),
+        (b"SELECT E'a';\n\\if x\nSELECT\n'b\\';\n\\endif\nSELECT 1; -- '", []),
+        # A command can join the text around it to a comment or a string.
+        (b"SELECT 1 /\\echo x\\\\* \\;\nSELECT 1; -- */", [b"\\echo x\\\\"]),
+        (
+            b"SELECT 1 /\n\\if x\n;\n\\else\\\\* \\;\n\\endif\nSELECT 1; -- */",
+            [b"\\else\\\\"],
+        ),
+        # Or to a "--" comment, also on only one path.
+        (b"SELECT 1 -- c\n\\echo x\\\\ '\n; SELECT 2; -- '", [b"\\echo x\\\\"]),
+        (b"SELECT 1 -- c\n\\echo x\\\\\\; SELECT '\n'; -- '", [b"\\echo x\\\\"]),
+        (
+            b"SELECT 1 -- c\n\\echo x\n\\echo y\\\\ '\n; SELECT 2; -- '",
+            [b"\\echo y\\\\"],
+        ),
+        (
+            b"SELECT 1 -- c\n\\if x\n+ 1\n\\endif\n\\echo x\\\\ '\n; SELECT 2; -- '",
+            [b"\\echo x\\\\"],
+        ),
+        (
+            b"SELECT 1\n\\if x\n-- c\n\\else\n+ 1\n\\endif\\\\ '\n; SELECT 2; -- '",
+            [b"\\endif\\\\"],
+        ),
+        (
+            b"SELECT 1 -- c\n\\if x\n+ 1\n\\else\\\\ '\n; SELECT 2; -- '\n\\endif\n;",
+            [b"\\else\\\\"],
+        ),
+        (
+            b"SELECT 1\n\\if x\n\\if y\n-- c\n\\endif\n\\endif\n\\echo x\\\\ '\n;-- '",
+            [b"\\echo x\\\\"],
+        ),
+        (
+            b"\\if x\nSELECT 1 \\; -- c\n\\else\n;\n\\endif\n"
+            b"\\echo x\\\\ SELECT '\n; SELECT 2; -- '",
+            [b"\\echo x\\\\"],
+        ),
+        # The text before it can be a block comment, also on only one path.
+        *(
+            (
+                start + b"\n-- c\n\\echo x\\\\ SELECT '\n; SELECT 2; -- '",
+                [b"\\echo x\\\\"],
+            )
+            for start in (
+                b"/* c */",
+                b"/* c */\n\\if x\n;\n\\endif",
+                b"/* c */\n\\if x\n\\r\n\\endif",
+                b"/* c */\n\\if x\nSELECT 1\n\\q\n\\endif",
+                b"\\if x\n/* c */\n\\else\nSELECT 1;\n\\endif",
+            )
+        ),
+        # But not if psql has sent or dropped the comment, or has no text before it.
+        (b"-- c\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1; -- c\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n;\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n\\g\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n\\r\n\\echo x\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n\\g\\\\ SELECT 2;", []),
+        (b"SELECT 1 -- c\n+ 1 \\echo x\\\\ ;", []),
+        (b"\\if x\nSELECT 1; -- c\n\\endif\n\\echo x\\\\ SELECT 2;", []),
+        (b"\\if x\nSELECT 1 -- c\n;\n\\endif\n\\echo x\\\\ SELECT 2;", []),
+        # A command at the start of a statement joins nothing, also in a branch.
+        (b"\\if x\n\\echo x\\\\SELECT 1;\n\\endif", []),
+        (b"\\if x\n:v\n\\else\n;\n\\endif\n\\echo x\\\\* \\;", [b"\\echo x\\\\"]),
         # A COPY can be put together from parts, or hold other words.
         (b"COPY t\n\\if x\n(a)\n\\endif\nFROM STDIN;\n", [b";"]),
         (b"COPY t\n\\if x\n(a)\n\\endif\nTO STDOUT;\n", []),
@@ -647,6 +793,11 @@ def test_places_where_data_depends_on_a_branch_are_listed(
     source: bytes, found: list[bytes]
 ) -> None:
     assert [source[start:end] for start, end in _mask(source).maybe_data] == found
+
+
+def test_a_comment_in_a_branch_does_not_end_a_string_in_the_next() -> None:
+    masked = _mask(b"DO 'a'\n\\if x\n/* c */\n\\else\n'b'\n\\endif\n;")
+    assert [literal.value for literal in masked.literals.values()] == [b"ab"]
 
 
 def test_variable_spans_cover_the_whole_reference() -> None:
@@ -902,13 +1053,14 @@ def test_long_input_takes_linear_time(unit: bytes) -> None:
         # COPY data that psql reads like SQL if it skips the branch.
         b"\\if a\nCOPY t FROM STDIN;\nit's\n\\.\n\\endif\n" * 20_000,
         b"\\if a \\\\ COPY t FROM STDIN; " * 20_000,
+        b"\\if a\nCOPY t FROM STDIN;\n\\endif\n" * 20_000,
         b"".join(
             b"\\if a\nCOPY t FROM STDIN;\n$a%d$\n\\.\n\\endif\n" % number
             for number in range(20_000)
         ),
     ],
     ids=["brackets", "alternatives", "copies", "nested", "string", "clause"]
-    + ["skipped quotes", "skipped line", "skipped dollar quotes"],
+    + ["skipped quotes", "skipped line", "no data", "skipped dollar quotes"],
 )
 def test_repeated_states_take_linear_time(source: bytes) -> None:
     started = time.perf_counter()
