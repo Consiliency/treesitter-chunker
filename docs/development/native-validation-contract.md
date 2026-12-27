@@ -14,7 +14,8 @@ diagnostic limitations stay on record, with the controlled Windows evidence in
 `safeload-verification.md`. treesitter-chunker#389, treesitter-chunker#508 and
 treesitter-chunker#509 are closed as not reproduced; the original causes of the
 last two remain unknown. The owner's amendments are in
-`plans/phase-plan-v3-SAFELOAD.md`.
+`plans/phase-plan-v3-SAFELOAD.md`. Where the code does not yet follow this
+contract, see [Implementation differences](#implementation-differences-on-2026-12-26).
 
 ## Scope and trust
 
@@ -106,9 +107,9 @@ Accept only zero exit and one well-formed record matching schema, nonce,
 language and digest with both booleans true. Diagnostic output is not completion;
 missing, duplicate, malformed and mismatched acknowledgments fail closed.
 Constructor `exit(0)` or `_exit(0)` therefore cannot establish support. Capture
-at most 16 KiB of stdout, which carries the acknowledgment, and at most 64 KiB
-of stderr; output overflow fails closed without unbounded buffering. Distinct
-child load and parse failure records carry the stable reason but never count as completion.
+at most 64 KiB per stdout/stderr diagnostic stream and a 16 KiB acknowledgment;
+output overflow fails closed without unbounded buffering. Distinct child load
+and parse failure records carry the stable reason but never count as completion.
 On deadline use the bounded shared worker/launcher shutdown below. Never map
 the candidate in the parent. Snapshot lifetime extends through confirmed worker
 and launcher termination, including Windows file-handle release. Uncertain
@@ -125,10 +126,10 @@ must separately parse without errors to demonstrate its language contract.
 
 Reasons: `ok`, `missing`, `empty`, `untrusted`, `integrity_mismatch`,
 `load_failed`, `parse_failed`, `timeout`, `child_failed`, `ack_missing`,
-`ack_invalid`, `inspect_failed`, `policy_blocked`. Only `ok` permits
-`supported=True`, an accepted artifact digest and capability metadata; failures
-return no accepted digest. Analyzer failure returns `None`;
-capability/report/export results retain `supported=False` and an additive `validation_reason`. Metadata fallbacks cannot
+`ack_invalid`, `inspect_failed`. Only `ok` permits `supported=True`, an accepted
+artifact digest and capability metadata; failures return no accepted digest.
+Analyzer failure returns `None`; capability/report/export results retain
+`supported=False` and an additive `validation_reason`. Metadata fallbacks cannot
 rescue failed admission. Revalidate content and provenance before returning
 cached health, including removal and same-stat replacement.
 
@@ -137,26 +138,26 @@ discovered rejected languages under additive `validation_failures`, each with
 `supported=False`, `validation_reason` and the candidate path. Revalidate every
 positive analyzer result, not merely legacy health. The grammar commands take
 pins from `--trusted-artifacts` or the user-config pin file (see
-"IF-0-ADMITPIN-1 — pin sources" below). The compatibility database factories have no pin configuration, so apart from RECORD-verified files of our
-own wheel their discoveries are unsupported: report that cause, never fabricate
-metadata or insert a new accepted grammar record. Existing database records are
+"IF-0-ADMITPIN-1 — pin sources" below). The compatibility database factories
+have no pin configuration, so apart from RECORD-verified files of our own wheel
+their discoveries are unsupported: report that cause, never fabricate metadata
+or insert a new accepted grammar record. Existing database records are
 historical data, not admission receipts, and must be preserved until explicitly
 reconciled.
 
 Legacy health maps missing to `missing`; empty/load/parse/null-symbol failures to
-`corrupted`; trust, integrity, child, acknowledgment, inspection,
-application-control and deadline failures to `incompatible`; only successful completion to `healthy`.
-Existing findings and recommendations carry the cause. Tools forward these
-outcomes and invalidate observations after install/update. No alternate parent loader may bypass this
+`corrupted`; trust, integrity, child, acknowledgment, inspection and deadline failures to
+`incompatible`; only successful completion to `healthy`. Existing findings and
+recommendations carry the cause. Tools forward these outcomes and invalidate
+observations after install/update. No alternate parent loader may bypass this
 gate in the scoped consumers.
-Install and update build in a scratch directory and publish with
-`publish_native_grammar`, which admits a staged copy beside the destination and
-replaces the destination only after `ok`. Without a pin, or when admission or
-replacement fails, the status is `error`, the installed library is unchanged and
-the argparse command exits 1. When an update finds no new revision and the
-installed library is missing or fails admission, the status is `warning` with
-the validation cause and the command exits 0. Neither reports `success` for an
-unapproved artifact or grants trust to downloaded source.
+Both install and update report `warning` with the validation cause when an
+artifact fails admission, including unchanged revisions and missing artifacts.
+Neither reports `success` for an unapproved artifact. The first repair wrote
+changed revisions in place before checking; staged publication and the exit
+status of the argparse CLI were left to treesitter-chunker#362 and are in place
+now; this first repair does not grant trust to downloaded source or promise
+rollback.
 
 ## Acceptance
 
@@ -733,12 +734,9 @@ language-pack (P1, P2), with no user pin. The boundary is exact:
      Such a file is an ordinary local candidate: it needs a user pin under
      the rules above, and without one it is `untrusted`.
 4. **Loading.** A package-supplied file is loaded in place, as P1 and P2 are,
-   only after the RECORD check passes in the current process. The supplier
-   vouches for the whole file, so no symbol in it needs a pin. From a
-   supplied combined library the registry discovers only the required grammars
-   (`python`, `javascript`, `typescript` and `tsx`); any other language needs
-   its own library file or a package. The check tells our package's files
-   apart from files added later. It is not a
+   only after the RECORD check passes in the current process. Every symbol in
+   it is available, because the supplier vouches for the whole file. The
+   check tells our package's files apart from files added later. It is not a
    defence against someone who can rewrite the installed package, because
    that person could also rewrite our Python code; that is the same supplier
    boundary as P1 and P2. A symbolic link is never package-supplied (item 2),
@@ -876,8 +874,8 @@ SL-legacy:
 - makes the static `check_abi_compatibility(grammar_path)`, which can be
   called without construction and used to load in-process, return
   `(False, <retirement message>)` without any native load;
-- keeps the name importable from `chunker.grammar` (still so in 8.0.0),
-  records the migration in `CHANGELOG.md`, and updates
+- keeps the name importable from `chunker.grammar` until the next major
+  version, records the migration in `CHANGELOG.md`, and updates
   `examples/manage_grammars.py`.
 
 The replacement is
@@ -918,7 +916,7 @@ does not cover.
 | I1 | `chunker/grammar/integrity.py:131` probe child → N1 | verified private snapshot | integrated (this is the admission mechanism) | — | landed |
 | P1 | `chunker/_internal/language_pack.py:109` `Language(module.language())` | pinned `tree_sitter_python` / `tree_sitter_javascript` / `treesitter_chunker_typescript_grammar` wheels | package supplier, out of scope | — | n/a |
 | P2 | `chunker/_internal/language_pack.py:130` `tree_sitter_language_pack.get_language` | pinned language-pack | package supplier, out of scope | — | n/a |
-| P3 | `chunker/_internal/postgres/bodies.py` `_plpgsql_parser` `Language(language_plpgsql())` (added after ADMIT) | `treesitter_chunker_plpgsql_grammar` distribution, if installed | package supplier, out of scope | — | n/a |
+| P3 | `chunker/_internal/postgres/bodies.py` `plpgsql_language` `Language(language_plpgsql())` (added after ADMIT) | `treesitter_chunker_plpgsql_grammar` distribution, if installed | package supplier, out of scope | — | n/a |
 | F1 | `chunker/parser.py:164` (`get_parser`) and `chunker/parser.py:228` (`acquire_parser`) on-demand fetch-and-build through `chunker.grammar.manager.TreeSitterGrammarManager` | no load of its own: it clones and compiles a grammar on a miss, then retries the registry (R4) | retired in ADMIT (maintainer decision, 2026-10-31). A miss raises `LanguageNotFoundError` without cloning or compiling. Deliberate builds remain available through the grammar commands. ADMIT records it as a behaviour change in `CHANGELOG.md` and the grammar docs | SL-reg | landed |
 | F2 | `UniversalLanguageRegistry.get_parser(auto_download=True)` (`chunker/grammar/registry.py`) and the zero-config API (`ZeroConfigAPI.ensure_language`, `preload_languages`, `get_chunker_for_language`, `auto_chunk_file`, `chunk_text` in `chunker/auto.py`) automatic download-and-build | no load of its own: on a miss it fetched and compiled a grammar through the discovery and download services, then loaded it through the registry (R1-R4) | retired in ADMIT as an extension of M2 (maintainer decision, 2026-11-01). `get_parser` raises `LanguageNotFoundError` with the cause and the build-and-pin guidance and makes no discovery request; `ensure_language`/`preload_languages` only report availability; `auto_download` is accepted but inert and warns (`DeprecationWarning`). The explicit `install_language`/`update_language` remain, and their output loads only under a pin | SL-reg | landed |
 
@@ -951,19 +949,15 @@ loads in `chunker/` are these (named by function, because line numbers move):
   `LanguageRegistry._load_library` maps a whole combined library only when it
   is package-supplied.
 - R3: `LanguageRegistry._language_from_ctypes_symbol` (capsule `Language(`), on
-  a library opened as above. The required grammars are always labelled with the
-  admitted digest. Any other language gets that label only from an admitted
-  copy that needs nothing but known runtime libraries and that contains both
-  the symbol and the grammar table; otherwise it has no source label.
+  a library opened as above, labelled with the admitted digest.
 - R5, P1, P2 and N1 (`load_compiled_grammar`, the caller-trusted primitive)
   are unchanged.
-- P3: `chunker/_internal/postgres/bodies.py` `_plpgsql_parser`, added after
+- P3: `chunker/_internal/postgres/bodies.py` `plpgsql_language`, added after
   ADMIT.
 - V1, D1, M1, T1, T2 and A1 have no native load left.
   `chunker/_internal/native_admission.py` loads nothing itself: it copies,
   verifies and calls `probe_native_grammar`.
-
-A new direct load anywhere in `chunker/` needs its own inventory
+After ADMIT, a new direct load anywhere in `chunker/` needs its own inventory
 row and disposition.
 
 **Closeout reconciliation (main `b33994e9`).** On that commit, each hit of
@@ -1060,11 +1054,10 @@ records them.
   review the result, and pin it.
 - **Zero-config auto-download is retired** (F2, an extension of M2 by the
   maintainer decision of 2026-11-01). `UniversalLanguageRegistry.get_parser`
-  and `ZeroConfigAPI` never download grammar sources or build a grammar. The
-  language-pack may still download its own prebuilt parser on first use. For a
-  language that no source provides, `get_parser` raises `LanguageNotFoundError`
-  with the cause and guidance. The `auto_download` argument is accepted but has
-  no effect, and passing it emits a `DeprecationWarning`.
+  and `ZeroConfigAPI` never download or build a grammar. A missing language
+  raises `LanguageNotFoundError` with the cause and guidance. The
+  `auto_download` argument is accepted but has no effect, and passing it emits
+  a `DeprecationWarning`.
 - **`grammar build`** with no pin does not load the new output. It exits 0 and
   prints `built, not admitted: add a pin via --trusted-artifacts`. An operator
   who has reviewed the build adds its digest to the pin file and validates
@@ -1072,9 +1065,9 @@ records them.
   other than `ok`.
 - **Retired APIs** (`TreeSitterGrammarValidator`,
   `GrammarDownloadManager.validate_grammar`,
-  `GrammarMetadataExtractor.extract_from_dependencies`) keep their names (still
-  so in 8.0.0) but perform no native load or dependency inspection. Constructing
-  `TreeSitterGrammarValidator` raises `ValidationError`.
+  `GrammarMetadataExtractor.extract_from_dependencies`) keep their names and
+  return types until the next major version, but perform no native load or
+  dependency inspection.
 
 
 ## Application-control result amendment (2026-11-01)
@@ -1176,3 +1169,30 @@ shared constant as both signatures' default, and the exact explicit deadline
 for both functions. Named mutations: `restore_ten_second_default`,
 `publish_keeps_ten_second_default`, `publish_restates_default_literal`,
 `ignore_explicit_timeout`, `floor_explicit_timeout_at_default`.
+
+## Implementation differences on 2026-12-26
+
+The code on main differs from the contract, or goes beyond its text, in these
+points. They do not change the contract.
+
+- **Install and update status.** If the staged library has no pin, fails
+  admission or cannot be published, the status is `error`, not `warning`; the
+  installed library is unchanged and the argparse command exits 1. If only the
+  health check after publication fails, the new library stays installed, the
+  status is `warning` and the command exits 0. An update without a new revision
+  whose installed library is missing or fails admission also gives `warning` and
+  exit 0.
+- **Output limits.** stdout, which carries the acknowledgment, is limited to
+  16 KiB in total, and stderr to 64 KiB.
+- **Health.** `policy_blocked` gives `incompatible`.
+- **Combined library.** From a package-supplied combined library the registry
+  discovers only `python`, `javascript`, `typescript` and `tsx`. Any other
+  language needs its own library file or a package.
+- **Source label (R3).** A language outside these four gets the
+  `custom:sha256:` label only if its library needs nothing but known runtime
+  libraries and contains both the symbol and the grammar table. Otherwise it has
+  no source label.
+- **Zero-config.** The language-pack may still download its own prebuilt parser
+  on first use.
+- **Retired names.** They were retired in 7.0.0 and are still importable in 8.0.0
+  (treesitter-chunker#1051).

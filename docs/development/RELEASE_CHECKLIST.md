@@ -110,7 +110,7 @@ Confirm `git status --short` is clean before creating or pushing the release tag
 
 - tag/version mismatch: fix `pyproject.toml` or retag
 - version already exists: bump version and retry with a new tag
-- build issue: reproduce locally with `uv run --locked --all-extras python -m build` and `uv run --locked --all-extras python -m twine check dist/*`
+- build issue: reproduce locally with `uv run --locked --all-extras python -m build` and `uv run --locked --all-extras python -m twine check dist/*.whl dist/*.tar.gz`
 
 
 CI routing (Consiliency/treesitter-chunker#647): the CI workflow owns the

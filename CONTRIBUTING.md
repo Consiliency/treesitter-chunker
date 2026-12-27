@@ -5,10 +5,10 @@
 Python 3.14 is the supported minimum and the only development, CI and release
 interpreter; Python 3.12 and 3.13 are no longer supported
 (treesitter-chunker#599). `.python-version` pins 3.14, so a plain sync uses it.
-On macOS, Windows x86_64 and Linux x86_64 with glibc, the locked environment
-installs from wheels; it needs no compiler, libffi or Rust toolchain. Other
-platforms, such as Linux aarch64, musl Linux and Windows arm64, build some
-packages from source.
+On macOS, Windows x86_64 and Linux x86_64 with glibc 2.34 or newer, the locked
+environment installs from wheels; it needs no compiler, libffi or Rust
+toolchain. Other platforms, such as Linux aarch64, older glibc, musl Linux and
+Windows arm64, build some packages from source.
 
 ```bash
 git clone https://github.com/Consiliency/treesitter-chunker.git
@@ -460,13 +460,26 @@ Concurrent configuration checks assert actual fixture results for every worker
 using a preloaded configuration. They do not impose throughput or lock-wait
 budgets, or claim concurrent configuration writes are supported.
 
-For changes to configuration, paths, temporary files, extraction, fallback
-logic, or export formatting, push the task branch and run the standing Windows
-preflight on it before asking for review. Replace `BRANCH`, and check that the
-printed commit is yours, because a failed fetch does not stop the command:
+Before pushing changes to configuration, paths, temporary files, extraction,
+fallback logic, or export formatting, run the standing Windows preflight on the
+candidate commit. In your worktree, write the unpushed commits to a file and
+copy it to a Windows host:
 
 ```bash
-ssh win 'powershell -NoProfile -Command "cd $HOME\\code\\treesitter-chunker; git fetch origin BRANCH; git checkout --detach FETCH_HEAD; git log -1 --oneline; uv run --locked --all-extras python scripts/run_windows_preflight.py"'
+git bundle create ../candidate.bundle origin/main..HEAD
+```
+
+In a clone on that host, check the commit out in its own worktree and run the
+preflight there. Replace `PATH` and `SHA`. `git rev-parse HEAD` must print the SHA
+of your candidate:
+
+```powershell
+git fetch origin
+git fetch PATH\candidate.bundle HEAD
+git worktree add --detach ..\preflight-SHA FETCH_HEAD
+cd ..\preflight-SHA
+git rev-parse HEAD
+uv run --locked --all-extras python scripts/run_windows_preflight.py
 ```
 
 Use the fleet's Linux and macOS preflights for broad regression confirmation
@@ -519,9 +532,9 @@ CI routing (Consiliency/treesitter-chunker#647): the CI workflow owns the
 `test`, three platform checks, `controlled-linux`, `policy`, `docs`, and
 `CI gate` checks. Branch protection requires only `CI gate`. PRs that change only
 lightweight prose skip the test, platform and `controlled-linux` lanes; every
-other PR runs them all. Lightweight prose is root Markdown, `mkdocs.yml`, prose
-and images under `docs/`, and Markdown under `plans/` and `specs/`; a PR with only
-the last two also skips `docs`. `CHANGELOG.md`, `docs/sphinx/`,
+other PR runs them all. Lightweight prose is root Markdown, `mkdocs.yml`, prose,
+images and CSS under `docs/`, and Markdown under `plans/` and `specs/`; a PR with
+only the last two also skips `docs`. `CHANGELOG.md`, `docs/sphinx/`,
 `docs/interface-boundary-spec.md`, `docs/language-coverage.*` and
 `docs/development/mypy-baseline.txt` run all lanes.
 Stacked code PRs run the full 3-OS matrix, even when only prose differs from

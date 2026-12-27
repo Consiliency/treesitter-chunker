@@ -28,8 +28,8 @@
   BAML companion's `source` and `wheel` jobs (`baml-grammar-wheels.yml`) run on
   3.12, the separate companion's own minimum
 - The locked environment installs from wheels on CPython 3.14 on macOS, Windows
-  x86_64 and glibc Linux x86_64; there, no host compiler, libffi or Rust
-  toolchain is needed for
+  x86_64 and Linux x86_64 with glibc 2.34 or newer; there, no host compiler,
+  libffi or Rust toolchain is needed for
   `uv sync --locked --all-extras --python 3.14`
 - The built wheel must pass a fresh installation with hashed locked runtime requirements
 - CPython 3.14 release acceptance downloads only wheels for the complete

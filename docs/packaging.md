@@ -5,7 +5,8 @@ This document is the source of truth for packaging and PyPI publishing.
 Development and all releases since 7.0.0 require Python >=3.14; Python 3.12
 and 3.13 are no longer supported (treesitter-chunker#599). CI, the platform
 checks, the scheduled full tier, release validation and installed-wheel checks
-run on 3.14, and the locked development environment installs from wheels on it
+run on 3.14. The locked development environment installs from wheels on it on
+macOS, Windows x86_64 and Linux x86_64 with glibc 2.34 or newer
 (treesitter-chunker#502). Already published 6.0.0 keeps its original >=3.11
 metadata.
 

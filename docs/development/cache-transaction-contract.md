@@ -10,7 +10,9 @@ panel carried over to TXN, and to refresh merged facts. The one rule change is
 amendment **A1**, per-namespace staging and retirement (maintainer decision,
 2026-11-01), reviewed in treesitter-chunker#323 and treesitter-chunker#363. It replaces the
 earlier same-device refusal and changes one signature: `StagingArea.path` is
-now a per-namespace method. See [Amendments](#amendments).
+now a per-namespace method. See [Amendments](#amendments). Where the code does
+not yet follow the contract, see
+[Implementation differences](#implementation-differences-on-2026-12-26).
 
 The helper module `chunker/grammar_management/_transactions.py` was created by
 TXN lane SL-cache in its first PR (treesitter-chunker#370). Each public
@@ -46,8 +48,7 @@ claim concurrency safety for them.
 
 | Path | Why it is outside the contract | Consequence |
 |---|---|---|
-| `ComprehensiveGrammarCLI._cleanup_cache_fallback` (`cli.py`) | Runs only when the core manager is unavailable. It is not one of the three consumers. | Running it concurrently with a participating writer on the same root is unsupported. It keeps its static no-follow behavior from treesitter-chunker#324. It skips every `.txn*` name, so it never touches a namespace's `.txn-staging/` or `.txn-retired/`. Routing it through the helper is a separately filed follow-up. The helper has no module-level core import, so that routing remains possible. |
-| `ComprehensiveGrammarCLI.remove_grammar` (`cli.py`), the CLI's `remove` command | It deletes the language's source directory and libraries under `grammars/user/`, and by default `grammars/build/tree_sitter_<language>.so`. It takes no lock and reads no installation metadata. | Running it while a participant uses those folders is unsupported. |
+| `ComprehensiveGrammarCLI._cleanup_cache_fallback` (`cli.py`) | Runs only when the core manager is unavailable. It is not one of the three consumers. | Running it concurrently with a participating writer on the same root is unsupported. It keeps its static no-follow behavior from treesitter-chunker#324. It skips every `.txn*` name, so it never touches a namespace's `.txn-staging/` or `.txn-retired/`. Routing it through the helper is a separately filed follow-up. The helper has no core import, so that routing remains possible. |
 | `DirectoryManager.cleanup_empty_directories` (`config.py`), called by `CacheManager` | It walks `DirectoryManager.base_dir`. By default that **is** the core root (`~/.cache/treesitter-chunker`). It runs `rmdir` on every empty directory except those named `grammars`, `cache`, `logs`, `backups` or `tmp` and `base/cache/{downloads,builds}`. It deletes no files. | **Overlap:** it can remove any empty directory under the core root. Roadmap runner decision D-c leaves `config.py` unchanged. Instead, every control directory the helper creates (`.txn/` and each namespace's `.txn-staging/` and `.txn-retired/` trees) gets the marker file `.txn-keep` immediately after `mkdir` and before any other use, so an in-use control directory is never empty (see [Control area](#control-area)). **Remaining consequences:** (1) A sweep that wins the race between `mkdir` and writing the marker removes the new directory. The helper then fails to write the marker, retries `mkdir` plus marker once, and otherwise raises `CacheTransactionError`. The operation fails before using that directory. (2) An empty directory created by a subprocess inside staging, before the subprocess writes into it, can be removed. That subprocess then fails, and the operation fails before publication. (3) Empty published entries and empty `downloads/` or `builds/` namespaces can be removed. No bytes are lost; the helper re-creates a missing namespace directory, no-follow, under the lock. |
 | `CacheManager` age, size and clear (`config.py`) | Uses `directory_manager.get_directory("cache")`, by default `<core root>/cache/`. Its `downloads`/`builds` are not core namespaces. | Not protected. With the default layout it touches no core namespace. If an operator points it at the core root's `downloads/` or `builds/`, it becomes a non-participating deleter on that root, which is unsupported. |
 | `GrammarDownloadManager.clean_cache` (`chunker/grammar/download.py`) | Its default cache directory on Linux and macOS is `~/.cache/treesitter-chunker/grammars`, the core manager's default `grammars/`. On Windows it is `%LOCALAPPDATA%\treesitter-chunker\grammars`, which the core manager does not use by default. It removes `-`-named directories beyond the newest few and old `*.so` files. It takes no lock. | A non-participating deleter on that folder: running it while a participant installs or removes grammars is unsupported. It skips every `.txn*` name, so it never removes `grammars/.txn-retired/` (treesitter-chunker#363). |
@@ -82,11 +83,10 @@ The cache root must be writable. Every reader takes the exclusive lock, so a
 read-only root (for example, a pre-populated image) loads no records; the
 validator then keeps records it computes in its in-memory read cache only.
 
-If the lock or a Windows job object is unavailable, the operation raises
-`CacheTransactionError` and publishes nothing; it never passes silently.
-Examples are a lock call that fails with `ENOLCK` or `EOPNOTSUPP`, and a job
-object that cannot be created or configured. A subprocess that cannot be
-launched raises the `OSError` from `Popen` unchanged.
+If a required primitive is unavailable, the operation raises
+`CacheTransactionError` and changes nothing; it never passes silently.
+Examples are a lock call that fails with `ENOLCK` or `EOPNOTSUPP`, a missing
+`DirEntry.is_junction`, and a failure to create a process group or job object.
 
 ## Roots, lock file and control area
 
@@ -154,11 +154,9 @@ the lock. They must not start subprocesses, block on another participant,
 acquire another root, or call helper functions on another root.
 
 **Acquisition.** Acquisition is bounded by `timeout`, with default
-`DEFAULT_LOCK_TIMEOUT = 60.0` seconds. That exceeds a commit with one default
-probe: its 30 s timeout, its stop grace (about 1 s, plus up to 5 s to confirm
-its process tree is gone), and copying. A commit that fails after its artifact
-replace probes again in `restore`. Its bound is about 72 s plus copying, so a
-waiter can time out behind it.
+`DEFAULT_LOCK_TIMEOUT = 60.0` seconds. That exceeds the longest critical
+section's bound: two default probe timeouts, each probe's stop grace (about
+1 s, plus up to 5 s to confirm its process tree is gone), and copying.
 Acquisition uses non-blocking attempts with a short backoff, so it is not fair:
 a waiter can be overtaken. The bounded timeout makes that acceptable. Seam
 point `lock.contended` fires after the first failed attempt. A timeout raises `CacheLockTimeoutError`, and
@@ -179,9 +177,8 @@ The lock is held only for critical sections, including:
 4. one cache-entry publication;
 5. one installation removal;
 6. **one installation commit**, as one `cache_lock` section: capture the
-   rollback point, publish the metadata, call `publish_native_grammar`, and
-   `restore` on failure. On success, the rollback point is discarded right
-   after, in a lock section of its own. See
+   rollback point, publish the metadata, call `publish_native_grammar`, then
+   either discard the rollback point (success) or `restore` (failure). See
    [Installation commit](#installation-commit).
 
 **Only one subprocess may run under the lock: the IF-0-HOTFIX-1 probe child.**
@@ -239,7 +236,7 @@ the cases below. The remaining risk is stated.
    returning. A root whose directory was moved or claimed during
    initialization fails here, before any operation writes into it.
 3. **Reserved names.** `.txn.lock`, `.txn` and any name starting with `.txn`
-   are never namespace entries. Enumeration skips them without a report.
+   are never namespace entries. Enumeration skips and reports them.
    `remove_entry` and `publish_entry` refuse such names with
    `ContainmentError`. Installer names cannot produce them, because
    `_valid_language_name` requires a leading alphanumeric.
@@ -298,7 +295,7 @@ renames or deletes.
 
    A dangling link is an ordinary leaf.
 5. **Anchored deletion.**
-   - POSIX walks opened directory descriptors (`os.listdir(fd)`,
+   - POSIX walks opened directory descriptors (`os.scandir(fd)`,
      `O_DIRECTORY | O_NOFOLLOW`, `unlink`/`rmdir` with `dir_fd`) and rechecks
      each directory's identity after opening it.
    - Windows walks validated non-reparse directories by path, treating every
@@ -361,9 +358,10 @@ lock. A malformed document always raises.
 - **Record keys and eligibility are main's.** The helper does not define the
   record key or which results are stored; the validator does. The key follows
   the ADMITPIN contract (`native-validation-contract.md`, "Verdict-reuse key":
-  content, pin and environment, never a path), and only valid results of a
-  pinned, matching file are stored. Records with path-based keys, written
-  before 7.0.0, are never looked up and expire through normal age pruning.
+  content, pin and environment, never a path), and only `ok` verdicts are
+  stored. Nothing here requires keeping the path-based key. Records with such
+  keys, written before 7.0.0, are never looked up and expire through normal age
+  pruning.
 
 ## Primitive 2 — staging, owned subprocesses and cache-entry publication (treesitter-chunker#323)
 
@@ -414,8 +412,8 @@ inside `staging.path(namespace)` for `downloads` or `builds`.
      the leader.
    - Windows: the job's `ActiveProcesses` is 0.
 
-   Seam points: `run.after_exit` after step 2 (also after a timeout), and
-   `run.after_group_empty` after step 5, only if shutdown is confirmed.
+   Seam points: `run.after_exit` after step 2, `run.after_group_empty` after
+   step 4.
 5. **Drain the output.** Each stream is registered before its reader starts.
    Confirmation requires group/job shutdown, direct-child reap **and both
    readers complete**. Join each attempted reader with a bounded wait; close
@@ -429,16 +427,15 @@ inside `staging.path(namespace)` for `downloads` or `builds`.
 
 **Interruption.** Before the launch, the staging is marked unpublishable and
 retained, conservatively: a child may exist as soon as it is created. The
-guard that kills and confirms (steps 3 and 4, in a `finally`) opens a few local
-assignments after `Popen` returns. From there on, an exception or
-`KeyboardInterrupt` still kills and confirms the group (or job) before it
-propagates. One in the short gap before it does not kill the child, but the
-staging stays marked. The marks are cleared only by confirmed shutdown
-(retention) or a completed, confirmed, untimed run (both), or by a launch that
-started nothing (an `OSError` from `Popen`, or a job object that could not be
-set up). So `discard_staging`, which the installer runs on every exit, never
-deletes staging under a live writer. Here confirmation includes both readers,
-not just group/job shutdown. An interruption at POSIX `run.after_launch` with an
+guard that kills and confirms (steps 3 and 4, in a `finally`) opens with the
+first statement after `Popen` returns, so an exception or `KeyboardInterrupt`
+at any later point still kills and confirms the group (or job) before it
+propagates. The marks are cleared only by confirmed shutdown (retention) or a
+completed, confirmed, untimed run (both), or by a launch that started nothing
+(an `OSError` from `Popen`, or a job object that could not be set up). So
+`discard_staging`, which the installer runs on every exit, never deletes
+staging under a live writer. Here confirmation includes both readers, not
+just group/job shutdown. An interruption at POSIX `run.after_launch` with an
 empty reader registry, or Windows pre-assignment kill/assignment failure,
 therefore retains staging. Proven-no-launch restoration remains distinct:
 it restores the previous marks rather than introducing retention. No later
@@ -704,9 +701,7 @@ file no-follow under the lock. It returns the parsed document, or `None` if the
 file is absent. `_load_installation_info` calls it. Today's rule is kept: a
 malformed document or a `ContainmentError` is warned about and treated as
 `None`. `CacheLockTimeoutError` propagates. Callers report it as an error and
-never as "not installed". Two callers do not meet this yet: they log the error,
-and then `GrammarManager.get_grammar_metadata` returns `None` and
-`_discover_candidates` in `compatibility.py` returns no candidates.
+never as "not installed".
 
 **Rollback manifest.** The manifest is
 `.txn/rollback/<operation-id>/rollback.json`. It is written last, through a
@@ -749,8 +744,8 @@ warning), leaves one behind (treesitter-chunker#619).
 ### Installation commit
 
 After the build has completed in staging, with its group confirmed empty, and
-the pin record has been obtained, the installer runs steps 1–4 below in one
-`cache_lock` section, and step 5 in a second one.
+the pin record has been obtained, the installer runs one `cache_lock` section
+with the steps below.
 
 1. **Capture.**
    `create_rollback_point(root, language=..., artifact=<destination>,
@@ -774,8 +769,8 @@ the pin record has been obtained, the installer runs steps 1–4 below in one
 3. **Publish the artifact** with
    `publish_native_grammar(<staged artifact>, destination, language,
    provenance=<pin record>)`. This is the last fallible mutation.
-   - If the result is supported, `invalidate(destination)` runs once, and is
-     **non-fatal** (below). Go to step 5.
+   `invalidate(destination)` then runs once, and is **non-fatal** (below).
+   - If the result is supported, go to step 5.
    - If it is unsupported (a False-returning failure) or raised `OSError`,
      the destination is unchanged (an IF-0-HOTFIX-1 guarantee). Go to step 4.
    - Any other exception from step 2 or 3, including a `BaseException` such
@@ -785,18 +780,17 @@ the pin record has been obtained, the installer runs steps 1–4 below in one
    `restore(point, provenance=<pin record>, invalidate=...)`. The install
    returns failure, with the restore outcome in its message. If the restore
    did not verify, the message includes the retained rollback path.
-5. **Discard on success.** `discard_rollback_point(point)` takes the lock
-   again. A discard failure is a warning naming the retained path; the install
-   still succeeds.
+5. **Discard on success.** `discard_rollback_point(point)`. A discard failure
+   is a warning naming the retained path; the install still succeeds.
 
-After these steps, the operation publishes its cache entries (Primitive 2)
+After the section, the operation publishes its cache entries (Primitive 2)
 and discards its staging.
 
-**Invalidation is non-fatal.** If `invalidate` raises, the exception is logged;
-`restore` also adds it to `RestoreResult.warnings` (an install result has no
-warnings). It never triggers a restore and never changes the outcome. Nothing
-fallible follows step 3 in the forward path, because step 5 cannot fail the
-install.
+**Invalidation is non-fatal.** If `invalidate` raises, the exception is logged
+and added as a warning to the result (`RestoreResult.warnings`, or the
+install's warnings). It never triggers a restore and never changes the
+outcome. Nothing fallible follows step 3 in the forward path, because step 5
+cannot fail the install.
 
 **Supersession.** All participants serialize on the lock, so between steps 1
 and 4 the pair can change only through a non-participant. `restore` still
@@ -994,10 +988,9 @@ acquires, or waits on, that lock.
 This contract uses the function unchanged for forward publication and artifact
 restoration. It defines no second native publish path and splits out no
 admission-free replacement step. The primitives check containment before the
-call: a link at the destination or metadata path refuses the install inside
-the commit section, before anything is captured or changed, so
-IF-0-HOTFIX-1's "replaced, not followed" behavior never applies to a contained
-installation.
+call: a link at the destination or metadata path refuses the install before
+the commit section, so IF-0-HOTFIX-1's "replaced, not followed" behavior never
+applies to a contained installation.
 
 **Re-review trigger (discharged).** treesitter-chunker#539 merged at
 `60a5518f` before IF-0-TXNSPEC-1 was approved, with the signature and
@@ -1072,12 +1065,10 @@ The helper module has a private seam,
 production. When set, the helper calls it with a stable point name and a
 context mapping:
 
-- `primitive`: the public helper function that hit the point, `cache_lock`, or
-  `installation_artifact_digest` (the hash that `_save_installation_info` takes);
+- `primitive`: the public helper function that hit the point, or `cache_lock`;
 - `root`;
 - `operation_id`;
-- where relevant, `namespace` and `name`, `program` (the command name, for
-  `run_in_staging`) and `section` (`commit`, for the commit section).
+- where relevant, `namespace` and `name`.
 
 Tests install the seam inside a subprocess, filter on the context, and block on
 a pipe or event file, never on sleeps. The seam only pauses execution (or, in
@@ -1095,10 +1086,10 @@ diagnostic and includes any exit timeout or status other than 70.
 lifecycle tests may wrap `threading.Thread.start` only inside the isolated
 transaction-runner subprocess R, never in pytest or an xdist worker. The wrapper
 selects a thread only when its target is `_transactions._read_stream` and its
-position in the start order is the selected one: stdout starts first, then
-stderr. It fires once. An after-return fault invokes the real start, waits for
-that call to return, then pauses on a controller event and raises
-`KeyboardInterrupt` directly before returning to `_start_readers`. A pre-start fault pauses after registration and
+stream argument is the selected stdout or stderr stream. It fires once. An
+after-return fault invokes the real start, waits for that call to return, then
+pauses on a controller event and raises `KeyboardInterrupt` directly before
+returning to `_start_readers`. A pre-start fault pauses after registration and
 the start-attempted write, then raises without invoking the real start. Every
 fault release requires the pause acknowledgement and the writer's
 sentinel-plus-PID/creation-time receipt; holder cases also require validated
@@ -1122,7 +1113,7 @@ analytic coverage only; these faults do not exercise it empirically.
 | `lock.acquired` | After the root lock is taken |
 | `root.after_init` | After lock and control-area creation, before the post-initialization check |
 | `json.after_read` / `json.before_replace` | Primitive 1 steps 3 and 5 |
-| `run.after_exit` / `run.after_group_empty` | `run_in_staging` steps 2 and 5 |
+| `run.after_exit` / `run.after_group_empty` | `run_in_staging` steps 2 and 4 |
 | `run.after_launch` / `run.waiting` | Private: the first statement inside the launch guard, and just before the guarded wait |
 | `publish.after_retire` / `publish.before_promote` | `publish_entry` steps 3 and 4 |
 | `prune.after_enumerate` / `prune.after_recheck` | Pruner steps 1 and 2 |
@@ -1207,12 +1198,43 @@ and treesitter-chunker#363).** It replaces the earlier same-device refusal
   ignores the hidden folders. treesitter-chunker#363 does the same for
   `grammars/`.
 
+## Implementation differences on 2026-12-26
+
+The code on main differs from the contract in these points. They are open
+differences and do not change the contract.
+
+- **Launch failure.** A subprocess that cannot be launched raises the `OSError`
+  from `Popen`, not `CacheTransactionError`. Nothing is published.
+- **Shutdown guard.** The guard opens a few local assignments after `Popen`
+  returns. An interruption in that gap can leave the child running; its staging
+  is retained.
+- **Lock timeout.** A commit that fails after its artifact replace probes again
+  in `restore`. With the 30 s probe default it can hold the lock for about 72 s
+  plus copying, longer than `DEFAULT_LOCK_TIMEOUT` (treesitter-chunker#1047).
+- **Lock timeout reported as "not found".** `GrammarManager.get_grammar_metadata`
+  and `_discover_candidates` in `compatibility.py` log `CacheLockTimeoutError`
+  and return `None` or no candidates (treesitter-chunker#1047).
+- **Installation commit.** The rollback point of a successful install is
+  discarded in a second lock section, after the commit section. A failed
+  `invalidate` is only logged, because an install result has no warnings. A link
+  at the destination or metadata path refuses the install inside the commit
+  section, before anything is captured or changed.
+- **CLI `remove`.** `ComprehensiveGrammarCLI.remove_grammar` deletes files under
+  `grammars/user/` and `grammars/build/` without the lock. Do not run it while
+  another process uses these folders (treesitter-chunker#1047).
+- **Reserved names.** Enumeration skips `.txn*` names without reporting them.
+- **Smaller points.** POSIX deletion lists a directory with `os.listdir(fd)`.
+  `run.after_group_empty` fires after step 5, only if shutdown is confirmed. The
+  seam context also has `program` and `section`, and `primitive` can be
+  `installation_artifact_digest`. The helper imports `_valid_language_name` from
+  `core.py` and `psutil` lazily, inside functions.
+
 ## Signatures
 
 These are the public signatures of `chunker/grammar_management/_transactions.py`,
 frozen here as text before the module existed. The module imports only the
-standard library at module level. It imports IF-0-HOTFIX-1 (inside `restore`),
-`_valid_language_name` and `psutil` lazily.
+standard library at module level. It imports IF-0-HOTFIX-1 lazily, inside
+`restore`.
 
 ```python
 DEFAULT_LOCK_TIMEOUT: Final[float] = 60.0
@@ -1293,7 +1315,7 @@ def discard_rollback_point(point: RollbackPoint, *, timeout: float = DEFAULT_LOC
   before and after initialization, and returns the root path unchanged. Every
   other function performs the same validation implicitly. Consumers call
   `open_cache_root` at construction so that they fail early.
-- **Reentrancy.** `cache_lock` is reentrant on one root within a thread, and
+- **Reentrancy.** `cache_lock` is reentrant on one root within a process, and
   it is how the installation commit holds one section. The other functions
   take the lock themselves, reusing it if it is already held.
 - **Language names.** `language` arguments must pass `_valid_language_name`.
