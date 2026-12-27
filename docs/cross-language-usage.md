@@ -6,7 +6,8 @@ Tree-sitter Chunker can be used from any programming language through multiple i
 
 ### 1. Python Package (Native)
 
-For Python projects, use the package directly:
+The package and its CLI need Python 3.14 or newer. For Python projects, use the
+package directly:
 
 ```bash
 python -m pip install treesitter-chunker
@@ -45,6 +46,10 @@ treesitter-chunker chunk file.py --output-format minimal
 # Output: file.py:1-3:function_definition
 ```
 
+For symbols and relationships instead of chunks,
+`treesitter-chunker boundary PATH` prints Boundary IR as JSON. See the
+[Boundary IR commands](cli-reference.md#boundary-ir).
+
 **CLI Output Formats:**
 - `json` - Pretty-printed JSON
 - `jsonl` - JSON Lines (one object per line)
@@ -60,7 +65,8 @@ const execPromise = util.promisify(execFile);
 
 async function chunkFile(filePath, language) {
     const { stdout } = await execPromise(
-        'treesitter-chunker', ['chunk', filePath, '--lang', language, '--quiet', '--json']
+        'treesitter-chunker', ['chunk', filePath, '--lang', language, '--quiet', '--json'],
+        { maxBuffer: 256 * 1024 * 1024 } // Node's default is 1 MiB
     );
     return JSON.parse(stdout);
 }
@@ -105,9 +111,16 @@ uv run --locked uvicorn api.server:app --host 127.0.0.1 --port 8000
 
 The API provides these endpoints:
 - `GET /health` - Health check
-- `GET /languages` - List supported languages
+- `GET /languages` - List accepted language names
 - `POST /chunk/text` - Chunk source code text
-- `POST /chunk/file` - Chunk a file
+- `POST /chunk/file` - Chunk a file (token required)
+- `POST /graph/xref` - Build a cross-reference graph for files (token required)
+- `POST /graph/cut` - Select part of a graph around seed nodes
+- `POST /nearest-tests` - Find tests for symbols (token required)
+- `POST /export/postgres` - Export a repository to PostgreSQL (token required)
+
+Request bodies over 1 MiB get status 413. The running server describes all
+request fields at `/docs`.
 
 **Example requests:**
 
@@ -125,13 +138,13 @@ curl -X POST http://localhost:8000/chunk/file \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TREE_SITTER_CHUNKER_API_TOKEN" \
   -d '{
-    "file_path": "example.js",
-    "language": "javascript"
+    "file_path": "examples/example.py",
+    "language": "python"
   }'
 ```
 
-The source `api/examples/` clients are illustrative; add the required Bearer
-header before using their filesystem endpoints.
+The source `api/examples/` clients need changes before their `/chunk/file`
+calls work; see [Examples Repository](#examples-repository).
 
 ### 4. Docker Container
 
@@ -142,7 +155,7 @@ server. Do not assume a GHCR `latest` tag provides either.
 
 ### 5. Language-Specific Bindings (Future)
 
-Planned native bindings:
+There are no native bindings today, and none are scheduled. Possible forms:
 - **JavaScript/TypeScript**: npm package using N-API
 - **Go**: Module using CGO or exec wrapper
 - **Rust**: Crate using PyO3 or native tree-sitter
@@ -159,10 +172,10 @@ return a mapping). Do not assume these interfaces share a response shape:
   "chunks": [
     {
       "node_type": "function_definition",
-      "start_line": 1,
-      "end_line": 5,
-      "content": "def hello(name):\n    ...",
-      "parent_context": "ClassName",
+      "start_line": 2,
+      "end_line": 6,
+      "content": "def hello(self, name):\n        ...",
+      "parent_context": "class_definition",
       "size": 5
     }
   ],
@@ -171,9 +184,12 @@ return a mapping). Do not assume these interfaces share a response shape:
 }
 ```
 
+`parent_context` is the node type of the enclosing chunk, not its name. It is an
+empty string at top level.
+
 ## Filtering Options
 
-The REST endpoints accept these fields:
+`POST /chunk/text` and `POST /chunk/file` accept these fields:
 - `min_chunk_size` - Minimum lines per chunk
 - `max_chunk_size` - Maximum lines per chunk
 - `chunk_types` - List of node types to include
@@ -186,20 +202,26 @@ functions do not accept those filter keywords; filter returned chunks yourself.
 1. **CLI**: Has startup overhead, best for batch operations
 2. **API**: Keep server running for multiple requests
 3. **Docker**: Additional container overhead, but good isolation
-4. **Native bindings**: Best performance (when available)
+4. **Python package**: Runs in your process, without process startup or HTTP overhead
 
 ## Error Handling
 
-Check exit status, stderr **and the decoded payload**. The current main CLI
-catches some per-file errors, prints them on stdout and can still exit zero;
-`--quiet` does not suppress those errors. A JSON parse failure is also a failed
-operation. REST clients should check HTTP status and the response schema.
+Check exit status, stderr **and the decoded payload**. `chunk` and `batch` print
+processing errors on stderr, also with `--quiet`, and exit with a nonzero
+status. JSON output is then still valid: `[]`, or for `batch` the chunks of the
+files that worked. Usage errors, such as a missing file for `chunk`, print no
+JSON. With JSON output, a file with an unknown extension and no `--lang` only
+gives a warning on stderr and exit status 0, so check for an empty result too.
+REST clients should check HTTP status and the response schema.
 
 ## Examples Repository
 
-The source `api/examples/` clients are illustrative. Filesystem endpoints
-require the Bearer header shown above; bundled clients may need that header
-added before use:
+The source `api/examples/` clients are illustrative. None of them sends the
+Bearer header shown above, so add it before you call `/chunk/file`.
+`curl_examples.sh` also sends an absolute path, which the server rejects with
+status 400: put the file under `TREE_SITTER_CHUNKER_API_ROOT` and send its
+relative path.
+
 - `client.py` - Python API client
 - `client.js` - Node.js API client
 - `client.go` - Go API client
@@ -207,13 +229,16 @@ added before use:
 
 ## Supported Languages
 
-Run `treesitter-chunker languages` or `GET /languages` to see all supported languages.
+Run `treesitter-chunker languages` or `GET /languages` to list the accepted
+language names, for example `cpp` and `csharp`. The list has about 370 names. It
+shows which parsers are available, not which languages give chunks: some return
+an empty result without an error. See [Language coverage](language-coverage.md),
+and test your language with a real file.
 
-Common languages include:
+Common languages that give chunks include:
 - Python, JavaScript, TypeScript, Go, Rust
 - Java, C, C++, C#, Ruby, PHP
 - Swift, Kotlin, Scala, Haskell
-- And 30+ more...
 
 ## Configuration
 
@@ -236,7 +261,8 @@ standard and streaming `VFSChunker`, `DockerfilePlugin.chunk_file`, and
 `EnhancedChunker`. For example, a three-line `RUN` remains one instruction.
 Its content and byte span include the original line endings between its lines.
 
-Streaming parses LF Dockerfiles directly from the mapped file. For a Dockerfile
+`chunk_file_streaming` parses LF Dockerfiles directly from the mapped file;
+streaming `VFSChunker` reads the whole file into memory first. For a Dockerfile
 containing CRLF, parsing needs a temporary LF copy to recognize continuations.
 When either version of a changed Dockerfile contains CRLF,
 `EnhancedChunker.chunk_file_incremental` reparses the whole file.

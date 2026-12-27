@@ -1,7 +1,7 @@
 Chunker Module
 ==============
 
-.. currentmodule:: chunker
+.. module:: chunker
 
 The main chunking functionality.
 
@@ -10,11 +10,21 @@ Main Functions
 
 .. autofunction:: chunk_file
 
+.. autofunction:: chunk_text
+
 .. autofunction:: chunk_text_with_token_limit
 
 .. autofunction:: chunk_file_streaming
 
 .. autofunction:: chunk_directory
+
+.. autofunction:: extract_boundary_ir
+
+.. autofunction:: list_languages
+
+.. autofunction:: get_language_info
+
+.. autofunction:: get_parser
 
 Classes
 -------

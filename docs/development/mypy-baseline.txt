@@ -555,7 +555,6 @@ chunker/export/postgres_exporter.py: error: Incompatible types in assignment (ex
 chunker/export/postgres_exporter.py: error: Incompatible types in assignment (expression has type "list[dict[str, Any]]", variable has type "list[CodeChunk]")  [assignment]
 chunker/export/postgres_exporter.py: error: Signature of "export" incompatible with supertype "chunker.export.database_exporter_base.DatabaseExporterBase"  [override]
 chunker/export/postgres_exporter.py: error: Signature of "get_insert_statements" incompatible with supertype "chunker.export.database_exporter_base.DatabaseExporterBase"  [override]
-chunker/export/postgres_exporter.py: error: Statement is unreachable  [unreachable]
 chunker/export/postgres_exporter.py: error: Value of type "CodeChunk" is not indexable  [index]
 chunker/export/postgres_exporter.py: error: Value of type "CodeChunk" is not indexable  [index]
 chunker/export/postgres_exporter.py: error: Value of type "CodeChunk" is not indexable  [index]

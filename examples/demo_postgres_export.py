@@ -149,8 +149,11 @@ def main():
         exporter.export(copy_base, format="copy")
 
         print("   Generated files:")
-        for file_path in sorted(output_dir.glob("export*")):
+        for file_path in sorted(output_dir.glob("export_*")):
             print(f"   - {file_path.name}")
+        print("   Load the schema, then the data:")
+        print("   psql -v ON_ERROR_STOP=1 -f export_schema.sql")
+        print('   psql -c "$(cat export_import.sql)" < export_chunks.copy')
 
         # Show sample queries
         print("\n4. Advanced query examples:")
