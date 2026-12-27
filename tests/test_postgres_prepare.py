@@ -756,6 +756,20 @@ def test_places_that_can_be_a_variable_or_sql_are_listed(
             b"\\echo x\\\\ SELECT '\n; SELECT 2; -- '",
             [b"\\echo x\\\\"],
         ),
+        # The text before it can be a block comment, also on only one path.
+        *(
+            (
+                start + b"\n-- c\n\\echo x\\\\ SELECT '\n; SELECT 2; -- '",
+                [b"\\echo x\\\\"],
+            )
+            for start in (
+                b"/* c */",
+                b"/* c */\n\\if x\n;\n\\endif",
+                b"/* c */\n\\if x\n\\r\n\\endif",
+                b"/* c */\n\\if x\nSELECT 1\n\\q\n\\endif",
+                b"\\if x\n/* c */\n\\else\nSELECT 1;\n\\endif",
+            )
+        ),
         # But not if psql has sent or dropped the comment, or has no text before it.
         (b"-- c\n\\echo x\\\\ SELECT 2;", []),
         (b"SELECT 1; -- c\n\\echo x\\\\ SELECT 2;", []),

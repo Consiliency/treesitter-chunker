@@ -1096,7 +1096,11 @@ class _Scan:
 
     def has_text(self) -> bool:
         """Say whether psql can have text to send, on any path to here."""
-        return self.statement.sent_from is not None or self.statement.mixed
+        return (
+            self.statement.sent_from is not None
+            or self.statement.mixed
+            or self.statement.maybe_empty
+        )
 
     def next_newline(self, position: int) -> int:
         if self.newline < position:

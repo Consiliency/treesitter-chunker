@@ -517,8 +517,9 @@ statement, or a variable can come right before it, as in `:prefix CREATE FUNCTIO
 on only one path through an `\if`, and in all of the file after a place where it depends
 on a branch of an `\if` whether text is `COPY` data or whether a statement ends, or
 after a string that ends elsewhere for `psql`, or nowhere, or after a command inside a
-word or symbol. For all other statements it is `false`, also if they use nothing. So "no
-edge" means "not used" only for a node with `true`.
+word or symbol, or after which `psql` adds text to a comment. For all other statements
+it is `false`, also if they use nothing. So "no edge" means "not used" only for a node
+with `true`.
 
 Some uses are never an edge, also not with `true`:
 
