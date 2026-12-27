@@ -1,6 +1,6 @@
 # Performance Module
 
-The performance module provides comprehensive optimizations for Tree-sitter parsing and chunking operations, designed to handle large codebases efficiently.
+The performance module provides in-memory caching, incremental parsing, batch processing and monitoring for Tree-sitter parsing and chunking.
 
 ## Features
 
@@ -10,8 +10,8 @@ The caching system provides multiple levels of caching for different data types:
 
 - **AST Cache**: Stores parsed Abstract Syntax Trees
 - **Chunk Cache**: Stores generated code chunks
-- **Query Cache**: Stores query results
-- **Metadata Cache**: Stores file metadata
+- **Query Cache**: For your own query results, stored with `cache.put("query:<file>:<key>", value)`
+- **Metadata Cache**: For your own file metadata, stored with `cache.put("metadata:<file>:<key>", value)`
 
 ```python
 from chunker.performance.cache.manager import CacheManager
@@ -26,9 +26,11 @@ cache = CacheManager(
 
 # Cache operations
 cache.cache_ast(file_path, source_hash, ast, language, parse_time_ms)
-cached_ast = cache.get_cached_ast(file_path, source_hash)
+cached = cache.get_cached_ast(file_path, source_hash)  # dict or None
+cached_ast = cached["ast"] if cached else None
 
-# Invalidate file caches
+# Invalidate file caches (the path is matched as a glob pattern, so entries
+# for a path that contains [, * or ? may stay or match other files)
 cache.invalidate_file(file_path)
 ```
 
@@ -41,33 +43,36 @@ from chunker.performance.optimization.incremental import IncrementalParser
 
 parser = IncrementalParser()
 
-# Detect changes between versions
+# Detect changes between versions (both sources are bytes)
 changes = parser.detect_changes(old_source, new_source)
 
 # Parse incrementally
 new_tree = parser.parse_incremental(old_tree, new_source, changes)
 
-# Update chunks based on changes
-new_chunks = parser.update_chunks(old_chunks, old_tree, new_tree, changes)
+# Keep the chunks that the changes did not touch
+kept_chunks = parser.update_chunks(old_chunks, old_tree, new_tree, changes)
 ```
+
+`update_chunks` drops every chunk that overlaps a change and does not rebuild it: chunk the new source to get those chunks. The line numbers of the kept chunks are not updated, nor is the byte offset of a chunk directly after inserted text.
+
+Known limit: if the source changed in several places, `parse_incremental` can return a wrong tree. Parse the new source from scratch when you need an exact result.
 
 ### 3. Memory Pooling
 
-Reuses expensive objects like parsers to reduce allocation overhead:
+Gives access to parsers. A parser belongs to one thread and is never pooled: `acquire_parser` returns the parser of the calling thread, and `release_parser` puts nothing into the pool:
 
 ```python
 from chunker.performance.optimization.memory_pool import MemoryPool
 
-pool = MemoryPool(max_pool_size=50)
+pool = MemoryPool()
 
 # Acquire and release parsers
 parser = pool.acquire_parser("python")
 # Use parser...
 pool.release_parser(parser, "python")
-
-# Warm up pool
-pool.warm_up("parser:python", count=5)
 ```
+
+`warm_up` has no effect for parsers, and neither has `EnhancedChunker.warm_up`. Known limit: the other resource types, `byte_buffer` and `chunk_list`, cannot be used, because `acquire` and `release` raise `TypeError` for them.
 
 ### 4. Performance Monitoring
 
@@ -111,20 +116,25 @@ results = processor.process_batch(batch_size=20, parallel=True)
 results = processor.process_directory("/path/to/code", pattern="**/*.py")
 ```
 
+Only Python, JavaScript, C, C++ and Rust files are processed, chosen by file extension; other files are skipped. `.ts` and `.tsx` files are parsed as JavaScript, so declarations that exist only in TypeScript are missing: use `chunker.core.chunk_file(path, "typescript")` for `.ts` files and `chunker.core.chunk_file(path, "tsx")` for `.tsx` files.
+
+A processor handles each path once. Call `processor.reset_processed()` to process the same files again.
+
+### 6. Core Framework and System Optimizer
+
+System metrics, budgets and benchmarking are described in [core/README.md](core/README.md). `SystemOptimizer` in `chunker.performance.optimization.system_optimizer` changes settings of the running process, such as garbage collection thresholds, CPU affinity and the default socket timeout.
+
 ## Enhanced Chunker
 
-The `EnhancedChunker` combines all optimizations:
+The `EnhancedChunker` combines caching, incremental parsing and performance monitoring:
 
 ```python
 from chunker.performance.enhanced_chunker import EnhancedChunker
 
-# Initialize with all optimizations
+# Initialize with incremental parsing
 chunker = EnhancedChunker(
     enable_incremental=True
 )
-
-# Warm up for expected languages
-chunker.warm_up(['python', 'javascript'])
 
 # Parse with caching
 chunks = chunker.chunk_file("file.py", "python")
@@ -136,9 +146,13 @@ chunks = chunker.chunk_file_incremental("file.py", "python")
 stats = chunker.get_stats()
 ```
 
+Its chunks are not identical to those of `chunker.core.chunk_file`: `metadata`, `file_id`, `symbol_id` and `definition_id` are not filled, and `chunk_id` and `node_id` differ. PostgreSQL files are passed to `chunker.core.chunk_file` and are not cached.
+
+Known limit (treesitter-chunker#1039): `chunk_file_incremental` can return wrong chunks, and it caches them. If an edit touches no existing chunk, such as a function added at the end or a comment at the top, new chunks are missing and positions are out of date. After edits in several places, chunks can be cut off. Call `chunker.chunk_file(path, language, force_reparse=True)` to parse the file from scratch instead. For the standard chunks and positions, use `chunk_file(path, language)` from `chunker.core`.
+
 ## Performance Benchmarks
 
-Run benchmarks to measure performance improvements:
+Run benchmarks from the repository root to measure performance improvements:
 
 ```bash
 # Cache performance
@@ -153,7 +167,7 @@ python benchmarks/performance/benchmark_batch.py
 
 ## Profiling Tools
 
-Profile the chunker to identify bottlenecks:
+Profile the chunker from the repository root to identify bottlenecks:
 
 ```bash
 # Run profiling suite
@@ -163,20 +177,20 @@ python profiling/profile_chunker.py
 ## Configuration Tips
 
 1. **Cache Sizes**: Adjust based on available memory and codebase size
-2. **Pool Sizes**: Set based on concurrent processing needs
+2. **Workers**: Set `BatchProcessor(max_workers=...)` based on concurrent processing needs
 3. **Batch Sizes**: Balance between memory usage and parallelism
-4. **TTL Settings**: Configure based on file change frequency
+4. **TTL Settings**: Fixed at 1 hour for ASTs and 30 minutes for chunks; `cache.put()` takes `ttl_seconds` for your own entries
 
 ## Thread Safety
 
-All components are designed to be thread-safe for concurrent usage:
-- Caches use thread-safe data structures
-- Memory pools use locking for resource management
-- Performance monitors aggregate metrics safely
+- Caches, performance monitors and the batch queue guard their data with locks
+- Parsers are not shared: each thread gets its own
+- `EnhancedChunker` keeps its incremental state without a lock: do not process the same file from several threads with one instance
 
 ## Memory Considerations
 
-- Cache memory usage can be monitored via `cache.memory_usage()`
-- Implement cache eviction policies for long-running processes
+- `cache.memory_usage()` is a rough lower bound: it does not include the contents of trees and chunks
+- Each cache drops its least recently used entry when it exceeds its size limit
+- `EnhancedChunker` also keeps the source, tree and chunks of every file for incremental parsing, and its monitor keeps a record of every operation. Neither has a limit: call `chunker.clear_caches()` in long-running processes
 - Use `cache.evict_expired()` to clean up expired entries
 - Clear caches periodically with `cache.clear()` if needed

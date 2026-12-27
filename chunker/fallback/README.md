@@ -4,7 +4,9 @@
 
 The fallback chunking system provides last-resort chunking strategies for files that cannot be parsed by Tree-sitter. This system should only be used when no Tree-sitter grammar is available for the file type.
 
-**Important**: The fallback system always emits warnings to encourage users to request or contribute Tree-sitter grammar support instead.
+The system does not check this itself: grammars exist for Markdown, CSV, JSON, YAML, XML, TOML and INI too, and `FallbackManager` also splits code files such as `.py` as plain text.
+
+**Important**: `FallbackManager.chunk_file()` and `FallbackChunker.chunk_text()` emit a `FallbackWarning` to encourage users to request or contribute Tree-sitter grammar support instead.
 
 ## Architecture
 
@@ -13,6 +15,10 @@ chunker/fallback/
 ├── __init__.py              # Public API exports
 ├── base.py                  # Base fallback chunker implementation
 ├── fallback_manager.py      # Coordinates detection and chunking
+├── intelligent_fallback.py  # Chooses between Tree-sitter and text chunking
+├── offsets.py               # Byte offsets and line numbers of text positions
+├── overlapping.py           # Overlapping chunks
+├── sliding_window_fallback.py  # Processor registry, see SLIDING_WINDOW_INTEGRATION.md
 ├── detection/
 │   ├── __init__.py
 │   └── file_type.py         # File type and encoding detection
@@ -33,11 +39,14 @@ chunker/fallback/
 - Encoding detection with automatic handling
 
 ### Supported File Types
-- **Text files** (.txt) - Line-based chunking
-- **Log files** (.log, .out, .err) - Time/severity-based chunking
-- **Markdown** (.md, .markdown) - Header/section-based chunking
-- **CSV files** (.csv, .tsv) - Row-based with header preservation
-- **Config files** (.ini, .cfg, .yaml, .json) - Section-based chunking
+
+What `FallbackManager` does with each type:
+
+- **Text files** (.txt) - Adaptive line-based chunking
+- **Log files** (.log, .logs, .out, .err) - Time windows of 300 seconds, or 100 lines per chunk without timestamps
+- **Markdown** (.md, .markdown) - Header-based chunking up to level 3; a section includes its subsections, which are also chunks of their own
+- **CSV files** (.csv, .tsv) - Row-based, with the header in the metadata
+- **Config files** (.ini, .cfg, .conf, .toml, .yaml, .json) and **XML** (.xml) - Adaptive line-based chunking
 - **Generic text** - Adaptive line-based chunking
 
 ### Chunking Strategies
@@ -54,6 +63,7 @@ chunker/fallback/
 #### Pattern-Based Chunking
 - Use regex patterns to identify chunk boundaries
 - Useful for structured text formats
+- For config files: `LineBasedChunker.chunk_config()` with a `section_pattern`
 
 #### Specialized Strategies
 
@@ -70,7 +80,7 @@ chunker/fallback/
 - Preserve document structure
 
 **CSV Files:**
-- Preserve header row in each chunk
+- Header row in `metadata["csv_header"]` of each chunk, not in `content`
 - Configurable rows per chunk
 - Handle large datasets efficiently
 
@@ -79,7 +89,7 @@ chunker/fallback/
 ### Basic Usage
 
 ```python
-from chunker.fallback import FallbackManager
+from chunker.fallback.fallback_manager import FallbackManager
 
 manager = FallbackManager()
 
@@ -114,9 +124,17 @@ file_type = detector.detect_file_type("config.yaml")
 should_fallback, reason = detector.should_use_fallback("config.yaml")
 ```
 
+`should_use_fallback()` looks at the file, its type and the optional `language` argument, not at the available grammars: it always returns `True` for Python files and for a missing file, and for YAML files unless you pass `language`. `chunker.list_languages()` lists the available grammars.
+
 ## Warning System
 
-All fallback chunking emits warnings to encourage Tree-sitter usage:
+`FallbackManager.chunk_file()` emits a short warning for each file:
+
+```
+Using fallback chunking for data.log (type: log, reason: FallbackReason.NO_GRAMMAR)
+```
+
+`FallbackChunker.chunk_text()` emits a longer one, once per chunker instance:
 
 ```
 WARNING: Using fallback chunking for data.log
@@ -133,12 +151,17 @@ To improve chunking for this file type:
 Current fallback method: line_based
 ```
 
+The reason is `unknown` unless it was set with `set_fallback_reason()`. There is no feature named 'more-grammars'; see `treesitter-chunker setup --help` for the grammar commands.
+
+Methods that you call directly, such as `chunk_by_timestamp()` or `chunk_by_headers()`, emit no warning.
+
 ## Limitations
 
 1. **No AST awareness** - Fallback chunking is text-based and may split at inappropriate boundaries
 2. **Less accurate** - Cannot understand code structure or semantics
 3. **Limited context** - No understanding of language-specific constructs
 4. **Performance** - May be slower for complex pattern matching
+5. **Positions** - Chunks of `LogChunker` by time, severity or session have no usable byte offsets. If `adaptive_chunk()` returns several chunks, line numbers and byte offsets are reliable only for the first
 
 ## Best Practices
 
@@ -153,22 +176,24 @@ Current fallback method: line_based
 To add a new fallback strategy:
 
 1. Create a new file in `strategies/`
-2. Inherit from `FallbackChunker` base class
-3. Implement required methods
-4. Add to `FallbackManager.chunker_map`
+2. Inherit from `FallbackChunker` base class and add your chunking method
+3. Add the class to `chunker_map` in `FallbackManager.__init__()`
+4. Call your method for the file type in `FallbackManager.chunk_file()`. Other types get `adaptive_chunk()`, which only `LineBasedChunker` has
 5. Update file type detection if needed
 
 Example:
 
 ```python
-from ..base import FallbackChunker
+from chunker.fallback.base import FallbackChunker
+from chunker.types import CodeChunk
+
 
 class XMLChunker(FallbackChunker):
     """Specialized chunker for XML files."""
     
-    def chunk_by_elements(self, content: str, element_name: str) -> List[CodeChunk]:
+    def chunk_by_elements(self, content: str, element_name: str) -> list[CodeChunk]:
         # Implementation here
-        pass
+        return []
 ```
 
 ## Testing
@@ -176,18 +201,20 @@ class XMLChunker(FallbackChunker):
 Run fallback-specific tests:
 
 ```bash
-python -m pytest tests/test_fallback_chunking.py -v
+uv run --locked --all-extras pytest tests/test_fallback_chunking.py -v
 ```
 
 Run the demo:
 
 ```bash
-python examples/fallback_demo.py
+uv run --locked --all-extras python examples/fallback_demo.py
 ```
 
-## Future Improvements
+## Possible Improvements
 
-1. Add support for more file types (XML, SQL, etc.)
+These are ideas; none is scheduled.
+
+1. Add specialized strategies for more file types (XML, SQL, etc.)
 2. Implement smarter content-based detection
 3. Add configurable chunking strategies
 4. Support for multi-language files

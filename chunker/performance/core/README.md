@@ -11,19 +11,18 @@ The performance core framework offers comprehensive performance monitoring, anal
 ### 1. Performance Metrics Collection
 - **Real-time metrics**: CPU, memory, I/O, and network performance tracking
 - **Cross-platform support**: Works with or without psutil for maximum compatibility
-- **Historical data**: Store and analyze performance trends over time
+- **Historical data**: Keep recent values of each metric
 - **Contextual metadata**: Rich context information for each metric
 
 ### 2. Performance Analysis & Optimization
 - **Bottleneck detection**: Automatically identify performance issues
 - **Optimization strategies**: Built-in and extensible optimization algorithms
-- **Validation**: Verify that optimizations actually improve performance
-- **Baseline tracking**: Compare performance against historical baselines
+- **Validation**: `PerformanceManager.validate_optimizations()` compares the last two profiles from continuous monitoring; `OptimizationEngine.validate_optimization()` only checks whether the strategy reported success at least once in the last ten recorded optimizations
 
 ### 3. Budget Management
 - **Performance budgets**: Set limits for key performance metrics
-- **Violation detection**: Real-time monitoring of budget compliance
-- **Alerting**: Configurable alerts when budgets are exceeded
+- **Violation detection**: Check each value with `check_budget_violation(metric, value)`; `PerformanceManager` does not check budgets itself
+- **Alerting**: A violation is recorded and logged as a warning
 - **Reporting**: Comprehensive budget utilization reports
 
 ### 4. Developer Utilities
@@ -44,7 +43,7 @@ Represents a single performance measurement with comprehensive metadata:
 Complete performance snapshot for a system component:
 - Collection of related metrics
 - Optimization recommendations
-- Baseline comparison data
+- Field for baseline comparison data, which the framework does not fill
 - Profile timing information
 
 ### PerformanceManager
@@ -63,15 +62,14 @@ Real-time performance data collection:
 
 ### OptimizationEngine
 Core optimization algorithms and strategies:
-- Built-in optimization strategies (GC, memory, CPU affinity)
+- Built-in optimization strategies (GC, memory, CPU affinity, thread stack size)
 - Extensible strategy registration
-- Optimization validation
-- Performance impact tracking
+- History of applied optimizations and whether they succeeded
 
 ### PerformanceBudget
-Budget management and enforcement:
+Budget management:
 - Configurable performance limits
-- Real-time violation detection
+- Violation detection for the values you pass in
 - Utilization reporting
 - Budget health monitoring
 
@@ -109,6 +107,8 @@ if analysis['overall_health'] != 'good':
     print(f"Applied {len(result['optimizations_applied'])} optimizations")
 ```
 
+Known limit: absolute values such as `memory_total` are rated as percentages, so `overall_health` is `critical` on practically every machine, and `optimize_system()` tries to change settings even on a healthy one. It changes the current process and does not undo it: it can raise the garbage collection thresholds, print collection statistics to stderr (`gc.DEBUG_STATS`), limit the process to CPU cores 0-3 and set the thread stack size to 512 KB.
+
 ### Budget Management
 ```python
 from chunker.performance.core import PerformanceBudget
@@ -129,18 +129,24 @@ if violation:
 from chunker.performance.core import PerformanceUtils
 
 @PerformanceUtils.measure_execution_time
-@PerformanceUtils.profile_memory_usage
 def expensive_function():
-    # Your code here
-    return result
+    return sum(range(100_000))
+
+expensive_function()
 
 # Get performance statistics
 stats = PerformanceUtils.get_function_performance_stats(expensive_function)
 print(f"Average execution time: {stats['timing_stats']['avg_ms']:.2f}ms")
 ```
 
+`PerformanceUtils.profile_memory_usage` works the same way and fills `memory_stats`, but only while `tracemalloc` is running (`tracemalloc.start()`). Use one decorator per function: with both, the statistics show only the outer one.
+
 ### Continuous Monitoring
 ```python
+import time
+
+from chunker.performance.core import PerformanceManager
+
 # Start continuous monitoring
 manager = PerformanceManager(enable_continuous_monitoring=True)
 
@@ -171,13 +177,18 @@ print(f"Max: {results['timing']['max_ms']:.3f}ms")
 
 ### Custom Optimization Strategies
 ```python
+from chunker.performance.core import OptimizationEngine
+
 def custom_optimization(optimization_config):
     # Your optimization logic
-    return success_status
+    return True  # False if it failed
 
 # Register custom strategy
 engine = OptimizationEngine()
 engine.register_optimization_strategy('my_optimization', custom_optimization)
+
+# Custom strategies are never selected automatically: apply them yourself
+engine.apply_optimization({'strategy': 'my_optimization'})
 ```
 
 ### Budget Configuration Export/Import
@@ -192,7 +203,7 @@ new_budget.import_budget_config(config)
 
 ### Performance Context Managers
 ```python
-# Measure code block performance
+# Measure code block performance (the result is only logged, at DEBUG level)
 context = PerformanceUtils.create_performance_context_manager("data_processing")
 with context:
     # Your code here
@@ -211,23 +222,22 @@ with context:
 
 ### Collection Intervals
 - Default metrics collection: 1.0 second
-- Continuous monitoring: 10.0 seconds
-- History retention: 1000 metrics per type
+- Continuous monitoring: 10.0 seconds (fixed)
+- History retention: 1000 values per metric in `MetricsCollector`
 
 ## Dependencies
 
 ### Required
 - Python 3.14+
-- Standard library modules: `time`, `threading`, `gc`, `tracemalloc`, `resource`
+- Standard library modules: `time`, `threading`, `gc`, `tracemalloc`; `resource` where it exists (not on Windows)
 
-### Optional
-- `psutil`: Enhanced system metrics collection (automatically detected)
+### Installed with the package
+- `psutil`: System metrics collection. The framework falls back to basic process metrics if it cannot be imported
 
 ## Thread Safety
 
-All components are designed to be thread-safe:
-- Thread-local storage for metrics
-- Proper locking mechanisms
+- `PerformanceManager`, `MetricsCollector` and `PerformanceBudget` guard their shared data with locks
+- `OptimizationEngine` and the statistics of the `PerformanceUtils` decorators are not locked
 - Daemon threads for background operations
 - Graceful shutdown handling
 
@@ -241,30 +251,17 @@ The framework implements comprehensive error handling:
 
 ## Performance Considerations
 
-The framework is designed to minimize its own performance impact:
-- Lazy initialization of expensive resources
-- Efficient data structures for metrics storage
-- Optional continuous monitoring
-- Configurable collection intervals
-- Memory-bounded history retention
+- Creating a `PerformanceManager` or `MetricsCollector` starts `tracemalloc` for the whole process, which slows down memory allocation; call `tracemalloc.stop()` when you no longer need it
+- Continuous monitoring is optional and always uses a 10-second interval; `MetricsCollector.start_collection(interval)` takes its own
+- The profiles of continuous monitoring are kept without a limit: call `clear_performance_history()` in long-running processes
 
 ## Testing
 
-Comprehensive test suite with 95%+ coverage:
-- Unit tests for all classes and methods
+The tests are in `tests/test_performance_framework.py`:
+- Unit tests for all classes
 - Integration tests for end-to-end workflows
 - Mock-based testing for system dependencies
-- Performance regression tests
-
-## Future Extensions
-
-The core framework is designed to support future Phase 3 components:
-- Advanced optimization algorithms
-- Machine learning-based performance prediction
-- Distributed performance monitoring
-- Custom metric types and collectors
-- Performance visualization tools
 
 ## Example Demo
 
-See `examples/performance_framework_demo.py` for a comprehensive demonstration of all framework capabilities.
+See `examples/performance_framework_demo.py` for a demonstration of metrics collection, analysis, budgets, decorators, benchmarking and continuous monitoring.

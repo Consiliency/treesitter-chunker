@@ -1,20 +1,20 @@
 # Overlapping Fallback Chunker
 
-This module provides overlapping chunk support **ONLY** for files without Tree-sitter grammar support. It is specifically designed for text files, logs, configuration files, and other non-code content.
+This module provides overlapping chunks for text files, logs, configuration files, and other non-code content. It splits plain text and never uses a Tree-sitter grammar, even if one exists for the format, as for Markdown or JSON.
 
-## CRITICAL: Tree-sitter Files Are NOT Supported
+## CRITICAL: Do Not Use It for Code Files
 
-The overlapping fallback chunker will **raise an error** if you attempt to use it on files that have Tree-sitter support. This includes:
+The overlapping fallback chunker raises `TreeSitterOverlapError` only for:
 
-- Python (.py)
-- JavaScript (.js, .jsx)
-- TypeScript (.ts, .tsx)
-- C/C++ (.c, .h, .cpp, .hpp)
-- Rust (.rs)
 - Go (.go)
 - Java (.java)
 - Ruby (.rb)
-- And any other language with Tree-sitter grammar
+- C# (.cs)
+- Kotlin (.kt)
+
+`chunk_with_overlap()` also raises it if `language` is `go`, `java`, `ruby`, `c_sharp` or `kotlin`.
+
+Other code files, such as Python, JavaScript, TypeScript, C, C++ and Rust, are **not** rejected, but split without regard to their structure.
 
 For code files, use the standard Tree-sitter-based chunking which provides AST-aware chunking.
 
@@ -51,8 +51,8 @@ chunks = chunker.chunk_with_asymmetric_overlap(
     content=content,
     file_path="data.txt",
     chunk_size=1000,
-    overlap_before=100,  # Small overlap with previous chunk
-    overlap_after=300,   # Larger overlap with next chunk
+    overlap_before=100,  # Also take 100 characters before the chunk
+    overlap_after=300,   # and 300 after it: up to 1400 in total
     unit="characters"
 )
 
@@ -68,6 +68,8 @@ chunks = chunker.chunk_with_dynamic_overlap(
 ```
 
 ## Overlap Strategies
+
+`chunk_with_overlap()` supports `OverlapStrategy.FIXED` and `OverlapStrategy.PERCENTAGE`; the overlap is part of `chunk_size`. Dynamic and asymmetric overlap have their own methods, which add the overlap to `chunk_size`. In `chunk_with_overlap()`, `DYNAMIC` and `ASYMMETRIC` act like `FIXED`.
 
 ### Fixed Overlap
 Uses a fixed number of lines or characters for overlap between chunks.
@@ -92,7 +94,7 @@ Allows different overlap sizes before and after each chunk, useful when:
 The chunker will:
 1. Emit a warning when used (to ensure users know fallback is being used)
 2. Log the overlap strategy and parameters
-3. Raise `TreeSitterOverlapError` if used on supported code files
+3. Raise `TreeSitterOverlapError` for the five languages listed above
 
 ## File Type Support
 
@@ -105,13 +107,13 @@ Supported file types include:
 - XML (.xml)
 - YAML (.yaml, .yml)
 - Configuration files (.ini, .cfg, .conf)
-- Any other file without Tree-sitter support
+- Any other text file that is not code
 
 ## Implementation Details
 
 The chunker:
-- Performs boundary detection for optimal overlap points
+- Looks for natural boundaries in `chunk_with_dynamic_overlap()`
 - Preserves Unicode content correctly
 - Handles empty and small files gracefully
 - Supports both line-based and character-based chunking
-- Provides detailed chunk metadata including positions and line numbers
+- Sets line numbers (`start_line`, `end_line`) and byte offsets (`byte_start`, `byte_end`) on each chunk; `metadata` stays empty

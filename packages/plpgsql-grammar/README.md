@@ -6,6 +6,10 @@ the matching `postgres` grammar for SQL files, but reads a function body as one
 string. This package is separate from the universal `treesitter-chunker` wheel
 because it is a native extension.
 
+Versions of `treesitter-chunker` after 8.0.0 use this package, if it is installed, to
+read PL/pgSQL bodies for Boundary IR (`boundary --lang postgres`). It does not change
+the chunks. To install it, run `pip install treesitter-chunker-plpgsql-grammar`.
+
 ```python
 from tree_sitter import Language, Parser
 from treesitter_chunker_plpgsql_grammar import language_plpgsql
@@ -37,9 +41,9 @@ statement. Spans are byte offsets into that text.
   `WHEN` in a `CASE` statement. With parentheses around the `CASE` expression, it is
   read correctly.
 - **Some bodies take very long.** After a syntax error, the time can grow with the
-  square of the length. 64 KB of `#` followed by `BEGIN RETURN 1; END;` takes about
-  10 seconds. Valid bodies with nested comments can be slow too. Limit the size or
-  the time when parsing untrusted input.
+  square of the length. 64 KB of `#` followed by `BEGIN RETURN 1; END;` can take
+  10 seconds or more. Valid bodies with nested comments can be slow too. Limit the
+  size or the time when parsing untrusted input.
 
 To avoid wrong results from strings and comments, first replace each string with a
 plain `'...'` string of spaces and each comment with spaces, all of the same length.
