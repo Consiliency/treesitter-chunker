@@ -286,8 +286,9 @@ chunks = fallback.chunk_text(config, "config.yaml")
 ```
 
 Config files still go through the `ConfigProcessor` first. A format error, such as
-invalid JSON, or a TOML file without the `toml` package therefore raises an error,
-and a YAML file with a list at the top level gives no chunks.
+invalid JSON, or a TOML file without the `toml` package can therefore raise an error,
+and a YAML file with a list at the top level normally gives no chunks. A single line
+that looks like a file name, such as `- package.json`, can be mistaken for the path.
 
 For chunks that follow the structure of the file, call `MarkdownProcessor`,
 `LogProcessor` or `ConfigProcessor` from `chunker.processors` directly.
@@ -336,6 +337,7 @@ For chunks that follow the structure of the file, call `MarkdownProcessor`,
 
 - Language detection is heuristic-based
 - Tokens are always counted, also without a limit: tiktoken downloads its encoding on
-  first use, and a special token such as `<|endoftext|>` in a chunk raises `ValueError`
+  first use, and a special token such as `<|endoftext|>` in the text that is counted
+  raises `ValueError`
 - Binary files are not skipped: filter them out first. Content must be `str`, not
   `bytes`

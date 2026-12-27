@@ -81,10 +81,10 @@ language wins. To subclass a built-in there, import its module
 (`from chunker.languages import python as builtin_python`), not the class.
 
 A file that fails to import is logged and skipped. Known limit
-(treesitter-chunker#1048): if the directory has an `__init__.py`, a file named
-`<language>_plugin.py` that fails to import registers an unusable plugin for that
-language, or raises `KeyError` if the language already has one. Leave out the
-`__init__.py` to avoid this.
+(treesitter-chunker#1048): if the directory has an `__init__.py`, some import errors,
+such as a missing module or a syntax error, in a file named `<language>_plugin.py`
+register an unusable plugin for that language, or raise `KeyError` if the language
+already has one. Leave out the `__init__.py` to avoid this.
 
 Register a replacement after built-ins when overriding a language. Successful
 registration evicts that language's cached instance, so subsequent manager calls

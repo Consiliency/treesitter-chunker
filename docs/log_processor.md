@@ -251,7 +251,7 @@ Each chunk includes metadata about its contents:
 
 2. **Configure Time Windows**: Match your time windows to your log rotation schedule or analysis needs.
 
-3. **Handle Multi-line Entries**: Indented lines, blank lines, lines that start with `Traceback`, `Caused by:`, `Exception` or `Stack trace:`, and stack frames such as `at com.example.Main.run(Main.java:12)` belong to the entry before them. Any other line, such as `ValueError: ...` at the end of a traceback, starts a new entry.
+3. **Handle Multi-line Entries**: A line in a known log format starts a new entry. Otherwise, blank and indented lines and typical lines of a stack trace, such as `Traceback`, `Caused by: ...`, `File "app.py", line 12` or `at com.example.Main.run(Main.java:12)`, belong to the entry before them. A line that is not recognized, such as `ValueError: ...` at the end of a traceback, starts a new entry.
 
 4. **Test Format Detection**: Verify that your log formats are correctly detected. Add custom patterns if needed.
 
