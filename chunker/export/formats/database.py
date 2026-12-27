@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from chunker._internal.postgres_literal import postgres_json, postgres_literal
 from chunker.exceptions import ChunkerError
 from chunker.interfaces.export import (
     ChunkRelationship,
@@ -21,27 +22,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from chunker.types import CodeChunk
-
-# With these, the server and psql read a string literal as _postgres_literal() writes it.
-_POSTGRES_SETTINGS = (
-    "SET client_encoding = 'UTF8';",
-    "SET standard_conforming_strings = on;",
-)
-
-
-def _postgres_literal(value: object) -> str:
-    """Return a PostgreSQL string literal, or NULL.
-
-    PostgreSQL cannot store a NUL character, and psql drops the rest of a line after
-    one, with the closing quote. So leave it out.
-    """
-    if value is None:
-        return "NULL"
-    return "'" + str(value).replace("\0", "").replace("'", "''") + "'"
-
-
-def _postgres_json(value: object) -> str:
-    return _postgres_literal(json.dumps(value)) + "::jsonb"
 
 
 class SQLiteExporter(DatabaseExporter):
@@ -355,8 +335,6 @@ class PostgreSQLExporter(DatabaseExporter):
                 f"-- Generated: {datetime.now(UTC).isoformat()}",
                 f"-- Chunks: {len(chunks)}, Relationships: {len(relationships)}",
                 "",
-                *_POSTGRES_SETTINGS,
-                "",
                 "BEGIN;",
                 "",
             ],
@@ -487,13 +465,13 @@ class PostgreSQLExporter(DatabaseExporter):
             f"INSERT INTO {self._metadata_table}",
             "(fmt, version, created_at, source_files, chunk_count, relationship_count, options)",
             "VALUES (",
-            f"    {_postgres_literal(metadata.fmt.value)},",
-            f"    {_postgres_literal(metadata.version)},",
-            f"    {_postgres_literal(metadata.created_at)},",
-            f"    {_postgres_json(metadata.source_files)},",
+            f"    {postgres_literal(metadata.fmt.value)},",
+            f"    {postgres_literal(metadata.version)},",
+            f"    {postgres_literal(metadata.created_at)},",
+            f"    {postgres_json(metadata.source_files)},",
             f"    {metadata.chunk_count},",
             f"    {metadata.relationship_count},",
-            f"    {_postgres_json(metadata.options)}",
+            f"    {postgres_json(metadata.options)}",
             ");",
         ]
 
@@ -514,19 +492,19 @@ class PostgreSQLExporter(DatabaseExporter):
             values = []
             for chunk in batch:
                 fields = [
-                    _postgres_literal(chunk.chunk_id),
-                    _postgres_literal(chunk.language),
-                    _postgres_literal(chunk.file_path),
-                    _postgres_literal(chunk.node_type),
+                    postgres_literal(chunk.chunk_id),
+                    postgres_literal(chunk.language),
+                    postgres_literal(chunk.file_path),
+                    postgres_literal(chunk.node_type),
                     str(chunk.start_line),
                     str(chunk.end_line),
                     str(chunk.byte_start),
                     str(chunk.byte_end),
-                    _postgres_literal(chunk.parent_context or None),
-                    _postgres_literal(chunk.content),
-                    _postgres_literal(chunk.parent_chunk_id or None),
-                    _postgres_json(chunk.references),
-                    _postgres_json(chunk.dependencies),
+                    postgres_literal(chunk.parent_context or None),
+                    postgres_literal(chunk.content),
+                    postgres_literal(chunk.parent_chunk_id or None),
+                    postgres_json(chunk.references),
+                    postgres_json(chunk.dependencies),
                 ]
                 values.append(f"({', '.join(fields)})")
             lines.append(",\n".join(values))
@@ -553,10 +531,10 @@ class PostgreSQLExporter(DatabaseExporter):
             values = []
             for rel in batch:
                 fields = [
-                    _postgres_literal(rel.source_chunk_id),
-                    _postgres_literal(rel.target_chunk_id),
-                    _postgres_literal(rel.relationship_type.value),
-                    _postgres_json(rel.metadata) if rel.metadata else "NULL",
+                    postgres_literal(rel.source_chunk_id),
+                    postgres_literal(rel.target_chunk_id),
+                    postgres_literal(rel.relationship_type.value),
+                    postgres_json(rel.metadata) if rel.metadata else "NULL",
                 ]
                 values.append(f"({', '.join(fields)})")
             lines.append(",\n".join(values) + ";")
@@ -603,7 +581,6 @@ class PostgreSQLExporter(DatabaseExporter):
         """Stream SQL statements to output."""
         output.write("-- TreeSitter Chunker PostgreSQL Export\n")
         output.write(f"-- Generated: {datetime.now(UTC).isoformat()}\n")
-        output.write("\n" + "\n".join(_POSTGRES_SETTINGS) + "\n")
         output.write("\nBEGIN;\n\n")
         if self._schema != "public":
             output.write(f"CREATE SCHEMA IF NOT EXISTS {self._schema};\n")

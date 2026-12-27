@@ -14,13 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the ASGI server address when the host is rejected. `/openapi.json` now
   lists the `input` and `ctx` fields that validation errors already returned.
   Applies to source-checkout deployments run with `uv run --locked`.
-- `chunker.export.PostgreSQLExporter` now escapes every string in the SQL script.
-  Before, only the content and the parent context were escaped. So a file with a
-  crafted name could run its own SQL when the script was loaded. A NUL character in
-  the content could do the same with `psql`. Load only scripts that were written
-  after this fix, or from code that you trust. The CLI and the REST API do not use
-  this class. A chunk without a parent context now gives `NULL` instead of the text
-  `NULL`.
+- `chunker.export.PostgreSQLExporter` now writes every string in the SQL script as a
+  correct literal. Before, it escaped only the quotes in the content and the parent
+  context. So a file with a crafted name could run its own SQL when the script was
+  loaded. Do not load older scripts of this class if you do not trust the scanned
+  files; write them again. The CLI and the REST API do not use this class.
+- The SQL files of `chunker.export.postgres_spec_exporter`, which `/export/postgres`
+  uses, and of `chunker.export.postgres_exporter` now have the same literals. They no
+  longer depend on the quoting mode or the client encoding of the database session.
 
 ### Added
 
@@ -47,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The SQL script of `chunker.export.postgres_exporter` no longer doubles backslashes in
+  the stored text, and it loads when the metadata of a chunk contains a double quote.
+- `chunker.export.PostgreSQLExporter` writes `NULL` for a chunk without a parent context
+  instead of the text `NULL`.
 - TypeScript and TSX files with an import type as the first type argument of a
   call, as in `f<typeof import("x")>()` or `f<import("x").T>()`, or with type
   arguments on a tagged template, as in ``tx<Row[]>`select 1` ``, now parse

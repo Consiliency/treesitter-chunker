@@ -1,10 +1,14 @@
 import io
 import re
+import tempfile
+from pathlib import Path
 
 import pytest
 
+from chunker._internal.postgres_literal import postgres_json, postgres_literal
 from chunker.export import PostgreSQLExporter
 from chunker.export import postgres_spec_exporter as exporter
+from chunker.export.postgres_exporter import PostgresExporter
 from chunker.interfaces.export import (
     ChunkRelationship,
     ExportFormat,
@@ -20,11 +24,12 @@ HOSTILE_VALUES = [
     "x\\'); DROP TABLE chunks; --",
     "x\n'); DROP TABLE chunks;\n\\! echo run\n--",
     "x' || current_user || '",
+    "caf\u00e9 \u8868\U0001f600'); DROP TABLE chunks; --",
 ]
 
 
-def _script(value: str, *, streaming: bool = False) -> str:
-    chunk = CodeChunk(
+def _chunk(value: str) -> CodeChunk:
+    return CodeChunk(
         language=value,
         file_path=value,
         node_type=value,
@@ -38,57 +43,104 @@ def _script(value: str, *, streaming: bool = False) -> str:
         parent_chunk_id=value,
         references=[value],
         dependencies=[value],
+        metadata={value: value},
+    )
+
+
+def _structured_script(value: str) -> str:
+    output = io.StringIO()
+    metadata = ExportMetadata(
+        fmt=ExportFormat.POSTGRESQL,
+        version=value,
+        created_at=value,
+        source_files=[value],
+        chunk_count=1,
+        relationship_count=1,
+        options={value: value},
     )
     relationship = ChunkRelationship(
-        value,
-        value,
-        RelationshipType.CALLS,
-        {value: value},
+        value, value, RelationshipType.CALLS, {value: value}
     )
+    PostgreSQLExporter().export([_chunk(value)], [relationship], output, metadata)
+    return output.getvalue()
+
+
+def _streamed_script(value: str) -> str:
     output = io.StringIO()
-    if streaming:
-        PostgreSQLExporter().export_streaming(
-            iter([chunk]),
-            iter([relationship]),
-            output,
-        )
-    else:
-        metadata = ExportMetadata(
-            fmt=ExportFormat.POSTGRESQL,
-            version=value,
-            created_at=value,
-            source_files=[value],
-            chunk_count=1,
-            relationship_count=1,
-            options={value: value},
-        )
-        PostgreSQLExporter().export([chunk], [relationship], output, metadata)
-    return re.sub(r"(?m)^-- Generated: .*$", "", output.getvalue())
-
-
-def _without_literals(sql: str) -> str:
-    """Remove every string literal, as PostgreSQL reads one by default."""
-    return re.sub(r"'(?:[^']|'')*'", "?", sql)
-
-
-@pytest.mark.parametrize("streaming", [False, True])
-@pytest.mark.parametrize("value", HOSTILE_VALUES)
-def test_script_keeps_hostile_text_inside_literals(value, streaming):
-    script = _script(value, streaming=streaming)
-
-    assert "\0" not in script
-    assert _without_literals(script) == _without_literals(
-        _script("plain", streaming=streaming),
+    relationship = ChunkRelationship(
+        value, value, RelationshipType.CALLS, {value: value}
     )
+    PostgreSQLExporter().export_streaming(
+        iter([_chunk(value)]), iter([relationship]), output
+    )
+    return output.getvalue()
 
 
-@pytest.mark.parametrize("streaming", [False, True])
-def test_script_sets_how_literals_are_read_before_the_first_one(streaming):
-    script = _script("plain", streaming=streaming)
+def _direct_script(value: str) -> str:
+    direct = PostgresExporter()
+    chunk = _chunk(value)
+    direct.add_chunks([chunk])
+    direct.add_relationship(chunk, chunk, value, {value: value})
+    return "\n".join(direct.get_insert_statements())
 
-    before_begin = script[: script.index("BEGIN;")]
-    assert "SET client_encoding = 'UTF8';" in before_begin
-    assert "SET standard_conforming_strings = on;" in before_begin
+
+def _spec_script(value: str) -> str:
+    row = dict.fromkeys(("id", "file", "lang", "symbol", "kind"), value)
+    with (
+        tempfile.TemporaryDirectory() as folder,
+        pytest.MonkeyPatch.context() as patch,
+    ):
+        patch.setattr(exporter, "_collect_chunks", lambda _: [])
+        patch.setattr(
+            exporter,
+            "_rows_for_nodes_edges_spans",
+            lambda _: (
+                [{**row, "attrs": {value: value}}],
+                [{"src": value, "dst": value, "type": value}],
+                [[value, value, 0, 1]],
+            ),
+        )
+        exporter.export(folder)
+        return (Path(folder) / "chunker_export.sql").read_text(encoding="utf-8")
+
+
+def _without_values(script: str) -> str:
+    """Remove the time stamp and every E'...' literal, as PostgreSQL reads one."""
+    script = re.sub(r"(?m)^-- Generated: .*$", "", script)
+    return re.sub(r"E'(?:[^'\\]|\\.|'')*'", "?", script)
+
+
+@pytest.mark.parametrize(
+    "write", [_structured_script, _streamed_script, _direct_script, _spec_script]
+)
+@pytest.mark.parametrize("value", HOSTILE_VALUES)
+def test_script_keeps_hostile_text_inside_literals(value, write):
+    script = write(value)
+
+    assert script.isascii()
+    assert "\0" not in script
+    assert _without_values(script) == _without_values(write("plain"))
+
+
+@pytest.mark.parametrize(
+    ("value", "literal"),
+    [
+        (None, "NULL"),
+        ("", "E''"),
+        ("it's", "E'it''s'"),
+        ("C:\\new\\'", r"E'C:\\new\\'''"),
+        ("a\r\n\tb", r"E'a\r\n\tb'"),
+        ('say "x"', r"E'say \"x\"'"),
+        ("caf\u00e9 \U0001f600", r"E'caf\u00e9 \ud83d\ude00'"),
+        ("a\0'b", "E'a''b'"),
+    ],
+)
+def test_literal(value, literal):
+    assert postgres_literal(value) == literal
+
+
+def test_json_literal_keeps_the_escapes_of_the_json_text():
+    assert postgres_json({"a": 'b"\n'}) == (r"""E'{\"a\": \"b\\\"\\n\"}'::jsonb""")
 
 
 def test_script_writes_null_for_missing_parents():
@@ -98,13 +150,9 @@ def test_script_writes_null_for_missing_parents():
     PostgreSQLExporter().export([chunk], [], output)
 
     assert (
-        "('id', 'python', 'a.py', 'module', 1, 1, 0, 1, NULL, 'x', NULL, "
-        "'[]'::jsonb, '[]'::jsonb)"
+        "(E'id', E'python', E'a.py', E'module', 1, 1, 0, 1, NULL, E'x', NULL, "
+        "E'[]'::jsonb, E'[]'::jsonb)"
     ) in output.getvalue()
-
-
-def test_spec_exporter_literal_has_no_nul_character():
-    assert exporter._sql_literal("a\0'b") == "'a''b'"
 
 
 def test_sql_file_escapes_every_interpolated_string(tmp_path, monkeypatch):
