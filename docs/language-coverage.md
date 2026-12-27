@@ -2,7 +2,7 @@
 
 Honest, machine-verified per-language coverage across the **entire** [tree-sitter-language-pack](https://github.com/xberg-io/tree-sitter-language-pack). `scripts/regenerate_language_coverage.py` generates this page and [language-coverage.json](language-coverage.json). The smoke-tier gate (`tests/test_language_smoke.py`) checks the JSON against a live run, not this page. The BAML and PostgreSQL sections are written by hand; the script overwrites the whole page, so restore them after a run.
 
-Measured with `tree_sitter >=0.26,<0.27` + `tree-sitter-language-pack ==1.20.0`, the locked pack version. The package accepts `tree-sitter-language-pack >=1.20,<1.21`; the results are checked for 1.20.0 only. Extraction for `python` and `javascript` uses the separate `tree-sitter-python ==0.25.0` and `tree-sitter-javascript ==0.25.0` grammars.
+Measured with `tree_sitter >=0.26,<0.27` + `tree-sitter-language-pack ==1.20.0`, the locked pack version. The package accepts `tree-sitter-language-pack >=1.20,<1.21`; the results are checked for 1.20.0 only. Extraction for `python`, `javascript`, `typescript` and `tsx` uses the separate `tree-sitter-python ==0.25.0`, `tree-sitter-javascript ==0.25.0` and `treesitter-chunker-typescript-grammar ==0.1.0` grammars; version 8.0.0 still takes `typescript` and `tsx` from the language pack.
 
 ## Optional BAML grammar
 

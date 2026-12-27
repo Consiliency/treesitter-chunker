@@ -64,7 +64,7 @@ chunks = processor.process_file("app.ini")
 ```
 
 ### Integration with Main Chunker
-`IntelligentFallbackChunker` does not return the chunks of the ConfigProcessor today: it splits configuration files into blocks of 50 lines. Call the ConfigProcessor directly, as above, to get chunks by section.
+`IntelligentFallbackChunker` runs the ConfigProcessor, but does not return its chunks today (treesitter-chunker#1041): it splits the file into blocks of 50 lines by default. If the ConfigProcessor finds no chunks or raises an error, so does the `IntelligentFallbackChunker`. Call the ConfigProcessor directly, as above, to get chunks by section.
 
 ## Examples
 

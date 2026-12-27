@@ -37,6 +37,9 @@ A `signature` record has `name`, `parameters`, `return_type`, `decorators` and
 `modifiers`. `parameters` lists what is declared inside the parameter list, in
 source order: as dicts with `name`, `type` and `default` for Python, JavaScript
 and TypeScript, and as source text such as `a int` for the other languages.
+Known limits: in JavaScript and TypeScript, rest parameters (`...args`) and the
+parameter of `x => x` are missing; in TypeScript, destructured parameters and all
+default values are missing too.
 PostgreSQL functions and procedures have only `name`, `parameters` (the types of
 the input arguments) and `return_type`. TypeScript method declarations without a
 body, as in an interface, have no `signature`. A method whose grammar declares a
@@ -59,8 +62,9 @@ Offsets refer to the UTF-8 bytes **actually parsed**; ends are exclusive.
 `chunk_text()` encodes the supplied string directly, so reading UTF-8 bytes and
 decoding them explicitly preserves CRLF for byte slicing. `chunk_file()` keeps
 LF, CRLF and lone CR, so for valid UTF-8 the offsets are those of the on-disk
-bytes. It replaces invalid UTF-8 with U+FFFD, which can shift later offsets; in
-that case slice `path.read_bytes().decode("utf-8", errors="replace").encode()`.
+bytes. In the languages that have call spans, it replaces invalid UTF-8 with
+U+FFFD, which can shift later offsets; in that case slice
+`path.read_bytes().decode("utf-8", errors="replace").encode()`.
 Slice bytes, not a Unicode string or a file with converted newlines. There is no
 universal decoded argument list, call-type field or target binding. Nested
 chunks may repeat a call; deduplicate by file and byte span for file counts. See

@@ -651,7 +651,7 @@ and does not use or mutate an incremental cache under an invented identity.
 
 Hash the parity view, not the canonical document, to compare checkouts or tool
 versions. It leaves out `source.path`, `run.root`, `run.created_at`,
-`run.tool_version` and `run.timings`. In `chunker.boundary`,
+`run.tool_version`, `run.timings` and `run.grammars`. In `chunker.boundary`,
 `canonicalize_for_parity()` returns the view, `canonicalize_for_parity_bytes()` its
 bytes (raw UTF-8 instead of `\uXXXX` escapes, and no trailing newline) and
 `parity_digest()` its digest. The digest is SHA-256 over a fixed domain prefix and

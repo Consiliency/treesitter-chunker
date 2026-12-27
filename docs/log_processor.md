@@ -70,7 +70,7 @@ processor = LogProcessor(config={
 # Log level-based chunking
 processor = LogProcessor(config={
     'chunk_by': 'level',
-    'group_errors': False  # Otherwise error chunks also contain other levels
+    'group_errors': False  # Otherwise errors can replace the lines of other levels
 })
 ```
 
@@ -85,7 +85,9 @@ processor = LogProcessor(config={
 })
 ```
 
-A chunk with an `ERROR` or `CRITICAL` entry is cut to the part from `context_lines` before its first error to `context_lines` after its last error; the other lines are dropped. The context can include lines of the neighbouring chunks. `entry_count`, `levels`, `start_time` and `end_time` still describe the whole chunk. Set `'group_errors': False` to keep every line.
+A chunk with an `ERROR` or `CRITICAL` entry is cut to the part from `context_lines` before its first error to `context_lines` after its last error; the other lines are dropped. Entries that reach into this part are kept whole. The part can include lines of the neighbouring chunks. `entry_count`, `levels`, `start_time` and `end_time` still describe the whole chunk. Set `'group_errors': False` to keep every line.
+
+This matters most with `'chunk_by': 'level'`: an error that stands between the first and the last line of an `INFO` chunk counts for that chunk too, so its text can become the error instead of the `INFO` lines.
 
 ### Custom Patterns
 
@@ -147,7 +149,7 @@ The processor recognizes standard log levels:
 - INFO/INFORMATION/NOTICE
 - DEBUG/TRACE/VERBOSE
 
-A level found in the text of a line is reported as the first name in its row. A level in its own field, such as `[FATAL]` after an ISO timestamp, is kept as written, and `FATAL` then does not count as an error for error grouping.
+A level found in the text of a line is reported as the first name in its row. A level in its own field, such as `[fatal]` after an ISO timestamp, is only converted to uppercase, and `FATAL` then does not count as an error for error grouping.
 
 ## Advanced Usage
 
@@ -222,8 +224,8 @@ Each chunk includes metadata about its contents:
     'entry_count': 42,              # Number of log entries
     'formats': ['syslog', 'iso_timestamp'],  # Detected log formats
     'levels': ['INFO', 'ERROR'],    # Log levels present
-    'start_time': '2024-01-01T00:00:00+00:00',  # First timestamp, if one was read
-    'end_time': '2024-01-01T00:05:00+00:00',    # Last timestamp, if one was read
+    'start_time': '2024-01-01T00:00:00+00:00',  # Earliest timestamp, if one was read
+    'end_time': '2024-01-01T00:05:00+00:00',    # Latest timestamp, if one was read
     'session_id': 'session_1',      # Only with chunk_by 'session'
     'has_errors': True,             # Only with group_errors, for chunks with errors
     'error_count': 3,               # Same; lines that belong to error entries
@@ -249,7 +251,7 @@ Each chunk includes metadata about its contents:
 
 2. **Configure Time Windows**: Match your time windows to your log rotation schedule or analysis needs.
 
-3. **Handle Multi-line Entries**: Indented lines, blank lines and lines that start with `Traceback`, `Caused by:`, `Exception` or `Stack trace:` belong to the entry before them. Any other line, such as `ValueError: ...` at the end of a traceback, starts a new entry.
+3. **Handle Multi-line Entries**: Indented lines, blank lines, lines that start with `Traceback`, `Caused by:`, `Exception` or `Stack trace:`, and stack frames such as `at com.example.Main.run(Main.java:12)` belong to the entry before them. Any other line, such as `ValueError: ...` at the end of a traceback, starts a new entry.
 
 4. **Test Format Detection**: Verify that your log formats are correctly detected. Add custom patterns if needed.
 

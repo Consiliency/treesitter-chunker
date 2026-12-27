@@ -73,8 +73,8 @@ chunks = chunk_file_with_token_limit("file.py", "python", max_tokens=1000, model
 chunks = chunk_file_with_token_limit("file.py", "python", max_tokens=1000, model="gpt-3.5-turbo")
 ```
 
-Source text that contains a tiktoken special token, such as `<|endoftext|>`,
-raises `ValueError`. tiktoken downloads an encoding on first use and keeps it in
+A chunk that contains a tiktoken special token, such as `<|endoftext|>`, raises
+`ValueError`. tiktoken downloads an encoding on first use and keeps it in
 its cache. To work offline, set `TIKTOKEN_CACHE_DIR` to a folder that you filled
 while online.
 
@@ -210,8 +210,8 @@ split by lines like functions.
 
 Large functions are split at line ends. Each part takes as many whole lines as fit
 the budget, without regard to blank lines, comments or statements. A line that is
-too long on its own is cut. The function header is only in the first part; all
-parts keep the `parent_context` of the original chunk.
+too long on its own is cut, also in the function header. The header is not repeated
+in later parts; all parts keep the `parent_context` of the original chunk.
 
 ## Best Practices
 

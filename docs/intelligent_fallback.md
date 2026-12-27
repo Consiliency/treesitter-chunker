@@ -34,8 +34,8 @@ for chunk in chunks:
 ## Decision Logic
 
 For files without a known code extension, the specialized processor (3) is checked
-first. Markdown, log, JSON, YAML, TOML and INI files are therefore never parsed
-with Tree-sitter here, not even if you pass `language`. Use
+first. Markdown, log, JSON, YAML, TOML and INI files therefore never give
+Tree-sitter chunks here, not even if you pass `language`. Use
 `chunk_file(path, language)` for that.
 
 ### 1. Tree-sitter (Primary)
@@ -277,13 +277,17 @@ chunks = fallback.chunk_text(corrupted, "broken.py")
 ## Text Files
 
 Markdown, log and config files get the decision `specialized_processor`, but today
-they are chunked in blocks of 50 lines, like other text:
+they are chunked in blocks of 50 lines, like other text (treesitter-chunker#1041):
 
 ```python
 chunks = fallback.chunk_text(markdown, "README.md")
 chunks = fallback.chunk_text(logs, "app.log")
 chunks = fallback.chunk_text(config, "config.yaml")
 ```
+
+Config files still go through the `ConfigProcessor` first. A format error, such as
+invalid JSON, or a TOML file without the `toml` package therefore raises an error,
+and a YAML file with a list at the top level gives no chunks.
 
 For chunks that follow the structure of the file, call `MarkdownProcessor`,
 `LogProcessor` or `ConfigProcessor` from `chunker.processors` directly.
@@ -332,6 +336,6 @@ For chunks that follow the structure of the file, call `MarkdownProcessor`,
 
 - Language detection is heuristic-based
 - Tokens are always counted, also without a limit: tiktoken downloads its encoding on
-  first use, and text with a special token such as `<|endoftext|>` raises `ValueError`
+  first use, and a special token such as `<|endoftext|>` in a chunk raises `ValueError`
 - Binary files are not skipped: filter them out first. Content must be `str`, not
   `bytes`

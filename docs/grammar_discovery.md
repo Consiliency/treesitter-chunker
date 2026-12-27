@@ -57,7 +57,8 @@ compat = discovery.get_grammar_compatibility("python", "0.20.0")
 print(f"ABI Version: {compat.abi_version}")
 print(f"Tested Python versions: {compat.tested_python_versions}")
 
-# Refresh cache manually; a failed request also returns True and empties the cache
+# Refresh cache manually; a failed request also returns True, and the cache then
+# holds only what was fetched before it, often nothing
 success = discovery.refresh_cache()
 ```
 

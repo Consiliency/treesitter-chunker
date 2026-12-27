@@ -144,7 +144,7 @@ A bare name that matches one definition in the run is `resolved`, even if the co
 Tree-sitter coverage is strong, but this repo does not currently provide full type/binding resolution for authoritative call-target disambiguation in all languages.
 
 - Python and JavaScript/TypeScript member calls resolve only with evidence for the receiver. In other languages, calls qualified with `.`, `::` or `->` stay unresolved.
-- The experimental option `call_resolution="structural"` or `"imports"` (`--call-resolution` in the CLI) adds lexical and import proofs for bare calls in Python and JavaScript/TypeScript. Bare names without such a proof keep the heuristic match.
+- The experimental option `call_resolution="structural"` (`--call-resolution` in the CLI) adds lexical proofs for bare calls in Python and JavaScript/TypeScript; `"imports"` also follows supported imports. Bare names without such a proof keep the heuristic match.
 
 See [Call resolution](call-resolution.md).
 
@@ -219,7 +219,8 @@ or unresolved edge keeps its reference as target instead of a guess. Open: a bar
 name with one match still counts as `resolved`, also with
 `resolution_mode="strict"`, and there is no fail-closed export. Consumers must
 reject `ambiguous` and `unresolved` edges themselves. `fail_fast` only stops on
-extraction failures; a file with syntax errors still counts as `parsed`.
+extraction failures; a file with syntax errors still counts as `parsed`, except in
+BAML, where a syntax error is an extraction failure.
 
 ### 2) First-class IR export mode
 

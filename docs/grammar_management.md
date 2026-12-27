@@ -264,11 +264,15 @@ Grammar repositories must use an allowlisted HTTPS host (currently exact
 `github.com`; look-alike subdomains and Git transport helpers are rejected).
 
 The archive downloader (`chunker.grammar.download.GrammarDownloadManager`)
-fetches only from its built-in list of GitHub repositories and rejects a missing
-version and `master`. Pass a full commit hash, because a tag can move. It checks
-an archive's SHA-256 only when its `ARTIFACT_MANIFEST` has an entry for
-`<language>@<version>`. The manifest is empty, so archives are not checked by
-default: review the source before you compile it.
+fetches only from its built-in list of GitHub repositories. Pin a downloaded
+archive to an immutable commit, by its full hash, and add its SHA-256 to the
+repository-owned artifact manifest (`ARTIFACT_MANIFEST`, key
+`<language>@<version>`) before compiling it.
+
+The downloader does not enforce this. It rejects only a missing version and
+`master`, and checks the SHA-256 only when the manifest has an entry; today the
+manifest is empty. It also reuses a source folder that is already in its cache
+without a check. So review the source before you compile it.
 
 ## CLI Commands Reference
 
@@ -816,7 +820,9 @@ files.
 6. Copy the library to the build directory as `<language>.so` (`.dylib` on macOS, `.dll` on Windows)
 7. Review the library and add its SHA-256 to your [approved pins](#approved-pins)
 
-`grammar install` does steps 2 to 6 when the pin is already approved.
+When the pin is already approved, `grammar install` does steps 2 to 6, but always
+publishes `<language>.so`. For parsing on macOS and Windows, copy that file under
+the native name as described in [Pins on the parse path](#pins-on-the-parse-path).
 
 #### Corrupted Grammar Library
 **Symptoms:** `grammar diagnose` reports `corrupted`
@@ -831,12 +837,13 @@ files.
 **Symptoms:** `grammar diagnose` reports `incompatible`
 
 **Solutions:**
-1. For `untrusted` or `integrity_mismatch`, the usual reasons, supply the [approved pin](#approved-pins) of this library
-2. Check system compatibility requirements
-3. Verify tree-sitter version compatibility
-4. Recompile grammar on current system
-5. Check for architecture-specific issues
-6. Consider using a different grammar version
+1. For `untrusted`, supply the [approved pin](#approved-pins) of this library
+2. For `integrity_mismatch`, the file differs from its pin: restore the approved file, or review the new build and then update the pin. If the file came with the installed `treesitter-chunker` package, reinstall the package; no pin can admit a changed package file
+3. Check system compatibility requirements
+4. Verify tree-sitter version compatibility
+5. Recompile grammar on current system
+6. Check for architecture-specific issues
+7. Consider using a different grammar version
 
 ### Recovery Plans
 

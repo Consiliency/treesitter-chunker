@@ -74,11 +74,17 @@ use trusted plugin code.
 Load built-ins with `manager.load_builtin_plugins()` and custom directories
 with `manager.load_plugins_from_directory(Path(...))`, which returns the number
 of classes it registered. It reads the `*.py` files directly in that directory,
-except `base.py` and names that start with `_`. A file that fails to import is
-logged and does not raise an error. Every concrete plugin class visible in a
-file is registered, including imported ones, in order of class name, and the
-last one for a language wins. To subclass a built-in there, import its module
+except `base.py` and names that start with `_`, in no fixed order. Every concrete
+plugin class visible in a file is registered, including imported ones, in
+alphabetical order of the names they have in that file, and the last one for a
+language wins. To subclass a built-in there, import its module
 (`from chunker.languages import python as builtin_python`), not the class.
+
+A file that fails to import is logged and skipped. Known limit
+(treesitter-chunker#1048): if the directory has an `__init__.py`, a file named
+`<language>_plugin.py` that fails to import registers an unusable plugin for that
+language, or raises `KeyError` if the language already has one. Leave out the
+`__init__.py` to avoid this.
 
 Register a replacement after built-ins when overriding a language. Successful
 registration evicts that language's cached instance, so subsequent manager calls
@@ -87,9 +93,11 @@ are not migrated.
 
 Inspect registered languages with `manager.registry.list_languages()`. The
 built-ins include no plugin for Go, Java, Ruby or TSX; use top-level
-`chunk_file()` for these. Pass `"typescript"` explicitly for `.ts` files:
-without a language, `.tsx` files always go to the JavaScript plugin, and `.ts`
-files can.
+`chunk_file()` for these. Pass `"typescript"` explicitly for `.ts` files: both the
+JavaScript and the TypeScript plugin claim them, and without a language the one
+registered last gets them. With `load_builtin_plugins()` that can be either
+(treesitter-chunker#1048). Without a language, `.tsx` files always go to the
+JavaScript plugin.
 
 ## Configuration
 

@@ -56,7 +56,7 @@ chunks = processor.process(text, "documentation.md")
 ```
 
 ### Integration with Main Chunker
-`IntelligentFallbackChunker` does not use the MarkdownProcessor today: it splits Markdown files into blocks of 50 lines, although the chunk metadata names `markdown_processor`. Call the MarkdownProcessor directly, as above, to get chunks by structure.
+`IntelligentFallbackChunker` does not use the MarkdownProcessor today: it splits Markdown files into blocks of 50 lines, although the chunk metadata names `markdown_processor` (treesitter-chunker#1041). Call the MarkdownProcessor directly, as above, to get chunks by structure.
 
 ## Chunking Strategy
 
@@ -107,6 +107,11 @@ Tables are treated as atomic units if the separator row has no spaces or colons.
 | Data 1   | Data 2   | Data 3   |
 | Data 4   | Data 5   | Data 6   |
 ```
+
+Known limits:
+
+- Leave a blank line after a table and after front matter. A code block or table that follows without one can be missing from the result.
+- End the last table row with a line break. Without it, that row gets its own chunk.
 
 ### Front Matter Support
 YAML front matter is preserved as a separate chunk:
