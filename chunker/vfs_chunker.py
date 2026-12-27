@@ -166,9 +166,7 @@ class VFSChunker:
             raise ValueError(f"Path is not a directory: {directory}")
         files_to_process: list[tuple[str, str]] = []
         # Shared, so that it reads the setting of a folder once.
-        sql = (
-            SqlSetting(self.vfs.root) if isinstance(self.vfs, LocalFileSystem) else None
-        )
+        sql = self._sql_setting()
         for vf in self._walk_directory(directory, recursive):
             if vf.is_dir:
                 continue
@@ -206,12 +204,20 @@ class VFSChunker:
             if recursive and vf.is_dir:
                 yield from self._walk_directory(vf.path, recursive)
 
+    def _sql_setting(self) -> SqlSetting | None:
+        """Return the setting, or None if there can be no `.chunkerrc`."""
+        if not isinstance(self.vfs, LocalFileSystem):
+            return None
+        root = self.vfs.root
+        # If the root is a file, the caller named one file and no folder to stay in.
+        return SqlSetting(None if root.is_file() else root)
+
     def _language_of(self, path: str, sql: SqlSetting | None = None) -> str | None:
         language = self._detect_language(path)
-        # Other file systems have no `.chunkerrc` that could name the dialect.
         if language == "sql" and isinstance(self.vfs, LocalFileSystem):
-            sql = sql or SqlSetting(self.vfs.root)
-            return sql.language(self.vfs.root / path)
+            sql = sql or self._sql_setting()
+            if sql is not None:
+                return sql.language(self.vfs.root / path)
         return language
 
     @classmethod

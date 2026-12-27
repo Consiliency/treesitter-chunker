@@ -64,15 +64,16 @@ _API_ONLY_EXTENSIONS: dict[str, str] = {
 
 
 def _detect_file_language(path: Path, requested: str, sql: SqlSetting) -> str | None:
-    suffix = path.suffix.lower()
-    language = ZeroConfigAPI.EXTENSION_MAP.get(suffix)
-    if language == "sql":
-        # The folder of a link decides, not that of its target, as everywhere else.
+    if Path(requested).suffix.lower() == ".sql":
+        # The name and folder of a link decide, not those of its target, as everywhere
+        # else.
         try:
-            return sql.language(_api_root() / requested)
+            if sql.language(_api_root() / requested) == "postgres":
+                return "postgres"
         except ConfigurationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return language or _API_ONLY_EXTENSIONS.get(suffix)
+    suffix = path.suffix.lower()
+    return ZeroConfigAPI.EXTENSION_MAP.get(suffix) or _API_ONLY_EXTENSIONS.get(suffix)
 
 
 def _resolve_api_path(path: str) -> Path:

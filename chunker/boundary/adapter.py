@@ -1741,8 +1741,13 @@ def _extract_boundary_ir_incremental(
     cached_records: dict[str, BoundaryCacheRecord] = {}
     recomputed: dict[str, BoundaryCacheRecord] = {}
 
-    for file_path in files:
-        display_path = normalize_boundary_path(_display_path(file_path, root))
+    # Of two files with one path, as `a/b` and `a\b` have, only the last one counts. To
+    # look at both would let each run replace the record of the run before.
+    path_by_display = {
+        normalize_boundary_path(_display_path(file_path, root)): file_path
+        for file_path in files
+    }
+    for display_path, file_path in path_by_display.items():
         detected_language = _detect_language(file_path, language, root, sql)
         source: bytes | Exception | None = None
         if detected_language == "postgres":
@@ -1841,10 +1846,6 @@ def _extract_boundary_ir_incremental(
     current_summaries: dict[str, dict[str, Any]] = {}
     parse_failures = 0
     metadata_failures = 0
-    path_by_display = {
-        normalize_boundary_path(_display_path(file_path, root)): file_path
-        for file_path in files
-    }
     for display_path in changed_paths:
         file_path = path_by_display.get(display_path)
         if file_path is None or display_path in recomputed:

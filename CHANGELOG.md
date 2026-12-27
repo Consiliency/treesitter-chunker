@@ -42,7 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   symbol graph, the REST API and the Python API. `overrides` sets the dialect of single
   folders. Without the table, `.sql` files still use the generic `sql` grammar.
   `extract_boundary_ir()` has the new parameter `sql_dialect`, which sets the dialect
-  without a `.chunkerrc`, and `run.sql` says what decided. See
+  without a `.chunkerrc`, and `run.sql` says what decided. A `.chunkerrc` that is a
+  symbolic link does not count for this table. See
   [Configuration](docs/configuration.md#sql-dialect) (treesitter-chunker#1019).
 
 ### Changed
@@ -61,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `chunk` and `batch` show a warning for a `.chunkerrc` that is not UTF-8 or is nested
+  too deeply, as for other broken files, and no longer end with a traceback.
 - The SQL script of `chunker.export.postgres_exporter` no longer doubles backslashes in
   the stored text. It now loads without an error: a double quote in the metadata of a
   chunk made the JSON invalid, and one index statement was not valid SQL.

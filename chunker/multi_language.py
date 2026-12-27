@@ -661,11 +661,13 @@ class MultiLanguageProcessorImpl(MultiLanguageProcessor):
         self,
         file_path: str,
         content: str,
+        *,
+        _primary_language: str | None = None,
     ) -> list[LanguageRegion]:
         """Identify regions of different languages within a file_path."""
         regions = []
         lines = content.split("\n")
-        primary_lang, _ = self.detector.detect_from_file(file_path)
+        primary_lang = _primary_language or self.detector.detect_from_file(file_path)[0]
         if file_path.endswith((".jsx", ".tsx")):
             regions.extend(self._identify_jsx_regions(content, primary_lang))
         elif file_path.endswith((".html", ".htm")):
@@ -943,12 +945,26 @@ class MultiLanguageProcessorImpl(MultiLanguageProcessor):
         _primary_language: str,
         content: str | None = None,
     ) -> list[CodeChunk]:
-        """Process files with embedded languages."""
+        """Process files with embedded languages.
+
+        The primary language only matters for `.sql` files. If it is not empty, it wins
+        over the `[sql]` table of a `.chunkerrc`.
+        """
+        detected: dict[str, Any] = {}
+        if Path(file_path).suffix.lower() == ".sql":
+            language = self._detect_sql_file(file_path, _primary_language)
+            if language == "postgres":
+                # This reads the bytes itself. Reading the file as text would change
+                # its line ends, and so all places, and need not even be possible.
+                if content is None:
+                    return chunk_file(file_path, language)
+                return chunk_text(content, language, file_path=file_path)
+            detected["_primary_language"] = language
         if content is None:
             with Path(file_path).open(encoding="utf-8") as f:
                 content = f.read()
         chunks = []
-        regions = self.identify_language_regions(file_path, content)
+        regions = self.identify_language_regions(file_path, content, **detected)
         for region in regions:
             if region.language not in self._supported_languages:
                 continue
@@ -1019,6 +1035,16 @@ class MultiLanguageProcessorImpl(MultiLanguageProcessor):
                 )
                 chunks.append(chunk)
         return chunks
+
+    def _detect_sql_file(self, file_path: str, named: str) -> str:
+        """Return the language of a `.sql` file. One that the caller names wins."""
+        if named == "postgres":
+            return named
+        if named and type(self.detector) is LanguageDetectorImpl:
+            # As without a table, so the content can still say something else.
+            generic = SqlSetting(dialect="generic")
+            return self.detector.detect_from_file(file_path, _sql=generic)[0]
+        return self.detector.detect_from_file(file_path)[0]
 
     @staticmethod
     def extract_embedded_code(

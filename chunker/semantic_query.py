@@ -111,7 +111,7 @@ class SemanticQuery:
             files = [self._resolve_file(file_path)]
         else:
             files = collect_source_files(self.repo_path)
-        sql = SqlSetting()
+        sql = SqlSetting(self.repo_path)
         for path in files:
             language = ZeroConfigAPI.EXTENSION_MAP.get(path.suffix.lower())
             if not language:

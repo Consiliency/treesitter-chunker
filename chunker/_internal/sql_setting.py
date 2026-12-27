@@ -6,12 +6,14 @@ the nearest `.chunkerrc` with a `[sql]` table says that they are PostgreSQL.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
+import stat
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from fnmatch import fnmatchcase
+from fnmatch import translate
 from itertools import accumulate
 from operator import or_
 from pathlib import Path
@@ -20,6 +22,8 @@ from typing import Any
 
 from chunker.exceptions import ConfigurationError
 
+logger = logging.getLogger(__name__)
+
 LANGUAGES = {"generic": "sql", "postgres": "postgres"}
 
 # Finds the table in a file that is not valid TOML, also after a byte order mark.
@@ -27,12 +31,15 @@ _SQL_LINE = re.compile(
     rb"""(?:^|[\r\n])[\xef\xbb\xbf\xff\xfe \t]*\[+[ \t]*["']?sql["']?[ \t]*(?:[\].\r\n]|$)"""
 )
 
+# The parts of a pattern between its slashes. None stands for `**`.
+_Pattern = list[re.Pattern[str] | None]
+
 
 @dataclass(frozen=True)
 class _SqlTable:
     file: Path
     language: str
-    overrides: tuple[tuple[list[str], str], ...]
+    overrides: tuple[tuple[_Pattern, str], ...]
 
     def language_of(self, path: Path) -> str:
         if not self.overrides:
@@ -81,7 +88,8 @@ class SqlSetting:
             if table is None:
                 return LANGUAGES["generic"]
             if isinstance(table, ConfigurationError):
-                raise table.with_traceback(None)
+                # A new one, because other threads can raise it at the same time.
+                raise ConfigurationError(table.message, table.path)
             self._used.add(table.file)
         return table.language_of(folder / path.name)
 
@@ -126,10 +134,20 @@ def sql_language(path: str | Path) -> str:
 
 
 def _read_table(file: Path) -> _SqlTable | None:
-    if not file.is_file():
+    """Read the table. A file without it, a link and a folder have none.
+
+    A link is not followed, because it can lead out of the folder that a run may read.
+    """
+    try:
+        mode = file.lstat().st_mode
+    except OSError:
+        return None
+    if stat.S_ISLNK(mode):
+        logger.warning("Ignored for [sql], because it is a symbolic link: %s", file)
+    if not stat.S_ISREG(mode):
         return None
     try:
-        data = file.read_bytes()
+        data = _read_regular_file(file)
     except OSError as exc:
         msg = f"Cannot read the file: {exc.strerror}"
         raise ConfigurationError(msg, str(file)) from exc
@@ -148,6 +166,18 @@ def _read_table(file: Path) -> _SqlTable | None:
         return _parse_table(file, config["sql"])
     except ValueError as exc:
         raise ConfigurationError(str(exc), str(file)) from exc
+
+
+def _read_regular_file(file: Path) -> bytes:
+    # The file can change after it was looked at. With these flags, opening a link is an
+    # error where the system has O_NOFOLLOW, and opening a named pipe does not wait.
+    flags = os.O_RDONLY
+    for name in ("O_NOFOLLOW", "O_NONBLOCK", "O_BINARY", "O_CLOEXEC"):
+        flags |= getattr(os, name, 0)
+    with open(os.open(file, flags), "rb") as opened:
+        if not stat.S_ISREG(os.fstat(opened.fileno()).st_mode):
+            raise OSError(None, "Not a regular file")
+        return opened.read()
 
 
 def _parse_table(file: Path, table: Any) -> _SqlTable:
@@ -191,7 +221,7 @@ def _parse_dialect(value: Any, where: str) -> str:
     return LANGUAGES[value]
 
 
-def _parse_pattern(value: Any, where: str) -> list[str]:
+def _parse_pattern(value: Any, where: str) -> _Pattern:
     """Split a pattern at its slashes. Refuse one that could never match as meant."""
     if isinstance(value, str) and "\\" not in value:
         pattern = value.split("/")
@@ -199,8 +229,19 @@ def _parse_pattern(value: Any, where: str) -> list[str]:
             segment in ("", ".", "..") or ("**" in segment and segment != "**")
             for segment in pattern
         ):
-            # At the end, `**` stands for files, so for at least one name.
-            return [*pattern, "*"] if pattern[-1] == "**" else pattern
+            if any(map(_has_open_bracket, pattern)):
+                msg = (
+                    f"path of {where} has a [ without its ] in the same name. Write "
+                    f"[[] for the character itself: {value!r:.60}"
+                )
+                raise ValueError(msg)
+            if pattern[-1] == "**":
+                # At the end it stands for files, so for at least one name.
+                pattern.append("*")
+            return [
+                None if segment == "**" else re.compile(translate(segment))
+                for segment in pattern
+            ]
     msg = (
         f"path of {where} must be relative to the folder of this file, with / between "
         f'names and ** only as a whole name, as in "old/**", not {value!r:.60}'
@@ -208,7 +249,23 @@ def _parse_pattern(value: Any, where: str) -> list[str]:
     raise ValueError(msg)
 
 
-def _matches(parts: Sequence[str], pattern: list[str]) -> bool:
+def _has_open_bracket(segment: str) -> bool:
+    """Say whether a `[` is never closed, by the rules of `fnmatch`.
+
+    `fnmatch` reads such a `[` as itself, but looks for the end again after each one.
+    """
+    start = segment.find("[")
+    while start >= 0:
+        # A `]` right after `[` or `[!` is not the end.
+        first = start + (2 if segment.startswith("!", start + 1) else 1)
+        end = segment.find("]", first + 1)
+        if end < 0:
+            return True
+        start = segment.find("[", end + 1)
+    return False
+
+
+def _matches(parts: Sequence[str], pattern: _Pattern) -> bool:
     """Match a path. `**` is any number of names, and the rest is as in `fnmatch`.
 
     `PurePath.full_match` is not used, because a pattern with many `*` in one name can
@@ -217,11 +274,11 @@ def _matches(parts: Sequence[str], pattern: list[str]) -> bool:
     # Item i says whether the pattern so far matches the first i names.
     reached = [True] + [False] * len(parts)
     for segment in pattern:
-        if segment == "**":
+        if segment is None:
             reached = list(accumulate(reached, or_))
         else:
             reached = [False] + [
-                before and fnmatchcase(part, segment)
+                before and segment.match(part) is not None
                 for before, part in zip(reached, parts, strict=False)
             ]
     return reached[-1]

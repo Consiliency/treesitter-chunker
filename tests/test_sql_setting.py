@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
+import re
 import time
 from collections import Counter
 from pathlib import Path
@@ -18,6 +20,7 @@ from chunker._internal.sql_setting import SqlSetting
 from chunker.auto import ZeroConfigAPI
 from chunker.boundary import adapter, extract_boundary_ir
 from chunker.boundary.serialization import dumps_boundary_ir, parity_digest
+from chunker.core import chunk_file
 from chunker.exceptions import ConfigurationError
 from chunker.grammar.registry import UniversalLanguageRegistry
 from chunker.multi_language import MultiLanguageProcessorImpl
@@ -25,7 +28,7 @@ from chunker.plugin_manager import PluginManager
 from chunker.semantic_query import SemanticQuery
 from chunker.symbol_graph import extract_symbol_facts_for_file, extract_symbol_graph
 from chunker.vfs import InMemoryFileSystem, LocalFileSystem, ZipFileSystem
-from chunker.vfs_chunker import VFSChunker
+from chunker.vfs_chunker import VFSChunker, chunk_file_from_vfs
 from cli.main import app
 
 SQL = "CREATE FUNCTION f() RETURNS integer LANGUAGE sql AS $$ SELECT 1 FROM t $$;\n"
@@ -114,7 +117,7 @@ def _symbol_facts(repo: Path) -> dict[str, str]:
     }
 
 
-def _semantic_query(repo: Path) -> dict[str, str]:
+def _semantic_query_languages(repo: Path) -> dict[str, str]:
     seen = {}
     real = semantic_query.chunk_file
 
@@ -125,6 +128,11 @@ def _semantic_query(repo: Path) -> dict[str, str]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(semantic_query, "chunk_file", chunk_file)
         SemanticQuery(repo).find_symbols("f")
+    return seen
+
+
+def _semantic_query(repo: Path) -> dict[str, str]:
+    seen = _semantic_query_languages(repo)
     del seen["py/app.py"]
     return seen
 
@@ -151,6 +159,16 @@ def _cli_chunk(repo: Path) -> dict[str, str]:
     found = {}
     for name in LANGUAGES:
         (found[name],) = _cli("chunk", repo / name, "-o", "jsonl").values()
+    return found
+
+
+def _cli_chunk_with_config(repo: Path) -> dict[str, str]:
+    """Name a config, so that the general loader does not open any other."""
+    config = _write(repo.parent, {"empty.toml": ""}) / "empty.toml"
+    found = {}
+    for name in LANGUAGES:
+        args = ("chunk", repo / name, "--config", config, "-o", "jsonl")
+        (found[name],) = _cli(*args).values()
     return found
 
 
@@ -212,6 +230,11 @@ def _virtual_folder(repo: Path) -> dict[str, str]:
     }
 
 
+def _virtual_root(repo: Path) -> dict[str, str]:
+    chunker = VFSChunker(LocalFileSystem(repo))
+    return {name: next(iter(chunker.chunk_file(name))).language for name in LANGUAGES}
+
+
 def _multi_language(repo: Path) -> dict[str, str]:
     processor = MultiLanguageProcessorImpl()
     found = {}
@@ -234,6 +257,7 @@ ENTRY_POINTS = [
     _rest_api_graph,
     _virtual_files,
     _virtual_folder,
+    _virtual_root,
     _multi_language,
 ]
 
@@ -277,6 +301,73 @@ def test_a_named_language_wins(repo: Path, name: str, language: str) -> None:
     assert answer.json()["language"] == language
     chunks = VFSChunker(LocalFileSystem(repo)).chunk_file(name, language)
     assert next(iter(chunks)).language == language
+
+
+def _brief(chunks: Any) -> list[tuple[str, int, int]]:
+    return [(chunk.language, chunk.byte_start, chunk.byte_end) for chunk in chunks]
+
+
+def test_a_named_language_wins_in_a_mixed_file(repo: Path) -> None:
+    process = MultiLanguageProcessorImpl().process_mixed_file
+    path = str(repo / "db/a.sql")
+    named = _brief(process(path, "sql"))
+    assert {language for language, _, _ in named} == {"sql"}
+    assert process(path, "")[0].language == "postgres"
+    assert process(path, "sql", SQL)[0].language == "sql"
+    # Also if the table says something else, or there is none.
+    assert process(str(repo / "own/f.sql"), "postgres")[0].language == "postgres"
+    (repo / ".chunkerrc").unlink()
+    assert _brief(process(path, "sql")) == _brief(process(path, "")) == named
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        SQL,
+        "/*\nimport os\nimport re\n*/\nCREATE TABLE t(x int);\n",
+        "SELECT '{}';\n",
+        "SELECT 'SELECT a FROM b';\r\nSELECT 1;\r\n",
+    ],
+)
+def test_generic_is_the_same_as_no_table_in_a_mixed_file(repo: Path, text: str) -> None:
+    process = MultiLanguageProcessorImpl().process_mixed_file
+    path = repo / "own/f.sql"
+    path.write_bytes(text.encode())
+    generic = _brief(process(str(path), ""))
+    (repo / "own/.chunkerrc").unlink()
+    (repo / ".chunkerrc").unlink()
+    assert _brief(process(str(path), "")) == generic
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        b"CREATE TABLE t(a int);\r\nCREATE TABLE u(a int);",
+        b"-- caf\xe9\nCREATE TABLE t (a int);",
+        b"SELECT '\xe9';\r\n\r\nSELECT 'x\r\ny';\r\n",
+        b"",
+    ],
+)
+def test_places_are_those_of_the_bytes_of_the_file(repo: Path, source: bytes) -> None:
+    path = repo / "db/a.sql"
+    path.write_bytes(source)
+    expected = _brief(chunk_file(path, "postgres"))
+    for _, start, end in expected:
+        assert source[start:end].startswith((b"CREATE TABLE", b"SELECT"))
+        assert source[start:end].endswith((b")", b"'", b";"))
+    folder = VFSChunker(LocalFileSystem(repo))
+    for chunks in (
+        MultiLanguageProcessorImpl().process_mixed_file(str(path), ""),
+        folder.chunk_file("db/a.sql"),
+        folder.chunk_file("db/a.sql", streaming=True),
+        dict(folder.chunk_directory("db"))["db/a.sql"],
+    ):
+        assert _brief(chunks) == expected
+    # This looks no higher than the folder of the file.
+    (repo / "db/.chunkerrc").write_text(POSTGRES)
+    spans = [node["span"] for node in extract_boundary_ir(path)["nodes"]]
+    places = {(span["byte_start"], span["byte_end"]) for span in spans}
+    assert places == {(start, end) for _, start, end in expected}
 
 
 def test_a_plugin_does_not_read_postgresql_as_generic_sql(repo: Path) -> None:
@@ -355,6 +446,7 @@ def test_only_a_setting_in_the_scan_root_counts(
         "/chunk/file", json={"file_path": "db/a.sql"}
     )
     assert answer.json()["language"] == "sql"
+    assert set(_semantic_query_languages(scan).values()) == {"sql"}
     # These read one file at a time and have no root.
     assert _cli("chunk", path, "-o", "jsonl") == {str(path): "postgres"}
     assert _cli("batch", scan, "-q", "-o", "jsonl") == {str(path): "postgres"}
@@ -389,15 +481,147 @@ def test_the_folder_of_a_link_decides_for_a_linked_file(repo: Path) -> None:
             assert answer.json()["language"] == language
 
 
-def test_neither_config_nor_home_counts(
+def test_the_name_of_a_link_decides_for_the_api(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(repo, {"db/schema.txt": SQL, "db/code.py": "def f():\n    pass\n"})
+    (repo / "db/link.sql").symlink_to("schema.txt")
+    (repo / "own/link.sql").symlink_to("../db/code.py")
+    (repo / "db/link.txt").symlink_to("a.sql")
+    client = _api_client(repo, monkeypatch)
+
+    def ask(name: str) -> tuple[Any, Any]:
+        chunk = client.post("/chunk/file", json={"file_path": name})
+        graph = client.post("/graph/xref", json={"paths": [name]})
+        assert chunk.status_code == graph.status_code
+        if chunk.status_code != 200:
+            return chunk.status_code, None
+        (language,) = {node["lang"] for node in graph.json()["nodes"]}
+        return chunk.json()["language"], language
+
+    assert ask("db/link.sql") == ("postgres", "postgres")
+    # All else is as without the table: the target decides.
+    assert ask("own/link.sql") == ("python", "python")
+    assert ask("db/link.txt") == ("sql", "sql")
+    (repo / ".chunkerrc").unlink()
+    assert ask("db/link.sql") == (400, None)
+
+
+def test_a_file_system_of_one_file_searches_upwards(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("top.sql", "db/a.sql", "own/f.sql"):
+        path = str(repo / name)
+        monkeypatch.chdir((repo / name).parent)
+        for chunks in (
+            chunk_file_from_vfs(path),
+            VFSChunker(LocalFileSystem(repo / name)).chunk_file(path),
+            VFSChunker(LocalFileSystem(repo / name)).chunk_file(path, streaming=True),
+            VFSChunker(LocalFileSystem(Path(Path(name).name))).chunk_file(path),
+        ):
+            assert next(iter(chunks)).language == LANGUAGES[name]
+        assert next(iter(chunk_file_from_vfs(path, language="sql"))).language == "sql"
+    # It ends at the folder with `.git`, as for `chunk`.
+    (repo / "db/.git").mkdir()
+    chunks = chunk_file_from_vfs(str(repo / "db/a.sql"))
+    assert next(iter(chunks)).language == "sql"
+
+
+LINKED = ["outside", "inside", "wrong", "pipe", "broken"]
+
+
+@pytest.mark.parametrize("target", LINKED)
+@pytest.mark.parametrize(
+    "entry_point",
+    [
+        *(_boundary, _boundary_cached, _symbol_graph, _virtual_root, _rest_api),
+        *(_rest_api_graph, _cli_chunk_with_config, _virtual_files, _multi_language),
+    ],
+)
+def test_a_linked_config_is_not_opened(
+    repo: Path,
+    entry_point: Any,
+    target: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _write(repo.parent, {"outside": POSTGRES, "wrong": "[sql]\nsecret = 1\n"})
+    _write(repo, {"inside": POSTGRES})
+    if target == "pipe":
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("the system has no named pipes")
+        # To open it would wait forever.
+        os.mkfifo(repo.parent / "pipe")
+    link = repo / ".chunkerrc"
+    link.unlink()
+    link.symlink_to((repo if target == "inside" else repo.parent) / target)
+    opened = []
+    real = os.open
+
+    def os_open(path: Any, *args: Any, **options: Any) -> int:
+        opened.append(Path(os.fsdecode(path)).name)
+        return real(path, *args, **options)
+
+    monkeypatch.setattr(os, "open", os_open)
+    assert entry_point(repo) == dict.fromkeys(LANGUAGES, "sql")
+    assert ".chunkerrc" in opened  # That of own/, which is a regular file.
+    assert target not in opened
+    messages = {
+        record.getMessage()
+        for record in caplog.records
+        if record.name == sql_setting.__name__
+    }
+    assert messages == {
+        "Ignored for [sql], because it is a symbolic link: "
+        f"{repo.resolve() / '.chunkerrc'}"
+    }
+
+
+def test_the_search_goes_on_after_a_linked_config(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    root = _write(tmp_path / "r", {".chunkerrc": POSTGRES, "db/a.sql": SQL, "g": ""})
+    (root / "db/.chunkerrc").symlink_to(root / "g")
+    ir = extract_boundary_ir(root)
+    assert _of_ir(ir) == {"db/a.sql": "postgres"}
+    assert ir["run"]["sql"]["files"] == [".chunkerrc"]
+    assert len(caplog.records) == 1
+
+
+def test_a_config_that_becomes_a_link_or_a_pipe_is_not_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    home = _write(tmp_path / "home", {".chunkerrc": POSTGRES})
+    root = _write(tmp_path / "r", {".chunkerrc": POSTGRES, "a.sql": SQL})
+    outside = _write(tmp_path, {"outside": POSTGRES}) / "outside"
+    config = root / ".chunkerrc"
+    seen = config.lstat()
+    monkeypatch.setattr(Path, "lstat", lambda _path: seen)
+    changes = []
+    if hasattr(os, "O_NOFOLLOW"):
+        changes.append(lambda: config.symlink_to(outside))
+    if hasattr(os, "mkfifo"):
+        changes.append(lambda: os.mkfifo(config))
+    for change in changes:
+        config.unlink()
+        change()
+        with pytest.raises(ConfigurationError, match="Cannot read the file"):
+            SqlSetting(root).language(root / "a.sql")
+
+
+def test_a_config_counts_only_if_the_search_reaches_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _write(tmp_path / "home", {".chunkerrc": POSTGRES, "work/a.sql": SQL})
     path = _write(tmp_path / "work", {"a.sql": SQL}) / "a.sql"
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     for args in ([], ["--config", home / ".chunkerrc"]):
         assert _cli("chunk", path, "-o", "jsonl", *args) == {str(path): "sql"}
+    # The home folder is nothing special: its file counts for what is below it.
+    path = home / "work/a.sql"
+    assert _cli("chunk", path, "-o", "jsonl") == {str(path): "postgres"}
+    (home / "work/.git").mkdir()
+    assert _cli("chunk", path, "-o", "jsonl") == {str(path): "sql"}
 
 
 # Patterns
@@ -445,6 +669,47 @@ def test_a_hostile_pattern_is_fast(tmp_path: Path) -> None:
     assert time.perf_counter() - started < 5
 
 
+@pytest.mark.parametrize(
+    "path", ["[" * 200_000, "[a]" * 20_000, "[a]" * 9 + "[" * 200_000, "*a" * 20_000]
+)
+def test_a_long_pattern_is_fast(tmp_path: Path, path: str) -> None:
+    config = f'[sql]\noverrides = [{{ path = "{path}", dialect = "postgres" }}]\n'
+    root = _write(tmp_path, {".chunkerrc": config, "a.sql": SQL})
+    started = time.perf_counter()
+    if path.endswith("["):
+        with pytest.raises(ConfigurationError, match="without its ]"):
+            SqlSetting().language(root / "a.sql")
+    else:
+        assert SqlSetting().language(root / "a.sql") == "sql"
+    assert time.perf_counter() - started < 5
+
+
+def test_a_pattern_is_compiled_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    overrides = ", ".join(
+        f'{{ path = "{"[a]" * 700}{n}", dialect = "postgres" }}' for n in range(600)
+    )
+    root = _write(tmp_path, {".chunkerrc": f"[sql]\noverrides = [{overrides}]\n"})
+    compiled = []
+    real = re.compile
+    monkeypatch.setattr(re, "compile", lambda *a: compiled.append(1) or real(*a))
+    setting = SqlSetting()
+    for n in range(9):
+        # As if the cache of `fnmatch` was too small. Its size depends on the version.
+        fnmatch._compile_pattern.cache_clear()
+        assert setting.language(root / f"{n}.sql") == "sql"
+    assert setting.language(root / ("a" * 700 + "599")) == "postgres"
+    assert len(compiled) == 600
+
+
+def test_a_bracket_can_be_a_character(tmp_path: Path) -> None:
+    config = "[sql]\noverrides = [{ path = 'x[[]1].sql', dialect = 'postgres' }]\n"
+    root = _write(tmp_path, {".chunkerrc": config, "x[1].sql": SQL, "x1.sql": SQL})
+    assert SqlSetting().language(root / "x[1].sql") == "postgres"
+    assert SqlSetting().language(root / "x1.sql") == "sql"
+
+
 # Wrong files
 
 WRONG = [
@@ -482,6 +747,13 @@ WRONG = [
             r"'old\*.sql'",
             f"'{'/' * 9999}'",
         )
+    ),
+    *(
+        (
+            f"[sql]\noverrides = [{{path = '{pattern}', dialect = 'generic'}}]",
+            "path of override 1 in [sql] has a [ without its ]",
+        )
+        for pattern in ("a[", "[/]", "[]", "[!]", "[a][!", "x/[]a/**", "[" * 9999)
     ),
     ("[sql]\ndialect = postgres", "is not valid TOML"),
     ("[sql\ndialect = 'postgres'", "is not valid TOML"),
@@ -558,11 +830,37 @@ def test_every_entry_point_reports_a_wrong_table(repo: Path) -> None:
 def test_an_error_that_is_raised_again_does_not_grow(tmp_path: Path) -> None:
     setting = SqlSetting(_write(tmp_path, {".chunkerrc": "[sql]\nx = 1"}))
     lengths = set()
+    errors: list[ConfigurationError] = []
     for _ in range(3):
         with pytest.raises(ConfigurationError) as caught:
             setting.language(tmp_path / "a.sql")
         lengths.add(len(caught.traceback))
+        errors.append(caught.value)
     assert len(lengths) == 1
+    # Threads that share a setting must not share an error either.
+    assert len(set(map(id, errors))) == 3
+    assert len(set(map(str, errors))) == 1
+
+
+@pytest.mark.parametrize("rest", [b" # \xff", b"\nx = " + b"[" * 5000])
+def test_the_command_line_names_a_file_that_is_no_text_or_too_deep(
+    repo: Path, rest: bytes
+) -> None:
+    (repo / ".chunkerrc").write_bytes(POSTGRES.encode().rstrip() + rest)
+    config = str((repo / ".chunkerrc").resolve())
+    for args in (["chunk"], ["batch", "-j", "1"]):
+        command = [args[0], str(repo / "db/a.sql"), *args[1:]]
+        result = CliRunner().invoke(app, command)
+        assert result.exit_code == 1
+        assert isinstance(result.exception, SystemExit)
+        assert "is not valid TOML" in result.stderr
+        assert config in result.stderr
+        # Without a `.sql` file it is a warning, as for all files that are not TOML.
+        command[1] = str(repo / "py/app.py")
+        result = CliRunner().invoke(app, [*command, "-o", "jsonl"])
+        assert result.exit_code == 0
+        assert f"Failed to load config from {config}" in result.stderr
+        assert json.loads(result.stdout)["language"] == "python"
 
 
 def test_a_batch_goes_on_after_a_wrong_table(repo: Path) -> None:
@@ -614,10 +912,10 @@ def test_only_a_regular_file_is_a_config(tmp_path: Path) -> None:
 def test_a_config_that_cannot_be_read_is_an_error(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def refuse(path: Path) -> bytes:
+    def refuse(path: Any, *_args: Any, **_options: Any) -> int:
         raise PermissionError(13, "Permission denied", str(path))
 
-    monkeypatch.setattr(Path, "read_bytes", refuse)
+    monkeypatch.setattr(os, "open", refuse)
     with pytest.raises(ConfigurationError, match="Cannot read.*Permission denied"):
         SqlSetting().language(repo / "db/a.sql")
 
@@ -765,6 +1063,30 @@ def test_a_cache_follows_every_change_of_the_setting(
     # And as at first
     _write(repo, {name: FILES[name] for name in both})
     assert check(files=both) == first
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a name cannot have a backslash")
+@pytest.mark.parametrize("dialects", ["pp", "pg", "gp", "gg"])
+def test_two_files_with_one_path_give_the_same_result_each_time(
+    tmp_path: Path, dialects: str
+) -> None:
+    names = {"p": "postgres", "g": "generic"}
+    folder, top = (names[letter] for letter in dialects)
+    config = f"""
+        [sql]
+        dialect = "{top}"
+        overrides = [{{ path = "db/**", dialect = "{folder}" }}]
+    """
+    files = {".chunkerrc": config, "db/a.sql": SQL, "db\\a.sql": "SELECT 1;\n"}
+    root = _write(tmp_path / "r", files)
+    runs = [
+        extract_boundary_ir(root, incremental=True, cache_dir=tmp_path / "cache")
+        for _ in range(4)
+    ]
+    # Only the last file is in it, a limit that all languages have.
+    language = {"postgres": "postgres", "generic": "sql"}[top]
+    assert [item["language"] for item in runs[0]["files"]] == [language]
+    assert len({dumps_boundary_ir(ir) for ir in runs}) == 1
 
 
 def test_a_new_setting_changes_only_the_records_of_its_files(

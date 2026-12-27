@@ -63,7 +63,10 @@ overrides = [{ path = "sqlite/**", dialect = "generic" }]
 This table is not only for `chunk` and `batch`. Everything that finds the language of a
 local `.sql` file reads it: `boundary`, `extract_boundary_ir()`, the symbol graph,
 `SemanticQuery`, `ZeroConfigAPI`, `VFSChunker`, the multi-language processor and the REST
-API. A language that you name, as with `--lang sql`, always wins. Two cases differ:
+API. A language that you name, as with `--lang sql`, always wins. So does a
+`primary_language` that is not empty in `process_mixed_file()`. `generic` gives the same
+result as no table at all: the multi-language processor, for example, then guesses from
+the content, and looks for code of other languages in it. Two cases differ:
 
 - `PluginManager` has no plugin for PostgreSQL. It raises an error for these files.
 - Files in a zip archive, in memory, behind a URL or in a `CompositeFileSystem` have no
@@ -71,26 +74,35 @@ API. A language that you name, as with `--lang sql`, always wins. Two cases diff
 
 **Which file decides.** For each `.sql` file, the nearest `.chunkerrc` with a `[sql]`
 table, from the folder of the file upwards. That file decides alone: tables are not
-merged. For a symbolic link, the folder of the link counts. The search ends at the first
-folder with `.git`, or at the top of the file system if there is none. `--config` and
-`~/.chunkerrc` do not count for this table.
+merged. For a `.sql` file that is a symbolic link, the folder of the link counts. The
+search ends at the first folder with `.git`, or at the top of the file system if there is
+none. `--config` does not select this table. `~/.chunkerrc` counts only when the search
+reaches the home folder. It is not a fallback for other files, as it is for the settings
+above.
+
+A `.chunkerrc` that is itself a symbolic link counts as if it had no `[sql]` table. A
+warning names the link, its target is not opened, and the search goes on. Otherwise a
+repository from someone else could make this reader open any file. `chunk` and `batch`
+still follow the link for the settings above.
 
 Boundary IR and the symbol graph never look above the path that you give them, or above
 its folder if it is a file. So the result does not depend on where a copy of the
-repository lies. `VFSChunker` with a root and the REST API never look above their root.
-Because of this, `chunk` and `boundary` can differ about a file in one case: the
-`.chunkerrc` that decides is above the path that `boundary` gets. For example, with
-the file above in the root of a repository, `chunk db/a.sql` reads PostgreSQL, but
-`boundary db/` reads generic SQL. Run `boundary` on the root of the repository instead.
+repository lies. `SemanticQuery`, `VFSChunker` with a folder as root and the REST API
+never look above their root. Because of this, `chunk` and `boundary` can differ about a
+file in one case: the `.chunkerrc` that decides is above the path that `boundary` gets.
+For example, with the file above in the root of a repository, `chunk db/a.sql` reads
+PostgreSQL, but `boundary db/` reads generic SQL. Run `boundary` on the root of the
+repository instead.
 
 **Patterns.** `path` is relative to the folder of its `.chunkerrc`, with `/` on all
 systems. Upper and lower case differ. `*`, `?` and `[...]` match within one name, and
-`**` matches any number of folders. A pattern must match the whole path: `sqlite/**`
-matches all files in that folder, but `sqlite` matches none.
+`**` matches any number of folders. Write `[[]` for the character `[` itself. A pattern
+must match the whole path: `sqlite/**` matches all files in that folder, but `sqlite`
+matches none.
 
 **Errors.** An unknown key, a wrong value, or a pattern with a backslash, `.`, `..`, an
-empty name or a `**` that is only a part of a name raises `ConfigurationError`, which
-names the file. `boundary` exits with status 1. A
+empty name, a `**` that is only a part of a name or a `[` without a `]` in the same name
+raises `ConfigurationError`, which names the file. `boundary` exits with status 1. A
 `.chunkerrc` that is not valid TOML is an error only if it has a line with `[sql]`. One
 that cannot be read is an error too, because it could have the table. All this is only
 checked if there is a `.sql` file without a named language.

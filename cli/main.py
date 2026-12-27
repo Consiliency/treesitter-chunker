@@ -279,6 +279,8 @@ def load_config(
                 OSError,
                 FileNotFoundError,
                 IndexError,
+                RecursionError,
+                UnicodeDecodeError,
                 tomllib.TOMLDecodeError,
             ) as e:
                 if not os.environ.get("CHUNKER_QUIET"):
