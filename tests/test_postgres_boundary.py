@@ -941,7 +941,9 @@ def test_a_record_of_an_older_reader_is_not_used(
 
     def old_key(**options: Any) -> dict[str, Any]:
         key = make_key(**options)
+        name = adapter._build_boundary_cache_key(key)
         assert key.pop("postgres_record_version") == 1
+        assert adapter._build_boundary_cache_key(key) != name
         return key
 
     def old_report(*args: Any, **options: Any) -> Any:
