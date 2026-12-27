@@ -9,22 +9,28 @@ Each extracted chunk has four related identifiers with separate roles:
 | `chunk_id` | Back-compatible chunk-map key. | Always aliases `node_id`; both are 40-character SHA-1 values. |
 | `parent_chunk_id` | Parent-child linkage. | The parent chunk's `chunk_id`. |
 
-`qualified_route` includes definition names, such as
-`class_definition:First/function_definition:__init__`. The byte offset keeps
-otherwise identical anonymous siblings distinct. Changing content, moving a
+`content_hash` is the first 16 hex digits of the SHA-1 of the content in UTF-8.
+`qualified_route` includes definition names and is joined with `/`, such as
+`class_definition:First/function_definition:__init__`. A definition without a
+name gets `<node_type>:anon@<line>`, so its `definition_id` changes with its
+line. The byte offset keeps otherwise identical anonymous siblings distinct in
+`node_id`; on one line they share a `definition_id`. Changing content, moving a
 chunk, or inserting text before it produces a new occurrence ID; a repeated
 chunking run of unchanged source produces the same ID.
 
 Incremental diffs match named definitions by `definition_id`, so a body-only
-edit is a `MODIFIED` change rather than a delete-and-add pair. Graph/export
+edit is a `MODIFIED` change rather than a delete-and-add pair. Chunks that share
+a `definition_id` within a file, such as Java overloads, are matched by
+`chunk_id` instead, so an edited one is a delete-and-add pair. Graph/export
 maps use `chunk_id`/`node_id` (the same namespace). Boundary symbol indexes
 also prefer the emitted `definition_id` contract when it is available.
 
 ## PostgreSQL
 
-With the language `postgres`, a file becomes a flat list with one chunk for each
-statement, in file order and without parents. The semicolon is not part of the
-chunk. A routine body stays in the chunk of its statement.
+In versions after 8.0.0, the language `postgres` turns a file into a flat list
+with one chunk for each statement, in file order and without parents. The
+semicolon is not part of the chunk. A routine body stays in the chunk of its
+statement.
 
 | Statement | `node_type` | Name in `qualified_route` |
 | --- | --- | --- |
@@ -65,33 +71,34 @@ include source string offsets: CRLF preservation can change those paths and
 their path-based structural IDs, including `definition_id`. Rechunk CRLF sources
 and rebuild ID-based joins and parent links (treesitter-chunker#464).
 
-Lone CR bytes are also preserved. For Python, the regular (`chunk_file`,
-`chunk_text`), streaming (`chunk_file_streaming`) and VFS streaming
-(`VFSChunker.chunk_file(..., streaming=True)`, used automatically for files
-over 10 MiB) entries parse a copy in which each lone CR (a CR not followed by
-LF) is replaced with LF, because the pinned grammar does not treat a lone CR as
-a line ending and Tree-sitter counts rows by LF (treesitter-chunker#471). The
-copy is made only when a lone CR is present. The replacement is one byte for
-one byte, so byte offsets map to the raw file unchanged: byte spans and chunk
+Lone CR bytes are also preserved. Since 7.0.0, for Python, the regular
+(`chunk_file`, `chunk_text`), streaming (`chunk_file_streaming`) and VFS
+streaming (`VFSChunker.chunk_file(..., streaming=True)`, used automatically for
+files over 10 MiB) entries parse a copy in which each lone CR (a CR not followed
+by LF) is replaced with LF, because the pinned grammar does not treat a lone CR
+as a line ending and Tree-sitter counts rows by LF (treesitter-chunker#471). The
+copy is made only when a lone CR is present. The replacement is one byte for one
+byte, so byte offsets map to the raw file unchanged: byte spans and chunk
 content are the physical bytes, including each CR. Reported lines count every
-LF, CRLF or lone CR line ending, as Python itself does. That covers chunk
-lines, Boundary IR node spans and call-site locations (symbol-graph `calls`
+LF, CRLF or lone CR line ending, as Python itself does. That covers chunk lines,
+Boundary IR node spans and call-site locations (symbol-graph `calls`
 relationships and `call_facts`, and Boundary IR call edges). LF and CRLF files
-parse exactly as before. Python complexity metadata uses the same physical
-lines for `lines_of_code` and for scanning code in `logical_lines`
+parse exactly as before. Since 8.0.0, Python complexity metadata uses the same
+physical lines for `lines_of_code` and for scanning code in `logical_lines`
 (treesitter-chunker#597).
 
-For non-Python files containing a lone CR, the regular, mmap and VFS streaming
-chunkers report physical rows for nodes recognized by the existing parser. LF, CRLF and lone CR
-each advance the row once, after their final byte. This preserves grammar
-behavior, including regular Dockerfile continuation repair. Chunk endpoints
-use the start and exclusive end cursors. Call end rows describe the last
-included byte. Anonymous route anchors and Julia comment grouping retain their
-parser-row semantics. On these files a grouped Julia definition includes the
-original bytes between its comment and declaration, so token-split parts span
-the same physical rows as their parent. Synthetic Svelte template-control and reactive chunks
-report the source line that produced them. Their legacy identity byte offsets
-can point earlier on mixed endings or after a multibyte script tag.
+Since 8.0.0, for non-Python files containing a lone CR, the regular, mmap and
+VFS streaming chunkers report physical rows for nodes recognized by the existing
+parser. LF, CRLF and lone CR each advance the row once, after their final byte.
+This preserves grammar behavior, including regular Dockerfile continuation
+repair. Chunk endpoints use the start and exclusive end cursors. Call end rows
+describe the last included byte. Anonymous route anchors and Julia comment
+grouping retain their parser-row semantics. On these files a grouped Julia
+definition includes the original bytes between its comment and declaration, so
+token-split parts span the same physical rows as their parent. Synthetic Svelte
+template-control and reactive chunks report the source line that produced them.
+Their legacy identity byte offsets can point earlier on mixed endings or after a
+multibyte script tag.
 
 Raw spans can end between CR and LF when the parser includes CR in a token, such
 as a Python comment. Source slicing retains those exact bytes.
@@ -110,17 +117,20 @@ upgrading between development builds with the same version.
 
 ## Token-limited files, standard VFS and repository readers
 
-These entries preserve LF, CRLF and lone CR (treesitter-chunker#758). For valid
-UTF-8, a contiguous source-backed chunk's half-open byte range slices back to
-its content. For an unsplit named definition selected with the same path and
-route, the occurrence ID and parent link agree with regular extraction.
-Rechunk previously translated files and rebuild their occurrence-ID joins and
-parent links. Named structural IDs still depend on path and route. On CR-only
-input, a language's raw grammar can also select different declarations.
+Since 8.0.0, these entries preserve LF, CRLF and lone CR
+(treesitter-chunker#758). For valid UTF-8, a contiguous source-backed chunk's
+half-open byte range slices back to its content. For an unsplit named definition
+selected with the same path and route, the occurrence ID and parent link agree
+with regular extraction. Rechunk previously translated files and rebuild their
+occurrence-ID joins and parent links. Named structural IDs still depend on path
+and route. On CR-only input, a language's raw grammar can also select different
+declarations.
 
 - Token splitting of oversized functions preserves the original line endings
   between parts. Joining the parts in order reproduces the function body,
-  including its declaration and indentation.
+  including its declaration and indentation. The `definition_id` and
+  `qualified_route` of a part are empty. Its `parent_chunk_id` is the ID of the
+  unsplit chunk, which is not in the result.
 - Token-limited files replace invalid UTF-8 outside BAML and PostgreSQL. Offsets then refer
   to the decoded text re-encoded as UTF-8. BAML uses strict UTF-8.
 - Standard VFS chunking obtains bytes from the backend and strictly decodes
@@ -149,8 +159,10 @@ Streaming honors those configured ignored-subtree boundaries too
 
 The two APIs preserve spans, contents, occurrence IDs, parents and routes for
 the same-path Python lambda fixture. This does not certify all languages or
-metadata fields; streaming language-specific transformation exceptions remain
-documented in `chunker.streaming.StreamingChunker`.
+metadata fields. Regular extraction also renames, merges or adds chunks for some
+languages, and streaming does not. Node types, spans and IDs can therefore differ
+for C++, Clojure, Dart, Haskell, Julia, MATLAB, R, Scala, SQL, Svelte and Vue: do
+not join streaming IDs with regular IDs there.
 
 ## Streaming ignored-subtree migration for 6.0.0
 
@@ -168,7 +180,8 @@ Earlier streaming output included those nested expressions. Regenerate affected
 streaming and VFS collections in every affected language and remove their extra
 records from downstream indexes when adopting 6.0.0. Real fixture contracts
 compare the declared tuples in both metadata modes for Python, JavaScript and
-TypeScript; they do not certify
-every grammar, all metadata fields or language-specific span transformations.
-Existing cached payloads are not invalidated: keep `use_cache=False` with
-parallel helpers until treesitter-chunker#358 is resolved.
+TypeScript; they do not certify every grammar, all metadata fields or
+language-specific span transformations. Release 6.0.0 does not invalidate
+existing cached payloads: use `use_cache=False` with its parallel helpers. Since
+7.0.0, the cache keeps regular and streaming chunks apart and does not read
+entries of earlier releases (treesitter-chunker#358).

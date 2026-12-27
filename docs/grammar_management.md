@@ -24,9 +24,9 @@ Fallback removal counts describe successfully removed top-level entries, and
 bytes are their regular files' logical sizes, counted only after successful
 removal. These sizes do not measure physical disk reclamation for hard links or
 sparse files. Namespace roots remain in place.
-This static check does not coordinate simultaneous writers; the transaction
-repair is tracked separately in treesitter-chunker#323. Core-mode cleanup is
-unchanged and still needs that issue's containment and accounting repairs.
+This static check does not coordinate simultaneous writers. Core-mode cleanup
+does: it re-checks every entry under the cache lock (see
+[Programmatic Access](#programmatic-access)).
 
 Grammar analysis reports `unknown` when it cannot extract a version from the
 artifact. File modification times are not grammar versions or release dates;
@@ -113,11 +113,10 @@ listing and registry discovery never see it. If a crash or power loss leaves a
 
 Windows refuses to replace a library that a running process has loaded, so
 there the update returns `error` and the installed library is left unchanged.
-Retrying `update_grammar` does not help: the failed attempt has already checked
-out the new revision, so the next update reports it as up to date and publishes
-nothing. Close the processes using the library, then run `install_grammar`
-again for the same repository, with an approved pin for the new library.
-Automatic recovery and rollback are treesitter-chunker#363 work.
+Close the processes using the library, then run the update again with an
+approved pin for the new library. An unfinished update is remembered, so the
+next one builds and publishes even though the new revision is already checked
+out. These tools do not roll back the source checkout.
 
 **Pins are required to publish.** Without a pin, a generated library is never
 published, and the error names the ways to supply one: the user-config pin
@@ -137,9 +136,9 @@ going through this publication path and need no pin: the official
 `treesitter-chunker-typescript-grammar`, language-pack grammars and the BAML
 companion.
 
-Registry discovery, the central validator, dependency inspection, other loaders
-and the central installer remain treesitter-chunker#362 work. This change does
-not establish repository-wide native admission coverage.
+Registry discovery, the central validator and the central installer use the same
+admission and pins. Dependency inspection and the legacy validator are retired
+(treesitter-chunker#362). See [Approved pins](#approved-pins).
 
 #### Native library selection in the legacy tools
 
@@ -166,11 +165,10 @@ removal. Library entries whose derived name fails this check are omitted from `g
 or changed.
 
 `list_installed_grammars()["total_grammars"]` counts languages, not files, so
-`baml.dll` plus `baml.so` is one grammar. Native files that were previously
-omitted on macOS and Windows now appear; because the CLI supplies no pins until
-treesitter-chunker#362, they are reported `untrusted` and `grammar validate`
-can change from exit 0 to exit 1. Recovery plans name the selected or expected
-`<language><suffix>` path instead of a `cp *.so` instruction.
+`baml.dll` plus `baml.so` is one grammar. A listed file without an approved pin
+has status `incompatible` with the reason `untrusted`, and `grammar validate`
+then exits 1. Recovery plans name the selected or expected `<language><suffix>`
+path.
 
 `remove_grammar()` unlinks only `<language><native>` and then `<language>.so`,
 each if the entry exists (including a dangling symbolic link), and then removes
@@ -179,14 +177,11 @@ is not transactional: if a later unlink fails, the result is `error`, already
 removed files stay removed, the source directory is kept and the remaining
 legacy `.so` may become the selected library.
 
-Before copying a repository's `.so` files, install and changed-revision update
-refuse with an `error` result, without copying or diagnosing, when an existing
-native entry would take priority over the new `<language>.so`. Source
-preparation already done (clone, checkout, npm, generate) is not rolled back,
-and a later unchanged-revision update reports the installed native library's
-health; recovering from such a state is separately governed
-(treesitter-chunker#363). These tools still copy only `.so` names; native-suffix
-installation and staged publication are not provided here.
+Before compiling, install and update refuse with an `error` result when an
+existing native entry would take priority over the new `<language>.so`. Source
+preparation already done (clone, checkout, npm, generate) is not rolled back. A
+later update tries again and refuses until the native entry is removed. These
+tools publish only the `.so` name; they do not install native suffixes.
 
 ### 🧠 Smart Error Handling
 - **Automatic diagnosis** of grammar issues
@@ -217,6 +212,11 @@ and usable with only Tree-sitter grammar support.
 
 ## Quick Start
 
+These commands manage locally compiled grammars. Most users need none: parsing
+uses the installed grammar packages and the language pack. So `grammar list` can
+be empty and `grammar info python` can report `missing` while parsing Python
+works.
+
 ### Check Current Grammar Status
 
 ```bash
@@ -232,34 +232,47 @@ python -m chunker.cli grammar health
 
 ### Install a New Grammar
 
-```bash
-# Install Python grammar
-python -m chunker.cli grammar install python https://github.com/tree-sitter/tree-sitter-python.git
+Install and update publish a library only under an approved pin for the
+language. Put the pin in your user-config pin file or name a file with
+`--trusted-artifacts` (see [Approved pins](#approved-pins)). The build directory
+must exist (see [Directory Structure](#directory-structure)).
 
-# Install with specific branch
-python -m chunker.cli grammar install rust https://github.com/tree-sitter/tree-sitter-rust.git --branch main
+```bash
+# Install from the default branch, `main`
+python -m chunker.cli grammar --trusted-artifacts pins.json install kotlin https://github.com/fwcd/tree-sitter-kotlin.git
+
+# Name the branch when the repository has no `main`
+python -m chunker.cli grammar --trusted-artifacts pins.json install json https://github.com/tree-sitter/tree-sitter-json.git --branch master
 ```
 
 ### Manage Existing Grammars
 
 ```bash
-# Update a grammar to latest version
-python -m chunker.cli grammar update python
+# Update a grammar to the latest commit of `main`
+python -m chunker.cli grammar --trusted-artifacts pins.json update kotlin
 
 # Remove a grammar
-python -m chunker.cli grammar remove python
+python -m chunker.cli grammar remove kotlin
 
 # Diagnose issues with a grammar
-python -m chunker.cli grammar diagnose python
+python -m chunker.cli grammar --trusted-artifacts pins.json diagnose kotlin
 ```
 
 ### Source trust
 
 Grammar repositories must use an allowlisted HTTPS host (currently exact
 `github.com`; look-alike subdomains and Git transport helpers are rejected).
-Pin downloaded archives to an immutable commit and add its SHA-256 to the
-repository-owned artifact manifest before compiling it. The downloader fails
-closed when no manifest entry is available.
+
+The archive downloader (`chunker.grammar.download.GrammarDownloadManager`)
+fetches only from its built-in list of GitHub repositories. Pin a downloaded
+archive to an immutable commit, by its full hash, and add its SHA-256 to the
+repository-owned artifact manifest (`ARTIFACT_MANIFEST`, key
+`<language>@<version>`) before compiling it.
+
+The downloader does not enforce this. It rejects only a missing version and
+`master`, and checks the SHA-256 only when the manifest has an entry; today the
+manifest is empty. It also reuses a source folder that is already in its cache
+without a check. So review the source before you compile it.
 
 ## CLI Commands Reference
 
@@ -299,9 +312,10 @@ directory, `CHUNKER_GRAMMAR_BUILD_DIR` or the combined library's directory is
 rejected. `chunker.config.*` and `~/.chunker/config.*` files are never pin
 sources.
 
-For a grammar built by `grammar install` (`GrammarInstaller`), compute the pin
-from your own build with the installer's recipe: see
+Compute the pin from your own build with the installer's recipe: see
 [Producing a pin for `GrammarInstaller`](#producing-a-pin-for-grammarinstaller).
+It names the output `lib<language>.so`. `python -m chunker.cli grammar install`
+and `update` use the same recipe with the output name `<language>.so`.
 
 **One trust rule for package-supplied grammars** (maintainer decision,
 2026-11-01). The grammar commands use the same RECORD check as parsing: a
@@ -309,6 +323,7 @@ grammar shipped in our wheel's `chunker/data/grammars/build/` whose bytes match
 the installed `RECORD` reports `healthy` with no pin; a file there whose bytes
 differ from `RECORD` reports `integrity_mismatch`, and no pin overrides it; a
 file there with no `RECORD` entry needs a pin like any other local grammar.
+Install and update refuse to replace a file that `RECORD` lists.
 
 **Retired dependency inspection.**
 `GrammarMetadataExtractor.extract_from_dependencies` returns
@@ -328,9 +343,11 @@ Capabilities omit this field when the grammar fails admission.
 **Retired legacy loaders.** `chunker.grammar.TreeSitterGrammarValidator`
 (treesitter-chunker#400) raises `ValidationError` naming its replacement,
 `chunker.grammar_management.core.GrammarValidator(cache_dir,
-trusted_artifacts=...)`. Its static `check_abi_compatibility` and
-`GrammarDownloadManager.validate_grammar` return `(False, <retirement
-message>)` without loading anything. The legacy combined-library manager
+trusted_artifacts=...)`. Its static `check_abi_compatibility` returns
+`(False, <retirement message>)` without loading anything.
+`GrammarDownloadManager.validate_grammar` does the same for an existing `.so`
+file; for any other path the message says what is wrong with it. The legacy
+combined-library manager
 `chunker.grammar_manager.GrammarManager(..., trusted_artifacts=...)` reports
 only pinned languages whose library bytes pass native admission, and none
 without pins.
@@ -432,11 +449,17 @@ can come from an independent build of the same source with the same recipe.
 
 #### Pins for the click group and embedding code
 
-The click group `chunker.grammar_management.cli.grammar_cli` takes the same
-option before the subcommand (`grammar --trusted-artifacts pins.json validate
-python`) and resolves the source before each subcommand performs any work, so its subcommands are
-pin-dependent in the same way: a missing or defective file exits 2 before any
-subcommand runs.
+The click group `chunker.grammar_management.cli.grammar_cli` is a separate
+command set: `build`, `cleanup`, `export`, `fetch`, `info`, `list`, `remove`,
+`test`, `validate` and `versions`. Start it with
+`python -m chunker.grammar_management.cli`. It takes the same option before the
+subcommand (`python -m chunker.grammar_management.cli --trusted-artifacts
+pins.json validate python`) and resolves the source before each subcommand
+performs any work: a missing or defective file exits 2 before any subcommand
+runs.
+
+The installed `treesitter-chunker` program has no `grammar` command. Its `setup`
+commands are described in the [CLI Reference](cli-reference.md#parser-setup).
 
 `GrammarValidator`, `GrammarInstaller`, `GrammarRegistry`, `GrammarManager` and
 `ComprehensiveGrammarCLI` accept keyword-only `trusted_artifacts=` and pass it
@@ -470,9 +493,9 @@ reads the user-config pin file once per process, when it builds its registry.
 grammar (the combined library, the package or checkout build directory,
 `~/.cache/treesitter-chunker/build`, `CHUNKER_GRAMMAR_BUILD_DIR`) is used only
 when the pin file pins its language, or when it is a package-supplied file of
-our own wheel (below). It is then loaded from a verified, admitted private copy
-named `chunker-admitted-*` in the temporary directory, never from the
-candidate path. Other local libraries are ignored, and resolution continues to
+our own wheel (below). A pinned library is loaded from a verified, admitted
+private copy named `chunker-admitted-*` in the temporary directory, never from
+the candidate path; a package-supplied file is loaded in place. Other local libraries are ignored, and resolution continues to
 the official `tree-sitter-python`/`tree-sitter-javascript` wheels,
 `treesitter-chunker-typescript-grammar` (TypeScript and TSX), the
 language-pack and the BAML companion. A combined library is admitted per
@@ -501,6 +524,13 @@ from `config/grammar_sources.json` in the background, into `grammars/` and
 `build/` in the current directory. Build deliberately with the grammar
 commands, review the result, and pin its digest.
 
+Parsing finds only files named `<language>.so` (`.dylib` on macOS, `.dll` on
+Windows) in the local directories above. It does not find the
+`lib<language>.so` of `GrammarInstaller` or the `tree_sitter_<language>.so` of
+the click group's `build`, nor, on macOS and Windows, the `<language>.so` that
+`grammar install` publishes. Copy such a file to `CHUNKER_GRAMMAR_BUILD_DIR`
+under the expected name; its pin stays the same.
+
 **Every grammar subcommand is pin-dependent.** The group resolves the active
 pin source before any subcommand runs. A missing or defective option file, or
 a present but defective config file when the option is absent, is a usage
@@ -517,24 +547,22 @@ Lists all installed grammars with their health status.
 **Output:**
 ```
 📋 Grammar Status Summary:
-   Total grammars: 6
-   Healthy: 5
+   Total grammars: 2
+   Healthy: 1
    Problematic: 1
 
 🔍 Individual Grammar Status:
-   ✅ python: healthy
-   ✅ rust: healthy
-   ✅ go: healthy
-   ✅ c: healthy
-   ✅ cpp: healthy
-   ⚠️ java: missing
-      - Grammar library /path/to/java.so not found
-      💡 Check if grammar source exists in grammars/ directory
+   ⚠️ java: incompatible
+      - Native admission failed: untrusted
+      💡 Supply an independently approved SHA-256 provenance pin
+      💡 Grammar source repository is available
+
+   ✅ kotlin: healthy
+      💡 Grammar appears to be working correctly
+      💡 Grammar source repository is available
 ```
 
-> **Empty submodule placeholders:** If a grammar directory exists but is empty (e.g., from an
-> uninitialized git submodule), `fetch_grammar()` automatically detects this and re-clones the
-> grammar source. No manual intervention is required.
+The list contains only languages with a library file in the build directory.
 
 ### `grammar info <language>`
 Provides detailed information about a specific grammar.
@@ -548,12 +576,16 @@ status or an error. The report is printed either way.
 ==================================================
 Status: ✅ healthy
 
+💡 Recommendations:
+   - Grammar appears to be working correctly
+   - Grammar source repository is available
+
 🔧 Compatibility:
-   Tree-sitter version: 0.20.8
+   Tree-sitter version: 0.26.0
    System architecture: x86_64
    OS platform: Linux
-   Compilation date: 2024-01-15T10:30:00
-   Compatibility score: 100.0%
+   Compilation date: unknown
+   Compatibility score: 80.0%
 
 📁 Source Repository:
    URL: https://github.com/tree-sitter/tree-sitter-python.git
@@ -608,22 +640,35 @@ python -m chunker.cli grammar --trusted-artifacts pins.json install json https:/
 After a successful build the CLI reports `Compiled and published json.so`
 and `Validated grammar installation`.
 
+> **Empty submodule placeholders:** Delete an empty `grammars/tree-sitter-<language>`
+> directory (e.g., from an uninitialized git submodule) before you run install or
+> update. Otherwise git acts on the enclosing repository: install changes its
+> `origin` URL, and both commands can check out another commit there. Only `TreeSitterGrammarManager.fetch_grammar()` (in
+> `chunker.grammar.manager`) detects an empty directory and clones again.
+
 ### `grammar update <language> [--allow-npm-scripts]`
-Updates an existing grammar to the latest version. To enable required hooks for
-a trusted new revision, pass the option on that update, for example
-`python -m chunker.cli grammar update rust --allow-npm-scripts`. If generation fails, you can retry
-the same revision with the option. A completed update skips npm and generation
+Updates an existing grammar to the latest commit of the repository's `main`
+branch. There is no branch option: the update fails for a repository without
+`main`, such as tree-sitter-json. For such a grammar run `grammar install` again
+with the remote branch, for example `--branch origin/master`; plain
+`--branch master` rebuilds the commit you already have. A changed library needs a
+new approved pin.
+
+To enable required hooks for a trusted new revision, pass the option on that
+update, for example `python -m chunker.cli grammar update kotlin
+--allow-npm-scripts`. If generation fails, you can retry the same revision with
+the option. A completed update skips npm and generation
 until a new revision is available. If another install or update is already using
 the checkout, the command reports it as busy. Retry after that operation finishes.
 
 **Example:**
 ```bash
-python -m chunker.cli grammar update python
+python -m chunker.cli grammar --trusted-artifacts pins.json update kotlin
 ```
 
 **Output:**
 ```
-🔄 Updating grammar for python...
+🔄 Updating grammar for kotlin...
 
 📋 Update Result:
    Status: success
@@ -635,7 +680,7 @@ python -m chunker.cli grammar update python
    - Regenerated grammar
    - Updated compiled grammar library
 
-🎉 Successfully updated python grammar!
+🎉 Successfully updated kotlin grammar!
 ```
 
 ### `grammar remove <language>`
@@ -643,22 +688,23 @@ Removes a grammar and its source code.
 
 **Example:**
 ```bash
-python -m chunker.cli grammar remove python
+python -m chunker.cli grammar remove kotlin
 ```
 
 **Output:**
 ```
-🗑️ Removing grammar for python...
-Are you sure you want to remove python? (y/N): y
+🗑️ Removing grammar for kotlin...
+Are you sure you want to remove kotlin? (y/N): y
 
 📋 Removal Result:
    Status: success
 
 ✅ Steps completed:
    - Removed compiled grammar library
+   - Removed compiled grammar library: kotlin.so
    - Removed grammar source directory
 
-🎉 Successfully removed python grammar!
+🎉 Successfully removed kotlin grammar!
 ```
 
 ### `grammar diagnose <language>`
@@ -685,10 +731,17 @@ Status: ⚠️ missing
    - Grammar source repository not found: /path/to/grammars/tree-sitter-java
 
 💡 Recommendations:
-   - Check if grammar source exists in grammars/ directory
+   - Check if the grammar source exists in grammars/ directory
    - Compile the grammar using the appropriate build script
    - Verify the grammar repository was cloned correctly
    - Clone the grammar repository to grammars/ directory
+
+🔧 Compatibility:
+   Tree-sitter version: 0.26.0
+   System architecture: x86_64
+   OS platform: Linux
+   Compilation date: unknown
+   Compatibility score: 80.0%
 
 🛠️ Recovery Plan:
    Difficulty: easy
@@ -698,7 +751,8 @@ Status: ⚠️ missing
       2. Navigate to grammar directory: cd grammars/tree-sitter-java
       3. Install dependencies: npm install --ignore-scripts (if package.json exists)
       4. Generate grammar: tree-sitter generate
-      5. Copy .so file to build directory: cp *.so ../../chunker/data/grammars/build/
+      5. Copy the compiled java.so library to /path/to/java.so
+      6. Supply an independently approved SHA-256 provenance pin for the final artifact
 ```
 
 ### `grammar health`
@@ -734,51 +788,62 @@ Validates all installed grammars.
 🔍 Validating all installed grammars...
 
 📋 Validation Results:
-   Total grammars: 6
-   Healthy: 5
+   Total grammars: 2
+   Healthy: 1
    Problematic: 1
 
 ⚠️ Problematic Grammars:
-   - java: missing
-     Issue: Grammar library /path/to/java.so not found
-     Recommendation: Check if grammar source exists in grammars/ directory
-     Recommendation: Compile the grammar using the appropriate build script
-     Recommendation: Verify the grammar repository was cloned correctly
+   - java: incompatible
+     Issue: Native admission failed: untrusted
+     Recommendation: Supply an independently approved SHA-256 provenance pin
+     Recommendation: Grammar source repository is available
 ```
 
 ## Error Handling
 
 ### Common Issues and Solutions
 
+`missing`, `corrupted` and `incompatible` are statuses of the grammar commands.
+Parsing falls back to a packaged grammar when a local library is not usable. If
+there is none, it raises `LanguageNotFoundError`, which names any rejected local
+files.
+
 #### Missing Grammar Library
-**Symptoms:** `LanguageNotFoundError` with "missing" status
+**Symptoms:** `grammar diagnose` reports `missing`
 
 **Solutions:**
 1. Check if grammar source exists in `grammars/` directory
 2. Clone the grammar repository: `git clone <repo_url> grammars/tree-sitter-<language>`
 3. Install dependencies: `npm install --ignore-scripts` (if package.json exists)
 4. Generate grammar: `tree-sitter generate`
-5. Copy .so file to build directory
+5. Compile it with [the compiler recipe](#producing-a-pin-for-grammarinstaller)
+6. Copy the library to the build directory as `<language>.so` (`.dylib` on macOS, `.dll` on Windows)
+7. Review the library and add its SHA-256 to your [approved pins](#approved-pins)
+
+When the pin is already approved, `grammar install` does steps 2 to 6, but always
+publishes `<language>.so`. For parsing on macOS and Windows, copy that file under
+the native name as described in [Pins on the parse path](#pins-on-the-parse-path).
 
 #### Corrupted Grammar Library
-**Symptoms:** `LanguageLoadError` with "corrupted" status
+**Symptoms:** `grammar diagnose` reports `corrupted`
 
 **Solutions:**
-1. Remove corrupted .so file
+1. Remove the corrupted library file
 2. Clean grammar source: `git clean -fd`
-3. Pull latest changes: `git pull origin main`
-4. Regenerate grammar: `tree-sitter generate`
-5. Copy new .so file to build directory
+3. Pull latest changes: `git pull origin <branch>`
+4. Regenerate, compile, copy and pin the grammar as in steps 4 to 7 above
 
 #### Incompatible Grammar
-**Symptoms:** `LanguageLoadError` with "incompatible" status
+**Symptoms:** `grammar diagnose` reports `incompatible`
 
 **Solutions:**
-1. Check system compatibility requirements
-2. Verify tree-sitter version compatibility
-3. Recompile grammar on current system
-4. Check for architecture-specific issues
-5. Consider using a different grammar version
+1. For `untrusted`, supply the [approved pin](#approved-pins) of this library
+2. For `integrity_mismatch`, the file differs from its pin: restore the approved file, or review the new build and then update the pin. If the file came with the installed `treesitter-chunker` package, reinstall the package; no pin can admit a changed package file
+3. Check system compatibility requirements
+4. Verify tree-sitter version compatibility
+5. Recompile grammar on current system
+6. Check for architecture-specific issues
+7. Consider using a different grammar version
 
 ### Recovery Plans
 
@@ -793,8 +858,12 @@ The system automatically generates recovery plans for problematic grammars:
       2. Navigate to grammar directory: cd grammars/tree-sitter-<language>
       3. Install dependencies: npm install --ignore-scripts (if package.json exists)
       4. Generate grammar: tree-sitter generate
-      5. Copy .so file to build directory: cp *.so ../../chunker/data/grammars/build/
+      5. Copy the compiled <language>.so library to /path/to/<language>.so
+      6. Supply an independently approved SHA-256 provenance pin for the final artifact
 ```
+
+`tree-sitter generate` writes C source only. Compile it before step 5, as
+described under [Missing Grammar Library](#missing-grammar-library).
 
 ## System Requirements
 
@@ -802,10 +871,10 @@ The system automatically generates recovery plans for problematic grammars:
 - **tree-sitter CLI**: `npm install -g tree-sitter-cli`
 - **Node.js and npm**: For grammar compilation
 - **Git**: For managing grammar repositories
-- **C compiler**: the installer runs the `gcc` found on `PATH` (on macOS,
-  Xcode's `gcc` is Apple clang; on Windows, MinGW-w64 gcc). `make` and the
-  tree-sitter CLI are fallbacks for grammars the controlled route does not
-  build.
+- **C compiler**: the first `gcc` on `PATH`, or `cc` if gcc is missing (on
+  macOS, Xcode's `gcc` is Apple clang; on Windows, MinGW-w64 gcc).
+  `GrammarInstaller` falls back to `make` and the tree-sitter CLI for grammars
+  the controlled route does not build; `grammar install` has no fallback.
 - **Python tree-sitter**: `pip install tree-sitter`
 
 ### Directory Structure
@@ -820,6 +889,12 @@ project_root/
     ├── tree-sitter-rust/
     └── ...
 ```
+
+`project_root` is the directory that contains the `chunker` package: your
+checkout, or `site-packages` for an installed package. It is not the current
+directory, and the command has no option to change it. Python callers choose both
+directories with `UserGrammarTools(build_dir, grammars_dir)`. Install does not
+create the build directory; `grammar health` shows whether it exists.
 
 The exported `GrammarRegistry` and the Click grammar commands recognize
 `lib<language>` and `tree_sitter_<language>` with a `.so` extension on every
@@ -954,9 +1029,9 @@ option retains that language's download and build cache while removing its
 installed library and installation metadata. The default `True` cleans both
 caches. `GrammarInstaller.remove_grammar` keeps its positional
 `clean_dependencies` argument; cache control is a separate keyword-only
-`clean_cache` argument. Dependency cleanup currently logs its intent. These
-options do not coordinate concurrent cache writers and deletion. The exported
-Click `grammar_cli remove` command uses default cleanup. The separate programmatic
+`clean_cache` argument. Dependency cleanup currently logs its intent. Both
+methods take the cache lock to remove the installation and each cache entry. The
+exported Click `grammar_cli remove` command uses default cleanup. The separate programmatic
 `ComprehensiveGrammarCLI.remove_grammar(..., clean_cache=False)` retains its compiled
 build copy while deleting installed user sources and libraries; `True` also removes
 the build copy. Both values preserve packaged libraries. Its cache flag does not
@@ -966,10 +1041,19 @@ add concurrent deletion coordination.
 from chunker._internal.user_grammar_tools import UserGrammarTools
 from pathlib import Path
 
-# Initialize tools
+# Pins come from your own reviewed builds; without one, install returns an error
+approved_pins = {
+    "kotlin": {"sha256": "<64 hex digits>"},
+    "custom-lang": {"sha256": "<64 hex digits>"},
+}
+
+# Initialize tools; the build directory must exist
+build_dir = Path("chunker/data/grammars/build")
+build_dir.mkdir(parents=True, exist_ok=True)
 tools = UserGrammarTools(
-    build_dir=Path("chunker/data/grammars/build"),
-    grammars_dir=Path("grammars")
+    build_dir=build_dir,
+    grammars_dir=Path("grammars"),
+    trusted_artifacts=approved_pins,
 )
 
 # Install a grammar
@@ -986,7 +1070,7 @@ print(f"Status: {health.status}")
 ### Custom Grammar Sources
 
 ```python
-# Install from custom repository
+# Install from custom repository; its pin is in `trusted_artifacts` above
 result = tools.install_grammar(
     "custom-lang",
     "https://github.com/username/tree-sitter-custom-lang.git",
@@ -1082,12 +1166,12 @@ that benchmark. Cross-component observations cover configuration and cache
 links; compatibility and selection simulations are explicitly unsupported.
 
 `run_complete_test_suite()` returns observations without writing an operator-home
-report. Supply `sample_path`, `language` and `grammar_path` for a real local
-workflow, and `report_path` only when a UTF-8 JSON report is wanted. The parent
-owns the temporary operation root and reaps its bounded worker before cleanup.
-Fixture DLLs are loaded only in that worker, which also checks parse errors.
-These inputs are trusted caller fixtures; process isolation is not native
-admission or a security sandbox for malicious code.
+report. Supply `sample_path`, `language`, `grammar_path` and `trusted_artifacts`
+(the approved pin for that grammar) for a real local workflow, and `report_path`
+only when a UTF-8 JSON report is wanted. Without the pin the workflow fails with
+`native admission untrusted`. The parent owns the temporary operation root and
+reaps its bounded worker before cleanup. The worker admits the grammar and checks
+parse errors. Process isolation is not a security sandbox for malicious code.
 
 Missing/corrupt local artifacts, CLI missing-artifact exit codes, exported help,
 configuration validation and bounded metadata operations are observed through
@@ -1206,7 +1290,7 @@ Tools are resolved once in the parent per operation, before child cwd dispatch.
 Explicit downloader `CC` is one executable, never shell-split; missing explicit CC
 fails without fallback. Legacy downloader C++ retains its existing command.
 Grammar generation and native builds still require trusted sources. Disabling npm
-lifecycle scripts covers only dependency installation. Publishing found shared libraries remains
-Consiliency/treesitter-chunker#642. CLI parse/test/validation-only npx calls,
-no-cwd diagnostic version probes, `scripts/run_deadline_load_harness.py`, the BAML
+lifecycle scripts covers only dependency installation. UserGrammarTools publishes
+only the library it compiled, never one found in the checkout. CLI
+parse/test/validation-only npx calls, no-cwd diagnostic version probes, `scripts/run_deadline_load_harness.py`, the BAML
 companion, dependency-distributed wheels and historical archive scripts are excluded.
