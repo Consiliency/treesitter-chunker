@@ -497,7 +497,8 @@ targets against current files, exports, layouts and writers on every run.
 
 With the language `postgres`, `.sql` files are read as PostgreSQL. The fields below are
 only in the output for such files, so `schema_version` stays `"3.0"`. Without a named
-language, `.sql` files are read as generic `sql`, as before.
+language, `.sql` files are read as generic `sql`, as before, unless a setting says that
+they are PostgreSQL. Then a run can hold `postgres` files among those of other languages.
 
 **Nodes.** Each statement is one node, with the kind `function`, `procedure`, `table`,
 `view`, `materialized_view`, `trigger`, `policy`, `type`, `domain`, `index`,
@@ -523,6 +524,37 @@ of calls in other languages. `location` is the place of the name, for calls too.
 `metadata.sql` has `schema` and `name` apart, because a quoted name can contain a dot.
 It is not on `executes` edges. The symbol graph has the functions and types of
 `postgres` files, but none of these edges.
+
+**`metadata.sql.named_only`** is on every `reads`, `writes` and `calls` edge. It is
+`false` if running the statement can read or change the rows, or call the function. It is
+`true` if the statement only names the object or stores the name. If a body has a name
+more than once, each edge has its own value.
+
+| Statement | `named_only` |
+| --- | --- |
+| `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `CALL`, and all expressions in PL/pgSQL | `false` |
+| `TRUNCATE`, `COPY`, `SELECT INTO`, `CREATE TABLE ... AS`, `CREATE MATERIALIZED VIEW`, `REFRESH` | `false`: they remove, read or write rows |
+| `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX` | `false`: they read or rewrite the table |
+| `EXPLAIN`, `PREPARE`, `DECLARE ... CURSOR` | `false`: with `ANALYZE` or later, their query runs |
+| `GRANT`, `REVOKE`, `COMMENT`, `SECURITY LABEL`, `DROP` | `true` |
+| `LOCK` | `true`: it neither reads nor changes a row |
+| `ALTER`, `CREATE INDEX` | `true` for the object that they name. `false` for functions in the expressions of `ALTER TABLE`, `ALTER DOMAIN` and `CREATE INDEX`, and for the table after `REFERENCES` in `ALTER TABLE`, because PostgreSQL can use them for the rows that are already there |
+| `CREATE TRIGGER`, `CREATE EVENT TRIGGER` | `true`, also for the function after `EXECUTE FUNCTION`: the statement does not call it. A later event does |
+| `CREATE VIEW`, `CREATE RULE`, `CREATE POLICY`, `ALTER POLICY`, `ALTER PUBLICATION`, `CREATE TABLE`, `CREATE FOREIGN TABLE`, `CREATE DOMAIN`, and default values of parameters in `CREATE FUNCTION` | `true`: they store a query or expression and do not run it, but for the next two rows |
+| In `CREATE TABLE` and `CREATE FOREIGN TABLE`: the bounds and the key of a partition, a generated column, and an `EXCLUDE` constraint with its `WHERE` | `false` for functions: PostgreSQL computes at once what is constant there, such as `f(1)` in `GENERATED ALWAYS AS (a + f(1)) STORED` |
+| `TABLESAMPLE f(...)` in any query, also one that is only stored | `false` for `f`, because PostgreSQL calls it to read the query. Functions in its arguments are as in the rest of the query |
+| Any other `CREATE` that names a table or function, and `IMPORT FOREIGN SCHEMA` | `true` |
+| The body of a function, procedure or `DO` block inside the body | As in the rows above, for each statement in it |
+
+`true` does not mean that a statement leaves the rows alone. `DROP TABLE t` removes them
+with the table, `ALTER TABLE t` can rewrite them, `CREATE INDEX` reads them, and so can
+`CREATE TABLE ... PARTITION OF t`. And what a statement stores can run later: look for
+`true` too if you search for everything that depends on a function.
+
+`false` does not mean that PostgreSQL always runs or reads it. Options and forms that make
+it skip the work are not looked at, so the value stays `false`. Examples are `WITH NO
+DATA`, `NOT VALID`, and `SET DEFAULT f()` in `ALTER TABLE`, `ALTER VIEW` and `ALTER
+DOMAIN`, which only stores the default.
 
 **`metadata.sql.references_read`** is on every node. It is `true` only if the edges of
 the node list every use of the four kinds in the statement. That needs a function,
@@ -566,16 +598,16 @@ and one of these in `details.reason`:
 | --- | --- |
 | `syntax_error` | Text that the grammar cannot read, a quote or comment that is never closed, a branch of an `\if` that does not fit after the first, or a second body of one routine. Also a place where it depends on the branch that `psql` runs whether a statement ends, or whether the lines after it are `COPY` data or SQL. And a later part of an `E'...'` string that ends elsewhere for `psql` than for the server, or nowhere, as in `E'a'` and `'b\'c'` on the next line, also if that is so in only one branch. And a command inside a word or symbol, as in `a\echo x\\b`, because `psql` then joins the text around it. And a command with more on its line after `\\`, if the statement before it can end in a `--` comment, because `psql` then adds that text to the comment |
 | `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
-| `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed |
+| `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed. `message` has the command that installs it, `pip install 'treesitter-chunker[postgres]'` |
 | `body_missing` | A function, procedure or `DO` block without a body |
-| `body_syntax_error`, `embedded_sql_error` | A body, or SQL in a PL/pgSQL body, that the grammar cannot read, or with a `psql` variable |
+| `body_syntax_error`, `embedded_sql_error` | A body, or SQL in a PL/pgSQL body, that the grammar cannot read, or with a `psql` variable. The grammar cannot read a `MERGE` that has a branch without `AND`, such as `WHEN MATCHED THEN`. In an `sql` body, the whole body is then a `body_syntax_error`. In a `plpgsql` body, only that statement is an `embedded_sql_error`. Outside a body, it is a `syntax_error` |
 | `inexact_offsets` | A body in a string with escapes |
 | `too_large` | Code in strings that lie in each other more than eight times |
 | `schema_elements` | The rest of a `CREATE SCHEMA` in which a `CREATE` has a node of its own. Without such a `CREATE`, the whole statement is one `statement` node and has no `schema_elements` |
 | `psql_variable` | A `psql` variable that can stand for a name or for a part of a statement. Also text that was read as SQL, but is a variable if `psql` knows one with that name: `:n` in `a[1:n]` and in `JSON_OBJECT('k':n)` |
 | `psql_gexec` | `\gexec`, which runs the result of a query as SQL |
 | `invalid_utf8` | Nothing, but names in the file can have bytes that are not UTF-8. They are U+FFFD in the output |
-| `reader_failed` | All bodies of the file, because of an error in the reader. `details.exception` is its type |
+| `reader_failed` | All bodies of the file, because of an error in the reader, or because the PL/pgSQL package is installed but cannot be loaded. `details.exception` is the type of the error |
 
 `details.owner` is the node of a body, and `details.language` its language.
 `reader_failed` has no location.
@@ -601,6 +633,25 @@ quoted form counts as a value.
 cache key. It ends the PL/pgSQL part with `plpgsql=missing` without that package. The
 parity view leaves `run.grammars` out. A cached record is not used after the package is
 added, removed or changes its version, nor if it has a `reader_failed`.
+
+**Setting.** Without a named language, the `[sql]` table of a `.chunkerrc` can give
+`.sql` files the language `postgres`. [Configuration](configuration.md#sql-dialect)
+describes the table and which file decides. Boundary IR never looks above `source.path`,
+or above its folder if that is a file. A wrong table ends the run with
+`ConfigurationError`, also without `fail_fast`, because the language of the files is then
+unknown. `extract_boundary_ir(path, sql_dialect="postgres")` or `"generic"` sets the
+dialect of all `.sql` files instead, and no `.chunkerrc` is read.
+
+`run.sql` says what decided. It is only there if something did, and the parity view leaves
+it out:
+
+| `source` | Other field |
+| --- | --- |
+| `config` | `files`: each `.chunkerrc` that decided for a `.sql` file, relative to the root of the run |
+| `explicit` | `dialect`: the value of `sql_dialect` |
+
+A cached record is used only for a file that still has the same language, so the cache
+needs no rebuild when the setting changes.
 
 ### Observability extension
 

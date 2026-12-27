@@ -19,6 +19,7 @@ _PARITY_EXCLUDED_RUN_FIELDS = (
     "tool_version",
     "timings",
     "grammars",
+    "sql",
 )
 # canon profile for Boundary-IR semantic content (the meaning-bearing structure).
 _PARITY_DIGEST_PROFILE = "semantic-content"

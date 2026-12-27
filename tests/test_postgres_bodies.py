@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import importlib.util
+import os
 import random
 import sys
 import time
+import tomllib
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +25,23 @@ needs_plpgsql = pytest.mark.skipif(
 )
 
 
+@pytest.mark.skipif(not os.environ.get("CI"), reason="only CI must have the package")
+def test_ci_has_the_package_of_the_extra() -> None:
+    """Without it, CI would skip the tests of PL/pgSQL bodies and stay green."""
+    project = Path(__file__).parents[1] / "pyproject.toml"
+    extras = tomllib.loads(project.read_text("utf-8"))["project"][
+        "optional-dependencies"
+    ]
+    (requirement,) = extras["postgres"]
+    name, _, version = requirement.partition("==")
+    try:
+        installed = importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        installed = "nothing"
+    assert installed == version, f"CI must install {requirement}, as --all-extras does"
+    assert bodies.plpgsql_language() is not None
+
+
 def _read(source: str | bytes) -> PgReferences:
     source = source.encode() if isinstance(source, str) else source
     prepared = prepare_sql(source)
@@ -31,7 +53,10 @@ def _cut(source: str, span: PgSpan) -> str:
 
 
 def _uses(source: str) -> list[str]:
-    """Return "kind name" for each reference in a file that is read in full."""
+    """Return "kind name" for each reference in a file that is read in full.
+
+    A "~" before it means that the statement does no more than name it.
+    """
     found = _read(source)
     assert found.unread == ()
     return _listed(source, found)
@@ -42,7 +67,10 @@ def _listed(source: str, found: PgReferences) -> list[str]:
         name = _cut(source, reference.span).replace("''", "'")
         assert name.endswith(reference.name)
         assert name.startswith(reference.schema or reference.name)
-    return [f"{item.kind} {_cut(source, item.span)}" for item in found.references]
+    return [
+        f"{'~' if item.named_only else ''}{item.kind} {_cut(source, item.span)}"
+        for item in found.references
+    ]
 
 
 def _unread(source: str) -> list[tuple[str, str]]:
@@ -96,41 +124,44 @@ SQL = [
     ("CALL s.p(f(1))", "call s.p, call f"),
     # Any other statement that names a table or function
     ("CREATE TABLE n AS SELECT * FROM t", "write n, read t"),
-    ("CREATE TABLE n (LIKE t, a int REFERENCES u)", "write n, read t, read u"),
-    ("CREATE TABLE n (FOREIGN KEY (a) REFERENCES u)", "write n, read u"),
-    ("CREATE VIEW v AS SELECT f(1) FROM t", "write v, call f, read t"),
-    ("CREATE INDEX i ON s.t (f(a))", "write s.t, call f"),
-    ("ALTER TABLE t ADD a int DEFAULT f(1)", "write t, call f"),
-    ("ALTER SEQUENCE q OWNED BY s.t.c", "write q, write s.t"),
-    ("LOCK TABLE t", "write t"),
-    ("DROP TABLE IF EXISTS s.a, b", "write s.a, write b"),
-    ("DROP INDEX CONCURRENTLY IF EXISTS i", "write i"),
-    ("DROP SEQUENCE q", "write q"),
-    ("DROP MATERIALIZED VIEW v", "write v"),
-    ("DROP TRIGGER IF EXISTS g ON t", "write t"),
-    ("DROP FUNCTION f(int), s.g", "call f, call s.g"),
-    ("COMMENT ON COLUMN s.t.c IS 'x'", "write s.t"),
-    ("COMMENT ON TABLE t IS 'x'", "write t"),
-    ("GRANT SELECT ON a, b TO x", "write a, write b"),
-    ("GRANT EXECUTE ON FUNCTION f(int) TO x", "call f"),
-    ("CREATE PUBLICATION p FOR TABLE a, s.b", "write a, write s.b"),
+    ("CREATE TABLE n (LIKE t, a int REFERENCES u)", "~write n, ~read t, ~read u"),
+    ("CREATE TABLE n (FOREIGN KEY (a) REFERENCES u)", "~write n, ~read u"),
+    ("CREATE VIEW v AS SELECT f(1) FROM t", "~write v, ~call f, ~read t"),
+    ("CREATE INDEX i ON s.t (f(a))", "~write s.t, call f"),
+    ("ALTER TABLE t ADD a int DEFAULT f(1)", "~write t, call f"),
+    ("ALTER SEQUENCE q OWNED BY s.t.c", "~write q, ~write s.t"),
+    ("LOCK TABLE t", "~write t"),
+    ("DROP TABLE IF EXISTS s.a, b", "~write s.a, ~write b"),
+    ("DROP INDEX CONCURRENTLY IF EXISTS i", "~write i"),
+    ("DROP SEQUENCE q", "~write q"),
+    ("DROP MATERIALIZED VIEW v", "~write v"),
+    ("DROP TRIGGER IF EXISTS g ON t", "~write t"),
+    ("DROP FUNCTION f(int), s.g", "~call f, ~call s.g"),
+    ("COMMENT ON COLUMN s.t.c IS 'x'", "~write s.t"),
+    ("COMMENT ON TABLE t IS 'x'", "~write t"),
+    ("GRANT SELECT ON a, b TO x", "~write a, ~write b"),
+    ("GRANT EXECUTE ON FUNCTION f(int) TO x", "~call f"),
+    ("CREATE PUBLICATION p FOR TABLE a, s.b", "~write a, ~write s.b"),
     (
         "CREATE TRIGGER g AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION s.f()",
-        "write t, call s.f",
+        "~write t, ~call s.f",
     ),
     (
         "CREATE RULE r AS ON INSERT TO a DO ALSO (DELETE FROM b; DELETE FROM c)",
-        "write a, write b, write c",
+        "~write a, ~write b, ~write c",
     ),
     # A name without a word of its own continues what is before it.
     (
         "CREATE PUBLICATION p FOR TABLES IN SCHEMA s, u, TABLE a, s.b, ONLY c",
-        "write a, write s.b, write c",
+        "~write a, ~write s.b, ~write c",
     ),
-    ("ALTER PUBLICATION p ADD TABLE a, TABLES IN SCHEMA s, u", "write a"),
-    ("CREATE STATISTICS s ON a, b FROM t", "read t"),
+    ("ALTER PUBLICATION p ADD TABLE a, TABLES IN SCHEMA s, u", "~write a"),
+    ("CREATE STATISTICS s ON a, b FROM t", "~read t"),
     ("PREPARE q AS SELECT * FROM t", "read t"),
     ("EXPLAIN SELECT * FROM t", "read t"),
+    # In PL/pgSQL, DECLARE and EXECUTE mean something else.
+    ("DECLARE c CURSOR FOR SELECT f(1) FROM t", "call f, read t"),
+    ("EXECUTE q(f(1))", "call f"),
     # What looks like a table or function and is not
     ("SELECT x.a, f, 'FROM t', $$f(1)$$ FROM t AS x -- , u", "read t"),
     ("SELECT 1 FROM t /* /* */ , u */ FOR UPDATE OF t, x", "read t"),
@@ -148,13 +179,13 @@ SQL = [
         "SELECT 1 = ANY (WITH a AS (TABLE t) TABLE a) UNION ALL (TABLE u)",
         "read t, read u",
     ),
-    ("SELECT 1 = ANY (TABLE t); GRANT ALL (values) ON u TO x", "read t, write u"),
+    ("SELECT 1 = ANY (TABLE t); GRANT ALL (values) ON u TO x", "read t, ~write u"),
     (
         "SELECT 1 = ANY (TABLE t); REVOKE GRANT OPTION FOR ALL (values) ON u FROM x",
-        "read t, write u",
+        "read t, ~write u",
     ),
     ("SELECT 1 IN (1, 2) = ANY (SELECT (f(1)))", "call f"),
-    ("CREATE TABLE éany (values int)", "write éany"),
+    ("CREATE TABLE éany (values int)", "~write éany"),
     ("INSERT INTO s . some (values) SELECT 1", "write s . some"),
     # Special syntax is never a call of a function by its name.
     ("SELECT EXTRACT(day FROM a), SUBSTRING('a' FROM 1), SUBSTRING(a FOR 1)", ""),
@@ -175,19 +206,22 @@ SQL = [
     ("CREATE TEXT SEARCH TEMPLATE a (lexize = f)", ""),
     ("CREATE TEXT SEARCH PARSER a (start = f, gettoken = g)", ""),
     ("CREATE PROCEDURE f() LANGUAGE sql AS 'TABLE t'", "read t"),
-    ("ALTER MATERIALIZED VIEW v CLUSTER ON i", "write v"),
+    ("ALTER MATERIALIZED VIEW v CLUSTER ON i", "~write v"),
     ("CREATE LANGUAGE a HANDLER f INLINE g VALIDATOR h", ""),
     ("CREATE FOREIGN DATA WRAPPER a HANDLER f VALIDATOR g", ""),
     ("CREATE ACCESS METHOD a TYPE INDEX HANDLER f", ""),
     ("CREATE CONVERSION a FOR 'UTF8' TO 'LATIN1' FROM f", ""),
-    ("ALTER FUNCTION f(int) SUPPORT g", "call f"),
+    ("ALTER FUNCTION f(int) SUPPORT g", "~call f"),
     ("CLUSTER t USING i; CLUSTER i ON t", "write t, write t"),
-    ("ALTER TABLE t CLUSTER ON i, REPLICA IDENTITY USING INDEX i", "write t"),
-    ("ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY USING INDEX i", "write t"),
-    ("ALTER TABLE t RENAME TO u; ALTER FUNCTION f(int) RENAME TO g", "write t, call f"),
+    ("ALTER TABLE t CLUSTER ON i, REPLICA IDENTITY USING INDEX i", "~write t"),
+    ("ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY USING INDEX i", "~write t"),
+    (
+        "ALTER TABLE t RENAME TO u; ALTER FUNCTION f(int) RENAME TO g",
+        "~write t, ~call f",
+    ),
     (
         "CREATE TABLE t (a int GENERATED ALWAYS AS IDENTITY (SEQUENCE NAME q))",
-        "write t",
+        "~write t",
     ),
     ("COMMENT ON CONSTRAINT c ON DOMAIN d IS 'x'", ""),
     ("SELECT a COLLATE s.c", ""),
@@ -249,6 +283,217 @@ def test_references_in_sql(body: str, expected: str) -> None:
 )
 def test_a_cte_is_not_a_table_where_it_is_in_scope(body: str, expected: str) -> None:
     assert ", ".join(_uses(_sql(body))) == expected
+
+
+# At least one for each kind of statement that names a table or a function.
+NAMING = [
+    # The case that this is for: only the last one runs a function.
+    ("REVOKE ALL ON FUNCTION a.f(int) FROM public", "~call a.f"),
+    ("COMMENT ON FUNCTION a.g(int) IS NULL", "~call a.g"),
+    ("DROP FUNCTION a.h(int)", "~call a.h"),
+    ("CALL a.k(1)", "call a.k"),
+    # Rights, comments and labels
+    ("REVOKE SELECT ON t FROM x", "~write t"),
+    ("GRANT EXECUTE ON FUNCTION f TO x; GRANT INSERT ON t TO x", "~call f, ~write t"),
+    ("COMMENT ON AGGREGATE f(int) IS 'x'", "~call f"),
+    ("COMMENT ON TRIGGER g ON t IS 'x'", "~write t"),
+    ("SECURITY LABEL ON FUNCTION f(int) IS 'x'", "~call f"),
+    ("SECURITY LABEL ON TABLE t IS 'x'", "~write t"),
+    # DROP
+    ("DROP PROCEDURE f; DROP ROUTINE g(int)", "~call f, ~call g"),
+    ("DROP AGGREGATE f(int)", "~call f"),
+    ("DROP TABLE t; DROP VIEW v; DROP INDEX i", "~write t, ~write v, ~write i"),
+    ("DROP POLICY p ON t; DROP RULE r ON u", "~write t, ~write u"),
+    # ALTER of something that has no rows, or not of its rows
+    ("ALTER FUNCTION f(int) STABLE; ALTER PROCEDURE p SET a = 1", "~call f, ~call p"),
+    ("ALTER FUNCTION f(int) OWNER TO x", "~call f"),
+    ("ALTER FUNCTION f(int) SET SCHEMA s", "~call f"),
+    ("ALTER FUNCTION f(int) DEPENDS ON EXTENSION e", "~call f"),
+    ("ALTER FUNCTION f(int) RENAME TO g", "~call f"),
+    ("ALTER SEQUENCE q RESTART", "~write q"),
+    ("ALTER VIEW v OWNER TO x", "~write v"),
+    ("ALTER INDEX i ATTACH PARTITION j", "~write i, ~write j"),
+    ("ALTER EXTENSION e ADD FUNCTION f(int)", "~call f"),
+    ("ALTER EXTENSION e DROP TABLE t", "~write t"),
+    ("ALTER OPERATOR FAMILY o USING btree ADD FUNCTION 1 (a, a) f(a, a)", "~call f"),
+    ("ALTER POLICY p ON t USING (f(a))", "~write t, ~call f"),
+    ("ALTER PUBLICATION p SET TABLE t WHERE (f(a))", "~write t, ~call f"),
+    ("ALTER PROPERTY GRAPH g ADD VERTEX TABLES (t KEY (a))", "~write g, ~write t"),
+    # ALTER TABLE names the table, but its expressions run for the rows that exist, and
+    # the table after REFERENCES is read to check them.
+    ("ALTER TABLE t DROP a; ALTER TABLE t INHERIT u", "~write t, ~write t, ~write u"),
+    ("ALTER TABLE t ADD a int DEFAULT f(1)", "~write t, call f"),
+    ("ALTER TABLE t ADD a int REFERENCES u", "~write t, read u"),
+    ("ALTER TABLE t ADD FOREIGN KEY (a) REFERENCES u", "~write t, read u"),
+    ("ALTER TABLE t ADD CHECK (f(a)), DROP b", "~write t, call f"),
+    ("ALTER TABLE t ADD EXCLUDE USING gist (f(a) WITH =)", "~write t, call f"),
+    ("ALTER TABLE t ALTER a TYPE int USING f(a)", "~write t, call f"),
+    ("ALTER TABLE t ALTER a SET EXPRESSION AS (f(a))", "~write t, call f"),
+    (
+        "ALTER TABLE t ADD a int GENERATED ALWAYS AS (f(b)) STORED",
+        "~write t, call f",
+    ),
+    # An option that makes PostgreSQL skip the work makes no difference here.
+    ("ALTER TABLE t ADD CHECK (f(a)) NOT VALID", "~write t, call f"),
+    ("ALTER TABLE t ALTER a SET DEFAULT f(1)", "~write t, call f"),
+    ("ALTER VIEW v ALTER a SET DEFAULT f(1)", "~write v, call f"),
+    ("ALTER DOMAIN d SET DEFAULT f(1)", "call f"),
+    ("CREATE TABLE n AS SELECT f(1) FROM t WITH NO DATA", "write n, call f, read t"),
+    (
+        "CREATE MATERIALIZED VIEW v AS SELECT f(1) FROM t WITH NO DATA",
+        "write v, call f, read t",
+    ),
+    (
+        "ALTER TABLE t ATTACH PARTITION u FOR VALUES FROM (f(1)) TO (2)",
+        "~write t, ~write u, call f",
+    ),
+    ("ALTER DOMAIN d ADD CHECK (f(VALUE))", "call f"),
+    # So do the expressions of an index.
+    (
+        "CREATE INDEX i ON t (f(a), (g(a) + 1)) WHERE h(a)",
+        "~write t, call f, call g, call h",
+    ),
+    # Code that is only stored
+    ("CREATE TABLE n (a int DEFAULT f(1) CHECK (g(a)))", "~write n, ~call f, ~call g"),
+    ("CREATE TABLE n (a int REFERENCES u)", "~write n, ~read u"),
+    ("CREATE FOREIGN TABLE n (a int DEFAULT f(1)) SERVER s", "~write n, ~call f"),
+    # But PostgreSQL computes the bounds of a partition at once, and what is constant in
+    # a partition key, a generated column or an exclusion constraint.
+    (
+        "CREATE TABLE n PARTITION OF t FOR VALUES FROM (f(1)) TO (2)",
+        "~write n, ~write t, call f",
+    ),
+    (
+        "CREATE TABLE n (a int DEFAULT f(1)) PARTITION BY RANGE (g(a), (a + h(1)))",
+        "~write n, ~call f, call g, call h",
+    ),
+    (
+        "CREATE TABLE n (a int GENERATED ALWAYS AS (f(1)) STORED CHECK (g(a)), "
+        "b int GENERATED ALWAYS AS (h(1)) VIRTUAL DEFAULT i(1))",
+        "~write n, call f, ~call g, call h, ~call i",
+    ),
+    (
+        "CREATE TABLE n (EXCLUDE USING gist (f(a) WITH =, (a + g(1)) WITH =) "
+        "WHERE (h(1)), CHECK (i(a)), FOREIGN KEY (a) REFERENCES u)",
+        "~write n, call f, call g, call h, ~call i, ~read u",
+    ),
+    (
+        "CREATE FOREIGN TABLE n (a int GENERATED ALWAYS AS (f(1)) STORED) SERVER s",
+        "~write n, call f",
+    ),
+    (
+        "CREATE FOREIGN TABLE n PARTITION OF t FOR VALUES IN (f(1)) SERVER s",
+        "~write n, ~write t, call f",
+    ),
+    ("CREATE DOMAIN d AS int DEFAULT f(1) CHECK (g(VALUE))", "~call f, ~call g"),
+    ("CREATE SEQUENCE q OWNED BY t.c", "~write q, ~write t"),
+    ("CREATE VIEW v AS SELECT f(1) FROM t", "~write v, ~call f, ~read t"),
+    (
+        "CREATE VIEW v AS WITH a AS (SELECT f(1) FROM t) SELECT g(1) FROM a, u",
+        "~write v, ~call f, ~read t, ~call g, ~read u",
+    ),
+    # The function after TABLESAMPLE is called to read the query, but not its arguments.
+    (
+        "CREATE VIEW v AS SELECT g(1) FROM t TABLESAMPLE m(f(1)) REPEATABLE (h(1))",
+        "~write v, ~call g, ~read t, call m, ~call f, ~call h",
+    ),
+    (
+        "CREATE POLICY p ON t USING (EXISTS (SELECT 1 FROM u TABLESAMPLE s.m(f(1))))",
+        "~write t, ~read u, call s.m, ~call f",
+    ),
+    ("SELECT 1 FROM t TABLESAMPLE m(f(1))", "read t, call m, call f"),
+    ("CREATE RULE r AS ON INSERT TO t DO SELECT f(1)", "~write t, ~call f"),
+    (
+        "CREATE POLICY p ON t USING (f(a) AND EXISTS (TABLE u))",
+        "~write t, ~call f, ~read u",
+    ),
+    (
+        "CREATE TRIGGER g AFTER INSERT ON t FOR EACH ROW WHEN (h(new.a)) "
+        "EXECUTE FUNCTION f()",
+        "~write t, ~call h, ~call f",
+    ),
+    ("CREATE EVENT TRIGGER e ON sql_drop EXECUTE FUNCTION f()", "~call f"),
+    ("CREATE STATISTICS s ON (f(a)), b FROM t", "~call f, ~read t"),
+    ("CREATE PUBLICATION p FOR TABLE t WHERE (f(a))", "~write t, ~call f"),
+    ("CREATE PROPERTY GRAPH g VERTEX TABLES (t KEY (a))", "~write g, ~write t"),
+    ("CREATE CAST (a AS b) WITH FUNCTION f(a)", "~call f"),
+    ("CREATE OPERATOR CLASS o FOR TYPE a USING btree AS FUNCTION 1 f(a, a)", "~call f"),
+    (
+        "CREATE TRANSFORM FOR a LANGUAGE b (FROM SQL WITH FUNCTION f(internal))",
+        "~call f",
+    ),
+    ("IMPORT FOREIGN SCHEMA s LIMIT TO (a) FROM SERVER v INTO c", "~write a"),
+    (
+        "CREATE SCHEMA s CREATE TABLE t (a int) CREATE VIEW v AS SELECT f(1) FROM t",
+        "~write t, ~write v, ~call f, ~read t",
+    ),
+    # LOCK neither reads nor changes a row.
+    ("LOCK TABLE t", "~write t"),
+    # These read or change rows, or can run a function.
+    ("SELECT f(1) FROM t FOR UPDATE", "call f, read t"),
+    ("INSERT INTO t SELECT f(1) FROM u", "write t, call f, read u"),
+    ("UPDATE t SET a = f(1)", "write t, call f"),
+    ("DELETE FROM t WHERE f(a)", "write t, call f"),
+    (
+        "MERGE INTO t USING u ON f(1) WHEN MATCHED AND true THEN DELETE",
+        "write t, read u, call f",
+    ),
+    ("TRUNCATE t", "write t"),
+    ("COPY t FROM '/x' WHERE f(a); COPY t TO '/x'", "write t, call f, read t"),
+    ("CREATE TABLE n AS SELECT f(1) FROM t", "write n, call f, read t"),
+    ("CREATE MATERIALIZED VIEW v AS SELECT f(1) FROM t", "write v, call f, read t"),
+    ("REFRESH MATERIALIZED VIEW v", "write v"),
+    ("EXPLAIN ANALYZE DELETE FROM t WHERE f(a)", "write t, call f"),
+    ("PREPARE q AS SELECT f(1) FROM t", "call f, read t"),
+    ("CREATE TABLE n AS EXECUTE q(f(1))", "write n, call f"),
+    ("CLUSTER t; REINDEX TABLE t", "write t, write t"),
+    ("VACUUM t; ANALYZE t", "write t, write t"),
+    # In a routine that the body creates, each statement counts by itself.
+    (
+        "CREATE FUNCTION g(a int DEFAULT f(1)) RETURNS int RETURN h(1)",
+        "~call f, call h",
+    ),
+    (
+        "CREATE FUNCTION g() RETURNS int LANGUAGE sql AS 'TABLE t; DROP TABLE u'",
+        "read t, ~write u",
+    ),
+    ("DO LANGUAGE sql 'SELECT f(1); DROP FUNCTION f'", "call f, ~call f"),
+    # Each place where a name stands has its own value, before and after others.
+    (
+        "GRANT SELECT ON t TO x; TABLE t; DROP TABLE t; DELETE FROM t; LOCK t",
+        "~write t, read t, ~write t, write t, ~write t",
+    ),
+    ("SELECT f(1); DROP FUNCTION f; SELECT f(1)", "call f, ~call f, call f"),
+]
+
+
+@pytest.mark.parametrize(
+    "wrap", [_sql, pytest.param(_plpgsql, marks=needs_plpgsql)], ids=["sql", "plpgsql"]
+)
+@pytest.mark.parametrize(("body", "expected"), NAMING)
+def test_a_name_that_is_not_used_is_marked(
+    wrap: Callable[[str], str], body: str, expected: str
+) -> None:
+    if wrap is _plpgsql:
+        body = f"BEGIN {body}; END"
+    assert ", ".join(_uses(wrap(body))) == expected
+
+
+@pytest.mark.parametrize("branch", ["MATCHED", "NOT MATCHED BY SOURCE"])
+def test_a_merge_needs_a_condition_in_each_branch(branch: str) -> None:
+    """A limit of the grammar, which the specification states."""
+    merge = f"MERGE INTO t USING u ON true WHEN {branch} THEN DELETE"
+    assert [reason for reason, _ in _unread(_sql(merge))] == ["body_syntax_error"]
+    with_condition = merge.replace(" THEN", " AND true THEN")
+    assert _uses(_sql(with_condition)) == ["write t", "read u"]
+
+
+@needs_plpgsql
+def test_a_merge_that_is_not_read_does_not_hide_the_rest() -> None:
+    merge = "MERGE INTO t USING u ON true WHEN MATCHED THEN DELETE"
+    source = _plpgsql(f"BEGIN {merge}; PERFORM f(1); END")
+    assert _unread(source) == [("embedded_sql_error", merge)]
+    assert _listed(source, _read(source)) == ["call f"]
 
 
 def test_reference_fields() -> None:
@@ -381,13 +626,45 @@ def test_bytes_that_are_not_utf_8() -> None:
     assert function.name == "f"
 
 
+def _remove_the_grammar(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "treesitter_chunker_plpgsql_grammar", None)
+    monkeypatch.setattr(bodies, "distributions", lambda **_: iter(()))
+
+
 def test_without_the_grammar_plpgsql_is_not_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setitem(sys.modules, "treesitter_chunker_plpgsql_grammar", None)
+    _remove_the_grammar(monkeypatch)
     source = "DO 'BEGIN PERFORM f(1); END';" + _sql("SELECT g(1)")
     assert _unread(source) == [("grammar_missing", "BEGIN PERFORM f(1); END")]
     assert _listed(source, _read(source)) == ["call g"]
+
+
+def _in_eight_functions(statement: str) -> str:
+    for level in range(8):
+        statement = (
+            f"CREATE FUNCTION f{level}() RETURNS void LANGUAGE sql "
+            f"AS $s{level}${statement}$s{level}$"
+        )
+    return statement
+
+
+@pytest.mark.parametrize("installed", [False, pytest.param(True, marks=needs_plpgsql)])
+@pytest.mark.parametrize(
+    ("source", "reason"),
+    [
+        (r"DO E'BEGIN\n DELETE FROM t; END'", "inexact_offsets"),
+        ("DO $$ BEGIN DELETE FROM t; /* END $$", "body_syntax_error"),
+        ("DO $$ BEGIN 'unclosed $$;", "body_syntax_error"),
+        (_in_eight_functions("DO $$ BEGIN PERFORM f(1); END $$"), "too_large"),
+    ],
+)
+def test_a_body_that_the_grammar_would_not_help_keeps_its_reason(
+    monkeypatch: pytest.MonkeyPatch, source: str, reason: str, installed: bool
+) -> None:
+    if not installed:
+        _remove_the_grammar(monkeypatch)
+    assert [found for found, _ in _unread(source)] == [reason]
 
 
 # PL/pgSQL
@@ -671,7 +948,7 @@ def test_routines_inside_a_body_are_read() -> None:
     END"""
     )
     found = _read(source)
-    assert _listed(source, found) == ["call f", "call d", "read t", "call g"]
+    assert _listed(source, found) == ["call f", "~call d", "read t", "call g"]
     assert _unread(source) == [
         ("unsupported_language", "obj"),
         ("embedded_sql_error", "CREATE FUNCTION e() RETURNS int LANGUAGE sql"),

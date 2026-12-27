@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from ._internal.chunk_parse import parse_chunk_source
 from ._internal.gc_tuning import get_memory_optimizer, optimized_gc
+from ._internal.sql_setting import SqlSetting
 from .chunker import chunk_text
 from .core import _chunk_postgres, _lone_cr_parse_copy
 from .exceptions import ParsingError
@@ -64,7 +65,7 @@ class VFSChunker:
         if not self.vfs.is_file(path):
             raise ValueError(f"Path is not a file: {path}")
         if language is None:
-            language = self._detect_language(path)
+            language = self._language_of(path)
             if not language:
                 # Fallback: infer from simple extension map used elsewhere
                 try:
@@ -163,7 +164,9 @@ class VFSChunker:
         """
         if not self.vfs.is_dir(directory):
             raise ValueError(f"Path is not a directory: {directory}")
-        files_to_process = []
+        files_to_process: list[tuple[str, str]] = []
+        # Shared, so that it reads the setting of a folder once.
+        sql = self._sql_setting()
         for vf in self._walk_directory(directory, recursive):
             if vf.is_dir:
                 continue
@@ -171,21 +174,22 @@ class VFSChunker:
                 self._match_pattern(vf.path, pattern) for pattern in file_patterns
             ):
                 continue
-            if self._detect_language(vf.path):
-                files_to_process.append(vf.path)
+            language = self._language_of(vf.path, sql)
+            if language:
+                files_to_process.append((vf.path, language))
         self._memory_optimizer.optimize_for_file_processing(len(files_to_process))
         for batch in self._memory_optimizer.memory_efficient_batch(files_to_process):
-            for file_path in batch:
-                result = self._process_file_safe(file_path, streaming)
+            for file_path, language in batch:
+                result = self._process_file_safe(file_path, streaming, language)
                 if result is not None:
                     yield file_path, result
 
     def _process_file_safe(
-        self, file_path: str, streaming: bool
+        self, file_path: str, streaming: bool, language: str | None = None
     ) -> list[CodeChunk] | None:
         """Process a file safely, returning None on error."""
         try:
-            chunks = self.chunk_file(file_path, streaming=streaming)
+            chunks = self.chunk_file(file_path, language, streaming)
             if isinstance(chunks, list):
                 return chunks
             return list(chunks)
@@ -199,6 +203,22 @@ class VFSChunker:
             yield vf
             if recursive and vf.is_dir:
                 yield from self._walk_directory(vf.path, recursive)
+
+    def _sql_setting(self) -> SqlSetting | None:
+        """Return the setting, or None if there can be no `.chunkerrc`."""
+        if not isinstance(self.vfs, LocalFileSystem):
+            return None
+        root = self.vfs.root
+        # If the root is a file, the caller named one file and no folder to stay in.
+        return SqlSetting(None if root.is_file() else root)
+
+    def _language_of(self, path: str, sql: SqlSetting | None = None) -> str | None:
+        language = self._detect_language(path)
+        if language == "sql" and isinstance(self.vfs, LocalFileSystem):
+            sql = sql or self._sql_setting()
+            if sql is not None:
+                return sql.language(self.vfs.root / path)
+        return language
 
     @classmethod
     def _detect_language(cls, path: str) -> str | None:

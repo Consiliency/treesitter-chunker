@@ -119,6 +119,15 @@ COMMON_TESTS = [
     "tests/test_supported_wheel_verification.py",
     "tests/test_platform_core_pack_partition.py",
     "tests/test_language_pack_mirror.py",
+    "tests/test_postgres_export_safety.py",
+    "tests/test_sql_setting.py",
+    # PostgreSQL. The first two also need the compiled package of the extra "postgres",
+    # which has a wheel of its own for each system.
+    "tests/test_postgres_bodies.py",
+    "tests/test_postgres_boundary.py",
+    "tests/test_postgres_chunks.py",
+    "tests/test_postgres_spec_exporter.py",
+    "tests/test_postgres_structure.py",
 ]
 
 WINDOWS_EXTRA_TESTS = [
@@ -131,6 +140,8 @@ MACOS_EXTRA_TESTS = [
 
 LINUX_EXTRA_TESTS = [
     "tests/test_factory.py",
+    # Slow, and only about text: it gives the same result on every system.
+    "tests/test_postgres_prepare.py",
 ]
 
 

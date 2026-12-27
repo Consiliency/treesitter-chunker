@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from chunker._internal.postgres_literal import postgres_json, postgres_literal
 from chunker.core import chunk_file
 from chunker.graph.xref import build_xref
 
@@ -51,12 +52,6 @@ INSERT_SPAN = (
     "INSERT INTO spans (file_id, symbol_id, start_byte, end_byte) "
     "VALUES (%s, %s, %s, %s)"
 )
-
-
-def _sql_literal(value: object) -> str:
-    if value is None:
-        return "NULL"
-    return "'" + str(value).replace("'", "''") + "'"
 
 
 def _allowed_dsn_hosts() -> set[str]:
@@ -202,12 +197,11 @@ def export(repo_root: str, config: dict[str, Any] | None = None) -> int:
     with output_sql.open("w", encoding="utf-8") as f:
         f.write(SCHEMA_DDL)
         for n in nodes:
-            attrs_json = json.dumps(n.get("attrs") or {})
             f.write(
                 "INSERT INTO nodes (id, file, lang, symbol, kind, attrs) VALUES ("
-                f"{_sql_literal(n.get('id'))}, {_sql_literal(n.get('file'))}, "
-                f"{_sql_literal(n.get('lang'))}, {_sql_literal(n.get('symbol'))}, "
-                f"{_sql_literal(n.get('kind'))}, {_sql_literal(attrs_json)}::jsonb) "
+                f"{postgres_literal(n.get('id'))}, {postgres_literal(n.get('file'))}, "
+                f"{postgres_literal(n.get('lang'))}, {postgres_literal(n.get('symbol'))}, "
+                f"{postgres_literal(n.get('kind'))}, {postgres_json(n.get('attrs') or {})}) "
                 "ON CONFLICT (id) DO UPDATE SET "
                 "change_version = nodes.change_version + 1, "
                 "attrs = EXCLUDED.attrs;\n",
@@ -215,15 +209,15 @@ def export(repo_root: str, config: dict[str, Any] | None = None) -> int:
         for e in edges:
             f.write(
                 "INSERT INTO edges (src, dst, type, weight) VALUES ("
-                f"{_sql_literal(e.get('src'))}, {_sql_literal(e.get('dst'))}, "
-                f"{_sql_literal(e.get('type'))}, {float(e.get('weight', 1.0))});\n",
+                f"{postgres_literal(e.get('src'))}, {postgres_literal(e.get('dst'))}, "
+                f"{postgres_literal(e.get('type'))}, {float(e.get('weight', 1.0))});\n",
             )
         for s in spans:
             file_id, symbol_id, start_b, end_b = s
             f.write(
                 "INSERT INTO spans (file_id, symbol_id, start_byte, end_byte) "
                 "VALUES ("
-                f"{_sql_literal(file_id)}, {_sql_literal(symbol_id)}, "
+                f"{postgres_literal(file_id)}, {postgres_literal(symbol_id)}, "
                 f"{int(start_b)}, {int(end_b)});\n",
             )
     return len(nodes) + len(edges) + len(spans)
