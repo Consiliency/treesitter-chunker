@@ -704,15 +704,13 @@ class TestPostgresExporter:
         output_base = tmp_path / "pg_export"
         exporter.export(output_base, format="copy")
         schema_file = tmp_path / "pg_export_schema.sql"
-        chunks_file = tmp_path / "pg_export_chunks.csv"
+        chunks_file = tmp_path / "pg_export_chunks.copy"
         import_file = tmp_path / "pg_export_import.sql"
         assert schema_file.exists()
         assert chunks_file.exists()
         assert import_file.exists()
-        with Path(chunks_file).open("r", encoding="utf-8") as f:
-            reader = csv.reader(f)
-            rows = list(reader)
-            assert len(rows) == 3
+        rows = chunks_file.read_bytes().splitlines()
+        assert [row.count(b"\t") for row in rows] == [9, 9, 9]
 
     @classmethod
     def test_advanced_features(cls, sample_chunks):

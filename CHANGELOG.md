@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The SQL files of `chunker.export.postgres_spec_exporter`, which `/export/postgres`
   uses, and of `chunker.export.postgres_exporter` now have the same literals. They no
   longer depend on the quoting mode or the client encoding of the database session.
+- `chunker.export.postgres_exporter` with `format="copy"` now writes data that no source
+  text can end early. Before, `psql` up to version 17 took a source line with only `\.`
+  as the end of the data. The load then failed, and if the import file and the data were
+  joined into one `psql` input, the rest of the source text ran as SQL. Do not load older
+  exports that way if you do not trust the scanned files; write them again.
 
 - The lock file also moves PyArrow to 23.0.1, which clears GHSA-rgxp-2hwp-jwgg,
   and filelock to 4.3.0, which clears the advisories that matched 3.20.3. The
@@ -68,6 +73,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   incremental Boundary IR run re-extracts TypeScript and TSX files. The parallel
   chunk cache now also stores chunks for both dialects
   (treesitter-chunker#1017, part of treesitter-chunker#543).
+- `chunker.export.postgres_exporter` with `format="copy"` writes the data to
+  `<name>_chunks.copy` in the text format of `COPY`, no longer to `<name>_chunks.csv`.
+  `get_copy_data()` returns the matching command, and rows with escaped strings: a data
+  line is `"\t".join(row) + "\n"`.
 
 ### Fixed
 
@@ -76,6 +85,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   named `primary_language` as in the interface.
 - `chunk` and `batch` show a warning for a `.chunkerrc` that is not UTF-8 or is nested
   too deeply, as for other broken files, and no longer end with a traceback.
+- A value that is exactly `\N` is no longer loaded as NULL from the `COPY` files of
+  `chunker.export.postgres_exporter`.
 - The SQL script of `chunker.export.postgres_exporter` no longer doubles backslashes in
   the stored text. It now loads without an error: a double quote in the metadata of a
   chunk made the JSON invalid, and one index statement was not valid SQL.
