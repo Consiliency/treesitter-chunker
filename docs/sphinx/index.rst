@@ -31,7 +31,7 @@ Key Features
 
 * **Semantic Understanding**: Extracts functions, classes, methods based on AST
 * **High Performance**: Efficient parser caching and pooling
-* **Language Support**: Extraction verified for 28 languages, including Python, JavaScript, TypeScript, Go, Java, Rust, C and C++
+* **Language Support**: Extraction verified for 29 languages (28 in 8.0.0), including Python, JavaScript, TypeScript, Go, Java, Rust, C and C++
 * **Multiple Export Formats**: JSON, JSONL, Parquet, GraphML, Neo4j, SQLite
 * **Thread Safe**: Designed for concurrent processing
 * **Zero Config**: Works out of the box with sensible defaults

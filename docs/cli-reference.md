@@ -225,7 +225,8 @@ treesitter-chunker repo changed . --since HEAD~3
 
 An incremental run stores its state in `.chunker_state.json` in the repository
 root, and its output contains only the files of that run. After the first run,
-use `--no-incremental` to include uncommitted changes.
+use `--no-incremental` to include uncommitted changes. In 8.0.0, `--output` fails
+when a file has chunks (treesitter-chunker#898).
 
 ### Parser setup
 
@@ -238,7 +239,8 @@ treesitter-chunker setup grammars rust
 treesitter-chunker setup status
 treesitter-chunker setup list-available
 
-# Delete the locally compiled libraries (asks first)
+# Delete the build directory and everything in it (shows the path and asks first).
+# It is ~/.cache/treesitter-chunker/build, or CHUNKER_GRAMMAR_BUILD_DIR if set
 treesitter-chunker setup clean
 ```
 

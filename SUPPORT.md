@@ -97,7 +97,9 @@ python --version
 pip install treesitter-chunker
 ```
 
-On Linux, the parser wheels need glibc 2.34 or newer. The installation compiles no grammars.
+On Linux, the parser wheels need glibc 2.34 or newer. 8.0.0 compiles no grammars at
+installation. Later versions need a C compiler on platforms without a wheel for the TypeScript
+grammar, such as musl Linux and Windows arm64.
 
 #### **Missing Dependencies**
 ```bash
@@ -150,8 +152,9 @@ if chunks is None:
     cache.cache_chunks(path, "python", chunks)
 ```
 
-This works for Python, JavaScript, TypeScript and TSX. Chunks from language-pack parsers are
-not cached. See [AST caching](docs/performance-guide.md#ast-caching).
+This works for Python and JavaScript, and in versions after 8.0.0 also for TypeScript and TSX.
+Chunks from language-pack parsers are not cached. See
+[AST caching](docs/performance-guide.md#ast-caching).
 
 ### **Configuration Issues**
 
@@ -176,9 +179,9 @@ export TREE_SITTER_LANGUAGE_PACK_CACHE_DIR="$HOME/.cache/my-parsers"
 treesitter-chunker setup prewarm --deadline 600
 ```
 
-Python, JavaScript, TypeScript and TSX parsers are installed with the package. Others download
-on first use, with a limit of 60 seconds. See [packaging](docs/packaging.md#prewarm-a-slow-or-offline-installation) for
-mirrors and proxies.
+Python and JavaScript parsers are installed with the package; in versions after 8.0.0, TypeScript
+and TSX parsers are too. Others download on first use, with a limit of 60 seconds. See
+[packaging](docs/packaging.md#prewarm-a-slow-or-offline-installation) for mirrors and proxies.
 
 ## 📚 Learning Resources
 
@@ -244,10 +247,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed guidelines.
 
 ### **Current Status**
 
-- **Version**: See [PyPI](https://pypi.org/project/treesitter-chunker/) for the latest release and the [changelog](CHANGELOG.md) for changes
+- **Version**: Only the latest release on [PyPI](https://pypi.org/project/treesitter-chunker/) is supported. See the [changelog](CHANGELOG.md) for changes
 - **Python**: 3.14 or newer
 - **Status**: Active Development
-- **Languages Supported**: 370 parsers load; chunk extraction is verified for 28 languages ([coverage report](docs/language-coverage.md))
+- **Languages Supported**: 370 parsers load; chunk extraction is verified for 29 languages, 28 in 8.0.0 ([coverage report](docs/language-coverage.md))
 - **Test Coverage**: Measured in CI, without a percentage target (treesitter-chunker#69)
 - **Documentation**: Comprehensive
 

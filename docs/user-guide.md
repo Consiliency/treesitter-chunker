@@ -48,7 +48,7 @@ Tree-sitter Chunker is ideal for:
 - Python 3.14 or higher (published 6.0.0 also supports 3.11). Python 3.12 and
   3.13 are no longer supported from 7.0.0 (treesitter-chunker#599).
 - ~~uv package manager (recommended) or pip~~ **pip is sufficient for PyPI installation**
-- ~~C compiler (for building tree-sitter grammars)~~ **No longer required for basic usage**, except on [platforms without a TypeScript grammar wheel](packaging.md#parser-artifact-integrity-and-offline-custody)
+- ~~C compiler (for building tree-sitter grammars)~~ **No longer required for basic usage**, except, in versions after 8.0.0, on [platforms without a TypeScript grammar wheel](packaging.md#parser-artifact-integrity-and-offline-custody)
 - ~~Git (for fetching grammar repositories)~~ **No longer required for basic usage!**
 
 ### Install from PyPI (Recommended)
@@ -69,10 +69,11 @@ pip install "treesitter-chunker[baml]"
 pip install "treesitter-chunker[all]"
 ```
 
-The main wheel is pure Python. The Python, JavaScript, TypeScript and TSX grammars
-are installed with it. The pinned grammar pack supplies the other parsers and may download
-them on first use. To fetch them beforehand, run `treesitter-chunker setup prewarm`;
-see [packaging](packaging.md#prewarm-a-slow-or-offline-installation).
+The main wheel is pure Python. The Python and JavaScript grammars are installed with it;
+in versions after 8.0.0, the TypeScript and TSX grammars are too. The pinned grammar
+pack supplies the other parsers and may download them on first use. To fetch them
+beforehand, run `treesitter-chunker setup prewarm`; see
+[packaging](packaging.md#prewarm-a-slow-or-offline-installation).
 
 ### Development Installation
 

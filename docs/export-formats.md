@@ -162,7 +162,7 @@ exporter.export(chunks, "output.json", compress=True)
 
 #### Flat Schema (Default)
 
-Simple, denormalized structure with all chunk data in a flat array:
+Simple, denormalized structure with one object per chunk in a flat array:
 
 ```python
 exporter = JSONExporter(schema_type=SchemaType.FLAT)
@@ -193,7 +193,8 @@ Output structure:
 
 `parent_context` is normally the node type of the enclosing chunk, and empty when
 there is none.
-`metadata` is present only when the chunk has metadata.
+`metadata` is present only when the chunk has metadata. The routes and the other IDs
+of a chunk, such as `symbol_id`, are not exported.
 
 #### Nested Schema
 
@@ -382,9 +383,10 @@ def export_large_codebase(directory, language, pattern):
 export_large_codebase("src/", "python", "*.py")
 ```
 
-Streamed chunks have empty `metadata` by default. Pass
-`include_retrieval_metadata=True` to `chunk_file_streaming` for symbol and
-signature metadata.
+Streamed chunks have empty `metadata` by default, except for PostgreSQL. Pass
+`include_retrieval_metadata=True` to `chunk_file_streaming` for fields such as
+`symbol` and `qualified_name`. Streaming extracts no signatures; use `chunk_file()`
+for these.
 
 ### JSONL with Filtering
 
@@ -668,7 +670,6 @@ with the chunker; install it separately for `read_parquet_pandas` and `to_pandas
 ```python
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-import pandas as pd
 from pathlib import Path
 
 # Read with PyArrow
@@ -687,6 +688,8 @@ def read_parquet_pyarrow(file_path):
 # Read with Pandas
 def read_parquet_pandas(file_path):
     """Read Parquet file using Pandas."""
+    import pandas as pd
+
     df = pd.read_parquet(
         file_path,
         columns=['file_path', 'node_type', 'metadata.start_line', 'metadata.end_line']
@@ -765,7 +768,7 @@ The explicit schema is part of the partitioned readback contract; see
 
 | `SchemaType` | JSON output | Best for |
 |--------------|-------------|----------|
-| `FLAT` (default) | Array of chunks with all fields | Simple use cases and direct database imports |
+| `FLAT` (default) | Array of chunks with the fields of the [flat schema](#flat-schema-default) | Simple use cases and direct database imports |
 | `NESTED` | Array of root chunks, each with `children` | Preserving hierarchy |
 | `MINIMAL` | Array of `id`, `type`, `file`, `lines` and `content` | Compact output |
 | `FULL` | Object with `metadata`, `chunks` and `relationships` | Chunks with their relationships |

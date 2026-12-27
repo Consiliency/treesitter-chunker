@@ -4,8 +4,9 @@
 an application-supplied `UniversalRegistryContract`. It is not a no-argument
 top-level API. The registry supplies installation checks/orchestration; actual
 parsing then delegates to core or token-aware extraction, which loads its own
-grammars, rather than the registry's parser. Python, JavaScript, TypeScript and
-TSX come from required packages. Most other languages come from the pinned
+grammars, rather than the registry's parser. Python and JavaScript, and in
+versions after 8.0.0 also TypeScript and TSX, come from required packages. Most
+other languages come from the pinned
 grammar pack, which may download on first use. Prefetch them as described in
 [getting started](getting-started.md).
 
@@ -43,8 +44,9 @@ commands, review it, and pin its SHA-256 in two places:
   `{"mylang": {"sha256": "<64 hex digits>"}}`. The registry never reads a pin
   file.
 
-With only one of them, the API uses text fallback. The `--trusted-artifacts`
-option applies only to the grammar commands. See
+Set both. With only one of them, chunking normally uses text fallback, and
+`ensure_language()` can differ from it because it checks only the registry. The
+`--trusted-artifacts` option applies only to the grammar commands. See
 [Approved pins](grammar_management.md#approved-pins).
 
 ## Basic Usage
@@ -167,7 +169,8 @@ if api.ensure_language("java"):
 
 # Check for a specific version (a mismatch is not updated). For package-supplied
 # grammars, UniversalLanguageRegistry reports the Tree-sitter ABI version, not
-# the grammar's release version.
+# the grammar's release version. A version recorded by install_language() comes
+# first. For BAML, the version is ignored.
 if api.ensure_language("python", "15"):
     print("Python with ABI 15 is ready")
 ```

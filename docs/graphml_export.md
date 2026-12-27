@@ -8,7 +8,7 @@ The GraphML exporter converts code chunks and their relationships into GraphML f
 
 ### Core Features
 - **GraphML XML output** - Generates XML documents with GraphML elements; schema validation is separate
-- **Metadata export** - Exports file path, line span, chunk type, node type, language and every metadata entry as node attributes, and relationship properties as edge attributes; the chunk's code content is not exported
+- **Metadata export** - Exports file path, line span, chunk type, node type, language and every metadata entry as node attributes, and relationship properties as edge attributes; `content` is not exported, but with `include_retrieval_metadata=True` the `semantic_text` metadata contains the source code
 - **Relationship export** - Writes the relationships that you add or that `extract_relationships` finds
 - **XML safety** - Properly escapes special characters in exported values
 - **UTF-8 support** - Handles international characters correctly

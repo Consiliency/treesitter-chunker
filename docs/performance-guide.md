@@ -75,9 +75,9 @@ CHUNKER_PERF_ADMITTED_SCALING=1 uv run --locked --all-extras pytest tests/test_p
 cache a file's extracted chunks. For exclusive temporary parsing, use
 `acquire_parser(language)` as a context manager. See [parser concurrency](performance-guide/parser-concurrency.md).
 
-Python, JavaScript, TypeScript and TSX grammars are installed with the package.
-Prefetch any other grammars you need before measuring so network downloads do
-not obscure parsing costs:
+Python and JavaScript grammars are installed with the package; in versions
+after 8.0.0, TypeScript and TSX grammars are too. Prefetch any other grammars you
+need before measuring so network downloads do not obscure parsing costs:
 
 ```bash
 python -c "import tree_sitter_language_pack as p; p.prefetch(['rust', 'go'])"
@@ -130,9 +130,10 @@ A runtime patch to chunker code is not detected, for example replacing a
 method or property on a configuration class or patching a `chunker` helper.
 Call `invalidate_cache()` after one.
 
-In a standard install only Python, JavaScript, TypeScript and TSX are cached.
-Without a reliable identity the cache is bypassed entirely: nothing is read or
-written, every request is extracted, and `cache_chunks()` returns `False`.
+In a standard install only Python and JavaScript are cached, and in versions after 8.0.0
+also TypeScript and TSX. Without a reliable identity the cache is bypassed entirely:
+nothing is read or written, every request is extracted, and `cache_chunks()` returns
+`False`.
 
 - **Grammar provenance.** For a pinned local grammar, the parallel cache can use
   the SHA-256 of its admitted private copy. The export and returned language
@@ -141,8 +142,8 @@ written, every request is extracted, and `cache_chunks()` returns `False`.
   qualify on Linux and macOS. Extra libraries, custom library search paths,
   universal macOS binaries, unrecognized images and Windows DLLs bypass the
   cache. Parsing still works. Changing a qualifying image gives it a distinct
-  cache entry. Python, JavaScript, TypeScript and TSX always have provenance:
-  the required wheel and its version, or the SHA-256 of a custom library. Pack
+  cache entry. A language with a required grammar package always has provenance:
+  the wheel and its version, or the SHA-256 of a custom library. Pack
   grammars, the BAML companion and other grammars loaded in place from the
   installed wheel bypass cache reads and writes.
 - **Unfingerprintable configuration.** This covers a configuration or extractor
@@ -267,7 +268,8 @@ streaming uses the core node-selection predicate, but does not repeat:
   definition, MATLAB scripts and Vue component definitions;
 - the extraction of R code blocks from R Markdown: it parses the whole file as R;
 - extracted metadata and dependencies, and the symbol IDs derived from them.
-  `include_retrieval_metadata=True` adds retrieval metadata in both modes.
+  `include_retrieval_metadata=True` adds retrieval metadata in both modes, but
+  with streaming `signature_text` is `None`.
 
 Types, spans and IDs can therefore differ. Byte offsets and IDs also differ
 after bytes that are not valid UTF-8: `chunk_file()` replaces them before

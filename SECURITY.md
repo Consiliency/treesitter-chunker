@@ -16,7 +16,8 @@ We take security vulnerabilities seriously. If you discover a security issue, pl
 ### **2. Report Privately**
 
 [Report the vulnerability privately on GitHub](https://github.com/Consiliency/treesitter-chunker/security/advisories/new). You
-need a GitHub account. Only you and the maintainers can read the report.
+need a GitHub account. Until we publish it, only you, the people who manage this
+repository's security reports and anyone they invite can read the report.
 
 ### **3. Include in Your Report**
 
@@ -56,8 +57,9 @@ Please keep the vulnerability private until a fix is available.
 - **Grammar Sources**: Grammar repositories must be HTTPS URLs on exactly
   `github.com`. A local compiled grammar is loaded only when its SHA-256 matches an
   [approved pin](docs/grammar_management.md#approved-pins).
-  `GrammarDownloadManager` does not check downloaded source archives against a
-  checksum; pass it a full commit SHA instead of a branch or tag
+  `GrammarDownloadManager` checks a downloaded source archive only if you add its
+  checksum to `ARTIFACT_MANIFEST`, which is empty by default. Pass it a full commit
+  SHA instead of a branch or tag
 - **Plugin Directories**: No custom plugin directory is loaded by default. Naming
   one in `plugin_dirs` or passing it to `load_plugins_from_directory()` can execute
   its Python files with your permissions
@@ -105,7 +107,8 @@ Please keep the vulnerability private until a fix is available.
 
 - **File System Access**: Requires read access to source files
 - **Network Access**: The first use of most languages downloads a parser library
-  (native code) from GitHub; Python, JavaScript, TypeScript and TSX need no download.
+  (native code) from GitHub. Python and JavaScript need no download; in versions
+  after 8.0.0, TypeScript and TSX need none either.
   Grammar commands can contact `github.com`, `api.github.com` and the npm registry.
   Token counting downloads tiktoken encoding files from
   `openaipublic.blob.core.windows.net` when they are not cached

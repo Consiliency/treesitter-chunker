@@ -94,7 +94,7 @@ Simple API with powerful capabilities:
 - **Detailed Documentation**: API reference, guides, and examples
 
 ### 🌐 Multi-Language Support
-The pinned language pack has 371 grammars, and 370 of them load. Chunk extraction is verified for 28 languages, including Python, JavaScript, TypeScript, Go, Java, Rust, C and C++. A grammar that loads does not guarantee useful chunks: see the [language coverage report](language-coverage.md).
+The pinned language pack has 371 grammars, and 370 of them load. Chunk extraction is verified for 29 languages (28 in 8.0.0), including Python, JavaScript, TypeScript, Go, Java, Rust, C and C++. A grammar that loads does not guarantee useful chunks: see the [language coverage report](language-coverage.md).
 
 Versions after 8.0.0 chunk PostgreSQL files by statement if you name the language `postgres`. BAML needs the optional `baml` extra.
 
@@ -116,9 +116,10 @@ pip install "treesitter-chunker[baml]"
 pip install "treesitter-chunker[all]"
 ```
 
-The main wheel is universal Python. Python, JavaScript, TypeScript and TSX
-grammars are installed with it. For other languages the pinned language pack
-downloads parser libraries on first use and caches them by version and platform.
+The main wheel is universal Python. Python and JavaScript grammars are installed
+with it; in versions after 8.0.0, TypeScript and TSX grammars are too. For other
+languages the pinned language pack downloads parser libraries on first use and
+caches them by version and platform.
 For offline use, run `treesitter-chunker setup prewarm --deadline 600` while online;
 see [packaging](packaging.md) for platform limits and parser integrity.
 

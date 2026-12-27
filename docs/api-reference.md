@@ -63,10 +63,10 @@ pip install "treesitter-chunker[baml]"
 pip install "treesitter-chunker[all]"
 ```
 
-The main wheel is pure Python. The Python, JavaScript, TypeScript and TSX grammars
-are installed with it. The pinned grammar pack supplies the other parsers and may download
-them on first use; prefetch for offline operation. See
-[packaging](packaging.md) for platform requirements.
+The main wheel is pure Python. The Python and JavaScript grammars are installed with it;
+in versions after 8.0.0, the TypeScript and TSX grammars are too. The pinned grammar
+pack supplies the other parsers and may download them on first use; prefetch for offline
+operation. See [packaging](packaging.md) for platform requirements.
 
 ### Development Installation
 
@@ -199,7 +199,7 @@ Represents a semantic chunk of code extracted from a file.
 - `metadata` (dict[str, Any]): Extracted details such as signature, docstring and calls; see [metadata extraction](metadata-extraction.md)
 - `node_id` (str): Same value as `chunk_id` in extracted chunks
 - `file_id` (str): ID derived from the file path
-- `symbol_id` (str | None): ID derived from language, file path and symbol name, if a name was extracted
+- `symbol_id` (str | None): ID derived from language, file path and the name in `metadata["signature"]`, or `metadata["symbol"]` with `include_retrieval_metadata=True`; `None` without such a name, for example for a Python class by default
 - `parent_route` (list[str]): Node types from the outermost enclosing chunk to this one
 - `qualified_route` (list[str]): The same route with names (e.g., `["class_definition:MyClass", "function_definition:add"]`)
 - `definition_id` (str): ID that stays the same when only the body changes; see [chunk identity](chunk-identity.md)
@@ -508,8 +508,9 @@ print(cache.get_cache_stats())
 (chunks from `chunk_file_streaming()`). An entry is returned only for the same
 mode, runtime/grammar pairing and language configuration. Without a reliable
 identity, `get_cached_chunks()` returns `None` and `cache_chunks()` stores
-nothing and returns `False`. Python, JavaScript, TypeScript and TSX have an
-identity, and a pinned local grammar on Linux or macOS can have one. Language-pack
+nothing and returns `False`. Python and JavaScript have an identity, in versions
+after 8.0.0 also TypeScript and TSX. A pinned local grammar on Linux or macOS can
+have one. Language-pack
 grammars and the BAML companion have none. See
 [performance](performance-guide.md#ast-caching).
 `get_cache_stats()` returns `total_files` (stored entries), `total_size_bytes`

@@ -17,10 +17,12 @@ Tree-sitter Chunker intelligently splits source code into semantic chunks like f
   3.13 are no longer supported from 7.0.0 (treesitter-chunker#599).
 - Basic command line familiarity
 - Network access for first-use parser downloads, or a cache prefetched while online
-  (Python, JavaScript, TypeScript and TSX need no download)
+  (Python and JavaScript need no download; in versions after 8.0.0, TypeScript and TSX
+  need none either)
 - On Linux, glibc 2.34 or newer for the supported wheels
-- A C compiler only for custom grammars, a BAML source distribution, or platforms without
-  a wheel for the TypeScript grammar, such as musl Linux and Windows arm64
+- A C compiler only for custom grammars, a BAML source distribution, or, in versions
+  after 8.0.0, platforms without a wheel for the TypeScript grammar, such as musl Linux
+  and Windows arm64
 
 ## Installation
 
@@ -42,11 +44,11 @@ pip install "treesitter-chunker[baml]"
 pip install "treesitter-chunker[all]"
 ```
 
-**Note**: The Python, JavaScript, TypeScript and TSX grammars are installed with the
-package. For other languages, the language pack downloads precompiled parser libraries
-on first use and caches them by pack version. No local compilation is required, except
-on platforms without a wheel for the TypeScript grammar. For offline use, cache the
-parser bundle while online:
+**Note**: The Python and JavaScript grammars are installed with the package; in versions
+after 8.0.0, the TypeScript and TSX grammars are too. For other languages, the language
+pack downloads precompiled parser libraries on first use and caches them by pack version.
+No local compilation is required, except, in versions after 8.0.0, on platforms without a
+wheel for the TypeScript grammar. For offline use, cache the parser bundle while online:
 
 ```bash
 treesitter-chunker setup prewarm --deadline 600

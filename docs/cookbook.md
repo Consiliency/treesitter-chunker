@@ -419,14 +419,14 @@ class APIDocGenerator:
         except SyntaxError as e:
             print(f"Skipping {file_path}: {e}")
             return []
-        
+
         # Take the syntax nodes from the whole file: the chunk of a decorated
         # function or class does not contain its decorators
         nodes = {
             node.lineno: node for node in ast.walk(tree)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
         }
-        
+
         chunks = chunk_file(file_path, "python")
         file_docs = []
         
@@ -456,12 +456,12 @@ class APIDocGenerator:
             'docstring': ast.get_docstring(node),
             'source': chunk.content
         }
-        
+
         if isinstance(node, ast.ClassDef):
             doc.update(self._extract_class_details(node, chunk))
         else:
             doc.update(self._extract_function_details(node))
-        
+
         return doc
     
     def _extract_function_details(self, node):
@@ -529,7 +529,7 @@ class APIDocGenerator:
                 'type': ast.unparse(args.vararg.annotation) if args.vararg.annotation else None,
                 'default': None
             })
-        
+
         # Keyword-only arguments
         if args.kwonlyargs and not args.vararg:
             params.append({'name': '*', 'type': None, 'default': None})
@@ -631,15 +631,14 @@ class APIDocGenerator:
         
         # Generate table of contents
         md.append("## Table of Contents\n")
-        for file_path in sorted(by_file.keys()):
-            file_name = Path(file_path).name
-            md.append(f"- [{file_name}](#{file_name.replace('.', '').lower()})")
+        for number, file_path in enumerate(sorted(by_file)):
+            md.append(f"- [{Path(file_path).name}](#file-{number})")
         md.append("")
         
         # Generate documentation for each file
-        for file_path, file_docs in sorted(by_file.items()):
-            file_name = Path(file_path).name
-            md.append(f"\n## {file_name}\n")
+        for number, (file_path, file_docs) in enumerate(sorted(by_file.items())):
+            md.append(f'\n<a id="file-{number}"></a>\n')
+            md.append(f"## {Path(file_path).name}\n")
             md.append(f"*{file_path}*\n")
             
             # Sort by type (classes first) and line number
@@ -1050,8 +1049,10 @@ class ComplexityAnalyzer:
                 cognitive_complexity=self._cognitive_complexity(func),
                 lines_of_code=chunk.end_line - chunk.start_line + 1,
                 max_nesting=self._max_nesting_depth(func),
-                parameter_count=len(
-                    func.args.posonlyargs + func.args.args + func.args.kwonlyargs
+                # Including *args and **kwargs
+                parameter_count=sum(
+                    isinstance(child, ast.arg)
+                    for child in ast.iter_child_nodes(func.args)
                 ),
                 return_points=self._count_returns(func)
             )
@@ -1279,7 +1280,7 @@ class DuplicationDetector:
                     
                 if self._normalize_code(chunk1.content) == self._normalize_code(chunk2.content):
                     continue  # Exact duplicates are reported separately
-                
+
                 similarity = self._calculate_similarity(chunk1.content, chunk2.content)
                 if similarity >= self.similarity_threshold:
                     similar_chunks.append({
@@ -1850,16 +1851,14 @@ class MarkdownDocExporter:
         toc_lines = []
         for file_path, file_chunks in sorted(chunks_by_file.items()):
             file_name = Path(file_path).name
-            anchor = self._make_anchor(file_name)
-            toc_lines.append(f"- [{file_name}](#{anchor})")
+            toc_lines.append(f"- [{file_name}](#{file_chunks[0].file_id})")
             
             # Add sub-items
             for chunk in file_chunks:
                 if chunk.node_type in ["class_definition", "function_definition"]:
                     name = self._extract_name(chunk)
                     if name:
-                        sub_anchor = self._make_anchor(f"{file_name}-{name}")
-                        toc_lines.append(f"  - [{name}](#{sub_anchor})")
+                        toc_lines.append(f"  - [{name}](#{chunk.chunk_id})")
         
         lines.extend(toc_lines)
         lines.append("\n---\n")
@@ -1892,7 +1891,7 @@ class MarkdownDocExporter:
         file_name = Path(file_path).name
         
         # File header
-        lines.append(f'<a id="{self._make_anchor(file_name)}"></a>\n')
+        lines.append(f'<a id="{chunks[0].file_id}"></a>\n')
         lines.append(f"## {file_name}")
         lines.append(f"*{file_path}*\n")
         
@@ -1905,7 +1904,7 @@ class MarkdownDocExporter:
         for chunk in chunks:
             if chunk.node_type in ["class_definition", "function_definition", 
                                   "method_definition"]:
-                lines.extend(self._document_chunk(chunk, file_name))
+                lines.extend(self._document_chunk(chunk))
         
         lines.append("---\n")
         return lines
@@ -1924,7 +1923,7 @@ class MarkdownDocExporter:
         
         return f"This file contains {', '.join(summary_parts)}." if summary_parts else "This file contains code chunks."
     
-    def _document_chunk(self, chunk: CodeChunk, file_name: str) -> List[str]:
+    def _document_chunk(self, chunk: CodeChunk) -> List[str]:
         """Document a single code chunk."""
         lines = []
         name = self._extract_name(chunk)
@@ -1933,8 +1932,7 @@ class MarkdownDocExporter:
             return lines
         
         # Section header
-        anchor = self._make_anchor(f"{file_name}-{name}")
-        lines.append(f'<a id="{anchor}"></a>\n')
+        lines.append(f'<a id="{chunk.chunk_id}"></a>\n')
         lines.append(f"### {name}")
         
         # Metadata
@@ -2081,10 +2079,6 @@ class MarkdownDocExporter:
                             params.append({'name': param, 'type': 'Any'})
         
         return params
-    
-    def _make_anchor(self, text: str) -> str:
-        """Create a valid markdown anchor from text."""
-        return re.sub(r'[^a-zA-Z0-9-]', '-', text.lower())
 
 if __name__ == "__main__":
     # Usage
@@ -3011,7 +3005,7 @@ def analyze_complexity(file_path: str) -> Dict[str, Any]:
         'chunks': chunks,
         'chunks_count': len(chunks),
         'complexity_scores': complexity_scores,
-        'avg_complexity': sum(s['complexity'] for s in complexity_scores) / len(complexity_scores) 
+        'avg_complexity': sum(s['complexity'] for s in complexity_scores) / len(complexity_scores)
                          if complexity_scores else 0
     }
 
@@ -3286,11 +3280,16 @@ class PythonAnalyzer:
         
         return results
     
+    def _all_args(self, func_node):
+        """List all parameters, including *args and **kwargs."""
+        args = func_node.args
+        found = [*args.posonlyargs, *args.args, args.vararg, *args.kwonlyargs, args.kwarg]
+        return [arg for arg in found if arg]
+
     def _extract_param_types(self, func_node):
         """Extract parameter type hints."""
         params = []
-        args = func_node.args
-        for arg in args.posonlyargs + args.args + args.kwonlyargs:
+        for arg in self._all_args(func_node):
             params.append({
                 'name': arg.arg,
                 'type': ast.unparse(arg.annotation) if arg.annotation else None
@@ -3300,8 +3299,7 @@ class PythonAnalyzer:
     def _check_complete_hints(self, func_node):
         """Check if function has complete type hints."""
         # Check all parameters
-        args = func_node.args
-        for arg in args.posonlyargs + args.args + args.kwonlyargs:
+        for arg in self._all_args(func_node):
             if arg.arg not in ('self', 'cls') and not arg.annotation:
                 return False
         
@@ -3371,7 +3369,7 @@ class JavaScriptAnalyzer:
                 })
         
         return exports
-    
+
     def _extract_export_name(self, content: str) -> str | None:
         """Extract the exported name; None for lists such as `export { a, b }`."""
         match = re.match(
@@ -3380,7 +3378,7 @@ class JavaScriptAnalyzer:
             content
         )
         return match.group(1) if match else None
-    
+
     def _find_async_functions(self, chunks) -> List[str]:
         """Find async functions and methods."""
         return [
@@ -3448,28 +3446,28 @@ class RustAnalyzer:
         """Analyze struct definition."""
         first_line = chunk.content.split('\n')[0]
         return {
-            'name': re.search(r'struct\s+(\w+)', first_line).group(1),
+            'name': re.search(r'struct\s+(\w+)', chunk.content).group(1),
             'is_public': first_line.startswith('pub '),
             'has_generics': '<' in first_line,
             'line': chunk.start_line
         }
-    
+
     def _analyze_trait(self, chunk):
         """Analyze trait definition."""
         first_line = chunk.content.split('\n')[0]
         return {
-            'name': re.search(r'trait\s+(\w+)', first_line).group(1),
+            'name': re.search(r'trait\s+(\w+)', chunk.content).group(1),
             'is_public': first_line.startswith('pub '),
             'line': chunk.start_line
         }
-    
+
     def _analyze_impl(self, chunk):
         """Return the impl header, such as `impl Display for Point`."""
         return {
             'header': chunk.content.split('{')[0].strip(),
             'line': chunk.start_line
         }
-    
+
     def _analyze_function(self, chunk):
         """Analyze function definition."""
         return {

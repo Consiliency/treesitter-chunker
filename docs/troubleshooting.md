@@ -56,9 +56,10 @@ therefore does not prove that chunks were found.
 
 ## Parser or Grammar Failures
 
-Python, JavaScript, TypeScript and TSX load from grammar packages that are
-installed with Chunker, not from the language pack. If one fails to load,
-reinstall the package and version that the error names; prefetching does not help.
+Python and JavaScript, and in versions after 8.0.0 also TypeScript and TSX, load from
+grammar packages that are installed with Chunker, not from the language pack. If one
+fails to load, reinstall the package and version that the error names; prefetching does
+not help.
 
 Most other languages come from the language pack, which downloads parsers on
 first use with a fixed 60-second limit. If that fails or times out, cache the
