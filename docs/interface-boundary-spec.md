@@ -507,6 +507,37 @@ of calls in other languages. `location` is the place of the name, for calls too.
 It is not on `executes` edges. The symbol graph has the functions and types of
 `postgres` files, but none of these edges.
 
+**`metadata.sql.named_only`** is on every `reads`, `writes` and `calls` edge. It is
+`false` if running the statement can read or change the rows, or call the function. It is
+`true` if the statement only names the object or stores the name. If a body has a name
+more than once, each edge has its own value.
+
+| Statement | `named_only` |
+| --- | --- |
+| `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `CALL`, and all expressions in PL/pgSQL | `false` |
+| `TRUNCATE`, `COPY`, `SELECT INTO`, `CREATE TABLE ... AS`, `CREATE MATERIALIZED VIEW`, `REFRESH` | `false`: they remove, read or write rows |
+| `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX` | `false`: they read or rewrite the table |
+| `EXPLAIN`, `PREPARE`, `DECLARE ... CURSOR` | `false`: with `ANALYZE` or later, their query runs |
+| `GRANT`, `REVOKE`, `COMMENT`, `SECURITY LABEL`, `DROP` | `true` |
+| `LOCK` | `true`: it neither reads nor changes a row |
+| `ALTER`, `CREATE INDEX` | `true` for the object that they name. `false` for functions in the expressions of `ALTER TABLE`, `ALTER DOMAIN` and `CREATE INDEX`, and for the table after `REFERENCES` in `ALTER TABLE`, because PostgreSQL can use them for the rows that are already there |
+| `CREATE TRIGGER`, `CREATE EVENT TRIGGER` | `true`, also for the function after `EXECUTE FUNCTION`: the statement does not call it. A later event does |
+| `CREATE VIEW`, `CREATE RULE`, `CREATE POLICY`, `ALTER POLICY`, `ALTER PUBLICATION`, `CREATE TABLE`, `CREATE FOREIGN TABLE`, `CREATE DOMAIN`, and default values of parameters in `CREATE FUNCTION` | `true`: they store a query or expression and do not run it, but for the next two rows |
+| In `CREATE TABLE` and `CREATE FOREIGN TABLE`: the bounds and the key of a partition, a generated column, and an `EXCLUDE` constraint with its `WHERE` | `false` for functions: PostgreSQL computes at once what is constant there, such as `f(1)` in `GENERATED ALWAYS AS (a + f(1)) STORED` |
+| `TABLESAMPLE f(...)` in any query, also one that is only stored | `false` for `f`, because PostgreSQL calls it to read the query. Functions in its arguments are as in the rest of the query |
+| Any other `CREATE` that names a table or function, and `IMPORT FOREIGN SCHEMA` | `true` |
+| The body of a function, procedure or `DO` block inside the body | As in the rows above, for each statement in it |
+
+`true` does not mean that a statement leaves the rows alone. `DROP TABLE t` removes them
+with the table, `ALTER TABLE t` can rewrite them, `CREATE INDEX` reads them, and so can
+`CREATE TABLE ... PARTITION OF t`. And what a statement stores can run later: look for
+`true` too if you search for everything that depends on a function.
+
+`false` does not mean that PostgreSQL always runs or reads it. Options and forms that make
+it skip the work are not looked at, so the value stays `false`. Examples are `WITH NO
+DATA`, `NOT VALID`, and `SET DEFAULT f()` in `ALTER TABLE`, `ALTER VIEW` and `ALTER
+DOMAIN`, which only stores the default.
+
 **`metadata.sql.references_read`** is on every node. It is `true` only if the edges of
 the node list every use of the four kinds in the statement. That needs a function,
 procedure or `DO` block whose whole body was read. Outside the body, nothing may be able
@@ -551,7 +582,7 @@ and one of these in `details.reason`:
 | `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
 | `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed |
 | `body_missing` | A function, procedure or `DO` block without a body |
-| `body_syntax_error`, `embedded_sql_error` | A body, or SQL in a PL/pgSQL body, that the grammar cannot read, or with a `psql` variable |
+| `body_syntax_error`, `embedded_sql_error` | A body, or SQL in a PL/pgSQL body, that the grammar cannot read, or with a `psql` variable. The grammar cannot read a `MERGE` that has a branch without `AND`, such as `WHEN MATCHED THEN`. In an `sql` body, the whole body is then a `body_syntax_error`. In a `plpgsql` body, only that statement is an `embedded_sql_error`. Outside a body, it is a `syntax_error` |
 | `inexact_offsets` | A body in a string with escapes |
 | `too_large` | Code in strings that lie in each other more than eight times |
 | `schema_elements` | The rest of a `CREATE SCHEMA` in which a `CREATE` has a node of its own. Without such a `CREATE`, the whole statement is one `statement` node and has no `schema_elements` |

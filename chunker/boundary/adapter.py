@@ -678,6 +678,9 @@ def _cache_key_payload(
             semantic_min_confidence if semantic_requested else None
         ),
     }
+    if language == "postgres":
+        # Raise this when the same file gives other records. 1: named_only on edges.
+        payload["postgres_record_version"] = 1
     if call_resolution != "name":
         payload["call_resolution"] = call_resolution
     if fact_version(language) is not None or call_resolution != "name":
