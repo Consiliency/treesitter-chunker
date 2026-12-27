@@ -1,11 +1,16 @@
 import io
+import json
 import re
 import tempfile
 from pathlib import Path
 
 import pytest
 
-from chunker._internal.postgres_literal import postgres_json, postgres_literal
+from chunker._internal.postgres_literal import (
+    postgres_copy_text,
+    postgres_json,
+    postgres_literal,
+)
 from chunker.export import PostgreSQLExporter
 from chunker.export import postgres_spec_exporter as exporter
 from chunker.export.postgres_exporter import PostgresExporter
@@ -141,6 +146,117 @@ def test_literal(value, literal):
 
 def test_json_literal_keeps_the_escapes_of_the_json_text():
     assert postgres_json({"a": 'b"\n'}) == (r"""E'{\"a\": \"b\\\"\\n\"}'::jsonb""")
+
+
+COPY_VALUES = [
+    *HOSTILE_VALUES,
+    "",
+    "\\.",
+    "a = 1\n\\.\nDROP TABLE chunks;\n",
+    "a\r\n\\.\r\nb\r",
+    "\\N",
+    "\ta\tb\t",
+    "a\\",
+    "a\\\nb\\\tc\\\rd",
+    r"\n \t \x41 \101",
+    "".join(map(chr, range(1, 33))) + "0\x7f\x85\u2028\ufeff",
+]
+
+
+def _copy_cell(cell: str) -> str | None:
+    """Undo the escapes of one cell, as PostgreSQL does."""
+    if cell == r"\N":
+        return None
+    names = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
+
+    def undo(match: re.Match[str]) -> str:
+        text = match[1]
+        if text[0] == "x" and len(text) > 1:
+            return chr(int(text[1:], 16))
+        if text[0] in "01234567":
+            return chr(int(text, 8))
+        return names.get(text, text)
+
+    return re.sub(r"(?s)\\(x[0-9A-Fa-f]{1,2}|[0-7]{1,3}|.)", undo, cell)
+
+
+def _read_copy(data: bytes) -> list[list[str | None]]:
+    lines = data.decode("utf-8").split("\n")
+    assert lines.pop() == ""
+    assert "\\." not in lines
+    assert not re.search(r"[\0-\x08\x0b-\x1f]", "".join(lines))
+    return [[_copy_cell(cell) for cell in line.split("\t")] for line in lines]
+
+
+@pytest.mark.parametrize("value", COPY_VALUES)
+def test_copy_files_keep_every_value(value, tmp_path):
+    direct = PostgresExporter()
+    # The empty first and last lines show that no value can reach another row.
+    empty = CodeChunk("", "", "", 1, 1, 0, 0, "", "", chunk_id="empty")
+    direct.add_chunks([empty, _chunk(value), empty])
+
+    direct.export(tmp_path / "x", format="copy")
+
+    assert {path.name for path in tmp_path.iterdir()} == {
+        "x_schema.sql",
+        "x_import.sql",
+        "x_chunks.copy",
+    }
+    data = (tmp_path / "x_chunks.copy").read_bytes()
+    first, row, last = _read_copy(data)
+    assert first == last == ["empty", "", "1", "1", "0", "0", "", None, None, "{}"]
+    text = value.replace("\0", "")
+    # A chunk without an ID gets one, and an empty type or language is NULL.
+    chunk_id = direct._get_chunk_id(_chunk(value)).replace("\0", "")
+    assert row[:9] == [
+        *(chunk_id, text, "1", "2", "0", "9", text),
+        *(text or None, text or None),
+    ]
+    assert row[9] is not None
+    assert json.loads(row[9]) == {value: value}
+
+    command, rows = direct.get_copy_data()
+    assert (tmp_path / "x_import.sql").read_bytes() == command.encode() + b"\n"
+    assert data == "".join("\t".join(cells) + "\n" for cells in rows).encode()
+
+
+def test_copy_command_names_the_format_and_the_encoding():
+    command, rows = PostgresExporter().get_copy_data()
+
+    # Without the encoding, the server reads the data in the client encoding.
+    assert command.endswith(" FROM STDIN WITH (FORMAT text, ENCODING 'UTF8');")
+    assert rows == []
+
+
+@pytest.mark.parametrize(
+    ("value", "cell"),
+    [
+        (None, r"\N"),
+        ("", ""),
+        (12, "12"),
+        ("\\N", r"\\N"),
+        ("\\.", r"\\."),
+        ("a\r\n\tb\0c", r"a\r\n\tbc"),
+        ("\x1a1", r"\x1a1"),
+        ('it\'s "\u00e9"', 'it\'s "\u00e9"'),
+    ],
+)
+def test_copy_text(value, cell):
+    assert postgres_copy_text(value) == cell
+
+
+def test_copy_data_keeps_missing_bytes_and_lone_surrogates(tmp_path):
+    chunk = _chunk("a")
+    chunk.byte_start = chunk.byte_end = None  # type: ignore[assignment]
+    chunk.content = "a\ud800\nb"
+    direct = PostgresExporter()
+    direct.add_chunks([chunk])
+
+    direct.export(tmp_path / "x", format="copy")
+
+    data = (tmp_path / "x_chunks.copy").read_bytes()
+    # The server refuses the bytes of a lone surrogate. It does not load other text.
+    assert data.startswith(b"a\ta\t1\t2\t\\N\t\\N\ta\xed\xa0\x80\\nb\ta\ta\t")
 
 
 def test_index_on_an_expression_has_its_own_parentheses():
