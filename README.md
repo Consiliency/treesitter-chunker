@@ -45,6 +45,10 @@ Optional extras include `viz` for visualization and `advanced` for additional
 query dependencies. Graphviz visualization also requires the system `dot`
 executable. The `api` extra installs REST API dependencies; the server under
 `api/` runs from a source checkout and is not included in the main wheel.
+Versions after 8.0.0 have the extra `postgres`, as in
+`pip install 'treesitter-chunker[postgres]'`. Boundary IR needs it to read PL/pgSQL
+bodies. Without it, the output lacks the tables and functions that they use, and has
+a `boundary.sql_unread` diagnostic for each of them.
 
 ## Chunk a file or source text
 

@@ -35,8 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `metadata.sql.named_only` tells for each use whether the statement only names the
   object, as in `DROP FUNCTION f`, or can use it, as in `SELECT f()`. What was not
   read is a `boundary.sql_unread` diagnostic, and `metadata.sql.references_read` tells
-  for each statement whether its list is complete. PL/pgSQL bodies need the package
-  `treesitter-chunker-plpgsql-grammar`. See the
+  for each statement whether its list is complete. PL/pgSQL bodies need the new
+  extra: `pip install 'treesitter-chunker[postgres]'`. See the
   [specification](docs/interface-boundary-spec.md#postgresql-extension)
   (treesitter-chunker#1019).
 - A `[sql]` table with `dialect = "postgres"` in `.chunkerrc` makes `.sql` files

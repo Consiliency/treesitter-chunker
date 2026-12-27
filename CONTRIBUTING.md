@@ -14,6 +14,9 @@ cd treesitter-chunker
 uv sync --locked --all-extras
 ```
 
+This also installs the PL/pgSQL grammar of the extra `postgres`. Without it, pytest skips
+the tests that need it, and in CI a test fails.
+
 An older checkout may still have a 3.12 `.venv`; `uv sync` recreates it for
 3.14.
 

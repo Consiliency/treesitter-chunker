@@ -58,7 +58,10 @@ overrides = [{ path = "sqlite/**", dialect = "generic" }]
 ```
 
 `.sql` files then have the language `postgres`, as with `--lang postgres`. See
-[PostgreSQL](language-coverage.md#postgresql) for what that gives.
+[PostgreSQL](language-coverage.md#postgresql) for what that gives. To read PL/pgSQL
+bodies, Boundary IR also needs `pip install 'treesitter-chunker[postgres]'`. Without
+it, the output lacks the tables and functions that they use, and has a
+`boundary.sql_unread` diagnostic for each of them.
 
 This table is not only for `chunk` and `batch`. Everything that finds the language of a
 local `.sql` file reads it: `boundary`, `extract_boundary_ir()`, the symbol graph,
