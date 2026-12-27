@@ -1,77 +1,62 @@
 # Markdown Processor
 
-The Markdown Processor is a specialized component of the tree-sitter-chunker that intelligently handles Markdown files while preserving document structure and formatting.
+The Markdown Processor is a specialized component of the tree-sitter-chunker that splits Markdown files by their structure.
 
 ## Overview
 
-The MarkdownProcessor provides intelligent chunking for Markdown documents by recognizing headers, code blocks, lists, tables, and other Markdown elements. It ensures that the chunked output maintains the document's logical structure and readability.
+The MarkdownProcessor starts sections at headers and keeps code blocks, tables and front matter as separate chunks. It handles `.md`, `.markdown`, `.mdown` and `.mkd` files.
 
 ## Features
 
 ### Header-Aware Chunking
-- Recognizes header hierarchy (# through ######)
-- Groups content under headers
-- Preserves document outline structure
-- Supports both ATX and Setext style headers
+- Recognizes ATX headers (`#` through `######`)
+- Merges short neighbouring sections up to `chunk_size` words
+- Treats Setext headers (underlined with `===` or `---`) as plain text
 
 ### Code Block Preservation
-- Keeps fenced code blocks intact
-- Preserves language specifications
-- Maintains indented code blocks
-- Handles nested code in lists
-
-### List Continuity
-- Groups list items intelligently
-- Preserves nested list structures
-- Maintains numbering in ordered lists
-- Handles mixed list types
+- Keeps fenced code blocks intact, with their language
+- Treats indented code blocks as plain text
 
 ### Table Integrity
-- Keeps tables as single chunks
-- Preserves alignment specifications
-- Handles multi-line cells
-- Maintains header rows
+- Keeps tables with a plain separator row (`|---|---|`) as single chunks
 
 ### Special Element Handling
-- Front matter (YAML/TOML) preservation
-- Blockquote grouping
-- Link reference definitions
-- Footnote continuity
-- HTML block handling
+- Keeps YAML front matter as a separate chunk
+- Treats everything else, such as lists, blockquotes, link definitions, footnotes and HTML blocks, as text of its section
 
 ## Usage
 
 ### Basic Usage
 ```python
+from pathlib import Path
+
 from chunker.processors.markdown import MarkdownProcessor
 
 processor = MarkdownProcessor()
-chunks = processor.process_file("README.md")
+text = Path("README.md").read_text(encoding="utf-8")
+chunks = processor.process(text, "README.md")
 ```
+
+Use `process(content, file_path)`. The inherited `process_file()` and `process_stream()` do not work with this processor: the first chunks the file name instead of the file, the second returns nothing.
 
 ### With Custom Configuration
 ```python
+from pathlib import Path
+
 from chunker.processors.markdown import MarkdownProcessor, ProcessorConfig
 
 config = ProcessorConfig(
-    chunk_size=100,           # Target lines per chunk
-    preserve_structure=True, # Keep document structure
-    group_related=True       # Group related elements
+    chunk_size=100,   # Target words per chunk
+    overlap_size=20,  # Words repeated from the previous chunk
 )
 
 processor = MarkdownProcessor(config)
-chunks = processor.process_file("documentation.md")
+text = Path("documentation.md").read_text(encoding="utf-8")
+chunks = processor.process(text, "documentation.md")
 ```
 
 ### Integration with Main Chunker
-The MarkdownProcessor is automatically used by the intelligent fallback system:
-
-```python
-from chunker import IntelligentFallbackChunker
-
-chunker = IntelligentFallbackChunker()
-chunks = chunker.chunk_text(markdown_content, "document.md")
-```
+`IntelligentFallbackChunker` does not use the MarkdownProcessor today: it splits Markdown files into blocks of 50 lines, although the chunk metadata names `markdown_processor`. Call the MarkdownProcessor directly, as above, to get chunks by structure.
 
 ## Chunking Strategy
 
@@ -89,12 +74,14 @@ Details for subsection 1...
 Details for subsection 2...
 ```
 
-Each section becomes a logical chunk, with subsections grouped under their parent headers when appropriate.
+Neighbouring sections are merged until `chunk_size` words are reached, whatever their header level. This short example gives a single chunk.
+
+Within a section, only recognized code blocks, tables and front matter cause a split. Lists and blockquotes therefore stay whole, and a long section stays one chunk.
 
 ### Code Block Handling
-Code blocks are never split:
+A code block becomes its own chunk and is never split:
 
-```markdown
+````markdown
 ## Implementation
 
 Here's how to use the API:
@@ -107,23 +94,12 @@ def process_data(input_data):
 ```
 
 Additional explanation...
-```
+````
 
-### List Processing
-Lists are kept together to maintain context:
-
-```markdown
-## Features
-
-- Feature 1
-  - Subfeature 1.1
-  - Subfeature 1.2
-- Feature 2
-- Feature 3
-```
+This works for fences of three backticks that are not indented and have at most a language name. Other fences (`~~~`, four backticks, indented in a list item, or with more text after the language) are not recognized correctly: the block can be split, and an indented fence can also break up the code block that follows it.
 
 ### Table Preservation
-Tables are treated as atomic units:
+Tables are treated as atomic units if the separator row has no spaces or colons. Tables with `| --- | --- |` or `|:--|--:|` stay in the text of their section.
 
 ```markdown
 | Column 1 | Column 2 | Column 3 |
@@ -132,22 +108,8 @@ Tables are treated as atomic units:
 | Data 4   | Data 5   | Data 6   |
 ```
 
-## Configuration Options
-
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `chunk_size` | int | 100 | Target lines per chunk |
-| `preserve_headers` | bool | True | Keep headers with their content |
-| `group_sections` | bool | True | Group content by header hierarchy |
-| `preserve_code_blocks` | bool | True | Never split code blocks |
-| `preserve_tables` | bool | True | Keep tables intact |
-| `min_section_size` | int | 5 | Minimum lines for separate section |
-| `max_header_depth` | int | 3 | Maximum header depth for grouping |
-
-## Advanced Features
-
 ### Front Matter Support
-YAML or TOML front matter is preserved as a separate chunk:
+YAML front matter is preserved as a separate chunk:
 
 ```markdown
 ---
@@ -160,47 +122,30 @@ date: 2024-01-23
 ...
 ```
 
-### Link Reference Handling
-Link references are grouped with their usage context:
+TOML front matter (`+++`) is not recognized. In a file without front matter, the text between two `---` lines is taken for front matter.
 
-```markdown
-Check out [my website][website] for more information.
+## Configuration Options
 
-[website]: https://example.com "Example Website"
-```
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `chunk_size` | int | 50 | Target words per chunk when sections are merged; larger sections are not split |
+| `overlap_size` | int | None | Words of the previous chunk to repeat at the start of the next one, followed by `[...]`; also in front of code blocks and tables. Off by default |
 
-### Blockquote Grouping
-Multi-line blockquotes are kept together:
-
-```markdown
-> This is a long quote that spans
-> multiple lines and should be
-> kept together as one chunk.
-```
+The other `ProcessorConfig` fields have no effect here.
 
 ## Best Practices
 
-1. **Header Hierarchy**: Use consistent header levels to enable better section grouping.
+1. **Headers**: Use `#` headers; they are the only section boundaries.
 
-2. **Code Block Languages**: Always specify language in code blocks for better processing.
+2. **Code Blocks**: Use fences of three backticks without indentation.
 
-3. **List Formatting**: Use consistent indentation for nested lists to ensure proper grouping.
+3. **Table Formatting**: Write the separator row as `|---|---|`, and keep tables reasonably sized as they cannot be split.
 
-4. **Table Formatting**: Keep tables reasonably sized as they cannot be split.
-
-5. **Section Size**: Balance section sizes to avoid extremely large or small chunks.
-
-## Integration with Phase 11
-
-The MarkdownProcessor is part of Phase 11's text processing capabilities and integrates with:
-- Sliding Window Fallback system
-- Intelligent Fallback Chunker
-- Token limit handling
-- Document processing pipeline
+4. **Section Size**: Avoid very long sections, as they stay one chunk.
 
 ## See Also
 
-- [Intelligent Fallback](intelligent_fallback.md) - Automatic processor selection
+- [Intelligent Fallback](intelligent_fallback.md) - Automatic choice of the chunking method
 - [Config Processor](config_processor.md) - Configuration file processing
 - [Log Processor](log_processor.md) - Log file processing
 - [Token Limits](token_limits.md) - Token-aware chunking

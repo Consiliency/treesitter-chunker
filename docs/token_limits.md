@@ -1,6 +1,6 @@
 # Token Limit Handling
 
-The treesitter-chunker now includes built-in support for respecting token limits when chunking code. This is essential when preparing code for LLMs that have specific context window limitations.
+The treesitter-chunker includes built-in support for respecting token limits when chunking code. This is essential when preparing code for LLMs that have specific context window limitations.
 
 ## Quick Start
 
@@ -42,22 +42,24 @@ reproduces its text exactly, including whitespace. For parents backed by
 contiguous source bytes, each part's UTF-8 byte span slices back to its
 content. Semantic parents may overlap or leave gaps in the file.
 
-Each part fits the requested encoding's budget except when one Unicode scalar
-alone costs more. That scalar is returned whole with its actual token count
-and `token_limit_exceeded=True`. Other parts omit the flag. The string-only
-counter returns the same scalar as a string. Nonpositive budgets and invalid
-partitions returned by a custom counter raise `ValueError`.
+Each part fits the requested encoding's budget, with two exceptions: one Unicode
+scalar that alone costs more, and a PostgreSQL statement that contains U+FFFD.
+Both are returned whole with their actual token count and
+`token_limit_exceeded=True`. Other chunks omit the flag. The string-only counter
+returns the scalar as a string. Nonpositive budgets and invalid partitions
+returned by a custom counter raise `ValueError`.
 
 ```python
-# Large functions/classes are split intelligently
+# Large functions and classes are split
 chunks = chunk_file_with_token_limit("large_file.py", "python", max_tokens=500)
 ```
 
 ### 3. Multiple Tokenizer Models
 
 This implementation uses tiktoken. The `claude`, `claude-3`, `claude-3.5` and
-`llama` aliases, as well as unknown names, use `cl100k_base`; these are estimates,
-not those providers' native tokenizers or current context-window guarantees.
+`llama` aliases, as well as unknown names such as `gpt-4o`, use `cl100k_base`, the
+encoding of `gpt-4`; these are estimates, not those providers' native tokenizers
+or current context-window guarantees.
 Use an explicit budget and the target provider's tokenizer for final acceptance:
 
 ```python
@@ -70,6 +72,11 @@ chunks = chunk_file_with_token_limit("file.py", "python", max_tokens=1000, model
 # GPT-3.5
 chunks = chunk_file_with_token_limit("file.py", "python", max_tokens=1000, model="gpt-3.5-turbo")
 ```
+
+Source text that contains a tiktoken special token, such as `<|endoftext|>`,
+raises `ValueError`. tiktoken downloads an encoding on first use and keeps it in
+its cache. To work offline, set `TIKTOKEN_CACHE_DIR` to a folder that you filled
+while online.
 
 ## API Reference
 
@@ -84,11 +91,12 @@ def chunk_text_with_token_limit(
     max_tokens: int, 
     file_path: str = "", 
     model: str = "gpt-4",
-    extract_metadata: bool = True
+    extract_metadata: bool = True,
+    include_retrieval_metadata: bool = False
 ) -> list[CodeChunk]
 ```
 
-Chunks text under the positive token budget, with the single-scalar exception above.
+Chunks text under the positive token budget, with the exceptions above.
 
 #### `chunk_file_with_token_limit()`
 
@@ -98,11 +106,12 @@ def chunk_file_with_token_limit(
     language: str, 
     max_tokens: int,
     model: str = "gpt-4", 
-    extract_metadata: bool = True
+    extract_metadata: bool = True,
+    include_retrieval_metadata: bool = False
 ) -> list[CodeChunk]
 ```
 
-Chunks a file under the positive token budget, with the single-scalar exception above.
+Chunks a file under the positive token budget, with the exceptions above.
 
 #### `count_chunk_tokens()`
 
@@ -134,24 +143,38 @@ limited_chunks = chunker.chunk_with_token_limit(
 
 ## Chunk Metadata
 
-When using token-aware chunking, chunks include additional metadata:
+A chunk within the limit keeps its metadata and gets these fields:
 
 ```python
 {
     "token_count": 156,           # Number of tokens in the chunk
     "tokenizer_model": "gpt-4",   # Model used for tokenization
-    "is_split": True,             # Whether chunk was split from larger chunk
-    "split_index": 1,             # Index if split (1, 2, 3...)
-    "original_chunk_id": "abc123", # ID of original chunk before splitting
-    # "token_limit_exceeded": True  # Present only on an over-budget scalar
+    "chars_per_token": 3.25,      # Absent if the chunk is empty
+    "pack_hint": 0.41,            # Priority hint for packing
 }
 ```
+
+A part of a split chunk has only these fields:
+
+```python
+{
+    "token_count": 480,
+    "tokenizer_model": "gpt-4",
+    "is_split": True,             # Absent on chunks that were not split
+    "split_index": 1,             # 1, 2, 3...
+    "original_chunk_id": "abc123", # ID of original chunk before splitting
+    "original_token_count": 1813, # Tokens of the original chunk
+}
+```
+
+A chunk over the budget also has `"token_limit_exceeded": True`.
 
 ## Splitting Strategies
 
 ### Class Splitting
 
-Classes are intelligently split by methods when they exceed token limits:
+Chunks of type `class_definition` or `class_declaration` are split before their
+methods when they exceed token limits:
 
 ```python
 class LargeClass:
@@ -177,21 +200,18 @@ fits. Otherwise the parts keep the original parent context. Budget separately
 for context if you include it in a prompt. Oversized methods and preambles
 are subdivided in the content.
 
+Methods are found by text: an indented line, by a tab or fewer than 8 spaces, that
+contains `def`, `function`, `func`, `fn`, `public`, `private` or `protected`
+followed by a space. Classes without such lines, for example most JavaScript
+classes, and other containers, such as C++ classes and Rust `impl` blocks, are
+split by lines like functions.
+
 ### Function Splitting
 
-Large functions are split by logical line groups while preserving context:
-
-```python
-def large_function():
-    # Setup code
-    # ...
-    
-    # Main logic
-    # ...
-    
-    # Cleanup
-    # ...
-```
+Large functions are split at line ends. Each part takes as many whole lines as fit
+the budget, without regard to blank lines, comments or statements. A line that is
+too long on its own is cut. The function header is only in the first part; all
+parts keep the `parent_context` of the original chunk.
 
 ## Best Practices
 
@@ -208,11 +228,13 @@ def large_function():
                                        max_tokens=5000, model="claude")
    ```
 
-3. **Preserve Metadata**: Token-aware chunking preserves all metadata extraction:
+3. **Metadata of Split Chunks**: Only chunks that were not split keep the extracted metadata:
    ```python
    chunks = chunk_file_with_token_limit("file.py", "python", 
                                        max_tokens=1000, extract_metadata=True)
-   # Chunks still include signatures, docstrings, complexity metrics, etc.
+   # Unsplit chunks include signatures, docstrings, complexity metrics, etc.
+   # For a split part, find the chunk from chunk_file("file.py", "python") whose
+   # chunk_id equals part.metadata["original_chunk_id"]
    ```
 
 ## Integration with Fallback Strategies
@@ -232,7 +254,6 @@ fallback = SlidingWindowFallback()
 
 ## Performance Considerations
 
-- Token counting is cached per encoding type
+- Each counter loads an encoding once; token counts are not cached
 - Splitting only occurs when necessary
-- Original chunk structure is preserved when possible
-- Metadata extraction happens before splitting for efficiency
+- Metadata is extracted before splitting and is not copied to the split parts
