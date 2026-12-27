@@ -47,8 +47,9 @@ pip install "treesitter-chunker[all]"
 **Note**: The Python and JavaScript grammars are installed with the package; in versions
 after 8.0.0, the TypeScript and TSX grammars are too. For other languages, the language
 pack downloads precompiled parser libraries on first use and caches them by pack version.
-No local compilation is required, except, in versions after 8.0.0, on platforms without a
-wheel for the TypeScript grammar. For offline use, cache the parser bundle while online:
+Wheels need no local compilation. A C compiler is needed only to build the BAML grammar
+from its source distribution and, in versions after 8.0.0, for the TypeScript grammar on
+platforms without a wheel for it. For offline use, cache the parser bundle while online:
 
 ```bash
 treesitter-chunker setup prewarm --deadline 600

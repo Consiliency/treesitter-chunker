@@ -269,7 +269,7 @@ streaming uses the core node-selection predicate, but does not repeat:
 - the extraction of R code blocks from R Markdown: it parses the whole file as R;
 - extracted metadata and dependencies, and the symbol IDs derived from them.
   `include_retrieval_metadata=True` adds retrieval metadata in both modes, but
-  with streaming `signature_text` is `None`.
+  streaming leaves `signature_text` as `None`, except for PostgreSQL.
 
 Types, spans and IDs can therefore differ. Byte offsets and IDs also differ
 after bytes that are not valid UTF-8: `chunk_file()` replaces them before

@@ -19,8 +19,8 @@ a guarantee of error-free stdout.
 development/testing. It is also the default build directory of
 `treesitter-chunker setup grammars`, `status` and `clean`, which then use the
 sibling directory `grammars` for sources, and of the two scripts below. `clean`
-deletes the whole build directory, and with `--sources` or `--all` the whole
-`grammars` directory, so do not keep other files there. The variable does
+deletes the whole build directory, `clean --sources` the whole `grammars` directory
+and `clean --all` both, so do not keep other files there. The variable does
 not bypass compatibility checks or change the pinned installed parser stack.
 Like every scan directory it confers no trust: a library found there is used
 only under an [approved pin](grammar_management.md#approved-pins)

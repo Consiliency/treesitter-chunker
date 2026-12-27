@@ -2983,9 +2983,9 @@ def analyze_complexity(file_path: str) -> Dict[str, Any]:
     language = Path(file_path).suffix.lstrip('.')
     language_map = {'py': 'python', 'js': 'javascript', 'rs': 'rust'}
     language = language_map.get(language, 'python')
-    
+
     chunks = chunk_file(file_path, language)
-    
+
     # Calculate complexity metrics
     complexity_scores = []
     for chunk in chunks:
@@ -3446,7 +3446,7 @@ class RustAnalyzer:
         """Analyze struct definition."""
         first_line = chunk.content.split('\n')[0]
         return {
-            'name': re.search(r'struct\s+(\w+)', chunk.content).group(1),
+            'name': chunk.qualified_route[-1].split(':', 1)[1],
             'is_public': first_line.startswith('pub '),
             'has_generics': '<' in first_line,
             'line': chunk.start_line
@@ -3456,7 +3456,7 @@ class RustAnalyzer:
         """Analyze trait definition."""
         first_line = chunk.content.split('\n')[0]
         return {
-            'name': re.search(r'trait\s+(\w+)', chunk.content).group(1),
+            'name': chunk.qualified_route[-1].split(':', 1)[1],
             'is_public': first_line.startswith('pub '),
             'line': chunk.start_line
         }
@@ -3471,7 +3471,7 @@ class RustAnalyzer:
     def _analyze_function(self, chunk):
         """Analyze function definition."""
         return {
-            'name': re.search(r'fn\s+(\w+)', chunk.content).group(1),
+            'name': chunk.qualified_route[-1].split(':', 1)[1],
             'is_public': chunk.content.startswith('pub '),
             'line': chunk.start_line
         }
