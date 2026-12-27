@@ -383,8 +383,8 @@ def export_large_codebase(directory, language, pattern):
 export_large_codebase("src/", "python", "*.py")
 ```
 
-PostgreSQL files give the same chunks as with `chunk_file()`. In other languages,
-streamed chunks have empty `metadata` by default. Pass
+PostgreSQL files get the same metadata as with `chunk_file()`. In other languages,
+streamed chunks normally have empty `metadata` by default. Pass
 `include_retrieval_metadata=True` to `chunk_file_streaming` for fields such as
 `symbol` and `qualified_name`; for signatures, use `chunk_file()`.
 
