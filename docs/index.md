@@ -5,6 +5,7 @@ Welcome to the Tree-sitter Chunker documentation! Tree-sitter Chunker is a power
 ## Quick Links
 
 - **[Getting Started](getting-started.md)** - Installation and your first chunking project
+- **[CLI Reference](cli-reference.md)** - Commands and options of `treesitter-chunker`
 - **[API Reference](api-reference.md)** - Python API documentation
 - **[REST API Security](environment_variables.md#rest-api-security)** - Required API token, root confinement, and CORS settings
 - **[User Guide](user-guide.md)** - Comprehensive usage guide with plugins and performance
@@ -14,11 +15,15 @@ Welcome to the Tree-sitter Chunker documentation! Tree-sitter Chunker is a power
 - **[Export Formats](export-formats.md)** - JSON, JSONL, and Parquet export options
 - **[Cookbook](cookbook.md)** - Practical recipes and examples
 - **[Architecture](architecture.md)** - System design and internals
+- **[Chunk Identity](chunk-identity.md)** - What each chunk ID means, and PostgreSQL chunks
+- **[Metadata Extraction](metadata-extraction.md)** - Metadata fields added to chunks
 - **[Boundary IR Spec](interface-boundary-spec.md)** - Deterministic interface boundary schema
 - **[Call Resolution](call-resolution.md)** - What each mode can prove and where it has limits
 - **[Boundary IR Roadmap](interface-boundary-roadmap.md)** - Sequenced implementation plan for boundary extraction
 - **[Agent Interface Readiness](agent-interface-readiness.md)** - Assessment of repository readiness for external orchestrators
+- **[Cross-Language Usage](cross-language-usage.md)** - Use from other programming languages
 - **[Packaging & Releases](packaging.md)** - Build, tag, and publish workflow
+- **[Troubleshooting](troubleshooting.md)** - Environment, import, grammar and CLI problems
 
 ### Text Processing
 - **[Intelligent Fallback](intelligent_fallback.md)** - Automatic chunking method selection
@@ -32,6 +37,7 @@ Welcome to the Tree-sitter Chunker documentation! Tree-sitter Chunker is a power
 - **Export Formats** - See [Export Formats](export-formats.md) for JSON/JSONL/Parquet and Neo4j integration
 
 ### Language Support
+- **[Language Coverage](language-coverage.md)** - Load and extraction results per language
 - **[Grammar Discovery](grammar_discovery.md)** - Automatic grammar discovery from GitHub
 - **[Grammar Management](grammar_management.md)** - Maintainer and CLI workflows for grammar health
 - **[Zero-Config API](zero_config_api.md)** - Registry-backed detection and fallback API
@@ -42,7 +48,7 @@ Tree-sitter Chunker leverages the power of Tree-sitter parsers to understand cod
 
 - ✨ **Understands Code Structure** - Extracts functions, classes, methods based on AST
 - 🚀 **High Performance** - Efficient parser caching and pooling
-- 🔧 **Language Agnostic** - Supports Python, JavaScript, Rust, C, C++
+- 🔧 **Language Agnostic** - Supports Python, JavaScript, TypeScript, Go, Java, Rust, C, C++ and [many more](language-coverage.md)
 - 🧩 **Extensible** - Easy to add new languages and chunk types
 - 🔒 **Thread Safe** - Designed for concurrent processing
 - 📦 **Zero Config** - Works out of the box with sensible defaults
@@ -73,7 +79,7 @@ Extract meaningful code units:
 
 ### 🏎️ Performance Optimized
 Built for speed and efficiency:
-- **AST Caching**: Reuse chunk lists through an explicit SQLite cache
+- **AST Caching**: Reuse chunk lists through a SQLite cache
 - **Parallel Processing**: Process directories with multiple workers
 - **Streaming Support**: Yield chunks lazily while retaining the syntax tree
 - **Parser Reuse**: Thread-owned defaults and explicit exclusive leases
@@ -88,9 +94,13 @@ Simple API with powerful capabilities:
 - **Detailed Documentation**: API reference, guides, and examples
 
 ### 🌐 Multi-Language Support
-Built-in support for common languages (Python, JavaScript/TypeScript, Rust, C, C++), with dynamic discovery for many more via Tree-sitter grammar registry.
+The pinned language pack has 371 grammars, and 370 of them load. Chunk extraction is verified for 29 languages (28 in 8.0.0), including Python, JavaScript, TypeScript, Go, Java, Rust, C and C++. A grammar that loads does not guarantee useful chunks: see the [language coverage report](language-coverage.md).
+
+Versions after 8.0.0 chunk PostgreSQL files by statement if you name the language `postgres`. BAML needs the optional `baml` extra.
 
 ## Installation
+
+Requires Python 3.14 or newer. On Linux, the supported wheels need glibc 2.34 or newer.
 
 ```bash
 # Install from PyPI (recommended)
@@ -99,15 +109,19 @@ pip install treesitter-chunker
 # With visualization tools (requires graphviz)
 pip install "treesitter-chunker[viz]"
 
-# With all optional dependencies
+# With the BAML grammar
+pip install "treesitter-chunker[baml]"
+
+# With all other optional dependencies, including the development tools
 pip install "treesitter-chunker[all]"
 ```
 
-The main wheel is universal Python. Python, JavaScript, TypeScript and TSX
-grammars are installed with it. For other languages the pinned language pack
-downloads parser libraries on first use and caches them by version and platform. Prefetch required
-languages while online for offline use; see [packaging](packaging.md) for platform
-limits and parser integrity. BAML requires the optional `baml` extra.
+The main wheel is universal Python. Python and JavaScript grammars are installed
+with it; in versions after 8.0.0, TypeScript and TSX grammars are too. For other
+languages the pinned language pack downloads parser libraries on first use and
+caches them by version and platform.
+For offline use, run `treesitter-chunker setup prewarm --deadline 600` while online;
+see [packaging](packaging.md) for platform limits and parser integrity.
 
 ### Development Installation
 
@@ -181,7 +195,7 @@ for chunk in chunks:
 1. Study the **[Architecture](architecture.md)** document
 2. Review the **[Boundary IR spec](interface-boundary-spec.md)** and **[roadmap](interface-boundary-roadmap.md)** for interface extraction contracts
 3. Understand the plugin system and extension points
-4. Review the troubleshooting guide
+4. Review the **[troubleshooting guide](troubleshooting.md)**
 5. Use **[Packaging & Releases](packaging.md)** plus `docs/development/RELEASE_CHECKLIST.md` for maintainership and release tasks
 
 ## Common Tasks
@@ -203,19 +217,22 @@ print(f"Node types: {info.node_types_count}")
 
 ### Handle Errors Gracefully
 ```python
-from chunker.exceptions import LanguageNotFoundError, LibraryNotFoundError
+from chunker import chunk_file
+from chunker.exceptions import LanguageNotFoundError
 
 try:
     chunks = chunk_file("file.xyz", "xyz")
+except FileNotFoundError as e:
+    print(f"File not found: {e}")
 except LanguageNotFoundError as e:
     print(f"Language not supported: {e}")
-except LibraryNotFoundError:
-    print("Run: python scripts/build_lib.py")
 ```
 
 ### Process Multiple Files
 ```python
 from concurrent.futures import ThreadPoolExecutor
+
+from chunker import chunk_file
 
 def process_files(file_list, language):
     with ThreadPoolExecutor(max_workers=8) as executor:
@@ -229,26 +246,29 @@ def process_files(file_list, language):
 - Dynamic plugin discovery and loading
 - Abstract base class for custom languages
 - Configuration management per plugin
+- Plugins run through `PluginManager.chunk_file()`; top-level `chunk_file()` and the CLI do not use them
 
 ### ⚡ Performance Enhancements
 - **AST Caching** (repeated files)
-- **Parallel Processing**: `chunk_files_parallel()` / `chunk_directory_parallel()`
-- **Streaming API**: `chunk_file_streaming()` for huge files
+- **Parallel Processing**: `chunk_files_parallel()` / `chunk_directory_parallel()` in `chunker.parallel`
+- **Streaming API**: `chunk_file_streaming()` yields chunks one by one, but still parses the whole file
 
 ### 📤 Export Formats
-- **JSON / JSONL / Parquet** with compression & partitioning (see Export Formats)
+- **JSON / JSONL** with optional gzip compression
+- **Parquet** with compression and partitioning (see [Export Formats](export-formats.md))
 
 ### 🎛️ Configuration
 - TOML `.chunkerrc` for CLI filters; separate TOML/YAML/JSON plugin settings
 
 ### 🖥️ CLI
+- `treesitter-chunker`, or `tsc` for short (see [CLI Reference](cli-reference.md))
 - Batch processing, filters, progress, JSON/JSONL output and language detection
 
 ## Performance Tips
 
-1. **Enable Caching**: Use an explicit ASTCache for repeated files; measure your workload
+1. **Enable Caching**: Use an explicit `ASTCache` with `chunk_file()`; the parallel helpers [cache by default](performance-guide.md#ast-caching)
 2. **Parallel Processing**: Use `chunk_files_parallel()` for multiple files
-3. **Stream Large Files**: Use `chunk_file_streaming()` for files >10MB
+3. **Stream Large Files**: Use `chunk_file_streaming()` to avoid holding all chunks in memory; its chunks [can differ](performance-guide.md#streaming-large-files) from those of `chunk_file()`
 4. **Optimize Workers**: Set `num_workers` for Python process helpers; measure the workload
 5. **Choose Right Export**: Parquet for analytics, JSONL for streaming
 
@@ -256,23 +276,22 @@ def process_files(file_list, language):
 
 ### Getting Help
 
-- Check the **[Troubleshooting Guide](user-guide.md#troubleshooting)**
-- Review **[Common Issues](architecture.md#troubleshooting-guide)**
+- Check the **[Troubleshooting Guide](troubleshooting.md)**
+- Review **[Common Issues](user-guide.md#troubleshooting)**
 - Enable debug logging for detailed information
 
 ### Contributing
 
-We welcome contributions! Areas of interest:
+We welcome contributions! See [CONTRIBUTING.md](https://github.com/Consiliency/treesitter-chunker/blob/main/CONTRIBUTING.md) for setup and checks. Areas of interest:
 
 - Adding new language support
 - Performance optimizations
 - Documentation improvements
 - Bug fixes and tests
 
-### Roadmap (High Level)
-- Dev tooling & packaging improvements
-- CI/CD and docs automation
-- Additional language examples and exporters
+### Roadmap
+
+Current and planned work is tracked in the [issues](https://github.com/Consiliency/treesitter-chunker/issues).
 
 ## License
 
