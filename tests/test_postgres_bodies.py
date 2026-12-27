@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import importlib.util
+import os
 import random
 import sys
 import time
+import tomllib
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -19,6 +23,20 @@ needs_plpgsql = pytest.mark.skipif(
     importlib.util.find_spec("treesitter_chunker_plpgsql_grammar") is None,
     reason="the PL/pgSQL grammar package is not installed",
 )
+
+
+@pytest.mark.skipif(not os.environ.get("CI"), reason="only CI must have the package")
+def test_ci_has_the_package_of_the_extra() -> None:
+    """Without it, CI would skip the tests of PL/pgSQL bodies and stay green."""
+    project = Path(__file__).parents[1] / "pyproject.toml"
+    extras = tomllib.loads(project.read_text())["project"]["optional-dependencies"]
+    (requirement,) = extras["postgres"]
+    name, _, version = requirement.partition("==")
+    try:
+        installed = importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        installed = "nothing"
+    assert installed == version, f"CI must install {requirement}, as --all-extras does"
 
 
 def _read(source: str | bytes) -> PgReferences:
