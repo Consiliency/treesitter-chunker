@@ -48,7 +48,7 @@ functions, procedures and `DO` blocks use, and says what it did not read. The
 this. PL/pgSQL bodies need the package `treesitter-chunker-plpgsql-grammar`, which
 `pip install 'treesitter-chunker[postgres]'` adds. Without it, the output lacks the
 tables and functions that they use, and has a `boundary.sql_unread` diagnostic for each
-of them, with this command.
+of them. If its reason is `grammar_missing`, its message has this command.
 
 ## Headline
 
