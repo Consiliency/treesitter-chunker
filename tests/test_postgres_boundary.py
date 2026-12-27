@@ -23,6 +23,7 @@ from chunker.symbol_graph import extract_symbol_graph
 jsonschema = pytest.importorskip("jsonschema")
 
 PACKAGE = "treesitter_chunker_plpgsql_grammar"
+INSTALL = ". To read it, run: pip install 'treesitter-chunker[postgres]'"
 SCHEMA = Path(adapter.__file__).with_name("boundary_ir.schema.json")
 VALIDATOR = jsonschema.Draft202012Validator(json.loads(SCHEMA.read_text()))
 
@@ -74,7 +75,8 @@ def _unread(ir: Any, sql: str | bytes) -> list[tuple[str, str]]:
         reason = item["details"]["reason"]
         assert (item["code"], item["severity"]) == ("boundary.sql_unread", "warning")
         assert (item["path"], item["stage"]) == ("a.sql", "parse")
-        assert item["message"] == f"SQL was not read: {reason}"
+        message = f"SQL was not read: {reason}"
+        assert item["message"] == message + INSTALL * (reason == "grammar_missing")
         place = item["location"]
         text = source[place["byte_start"] : place["byte_end"]].decode(errors="replace")
         found.append((place["byte_start"], reason, text))
@@ -942,7 +944,7 @@ def test_a_record_of_an_older_reader_is_not_used(
     def old_key(**options: Any) -> dict[str, Any]:
         key = make_key(**options)
         name = adapter._build_boundary_cache_key(key)
-        assert key.pop("postgres_record_version") == 1
+        assert key.pop("postgres_record_version") == 2
         assert adapter._build_boundary_cache_key(key) != name
         return key
 
