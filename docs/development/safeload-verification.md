@@ -2,13 +2,18 @@
 
 Maintainer/internal documentation. This page is intentionally omitted from public navigation.
 
-Status: review candidate. Controlled Windows diagnostic evidence for
-treesitter-chunker#389 is ready for independent evaluation; it is not acceptance.
-No CODE or final acceptance is claimed. The owner removed Harness integration as a
-current product prerequisite. Exact-commit manual review, independent final
-acceptance and all product verification remain required. `IF-0-SAFELOAD-1` is
-deferred future automation and remains unproduced; agent-harness#1271 does not
-gate this repair and no formal approval is claimed.
+Status: historical record. The implementation merged in treesitter-chunker#510
+(`dba196f7`, 2026-10-25) after manual code review, a separate final review and
+passing hosted CI on `4adb64eb`; that pull request records the final results.
+The text below was written before the merge, except notes with a later date. Its
+review counters, "remain required" lists and pending verifications describe that
+time. `IF-0-SAFELOAD-1` is deferred future automation and remains unproduced;
+agent-harness#1271 does not gate this repair and no formal approval is claimed.
+
+Update, 2026-12-01: treesitter-chunker#508 and treesitter-chunker#509 are closed
+as not reproduced, as treesitter-chunker#389 has been since 2026-10-31. The
+original causes of treesitter-chunker#508 and treesitter-chunker#509 remain
+unknown. Reopen an issue if its failure happens again.
 
 ## Owner-approved assessment of unresolved failures
 
@@ -57,7 +62,9 @@ The implementation freeze is local commit `6f9f838f` on
 remain in `pr-recovery-20261021/native-review-freeze-r1/`. The reviewed tip adds
 only the documentation recording the owner amendment; its exact commit/tree and
 unchanged production/test/lock bindings belong to the CODE packet. Existing
-execution receipts retain their actual original commit/tree labels.
+execution receipts retain their actual original commit/tree labels. The merged
+head `4adb64eb` also contains four later repairs: `9446dee9`, `9d030920`,
+`1c702a6b` and `4adb64eb`.
 
 The earlier assigned branch was fast-forwarded from old parent `b9be38a3` to
 accepted base `8547f7b7afd90f7e86cf396e52c0b00a70c86dfb` before source edits.
@@ -98,8 +105,9 @@ from launcher zero and unavailable status; C7 requires normal real BAML success;
 C9 covers unarmed handle acquisition/validation/transfer before start.
 
 Linux/macOS/Windows locked Python 3.12 checks and separate affected Windows
-3.13.15 redirector evidence remain required. The native constructor opens its
-own private snapshot without Windows delete sharing; external path/PID/hash
+3.13.15 redirector evidence remain required. (Since 7.0.0 the main
+package requires Python 3.14 and its CI runs only that version.) The native
+constructor opens its own private snapshot without Windows delete sharing; external path/PID/hash
 markers and independently retained observer handles record liveness before
 production cleanup and at return, before emergency cleanup.
 `terminate_launcher_only` must leave the actual worker alive at those assertions.
@@ -245,6 +253,11 @@ separate mutant for each output mode. This interpretation is recorded in
 product criterion is waived. The acceptance boxes, budgets, original conditions
 and design/HOLD histories are unchanged, and native CODE 0/3 and final 0/1
 remain unused.
+
+Update, 2026-10-31: on main `98129bde`, a Windows 11 host with CPython 3.13.14
+passed the timeout, stdout and stderr cases. With a launcher-only mutation no
+worker survived there in any of the three, so that run did not reproduce the
+survivor recorded above (treesitter-chunker#389).
 
 ## treesitter-chunker#508
 
