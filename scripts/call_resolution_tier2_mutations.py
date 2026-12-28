@@ -1095,8 +1095,8 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "f3-create-require-other-uses",
         JSM,
-        "            else:\n                return False\n            literal = self._single_literal(arguments)",
-        "            else:\n                continue\n            literal = self._single_literal(arguments)",
+        "            else:\n                return False\n            if literal is None",
+        "            else:\n                continue\n            if literal is None",
     ),
     (
         "f3-create-require-literal-only",
@@ -1117,8 +1117,8 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "f3-resolve-literal-only",
         JSM,
-        "                    None if self._single_literal(arguments) is None else arguments",
-        "                    arguments",
+        "                if call is None or self._single_literal(call) is None:",
+        "                if call is None:",
     ),
     (
         "f3-uses-single-binding",

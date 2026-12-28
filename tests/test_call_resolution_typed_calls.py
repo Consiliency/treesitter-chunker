@@ -82,6 +82,8 @@ def _facts(source: str) -> dict[str, Any]:
         "require<T>(x)",
         "require.resolve<T>('./three')",
         "process<T>(1)",
+        "module<T>(x)",
+        "require.main<T>(x)",
         "r<T>('./four')",
         "r.resolve<T>('./four')",
         "jest.mock<T>('./five')",
@@ -93,10 +95,24 @@ def test_the_facts_do_not_depend_on_type_arguments(call: str, head: str) -> None
         assert _facts(typed) == _facts(typed.replace("<T>", "")), operator
 
 
-def test_a_bound_property_writer_with_type_arguments_is_found() -> None:
+@pytest.mark.parametrize(
+    "call",
+    [
+        "Object.assign<T>(this, x)",
+        "Object.assign.call<T>(/* c */ null, this, x)",
+        "Object.assign.call<T>(/* c */ this, {}, x)",
+        "Object.assign.bind<T>(null)<T>(this, x)",
+        "Object.assign.bind<T>(null)[x](this, x)",
+    ],
+)
+def test_a_property_writer_is_found(call: str) -> None:
+    # Only the check of the writer finds this ``this``.
     for operator in OPERATORS:
-        source = f"{operator}Object.assign.bind<T>(null)<T>(this, x);\n"
-        assert _facts(source)["script_globals"] == ["*"], operator
+        source = f"class K {{ m(x, a) {{ return {operator}{call}; }} }}\n"
+        assert _facts(source)["script_globals"] == ["*", "K"], operator
+    assert _facts("class K { m(x) { return x(this, x); } }\n")["script_globals"] == [
+        "K"
+    ]
 
 
 @pytest.mark.parametrize("type_arguments", ["", "<T>"])
