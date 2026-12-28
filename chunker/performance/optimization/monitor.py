@@ -38,7 +38,6 @@ class PerformanceMonitor(PerformanceMonitorInterface):
     def __init__(self):
         """Initialize performance monitor."""
         self._operations: dict[str, TimingInfo] = {}
-        self._completed_operations: list[TimingInfo] = []
         self._metrics: dict[str, list[float]] = defaultdict(list)
         self._lock = RLock()
         self._operation_counter = 0
@@ -85,7 +84,6 @@ class PerformanceMonitor(PerformanceMonitorInterface):
             timing_info.duration_ms = (
                 timing_info.end_time - timing_info.start_time
             ) * 1000
-            self._completed_operations.append(timing_info)
             del self._operations[operation_id]
 
             # Record as metric
@@ -116,6 +114,8 @@ class PerformanceMonitor(PerformanceMonitorInterface):
 
     def get_metrics(self) -> dict[str, dict[str, float]]:
         """Get all recorded metrics with statistics.
+
+        The statistics cover the last 1000 values of each metric.
 
         Returns:
             Dictionary of metrics with statistics
@@ -149,27 +149,12 @@ class PerformanceMonitor(PerformanceMonitorInterface):
                     result[metric_name]["p99"] = sorted_values[
                         int(len(sorted_values) * 0.99)
                     ]
-            operation_durations = defaultdict(list)
-            for op in self._completed_operations:
-                if op.duration_ms is not None:
-                    operation_durations[op.operation_name].append(op.duration_ms)
-            for op_name, durations in operation_durations.items():
-                if f"operation.{op_name}" not in result and durations:
-                    result[f"operation.{op_name}"] = {
-                        "count": len(durations),
-                        "mean": statistics.mean(durations),
-                        "median": statistics.median(durations),
-                        "min": min(durations),
-                        "max": max(durations),
-                        "sum": sum(durations),
-                    }
             return result
 
     def reset(self) -> None:
         """Reset all metrics."""
         with self._lock:
             self._operations.clear()
-            self._completed_operations.clear()
             self._metrics.clear()
             self._operation_counter = 0
             logger.info("Reset all performance metrics")

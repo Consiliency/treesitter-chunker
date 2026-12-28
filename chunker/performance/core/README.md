@@ -17,7 +17,7 @@ The performance core framework offers comprehensive performance monitoring, anal
 ### 2. Performance Analysis & Optimization
 - **Bottleneck detection**: Automatically identify performance issues
 - **Optimization strategies**: Built-in and extensible optimization algorithms
-- **Validation**: `PerformanceManager.validate_optimizations()` compares the last two profiles from continuous monitoring; `OptimizationEngine.validate_optimization()` only checks whether the strategy reported success at least once in the last ten recorded optimizations
+- **Validation**: `PerformanceManager.validate_optimizations()` compares the last two profiles from continuous monitoring; `OptimizationEngine.validate_optimization()` only checks whether the newest attempt of the strategy in the last ten recorded optimizations reported success
 
 ### 3. Budget Management
 - **Performance budgets**: Set limits for key performance metrics
@@ -107,7 +107,9 @@ if analysis['overall_health'] != 'good':
     print(f"Applied {len(result['optimizations_applied'])} optimizations")
 ```
 
-Known limit: absolute values such as `memory_total` are rated as percentages, so `overall_health` is `critical` on practically every machine, and `optimize_system()` tries to change settings even on a healthy one. It changes the current process and does not undo it: it can raise the garbage collection thresholds, print collection statistics to stderr (`gc.DEBUG_STATS`), limit the process to CPU cores 0-3 and set the thread stack size to 512 KB.
+`overall_health` depends only on percentages, such as `cpu_percent`, `cpu_core_0_percent` and `memory_percent`: one value above 90% makes it `critical`, also that of a single CPU core, and more than two values above 70% make it `warning`. Sizes, frequencies, load averages and counts are reported, but not rated.
+
+`optimize_system()` applies no optimizations when health is `good`. Otherwise it may raise garbage collection thresholds, limit the process to CPU cores 0-3 or set the thread stack size to 512 KB. It does not undo these changes.
 
 ### Budget Management
 ```python
@@ -139,7 +141,7 @@ stats = PerformanceUtils.get_function_performance_stats(expensive_function)
 print(f"Average execution time: {stats['timing_stats']['avg_ms']:.2f}ms")
 ```
 
-`PerformanceUtils.profile_memory_usage` works the same way and fills `memory_stats`, but only while `tracemalloc` is running (`tracemalloc.start()`). Use one decorator per function: with both, the statistics show only the outer one.
+`PerformanceUtils.profile_memory_usage` works the same way and fills `memory_stats`, but only while `tracemalloc` is running (`tracemalloc.start()`). You can use both on one function. Put `profile_memory_usage` first (outermost): its memory snapshots take time, which `measure_execution_time` would otherwise include.
 
 ### Continuous Monitoring
 ```python
@@ -257,7 +259,7 @@ The framework implements comprehensive error handling:
 
 ## Testing
 
-The tests are in `tests/test_performance_framework.py`:
+The tests are in `tests/test_performance_framework.py` and `tests/test_performance_helpers.py`:
 - Unit tests for all classes
 - Integration tests for end-to-end workflows
 - Mock-based testing for system dependencies
