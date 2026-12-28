@@ -53,6 +53,21 @@ formats the record as `signature_text`, `name(parameters) -> return_type`, with
 the return type text kept whole, such as Go's `(string, error)`. Without a
 return type it is `name(parameters)`.
 
+## Base Types
+
+`inherits` is the list of the types that a class, interface, struct or similar declaration
+names as its bases, in source order: `["Base", "models.Mixin"]` for
+`class A(Base, models.Mixin[T])` in Python. Implemented interfaces and protocols are in it
+too. Type arguments are left out, and so is an expression that is not a name, such as the
+call in `class A(make_base())`. Python, JavaScript, TypeScript, C++, Java, C#, Kotlin,
+Swift, PHP and Ruby have it. The key is absent without bases.
+
+`chunker.graph.xref.build_xref()` and the HTTP route `/graph/xref` make an `INHERITS` edge
+to each class, struct, interface or protocol declaration with the same last name (`Mixin` for
+`models.Mixin`) in the same language, where JavaScript and TypeScript count as one. That is a
+heuristic: it does not follow imports. Kotlin classes get no such edges, because their chunks
+have no name.
+
 ## Call Span Contract
 
 `call_spans` records have `name`, `start`, `end`, `raw_reference` (the callee as

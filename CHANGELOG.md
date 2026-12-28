@@ -115,6 +115,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The file still counts as `parsed`. PostgreSQL and BAML files have their own reports
   instead. Older records of the incremental cache are read again
   (Consiliency/treesitter-chunker#1049).
+- `build_xref()` and `/graph/xref` give `INHERITS` edges. Before, there were none, because no
+  chunk had `metadata["inherits"]`. Class chunks of ten languages now have this list of
+  base types (Consiliency/treesitter-chunker#1049).
 - Signatures contain every parameter (Consiliency/treesitter-chunker#1049):
   - Python: `*args: int` and `**kw: str` are no longer missing. `signature_text` keeps `/`
     and `*`, and a parameter that is only positional or only a keyword has `kind`.
