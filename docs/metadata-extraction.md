@@ -60,15 +60,17 @@ names as its bases, in source order: `["Base", "models.Mixin"]` for
 `class A(Base, models.Mixin[T])` in Python. Implemented interfaces and protocols are in it
 too. Type arguments and comments are left out, and each name is in the list once, also for
 `class A : I<B>, I<C>`. An expression that is not a name is not in it, such as the call in
-`class A(make_base())` or an item with a number in Python (`bases[0]`). Any other
-`name[...]` in Python counts as a type with type arguments. Python, JavaScript, TypeScript,
-C++, Java, C#, Kotlin, Swift, PHP and Ruby have the list. The key is absent without bases.
+`class A(make_base())`. In Python, `Base[T]` counts as a type with a type argument unless
+the item is a number, has a sign or is a slice, as in `bases[0]`, `bases[-1]` and
+`bases[:1]`. Python, JavaScript, TypeScript, C++, Java, C#, Kotlin, Swift, PHP and Ruby have
+the list. The key is absent without bases.
 
 `chunker.graph.xref.build_xref()` and the HTTP route `/graph/xref` make an `INHERITS` edge
 to each class, struct, interface or protocol declaration with the same last name (`Mixin` for
 `models.Mixin`) in the same language, where JavaScript and TypeScript count as one. A class in
-`const A = class { ... }` has the name of the constant. That is a heuristic: it does not
-follow imports. Kotlin classes get no such edges, because their chunks have no name.
+`const A = class { ... }` has the name of the constant. If the class is in parentheses, it
+gets edges only if its own chunk has `inherits`. That is a heuristic: it does not follow
+imports. Kotlin classes get no such edges, because their chunks have no name.
 
 ## Call Span Contract
 

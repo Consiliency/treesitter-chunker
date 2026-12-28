@@ -19,12 +19,18 @@ from chunker.types import CodeChunk
         ),
         ("python", "class A(f(B), g(x)[T], B if x else C): pass", None),
         ("python", "class A(b[0].C, (B[T]), D): pass", ["B", "D"]),
-        ("python", "class A(b[0], b[-1], B['C']): pass", ["B"]),
+        (
+            "python",
+            "class A(b[0], b[(-1)], b[:], B['C'], D[E, F][G]): pass",
+            ["B", "D"],
+        ),
         ("python", "class A(  # c\n  (  # c\n  B),  # c\n  m . C): pass", ["B", "m.C"]),
+        ("python", "class A(b.\\\nC, (\\\nD)): pass", ["b.C", "D"]),
         ("python", "class A(B, B): pass", ["B"]),
         ("python", "class A(): pass", None),
         ("javascript", "class A extends b.C {}", ["b.C"]),
         ("javascript", "const A = class extends B {}", ["B"]),
+        ("javascript", "const A = (/* c */ class extends B {})", ["B"]),
         ("javascript", "class A extends mixin(B) {}", None),
         (
             "typescript",
@@ -100,6 +106,30 @@ def _inherits(chunks: list[CodeChunk]) -> list[tuple[str, str]]:
 
 
 @pytest.mark.parametrize(
+    "name",
+    [
+        "B<int>",
+        "B<n::C<D>>",
+        "O<T>::B",
+        "O<P<T>>::B<int>",
+        "B<(1 << 3)>",
+        "B<1 << 3>",
+        "O<(1 > 2)>::B",
+        "B<((1 > 2) || (3 > 2))>",
+        "B<'<'>",
+        "B<'\\'', '>'>",
+        "B<1'000'000>",
+        "B<sizeof(int) <= 4>",
+        "B<void (*)(int)>",
+    ],
+)
+def test_type_arguments_are_not_part_of_the_name(name: str) -> None:
+    source = f"template<> struct {name} {{}};\nstruct A : B<8> {{}};\n"
+    chunks = chunk_text(source, "cpp", "x")
+    assert _inherits(chunks) == [("x struct_specifier:A", f"x struct_specifier:{name}")]
+
+
+@pytest.mark.parametrize(
     ("language", "source", "base", "derived"),
     [
         ("python", "class B: pass\nclass A(m.B): pass", "class", "class"),
@@ -171,6 +201,17 @@ def test_the_edges_stay_in_one_language_and_leave_out_the_class_itself() -> None
             ("c.js", "javascript", "class A {}\n"),
             ("d.ts", "typescript", "class D extends A {}\n"),
             ("e.py", "python", "def D(): pass\nclass E(D): pass\n"),
+            ("g.cs", "csharp", "class G {}\n"),
+            ("h.cs", "c_sharp", "class H : G {}\n"),
+            ("i.cpp", "cpp", "template<> class I<n::X> {};\n"),
+            ("j.cpp", "cpp", "class J : I<n::X> {};\n"),
+            ("k.cpp", "cpp", "template<class T> struct K<L<T>>::M {};\n"),
+            ("n.cpp", "cpp", "struct N : K<L<int>>::M {};\nstruct O : K<int> {};\n"),
+            ("p.js", "javascript", "const P = (class extends Q {});\n"),
+            ("r.js", "javascript", "const P = class$factory();\n"),
+            ("s.js", "javascript", "const P = class { static x() {} }.x();\n"),
+            ("t.js", "javascript", "const P = (class { static x() {} }).x();\n"),
+            ("u.js", "javascript", "class U extends P {}\n"),
             ("f.js", "javascript", "const D = () => class {};\nclass F extends D {}\n"),
         ]
         for chunk in chunk_text(source, language, path)
@@ -178,5 +219,9 @@ def test_the_edges_stay_in_one_language_and_leave_out_the_class_itself() -> None
     assert _inherits(chunks) == [
         ("a.py class:A", "b.py class:A"),
         ("d.ts class_declaration:D", "c.js class_declaration:A"),
+        ("h.cs class_declaration:H", "g.cs class_declaration:G"),
+        ("j.cpp class_specifier:J", "i.cpp class_specifier:I<n::X>"),
+        ("n.cpp struct_specifier:N", "k.cpp struct_specifier:K<L<T>>::M"),
+        ("u.js class_declaration:U", "p.js variable_declarator:P"),
         ("f.js class_declaration:F", "d.ts class_declaration:D"),
     ]

@@ -23,23 +23,42 @@ _BASE_TYPES = frozenset(
 )
 # Languages whose types can extend types of each other
 _LANGUAGE_FAMILIES = {
+    "csharp": "c_sharp",
     "jsx": "javascript",
     "tsx": "javascript",
     "typescript": "javascript",
 }
 # JavaScript: const A = class { ... }
-_CLASS_VALUE = re.compile(r"[^=]*=[\s(]*class\b")
+_CLASS_VALUE = re.compile(r"[^=]*=\s*class(?![\w$])")
+# C++ has type arguments in the names Base<int> and Outer<T>::Inner. What can contain
+# another angle bracket goes first: characters, strings, parentheses, << and <=.
+_TYPE_ARGUMENTS = [
+    re.compile(pattern)
+    for pattern in (
+        r"""'(?:\\.|[^'\\])'|"(?:\\.|[^"\\])*\"""",
+        r"\([^()]*\)",
+        r"<[<=]",
+        r"<[^<>]*>",
+    )
+]
 
 
 def _last_name(name: str) -> str:
-    return re.split(r"[.:\\]", name)[-1]
+    for pattern in _TYPE_ARGUMENTS:
+        count = 1
+        while count:
+            name, count = pattern.subn("", name)
+    return re.split(r"[.:\\]", name)[-1].strip()
 
 
 def _type_name(c: CodeChunk) -> str | None:
     """Return the name of a class or interface. These chunks have no signature."""
-    if c.node_type not in _BASE_TYPES and not (
-        c.node_type == "variable_declarator" and _CLASS_VALUE.match(c.content)
-    ):
+    if c.node_type == "variable_declarator":
+        if not (c.metadata or {}).get("inherits") and not (
+            _CLASS_VALUE.match(c.content) and c.content.endswith("}")
+        ):
+            return None
+    elif c.node_type not in _BASE_TYPES:
         return None
     name = ((c.metadata or {}).get("signature") or {}).get("name")
     if not name and c.qualified_route:
