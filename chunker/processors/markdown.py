@@ -30,7 +30,7 @@ _CLOSED_CODE_BLOCK = re.compile(r"```[a-zA-Z0-9_+-]*\n[\s\S]*?\n```")
 _BLANK_LINES = re.compile(r"\r?\n(?:[ \t]*\r?\n)+")
 _INDENT = re.compile(r"[ \t]*")
 _LIST_LINE = re.compile(
-    r"(?P<indent> {0,3})(?P<marker>[-*+]|\d{1,9}[.)])(?:(?P<space>[ \t]+)(?=\S)|\s*\Z)"
+    r"(?P<indent> {0,3})(?P<marker>[-*+]|\d{1,9}[.)])(?:(?P<space>[ \t]+)(?=[^ \t])|[ \t]*\Z)"
 )
 _HEADING_LINE = re.compile(r"#{1,6}(?:\s.*)?\Z", re.DOTALL)
 _HEADING_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*\Z")
@@ -38,6 +38,7 @@ _HEADING_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*\Z")
 _LEAD_IN = re.compile(
     r".*[:\uff1a][\s*_]*\Z|[ \t]*(\*{2,3}|_{2,3})(?:(?!\1).)+\1\s*\Z", re.DOTALL
 )
+_HEADING_OR_QUOTE = re.compile(r" {0,3}(?:#{1,6}(?:[ \t]|\Z)|>)")
 _RULE = re.compile(r"([-*_])(?:[ \t]*\1){2,}")
 _CLOSING_TAGS = re.compile(r"(?:</[A-Za-z][A-Za-z0-9-]*\s*>\s*)+")
 
@@ -71,24 +72,22 @@ def _list_column(text: str, column: int) -> int:
     It is 0 if ``text`` does not end in a list. ``column`` is the one before it.
     """
     is_first = True
-    for line in text.split("\n"):
-        if not line.strip():
+    in_quote = False
+    for full_line in text.split("\n"):
+        line = full_line.removesuffix("\r")
+        if not line.strip(" \t"):
             is_first = True
+            in_quote = False
             continue
         indent = _indent(line)
-        in_item = column and indent >= column
-        is_rule = _RULE.fullmatch(line.strip())
+        in_item = 0 < column <= indent
+        is_rule = _RULE.fullmatch(line.strip()) or _HEADING_OR_QUOTE.match(line)
         item = None if is_rule else _LIST_LINE.match(line)
-        if item and not (is_first or column):
+        if item and not (is_first or column or in_quote):
             # Only such an item can follow a line of a paragraph.
-            starts_list = item["space"] and item["marker"] in {
-                "-",
-                "*",
-                "+",
-                "1.",
-                "1)",
-            }
-            item = item if starts_list else None
+            number = item["marker"][:-1]
+            if not item["space"] or (number and int(number) != 1):
+                item = None
         if item and not in_item:
             column = len(item["indent"] + item["marker"]) + 1
             if item["space"]:
@@ -96,11 +95,19 @@ def _list_column(text: str, column: int) -> int:
                 column = text_column if text_column < column + 4 else column
         elif not in_item and (is_first or is_rule):
             column = 0
-        # A line after `---`, an underlined heading or indented code is a first one too.
+        # The text of a quote can go on without `>`.
+        in_quote = line.lstrip().startswith(">") or (in_quote and not (is_rule or item))
+        # A line after `---`, a heading, a quote or indented code is a first one too.
         is_first = bool(
             is_rule
+            or (item and not item["space"])
+            or (item and _HEADING_OR_QUOTE.match(line[item.end() :]))
             or (is_first and not column and indent >= 4)
-            or (not is_first and _HEADING_UNDERLINE.match(line))
+            or (
+                not is_first
+                and in_item == bool(column)
+                and _HEADING_UNDERLINE.match(line)
+            )
         )
     return column
 
@@ -377,7 +384,7 @@ class MarkdownProcessor(SpecializedProcessor):
                 continue
             column = _list_column(block, column)
             indent = _indent(following)
-            first_line = following.partition("\n")[0]
+            first_line = following.partition("\n")[0].removesuffix("\r")
             if not (
                 _introduces(block)
                 or _is_closing(following)
