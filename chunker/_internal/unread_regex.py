@@ -17,6 +17,7 @@ _LANGUAGES = frozenset({"typescript", "tsx"})
 # A ">" and then a "/", which can also start a comment. The bytes from 0x80 on
 # cover spaces outside ASCII.
 _CANDIDATE = re.compile(rb"(?<!=)>[\s\x80-\xff]*/")
+_LONE_CR = re.compile(rb"\r(?!\n)")
 _COMMENTS = frozenset({"comment", "html_comment"})
 _OPERATORS = frozenset({">", ">>", ">>>"})
 _IMPORT_TYPE = re.compile(rb"""\bimport\s*\(\s*(?:"[^"\n]*"|'[^'\n]*')\s*\)""")
@@ -54,9 +55,13 @@ def _hides_code(
     In ``f<T> / g<U> / b / (x)``, the first ``/`` now starts a regular expression that
     contains the ``>``, so it is replaced as well.
     """
-    # The grammar cannot read type arguments such as import("x").T<U>.
+    # The grammar cannot read type arguments such as import("x").T<U>, and it does not
+    # end a line at a lone CR.
     copy = bytearray(
-        _IMPORT_TYPE.sub(lambda match: b"i" + b"_" * (len(match[0]) - 1), source)
+        _IMPORT_TYPE.sub(
+            lambda match: b"i" + b"_" * (len(match[0]) - 1),
+            _LONE_CR.sub(b"\n", source),
+        )
     )
     for _ in range(_MAX_REPLACEMENTS):
         copy[regex.start_byte] = ord("*")

@@ -89,6 +89,13 @@ def test_every_place_in_a_file_is_found() -> None:
     ]
 
 
+def test_a_place_can_end_after_a_lone_cr() -> None:
+    source = b"const r = f<T> / b()\rconst y = 1 / (x);\n"
+    (span,) = unread_regexes(source, "typescript")
+    assert source[span["byte_start"] : span["byte_end"]].startswith(b"/ b()\rconst")
+    assert (span["start_line"], span["end_line"]) == (1, 2)
+
+
 def test_a_place_is_found_next_to_a_syntax_error() -> None:
     source = b"const r = f<T> / b() / (x);\nconst = ;\n"
     assert get_parser("typescript").parse(source).root_node.has_error
