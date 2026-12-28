@@ -167,10 +167,8 @@ def _pr0_projection(call: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_manifest_sha256_is_pinned() -> None:
-    # Live checks read the earlier snapshot until the change of the C and C++ IDs
-    # lands (treesitter-chunker#1049); that change selects the canonical one.
-    assert capture.MANIFEST.relative_to(ROOT).as_posix() == PY49_MANIFEST
-    assert hashlib.sha256(capture.MANIFEST.read_bytes()).hexdigest() == PY49_SHA256
+    assert capture.MANIFEST.relative_to(ROOT).as_posix() == BASELINE_MANIFEST
+    assert hashlib.sha256(capture.MANIFEST.read_bytes()).hexdigest() == CANDIDATE_SHA256
 
 
 def test_committed_documents_match_the_manifest() -> None:
