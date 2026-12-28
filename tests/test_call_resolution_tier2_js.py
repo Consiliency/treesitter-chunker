@@ -2308,7 +2308,12 @@ def test_extensionless_names_and_folders(tmp_path: Path) -> None:
 
 def test_extensionless_broken_link_is_no_file(tmp_path: Path) -> None:
     root = _write(tmp_path, {**OTHERS, "use.js": USE, "svc.js": SVC})
-    _symlink_or_skip(root / "svc", "missing")
+    link = root / "svc"
+    try:
+        link.symlink_to("missing")
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are unavailable")
+    assert link.is_symlink() and not link.exists()
     _, _, on, _ = _run(root, "use.js", "t")
     assert _resolved_file(on, root) == "svc.js"
 

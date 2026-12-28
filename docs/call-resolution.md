@@ -152,8 +152,12 @@ withholds the target, because Node would load that file. `SDK` does so too, on
 every platform, because it is the same file as `sdk` on macOS and Windows: names
 are compared after NFC normalization and case folding.
 `extensionless_siblings(root, files)` lists these files. Pass the list as
-`extensionless_paths`. It looks only at names that can shadow a collected JS/TS
-file, so no other file and no text in a file changes these results.
+`extensionless_paths`. The check reads no file contents and depends only on
+files whose name can shadow a collected JS/TS file. One exception: if the name of
+a collected JS/TS file or of its folder contains a backslash (possible on Linux and
+macOS), the whole run gets no proof for these imports, because the displayed paths
+are ambiguous. Substitution for renamed imports, and the exception for ordinary
+named imports when `module-system` is the only cause, still need the full inventory.
 
 Python is intentionally excluded from renamed-import substitution. A failed
 `delattr` can expose the exporting module through `AttributeError.obj`, so
