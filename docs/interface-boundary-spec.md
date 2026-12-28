@@ -395,7 +395,8 @@ and control characters. `jest.mock`/`vi.mock` of a relative path
 to that module, scoped like any other: from test code it affects only test callers.
 A JavaScript or TypeScript file the parser cannot read cleanly (including any
 file with a lone carriage return, U+2028, U+2029 or an HTML-like comment,
-including a JavaScript `<!--` or `-->` that the parser reads as code)
+including a JavaScript `<!--` or `-->` that the parser reads as code, and any
+TypeScript file with a `boundary.code_unread` diagnostic, described below)
 counts as rewriting any module (scoped like any other cause: test code affects only test
 callers unless production code reaches it). For JavaScript and TypeScript
 callers, wherever Tier 2 is off import proofs are withheld, but a proven same-file
