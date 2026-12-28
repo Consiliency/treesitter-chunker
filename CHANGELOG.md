@@ -37,6 +37,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `CacheManager.invalidate_file()` in `chunker.performance` takes the path literally.
   Before, it left the entries of files such as `[slug].py` in the cache
   (Consiliency/treesitter-chunker#1039).
+- `MarkdownProcessor` no longer loses or cuts text: a code block or table directly after
+  front matter, a code block directly after a table, table rows without a line break or
+  with spaces at the end, text of one or two characters, elements with CRLF line ends,
+  and code fences that are indented, unclosed, made of `~~~` or longer than three marks.
+  The written-out characters `\n\n` no longer split text
+  (Consiliency/treesitter-chunker#1040).
+- `MarkdownProcessor` takes `---` lines for front matter only if the file starts with one
+  (Consiliency/treesitter-chunker#1040).
+- The chunks of `MarkdownProcessor` have byte offsets in UTF-8 bytes, not characters, and
+  `end_line` is the last line of the chunk (Consiliency/treesitter-chunker#1040).
+- **Chunk again:** the IDs of Markdown chunks depend on the content and the start offset.
+  They change where the chunks themselves change and where a character outside ASCII
+  comes before the chunk (Consiliency/treesitter-chunker#1040).
+- `MarkdownProcessor.process_file()` reads the file. Before, it chunked the file name
+  (Consiliency/treesitter-chunker#1040).
+- `process_stream()` of `MarkdownProcessor` and `ConfigProcessor` returns the chunks.
+  Before, it returned nothing (Consiliency/treesitter-chunker#1040).
+- `ConfigProcessor.process_file()` no longer takes a file name with `=`, `:` or a bracket
+  for the content (Consiliency/treesitter-chunker#1040).
+- `MarkdownProcessor` accepts `overlap_size` in `format_specific`. Before, it raised a
+  `TypeError`. Settings given to `process_file()` apply to that call only
+  (Consiliency/treesitter-chunker#1040).
 
 ## [9.0.0] - 2026-12-28
 

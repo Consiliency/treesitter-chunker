@@ -5,7 +5,7 @@ This processor handles Markdown files with special consideration for:
 - Code blocks (never split)
 - Tables (never split)
 - Lists (preserve continuity)
-- Front matter (YAML/TOML)
+- Front matter (YAML)
 - Nested structures (blockquotes, nested lists)
 """
 
@@ -20,6 +20,11 @@ from chunker.types import CodeChunk
 from . import ProcessorConfig, SpecializedProcessor
 
 logger = logging.getLogger(__name__)
+
+# A character of a line; a CR that does not end the line is one too.
+_IN_LINE = r"(?:[^\r\n]|\r(?!\n))"
+# For files with another name: one fence line can also be a reStructuredText title.
+_CLOSED_CODE_BLOCK = re.compile(r"```[a-zA-Z0-9_+-]*\n[\s\S]*?\n```")
 
 
 @dataclass
@@ -41,12 +46,25 @@ class MarkdownProcessor(SpecializedProcessor):
     intelligently, preserving document structure and readability.
     """
 
+    _file_newline = ""
+
     PATTERNS: ClassVar[dict[str, Pattern]] = {
-        "front_matter": re.compile(r"^---\n(.*?)\n---\n", re.DOTALL | re.MULTILINE),
+        "front_matter": re.compile(
+            r"\A\ufeff?---\r?\n(?:(.*?)\r?\n)??---(?:\r?\n|\Z)", re.DOTALL
+        ),
         "header": re.compile(r"^(#{1,6})\s+(.+)$", re.MULTILINE),
-        # Match fenced blocks; allow language id and tolerate missing trailing newline
-        "code_block": re.compile(r"```[a-zA-Z0-9_+-]*\n[\s\S]*?\n```", re.MULTILINE),
-        "table": re.compile(r"^\|(.+)\|\n\|(?:-+\|)+\n(?:\|.+\|\n)*", re.MULTILINE),
+        "code_block": re.compile(
+            r"^(?P<indent>(?:\A\ufeff)?[ \t]*"
+            r"(?P<list>(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*))"
+            r"(?P<fence>(?P<backticks>`{3,})|~{3,})"
+            rf"(?P<info>(?(backticks)(?:(?!`){_IN_LINE})*|{_IN_LINE}*))(?:\r?\n|\Z)",
+            re.MULTILINE,
+        ),
+        "table": re.compile(
+            rf"^\|{_IN_LINE}*\|[ \t]*\r?\n\|(?:-+\|)+[ \t]*(?:\r?\n|\Z)"
+            rf"(?:\|{_IN_LINE}*\|[ \t]*(?:\r?\n|\Z))*",
+            re.MULTILINE,
+        ),
         "list_item": re.compile(r"^(\s*)([-*+]|\d+\.)\s+(.+)$", re.MULTILINE),
         "blockquote": re.compile(r"^(>+)\s+(.+)$", re.MULTILINE),
         "horizontal_rule": re.compile(r"^(?:---+|___+|\*\*\*+)$", re.MULTILINE),
@@ -82,7 +100,7 @@ class MarkdownProcessor(SpecializedProcessor):
                 pattern.search(content)
                 for pattern in [
                     self.PATTERNS["header"],
-                    self.PATTERNS["code_block"],
+                    _CLOSED_CODE_BLOCK,
                     self.PATTERNS["list_item"],
                 ]
             ),
@@ -91,6 +109,9 @@ class MarkdownProcessor(SpecializedProcessor):
     def can_process(self, file_path: str, content: str) -> bool:
         """Alias for can_handle to maintain compatibility."""
         return self.can_handle(file_path, content)
+
+    def _process_text(self, file_path: str, content: str) -> list[CodeChunk]:
+        return self.process(content, file_path)
 
     def process(self, content: str, file_path: str) -> list[CodeChunk]:
         """Process Markdown content into chunks.
@@ -114,8 +135,12 @@ class MarkdownProcessor(SpecializedProcessor):
         ):
             overlap_size = int(self.config.format_specific.get("overlap_size", 0) or 0)
         if overlap_size > 0:
-            chunks = self._apply_overlap(chunks, content)
+            chunks = self._apply_overlap(chunks, overlap_size)
         return chunks
+
+    @staticmethod
+    def _columns(indent: str) -> int:
+        return len(indent.removeprefix("\ufeff").expandtabs(4))
 
     def extract_structure(self, content: str) -> dict[str, Any]:
         """Extract structural information from Markdown.
@@ -143,7 +168,7 @@ class MarkdownProcessor(SpecializedProcessor):
                 start=front_matter_match.start(),
                 end=front_matter_match.end(),
                 content=front_matter_match.group(0),
-                metadata={"raw": front_matter_match.group(1)},
+                metadata={"raw": front_matter_match.group(1) or ""},
             )
             self.elements.append(element)
             structure["front_matter"] = element
@@ -168,19 +193,35 @@ class MarkdownProcessor(SpecializedProcessor):
                     "position": match.start(),
                 },
             )
-        for match in self.PATTERNS["code_block"].finditer(content):
+        body_start = front_matter_match.end() if front_matter_match else 0
+        fences = self.PATTERNS["code_block"].finditer(content, body_start)
+        for opening in fences:
+            fence = opening.group("fence")
+            # A deeper line belongs to the code (up to three columns are free).
+            max_indent = self._columns(opening.group("indent")) + 3
+            end = len(content)
+            for closing in fences:
+                closer = closing.group("fence")
+                if (
+                    closer[0] == fence[0]
+                    and len(closer) >= len(fence)
+                    and not closing.group("list")
+                    and self._columns(closing.group("indent")) <= max_indent
+                    and not closing.group("info").strip(" \t")
+                ):
+                    end = closing.end("info")
+                    code = content[opening.end() : closing.start()]
+                    code = code.removesuffix("\n").removesuffix("\r")
+                    break
+            else:
+                code = content[opening.end() :]
             element = MarkdownElement(
                 type="code_block",
                 level=0,
-                start=match.start(),
-                end=match.end(),
-                content=match.group(0),
-                metadata={
-                    # Extract inner code by stripping the fences
-                    "code": match.group(0)
-                    .split("\n", 1)[1]
-                    .rsplit("\n", 1)[0],
-                },
+                start=opening.start(),
+                end=end,
+                content=content[opening.start() : end],
+                metadata={"code": code},
             )
             self.elements.append(element)
             structure["code_blocks"].append(element)
@@ -220,121 +261,24 @@ class MarkdownProcessor(SpecializedProcessor):
             List of (start, end, boundary_type) tuples
         """
         boundaries = []
-        atomic_regions = [
-            (element.start, element.end)
-            for element in self.elements
-            if element.type in self.ATOMIC_ELEMENTS
-        ]
-        atomic_regions = self._merge_overlapping_regions(atomic_regions)
-        header_positions = []
+        start = 0
+        boundary_type = "paragraph"
         for element in self.elements:
-            if element.type == "header":
-                in_atomic = any(
-                    start <= element.start < end for start, end in atomic_regions
-                )
-                if not in_atomic:
-                    header_positions.append(element.start)
-        paragraph_boundaries = [m.start() for m in re.finditer(r"\\n\\n+", content)]
-        all_boundaries = sorted(
-            set(header_positions + paragraph_boundaries + [0, len(content)]),
-        )
-        for i in range(len(all_boundaries) - 1):
-            start = all_boundaries[i]
-            end = all_boundaries[i + 1]
-            boundary_type = "paragraph"
-            for element in self.elements:
-                if element.start == start and element.type == "header":
-                    boundary_type = f"header_{element.level}"
-                    break
-            segments = self._split_by_atomic_regions(
-                start,
-                end,
-                atomic_regions,
-            )
-            for seg_start, seg_end, is_atomic in segments:
-                seg_type = boundary_type
-                if is_atomic:
-                    for element in self.elements:
-                        if (
-                            element.type in self.ATOMIC_ELEMENTS
-                            and element.start <= seg_start < element.end
-                        ):
-                            seg_type = element.type
-                            # Clamp atomic segment to exact atomic element end
-                            seg_end = min(seg_end, element.end)
-                            break
-                boundaries.append((seg_start, seg_end, seg_type))
-        # Merge adjacent atomic regions that were split by paragraph/header boundaries
-        merged: list[tuple[int, int, str]] = []
-        for seg in sorted(boundaries, key=lambda x: (x[0], x[1])):
-            if (
-                merged
-                and seg[2] in self.ATOMIC_ELEMENTS
-                and merged[-1][2] == seg[2]
-                and merged[-1][1] == seg[0]
+            if element.start < start or (
+                element.type != "header" and element.type not in self.ATOMIC_ELEMENTS
             ):
-                last = merged.pop()
-                merged.append((last[0], seg[1], seg[2]))
-            else:
-                merged.append(seg)
-        return merged
-
-    @staticmethod
-    def _merge_overlapping_regions(
-        regions: list[tuple[int, int]],
-    ) -> list[tuple[int, int]]:
-        """Merge overlapping regions.
-
-        Args:
-            regions: List of (start, end) tuples
-
-        Returns:
-            Merged list of non-overlapping regions
-        """
-        if not regions:
-            return []
-        sorted_regions = sorted(regions)
-        merged = [sorted_regions[0]]
-        for start, end in sorted_regions[1:]:
-            last_start, last_end = merged[-1]
-            if start <= last_end:
-                merged[-1] = last_start, max(last_end, end)
-            else:
-                merged.append((start, end))
-        return merged
-
-    @staticmethod
-    def _split_by_atomic_regions(
-        start: int,
-        end: int,
-        atomic_regions: list[tuple[int, int]],
-    ) -> list[tuple[int, int, bool]]:
-        """Split a region by atomic regions.
-
-        Args:
-            start: Start position
-            end: End position
-            atomic_regions: List of atomic (start, end) regions
-
-        Returns:
-            List of (start, end, is_atomic) tuples
-        """
-        segments = []
-        current = start
-        for atomic_start, atomic_end in atomic_regions:
-            if atomic_end <= start or atomic_start >= end:
                 continue
-            if atomic_start > current:
-                segments.append((current, atomic_start, False))
-            seg_start = max(atomic_start, start)
-            seg_end = min(atomic_end, end)
-            segments.append((seg_start, seg_end, True))
-            current = seg_end
-        if current < end:
-            segments.append((current, end, False))
-        if not segments:
-            segments = [(start, end, False)]
-        return segments
+            if element.start > start:
+                boundaries.append((start, element.start, boundary_type))
+            if element.type == "header":
+                start = element.start
+                boundary_type = f"header_{element.level}"
+            else:
+                boundaries.append((element.start, element.end, element.type))
+                start = element.end
+        if start < len(content):
+            boundaries.append((start, len(content), boundary_type))
+        return boundaries
 
     def _create_chunks(
         self,
@@ -366,7 +310,7 @@ class MarkdownProcessor(SpecializedProcessor):
                         content,
                         file_path,
                     )
-                    if chunk and self.validate_chunk(chunk):
+                    if chunk and chunk.content.strip():
                         chunks.append(chunk)
                 chunk = self._create_chunk_from_segments(
                     [(start, end, boundary_type)],
@@ -394,7 +338,7 @@ class MarkdownProcessor(SpecializedProcessor):
                     content,
                     file_path,
                 )
-                if chunk and self.validate_chunk(chunk):
+                if chunk and chunk.content.strip():
                     chunks.append(chunk)
                 current_chunk_segments = [(start, end, boundary_type)]
                 current_size = segment_size
@@ -407,7 +351,7 @@ class MarkdownProcessor(SpecializedProcessor):
                 content,
                 file_path,
             )
-            if chunk and self.validate_chunk(chunk):
+            if chunk and chunk.content.strip():
                 chunks.append(chunk)
         return chunks
 
@@ -432,8 +376,10 @@ class MarkdownProcessor(SpecializedProcessor):
         start = segments[0][0]
         end = segments[-1][1]
         chunk_content = content[start:end]
-        start_line = content[:start].count("\n") + 1
-        end_line = content[:end].count("\n") + 1
+        start_line = content.count("\n", 0, start) + 1
+        end_line = content.count("\n", 0, end - 1) + 1
+        byte_start = len(content[:start].encode("utf-8"))
+        byte_end = byte_start + len(chunk_content.encode("utf-8"))
         segment_types = [seg[2] for seg in segments]
         chunk_type = self._determine_chunk_type(segment_types)
         metadata = {
@@ -454,8 +400,8 @@ class MarkdownProcessor(SpecializedProcessor):
             node_type=chunk_type,
             language="markdown",
             file_path=file_path,
-            byte_start=start,
-            byte_end=end,
+            byte_start=byte_start,
+            byte_end=byte_end,
             parent_context="",
             metadata={**metadata, "tokens": len(chunk_content.split())},
         )
@@ -480,12 +426,14 @@ class MarkdownProcessor(SpecializedProcessor):
             return f"section_h{min(levels)}"
         return "documentation"
 
-    def _apply_overlap(self, chunks: list[CodeChunk], _content: str) -> list[CodeChunk]:
+    def _apply_overlap(
+        self, chunks: list[CodeChunk], overlap_size: int
+    ) -> list[CodeChunk]:
         """Apply overlap between chunks for context preservation.
 
         Args:
             chunks: List of chunks
-            content: Original content
+            overlap_size: Number of words to repeat from the preceding chunk
 
         Returns:
             List of chunks with overlap applied
@@ -499,7 +447,7 @@ class MarkdownProcessor(SpecializedProcessor):
                 prev_chunk = chunks[i - 1]
                 overlap_content = self._extract_overlap(
                     prev_chunk.content,
-                    getattr(self.config, "overlap_size", 0),
+                    overlap_size,
                     from_end=True,
                 )
                 if overlap_content:

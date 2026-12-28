@@ -119,7 +119,15 @@ class ConfigProcessor(SpecializedProcessor):
                 file_path, content = arg1, arg2
             else:
                 content, file_path = arg1, arg2
+        return self._process_content(content, file_path)
 
+    def _process_text(self, file_path: str, content: str) -> list[CodeChunk]:
+        if type(self).process is not ConfigProcessor.process:
+            return self.process(file_path, content)
+        # The arguments are known here, so do not guess their order.
+        return self._process_content(content, file_path)
+
+    def _process_content(self, content: str, file_path: str) -> list[CodeChunk]:
         fmt = self.detect_format(file_path, content)
         if fmt is not None:
             structure = self.parse_structure(content, fmt)
