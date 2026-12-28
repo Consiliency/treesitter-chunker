@@ -47,6 +47,9 @@ _TOML_TOKEN = re.compile(
 _YAML_NESTED_KEY = re.compile(r"\w+:")
 _YAML_EXPLICIT_KEY = re.compile(r"^\ufeff? *\?", re.MULTILINE)
 _JSON_WHITESPACE = re.compile(r"[ \t\r\n]*")
+_MAX_YAML_DEPTH = 1000
+# Python also refuses valid text with very long numbers or very deep nesting.
+_NOT_READABLE = (ValueError, RecursionError)
 _WINDOWS_DRIVE = re.compile(r"[A-Za-z]:[\\/]")
 
 
@@ -221,7 +224,7 @@ class ConfigProcessor(SpecializedProcessor):
             # JSON scalars have no structural marker to detect by content.
             try:
                 structure = self._parse_json_structure(content)
-            except json.JSONDecodeError:
+            except _NOT_READABLE:
                 structure = self._parse_ini_structure(content)
         else:
             structure = self.parse_structure(content, fmt)
@@ -252,7 +255,7 @@ class ConfigProcessor(SpecializedProcessor):
             try:
                 json.loads(content)
                 return "json"
-            except json.JSONDecodeError:
+            except _NOT_READABLE:
                 pass
         return None
 
@@ -279,7 +282,7 @@ class ConfigProcessor(SpecializedProcessor):
             try:
                 tomllib.loads(content)
                 return "toml"
-            except tomllib.TOMLDecodeError:
+            except _NOT_READABLE:
                 pass
         return None
 
@@ -375,9 +378,25 @@ class ConfigProcessor(SpecializedProcessor):
 
     @staticmethod
     def _yaml_events(content: str) -> Iterator[yaml_events.Event]:
-        """Parse YAML and refuse an alias whose anchor is not defined before it."""
+        """Parse YAML and refuse an alias whose anchor is not defined before it.
+
+        The time of the parser grows with the square of the depth, so the depth is
+        limited. Building the values would fail long before that.
+        """
         anchors: set[str] = set()
+        depth = 0
         for event in yaml.parse(content):
+            if isinstance(event, yaml_events.CollectionStartEvent):
+                depth += 1
+                if depth > _MAX_YAML_DEPTH:
+                    raise ComposerError(
+                        None,
+                        None,
+                        f"found more than {_MAX_YAML_DEPTH} nested collections",
+                        event.start_mark,
+                    )
+            elif isinstance(event, yaml_events.CollectionEndEvent):
+                depth -= 1
             if isinstance(event, yaml_events.DocumentStartEvent):
                 anchors.clear()
             elif isinstance(event, yaml_events.AliasEvent):
