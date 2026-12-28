@@ -1,0 +1,63 @@
+{
+ "files": {
+  "a/a.go": {
+   "cache_key": "boundary:v4:d1c98a30998327392ed5149189c77841c61e713bddf18c6b20f55df3147b4d63",
+   "key_payload": {
+    "content_hash": "sha1:c14ee8022b9ff69b432e630cf7b7742779e603bd",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-go:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "go",
+    "path": "a/a.go",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "b/b.go": {
+   "cache_key": "boundary:v4:67eeae572fad28039492ed64e8fb17d1c77413b62f566f9f25fac28e076d95f8",
+   "key_payload": {
+    "content_hash": "sha1:4ca025e8444ea3b8c02555d095b59e18ec02da2b",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-go:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "go",
+    "path": "b/b.go",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "c/c.go": {
+   "cache_key": "boundary:v4:fed98e5476469945617ed64fbed27158e99b9fcb890d329b0e5a7b75a9bb5de8",
+   "key_payload": {
+    "content_hash": "sha1:b9d46cd1be02c63fb39762887cd219cecc0279ba",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-go:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "go",
+    "path": "c/c.go",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  }
+ },
+ "volatile_fields": [
+  "grammar_version",
+  "runtime_version",
+  "tool_version"
+ ]
+}

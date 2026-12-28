@@ -2,14 +2,14 @@
  "diagnostics": [],
  "edges": [
   {
-   "call_site_id": "call:ba48720e03efbf47d36286daac5a63de8ca1670d",
+   "call_site_id": "call:edba17e4d1dcf878be8630cff7ab08343d6e843e",
    "candidates": [
-    "87b93cf159ac67cff8662ca4ddc7c4cc63e343d7",
+    "04fb5e0d981ed48d656741a06afe1d7fe3071b3f",
     "ef346d88dc5e0546e680df5b1deeb47324581f49",
-    "f7ec512714bf4759abf89590726a4cf4742cff69"
+    "f0bc6f2b71ab01c4c18a36fc398fc6dd75d220a2"
    ],
    "file": "a.cpp",
-   "id": "call:ba48720e03efbf47d36286daac5a63de8ca1670d",
+   "id": "call:edba17e4d1dcf878be8630cff7ab08343d6e843e",
    "location": {
     "byte_end": 54,
     "byte_start": 46,
@@ -28,17 +28,17 @@
    },
    "reference": "helper",
    "resolution": "ambiguous",
-   "source": "a1f93f486ba1ec7a9a0cadb83ddce5d178e9f56a",
+   "source": "be9abbf42ab3689d5d5342a9d747c20ead495c47",
    "target": "helper",
    "type": "calls"
   },
   {
    "candidates": [
-    "87b93cf159ac67cff8662ca4ddc7c4cc63e343d7",
+    "04fb5e0d981ed48d656741a06afe1d7fe3071b3f",
     "ef346d88dc5e0546e680df5b1deeb47324581f49",
-    "f7ec512714bf4759abf89590726a4cf4742cff69"
+    "f0bc6f2b71ab01c4c18a36fc398fc6dd75d220a2"
    ],
-   "id": "edge:aef83fca63d7ce85",
+   "id": "edge:0913b41d1430717d",
    "location": {
     "byte_end": null,
     "byte_start": null,
@@ -57,7 +57,7 @@
    },
    "reference": "helper",
    "resolution": "ambiguous",
-   "source": "a1f93f486ba1ec7a9a0cadb83ddce5d178e9f56a",
+   "source": "be9abbf42ab3689d5d5342a9d747c20ead495c47",
    "target": "helper",
    "type": "dependencies"
   }
@@ -111,6 +111,45 @@
  },
  "nodes": [
   {
+   "definition_id": "04fb5e0d981ed48d656741a06afe1d7fe3071b3f",
+   "file_id": "69459fff55a82e783a8c013738a4493a626bade5",
+   "id": "04fb5e0d981ed48d656741a06afe1d7fe3071b3f",
+   "identity": {
+    "source": "definition_id",
+    "value": "04fb5e0d981ed48d656741a06afe1d7fe3071b3f"
+   },
+   "kind": "function",
+   "language": "cpp",
+   "metadata": {
+    "dependencies": [],
+    "exports": [
+     "helper"
+    ],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": "language: cpp\nfile: a.cpp\nkind: function\nsymbol: helper\nqualified name: helper\nsemantic path: a.cpp::helper\nsignature text: helper() -> int\nexports: helper\ncontent:\nint helper() { return 1; }"
+   },
+   "node_id": "c3dee49485f22da155d040ecffecfe0ac6086b47",
+   "parent": null,
+   "path": "a.cpp",
+   "provenance": {
+    "extractor": "chunk_file",
+    "metadata": "retrieval"
+   },
+   "qualified_name": "helper",
+   "relationships": [],
+   "semantic_path": "a.cpp::helper",
+   "signature": "helper() -> int",
+   "span": {
+    "byte_end": 26,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "helper",
+   "symbol_id": "b121ac53fe569b38d2c5bfc688707a41f14e1b6b"
+  },
+  {
    "definition_id": "4b045e7b8417c5fe50da3216611f05177c531e80",
    "file_id": "2ea03fee278d2b0c785adfa77f1daaca74b8eb39",
    "id": "4b045e7b8417c5fe50da3216611f05177c531e80",
@@ -148,51 +187,12 @@
    "symbol_id": "5560bfbe0b30c4461bbe37d30bc89c400b93f7a1"
   },
   {
-   "definition_id": "87b93cf159ac67cff8662ca4ddc7c4cc63e343d7",
+   "definition_id": "be9abbf42ab3689d5d5342a9d747c20ead495c47",
    "file_id": "69459fff55a82e783a8c013738a4493a626bade5",
-   "id": "87b93cf159ac67cff8662ca4ddc7c4cc63e343d7",
+   "id": "be9abbf42ab3689d5d5342a9d747c20ead495c47",
    "identity": {
     "source": "definition_id",
-    "value": "87b93cf159ac67cff8662ca4ddc7c4cc63e343d7"
-   },
-   "kind": "function",
-   "language": "cpp",
-   "metadata": {
-    "dependencies": [],
-    "exports": [
-     "helper"
-    ],
-    "imports": [],
-    "parent_symbol": null,
-    "semantic_text": "language: cpp\nfile: a.cpp\nkind: function\nsymbol: helper\nqualified name: helper\nsemantic path: a.cpp::helper\nsignature text: helper() -> int\nexports: helper\ncontent:\nint helper() { return 1; }"
-   },
-   "node_id": "0f7af33745d9661e2011e2579783f1800384ad65",
-   "parent": null,
-   "path": "a.cpp",
-   "provenance": {
-    "extractor": "chunk_file",
-    "metadata": "retrieval"
-   },
-   "qualified_name": "helper",
-   "relationships": [],
-   "semantic_path": "a.cpp::helper",
-   "signature": "helper() -> int",
-   "span": {
-    "byte_end": 26,
-    "byte_start": 0,
-    "end_line": 1,
-    "start_line": 1
-   },
-   "symbol": "helper",
-   "symbol_id": "b121ac53fe569b38d2c5bfc688707a41f14e1b6b"
-  },
-  {
-   "definition_id": "a1f93f486ba1ec7a9a0cadb83ddce5d178e9f56a",
-   "file_id": "69459fff55a82e783a8c013738a4493a626bade5",
-   "id": "a1f93f486ba1ec7a9a0cadb83ddce5d178e9f56a",
-   "identity": {
-    "source": "definition_id",
-    "value": "a1f93f486ba1ec7a9a0cadb83ddce5d178e9f56a"
+    "value": "be9abbf42ab3689d5d5342a9d747c20ead495c47"
    },
    "kind": "function",
    "language": "cpp",
@@ -207,7 +207,7 @@
     "parent_symbol": null,
     "semantic_text": "language: cpp\nfile: a.cpp\nkind: function\nsymbol: use\nqualified name: use\nsemantic path: a.cpp::use\nsignature text: use() -> int\nexports: use\ndependencies: helper\ncontent:\nint use() { return helper(); }"
    },
-   "node_id": "03bf1162b24ffd8c51c459606affa6a8eb1e3850",
+   "node_id": "4581d4c3c27a3367d84f6fd016d9eec970973708",
    "parent": null,
    "path": "a.cpp",
    "provenance": {
@@ -216,8 +216,8 @@
    },
    "qualified_name": "use",
    "relationships": [
-    "call:ba48720e03efbf47d36286daac5a63de8ca1670d",
-    "edge:aef83fca63d7ce85"
+    "call:edba17e4d1dcf878be8630cff7ab08343d6e843e",
+    "edge:0913b41d1430717d"
    ],
    "semantic_path": "a.cpp::use",
    "signature": "use() -> int",
@@ -268,12 +268,12 @@
    "symbol_id": "4852b8c8b0b4b0e41797c29ddbd54fedcf5be9ff"
   },
   {
-   "definition_id": "f7ec512714bf4759abf89590726a4cf4742cff69",
+   "definition_id": "f0bc6f2b71ab01c4c18a36fc398fc6dd75d220a2",
    "file_id": "9ba3dd395e8909feb9d011d80a5bf78703c1e1c4",
-   "id": "f7ec512714bf4759abf89590726a4cf4742cff69",
+   "id": "f0bc6f2b71ab01c4c18a36fc398fc6dd75d220a2",
    "identity": {
     "source": "definition_id",
-    "value": "f7ec512714bf4759abf89590726a4cf4742cff69"
+    "value": "f0bc6f2b71ab01c4c18a36fc398fc6dd75d220a2"
    },
    "kind": "function",
    "language": "cpp",
@@ -286,7 +286,7 @@
     "parent_symbol": null,
     "semantic_text": "language: cpp\nfile: b.cpp\nkind: function\nsymbol: helper\nqualified name: helper\nsemantic path: b.cpp::helper\nsignature text: helper() -> int\nexports: helper\ncontent:\nint helper() { return 2; }"
    },
-   "node_id": "5bed46e9d27ec3bf62fe2ba62c1bc5965f824d02",
+   "node_id": "75f9e647b2884e75474cc30511f246760c48b799",
    "parent": null,
    "path": "b.cpp",
    "provenance": {

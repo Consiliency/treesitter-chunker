@@ -11,7 +11,7 @@ from chunker.boundary import canonicalize_for_parity, parity_digest
 
 ROOT = Path(__file__).parent / "fixtures/call_resolution"
 BEFORE = ROOT / "off_mode_baseline_v3"
-AFTER = ROOT / "off_mode_baseline"
+AFTER = ROOT / "off_mode_baseline_py49"
 CHANGES = json.loads((ROOT / "qualified_transition.json").read_bytes())
 
 
