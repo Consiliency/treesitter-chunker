@@ -241,9 +241,33 @@ def test_annex_b_comment_in_script_parentheses(tmp_path, language, ext):
         ("x + a < +1 > (b)", []),
         ("x + a < -1 > (b)", ["a < -1 > (b)"]),
         ("a++ < U > (b)", []),
+        # The operator ! after the callee is not part of it.
+        ("f!(x)", ["f!(x)"]),
+        ("f!!(x)", ["f!!(x)"]),
+        ("f!?.(x)", ["f!?.(x)"]),
+        ("f!`x`", ["f!`x`"]),
+        ("f!<T>(x)", ["f!<T>(x)"]),
+        ("f/* c */!(x)", ["f/* c */!(x)"]),
+        ("this.f!(x)", ["this.f!(x)"]),
+        ("a.b!.c!(x)", ["a.b!.c!(x)"]),
+        ("f()!(x)", ["f()", "f()!(x)"]),
+        ("f!(x)!.g!(h!(y))", ["f!(x)", "f!(x)!.g!(h!(y))", "h!(y)"]),
+        ("await f!(x)", ["f!(x)"]),
+        ("!f!(x)", ["f!(x)"]),
+        ("!a.b!<T>(x)", ["a.b!<T>(x)"]),
+        ("!a!.b(x)", ["a!.b(x)"]),
+        ("!a!.b().c()", ["a!.b()", "a!.b().c()"]),
+        ("x + f!(y)", ["f!(y)"]),
+        ("x + a!.b<T>(y)", ["a!.b<T>(y)"]),
+        ("x! < f!(y)", ["f!(y)"]),
+        ("typeof -f!(x)", ["f!(x)"]),
+        ("!f!", []),
+        ("(!f)!(x)", []),
+        ("(f!)(x)", []),
+        ("(f)(x)", []),
     ],
 )
-def test_operator_before_a_call_with_type_arguments(language, expression, expected):
+def test_operators_around_the_callee(language, expression, expected):
     source = f"async function run(x) {{ return {expression}; }}"
     (chunk,) = chunk_text(source, language, "a.ts")
     spans = chunk.metadata.get("call_spans", [])
@@ -272,11 +296,13 @@ def test_operator_is_not_in_the_name_of_a_callable_result():
 @pytest.mark.parametrize("ext", ["ts", "tsx"])
 @pytest.mark.parametrize("mode", ["name", "structural", "imports"])
 @pytest.mark.parametrize("operator", ["await ", "!", "x + "])
-def test_type_arguments_do_not_change_the_edge(tmp_path, ext, mode, operator):
+def test_type_arguments_and_assertions_do_not_change_the_edge(
+    tmp_path, ext, mode, operator
+):
     (tmp_path / f"one.{ext}").write_text("export function f(x) { return x; }\n")
     (tmp_path / f"two.{ext}").write_text("export function f(y) { return 2; }\n")
     edges = []
-    for call in ("f(x)", "f<T>(x)"):
+    for call in ("f(x)", "f<T>(x)", "f!(x)"):
         (tmp_path / f"use.{ext}").write_text(
             f'import {{ f }} from "./one";\n'
             f"export async function run(x) {{ return {operator}{call}; }}\n"
@@ -294,6 +320,6 @@ def test_type_arguments_do_not_change_the_edge(tmp_path, ext, mode, operator):
                 if edge["type"] == "calls"
             ]
         )
-    assert edges[0] == edges[1]
+    assert edges[0] == edges[1] == edges[2]
     resolutions = [resolution for resolution, _, _ in edges[1]]
     assert resolutions == ["resolved" if mode == "imports" else "ambiguous"] * 2

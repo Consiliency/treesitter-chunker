@@ -496,28 +496,45 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
         The grammar reads ``await f<T>(x)`` as ``(await f)<T>(x)``, and
         ``a + f<T>(x)`` as ``(a + f)<T>(x)``. TypeScript calls ``f`` first.
+        The callee of ``f!(x)`` is ``f``, and the grammar reads ``!f!(x)`` as
+        ``((!f)!)(x)``.
         """
         node = call_node.children[0]
-        operand = cls._operand(node)
+        if node.type == "non_null_expression":
+            return cls._asserted(node)
         type_arguments = call_node.child_by_field_name("type_arguments")
-        if operand is None or not type_arguments or cls._is_no_type(type_arguments):
+        if (
+            cls._operand(node) is None
+            or not type_arguments
+            or cls._is_no_type(type_arguments)
+        ):
             return node
-        while operand is not None:
-            node = operand
-            operand = cls._operand(node)
-        return node
+        return cls._asserted(node)
 
     @classmethod
     def call_of(cls, node: Node) -> Node | None:
         """Return the call whose callee is ``node``, as TypeScript reads it."""
         outer = node
+        while node.type == "non_null_expression":
+            node = node.children[0]
         while (parent := outer.parent) is not None:
             if parent.type == "call_expression":
                 return parent if cls.called_node(parent) == node else None
-            if cls._operand(parent) != outer:
+            if parent.type != "non_null_expression" and cls._operand(parent) != outer:
                 return None
             outer = parent
         return None
+
+    @classmethod
+    def _asserted(cls, node: Node) -> Node:
+        """Return what ``!`` after an expression, or a call with types, applies to."""
+        while True:
+            if node.type == "non_null_expression":
+                node = node.children[0]
+            elif (operand := cls._operand(node)) is not None:
+                node = operand
+            else:
+                return node
 
     @staticmethod
     def _operand(node: Node) -> Node | None:
@@ -568,11 +585,9 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         while node.children:
             if node.type == "call_expression":
                 node = cls.called_node(node)
-            elif node.type in {
-                "member_expression",
-                "subscript_expression",
-                "non_null_expression",
-            }:
+            elif node.type == "non_null_expression":
+                node = cls._asserted(node)
+            elif node.type in {"member_expression", "subscript_expression"}:
                 node = node.children[0]
             else:
                 break
