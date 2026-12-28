@@ -506,9 +506,11 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         source: bytes,
     ) -> dict[str, Any] | None:
         """Extract information from a JavaScript call expression."""
-        func_node = call_node.children[0] if call_node.children else None
-        if not func_node:
+        if not call_node.children:
             return None
+        func_node = self._called_node(call_node)
+        start = self._expression_start(func_node)
+        reference = source[start : func_node.end_byte].decode("utf-8")
 
         # Extract the function name
         name = None
@@ -519,11 +521,9 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         elif func_node.type == "member_expression":
             name = self._extract_member_name(func_node, source)
             call_type = "method"
-        elif self._is_call_result(
-            func_node
-        ) and func_node == call_node.child_by_field_name("function"):
+        elif self._is_call_result(func_node):
             # Keep the full callee spelling, including parentheses and comments.
-            name = self._get_node_text(func_node, source)
+            name = reference
         elif func_node.type == "super":
             name = "super"
             call_type = "super"
@@ -536,16 +536,93 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
         return {
             "name": name,
-            "start": call_node.start_byte,
+            "start": start,
             "end": call_node.end_byte,
             "type": call_type,
-            "raw_reference": self._get_node_text(func_node, source),
-            "callee_start": func_node.start_byte,
+            "raw_reference": reference,
+            "callee_start": start,
             "callee_end": func_node.end_byte,
         }
 
+    @classmethod
+    def _called_node(cls, call_node: Node) -> Node:
+        """Return the callee of a call as TypeScript reads it.
+
+        The grammar reads ``await f<T>(x)`` as ``(await f)<T>(x)``, and
+        ``a + f<T>(x)`` as ``(a + f)<T>(x)``. TypeScript calls ``f`` first.
+        """
+        node = call_node.children[0]
+        operand = cls._operand(node)
+        type_arguments = call_node.child_by_field_name("type_arguments")
+        if operand is None or not type_arguments or cls._is_no_type(type_arguments):
+            return node
+        while operand is not None:
+            node = operand
+            operand = cls._operand(node)
+        return node
+
     @staticmethod
-    def _is_call_result(node: Node) -> bool:
+    def _operand(node: Node) -> Node | None:
+        """Return the last operand if an operator stands before it."""
+        if node.type == "binary_expression":
+            return node.child_by_field_name("right")
+        if node.type in {"await_expression", "unary_expression"} or (
+            # Not ``a++``.
+            node.type == "update_expression"
+            and not node.children[0].is_named
+        ):
+            for child in reversed(node.named_children):
+                if child.type not in {"comment", "html_comment"}:
+                    return child
+        return None
+
+    @staticmethod
+    def _is_no_type(type_arguments: Node) -> bool:
+        """Whether apparent type arguments contain what TypeScript has in no type.
+
+        The grammar also accepts a call other than an import, an optional chain and
+        a unary plus. So ``a < typeof f(x) > (b)`` and ``a < +1 > (b)`` compare.
+        A computed property name in a type can contain any expression.
+        """
+        # A long union is a deep tree, so do not recurse.
+        nodes = [type_arguments]
+        while nodes:
+            node = nodes.pop()
+            if node.type == "?.":
+                return True
+            children = node.children
+            if children:
+                first = children[0].type
+                if (node.type == "call_expression" and first != "import") or (
+                    node.type == "unary_expression" and first == "+"
+                ):
+                    return True
+                nodes.extend(
+                    child
+                    for child in children
+                    if child.type != "computed_property_name"
+                )
+        return False
+
+    @classmethod
+    def _expression_start(cls, node: Node) -> int:
+        """Find where a callee starts, without an operator before its first call."""
+        while node.children:
+            if node.type == "call_expression":
+                node = cls._called_node(node)
+            elif node.type in {
+                "member_expression",
+                "subscript_expression",
+                "non_null_expression",
+            }:
+                node = node.children[0]
+            else:
+                break
+        return node.start_byte
+
+    @classmethod
+    def _is_call_result(cls, node: Node) -> bool:
+        parenthesized = node.type == "parenthesized_expression"
         while node.type == "parenthesized_expression":
             expressions = [
                 child
@@ -555,7 +632,10 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             if len(expressions) != 1:
                 return False
             node = expressions[0]
-        return node.type == "call_expression"
+        if node.type != "call_expression":
+            return False
+        # ``(await f<T>())`` is the result of ``await``, not of the call.
+        return not parenthesized or cls._expression_start(node) == node.start_byte
 
     def _extract_member_name(self, member_node: Node, source: bytes) -> str | None:
         """Extract the full name from a member expression."""

@@ -85,6 +85,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `JOB 42 12:00:00 done`, is no longer an error.
 - The chunks of `LogProcessor` have the right line and byte positions and keep the line
   ends of the file. `can_process()` accepts a string (Consiliency/treesitter-chunker#1040).
+- TypeScript and TSX: a call with type arguments after an operator, such as
+  `await api.get<User>("/me")`, `!isUser<T>(x)` or `x + size<T>(y)`, is in the `calls`
+  metadata, the symbol graph and the Boundary IR call edges. Previously, some such calls
+  were missing without an error, and a following call, such as `.c()` in
+  `await a.b<T>().c()`, began at the operator. The outer call of `(await f<T>())()` is no
+  longer recorded, as for `(await f())()` (Consiliency/treesitter-chunker#1037).
 
 ## [9.0.0] - 2026-12-28
 
