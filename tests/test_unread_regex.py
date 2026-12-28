@@ -24,6 +24,10 @@ HIDDEN = [
     ("const r = f<T> /* note */ / b() / (x);", "/ b() /"),
     ("const r = f<T>\u00a0/ b() / (x);", "/ b() /"),
     ("class A { m() { return this.f<T> / b() / (x); } }", "/ b() /"),
+    ("const r = `${f<T> / b() / (x)}`;", "/ b() /"),
+    ("const r = f<T> / b[/x/] / (x);", "/ b[/x/] /"),
+    # Without the first division, the place would be in another regular expression.
+    ("const r = f<T> / g<U> / b() / (x);", "/ b() /"),
 ]
 READ = [
     "const r = (f<T>) / b() / (x);",
@@ -37,6 +41,9 @@ READ = [
     "const f = <T,>(x: T) => /re/.test(x);",
     "type A = B<C>; /re/.test(x);",
     "const r = b >= /x/;",
+    "const r = a < b > /=x/.exec(s);",
+    "const r = f<T> / b > /x/.exec(s);",
+    "const r = f<T> / b >> /x/.exec(s);",
 ]
 
 
@@ -57,6 +64,11 @@ def test_hidden_code_is_found(language: str, code: str, regex: str) -> None:
 @pytest.mark.parametrize("code", READ)
 def test_other_code_is_not_reported(language: str, code: str) -> None:
     assert unread_regexes(code.encode(), language) == []
+
+
+@pytest.mark.parametrize("code", ["r = <any>/x/.exec(s);", "r = a > <any>/x/;"])
+def test_a_type_assertion_is_not_reported(code: str) -> None:
+    assert unread_regexes(code.encode(), "typescript") == []
 
 
 def test_javascript_has_no_type_arguments() -> None:

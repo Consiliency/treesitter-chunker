@@ -20,6 +20,7 @@ _CANDIDATE = re.compile(rb"(?<!=)>[\s\x80-\xff]*/")
 _COMMENTS = frozenset({"comment", "html_comment"})
 # Each check parses the file again. Later candidates count as unread without a check.
 _MAX_CHECKS = 20
+_MAX_REPLACEMENTS = 5
 
 
 def _regexes(root: Any) -> Iterator[Any]:
@@ -46,15 +47,37 @@ def _previous_token(node: Any) -> Any:
     return None
 
 
+def _closes_type_arguments(parser: Any, source: bytes, regex: Any, end: int) -> bool:
+    """Tell whether the ``>`` before ``end`` closes type arguments for TypeScript.
+
+    The first ``/`` of the regular expression after it is replaced by ``*``, which has
+    the same precedence and cannot start a regular expression. Then the file is parsed
+    again. In ``f<T> / g<U> / b / (x)``, the first ``/`` now starts a regular expression
+    that contains the ``>``, so it is replaced as well.
+    """
+    copy = bytearray(source)
+    for _ in range(_MAX_REPLACEMENTS):
+        copy[regex.start_byte] = ord("*")
+        root = parser.parse(bytes(copy)).root_node
+        node = root.descendant_for_byte_range(end - 1, end)
+        while node is not None and node.type != "regex":
+            if node.type == "type_arguments":
+                return True
+            if node.type == "binary_expression":
+                return False
+            node = node.parent
+        if node is None:
+            return False
+        regex = node
+    return True
+
+
 def unread_regexes(
     source: bytes, language: str | None, root: Any = None
 ) -> list[dict[str, int]]:
     """Return the spans of regular expressions that TypeScript reads as code.
 
-    ``root`` is the syntax tree of ``source``, if the caller has it. To check a
-    regular expression after a ``>``, its first ``/`` is replaced by ``*``, which has
-    the same precedence and cannot start a regular expression. If the ``>`` then
-    closes type arguments, TypeScript reads a division.
+    ``root`` is the syntax tree of ``source``, if the caller has it.
     """
     if language not in _LANGUAGES or _CANDIDATE.search(source) is None:
         return []
@@ -66,22 +89,20 @@ def unread_regexes(
     spans: list[dict[str, int]] = []
     checks = 0
     for regex in _regexes(root):
+        # TypeScript does not read type arguments before "/=".
+        if source.startswith(b"/=", regex.start_byte):
+            continue
         token = _previous_token(regex)
         if token is None or token.type not in {">", ">>", ">>>"}:
             continue
+        # In <T>/re/, a type assertion, the ">" is not an operator.
+        if token.parent is None or token.parent.type != "binary_expression":
+            continue
         checks += 1
-        if checks <= _MAX_CHECKS:
-            start = regex.start_byte
-            other = parser.parse(source[:start] + b"*" + source[start + 1 :]).root_node
-            closing = other.descendant_for_byte_range(
-                token.end_byte - 1, token.end_byte
-            )
-            if (
-                closing is None
-                or closing.parent is None
-                or closing.parent.type != "type_arguments"
-            ):
-                continue
+        if checks <= _MAX_CHECKS and not _closes_type_arguments(
+            parser, source, regex, token.end_byte
+        ):
+            continue
         spans.append(
             {
                 "byte_end": regex.end_byte,

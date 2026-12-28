@@ -335,8 +335,7 @@ logger = logging.getLogger(__name__)
 # Python 47 omits local callee spans in files with a parse hazard.
 # Python 49 withholds local class shapes after reflective, implicit-receiver,
 # class-cell, bound-classmethod and zero-argument super() escapes (#890).
-# JS 35 withholds the facts of files that hide code in a regular expression (#1063).
-CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "35", "python": "49"}
+CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "34", "python": "49"}
 
 ANALYZED_LANGUAGES = frozenset({"python", "javascript", "typescript", "tsx"})
 # Extensions that make a JavaScript/TypeScript file an ES module.
