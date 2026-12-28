@@ -1024,6 +1024,7 @@ _UNRELATED = {
     "backslash": {"x\\y": ""},
     "venv-backslash": {".venv/x\\y": ""},
     "dist-backslash": {"dist/x\\y": ""},
+    "python-backslash": {"x\\z.py": ""},
 }
 
 
@@ -1070,4 +1071,24 @@ def test_folder_that_differs_in_case(
     _write(tmp_path, {**files, **extra, f"{folder}/other": ""})
     _assert_namespace_call(tmp_path, ("resolved", "src/sdk.ts"))
     _write(tmp_path, {f"{folder}/sdk": ""})
+    _assert_namespace_call(tmp_path, ("unresolved", None))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="needs case-sensitive folders")
+def test_excluded_folder_holds_no_shadow(tmp_path: Path) -> None:
+    files = {f"src/{name}": text for name, text in _NAMESPACE_FILES.items()}
+    _write(tmp_path, {**files, "SRC/sdk": "ok"})
+    cache = tmp_path / "SRC"
+    for mode in ("name", "structural", "imports"):
+        graph = extract_symbol_graph(tmp_path, call_resolution=mode, exclude_dir=cache)
+        assert _site(graph["relationships"], "sdk.bad")["resolution"] == "resolved"
+        boundary = extract_boundary_ir(
+            tmp_path, call_resolution=mode, incremental=True, cache_dir=cache
+        )
+        assert _site(boundary["edges"], "sdk.bad")["resolution"] == "resolved"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such filename")
+def test_js_name_with_backslash_withholds_extensionless_imports(tmp_path: Path) -> None:
+    _write(tmp_path, {**_NAMESPACE_FILES, "x\\y.ts": ""})
     _assert_namespace_call(tmp_path, ("unresolved", None))
