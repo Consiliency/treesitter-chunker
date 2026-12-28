@@ -25,7 +25,6 @@ pytest_*.log
 *.log
 mcp_server.log
 *.db
-ide/**/node_modules/
 
 # Generated files
 generated_config.yaml
