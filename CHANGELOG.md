@@ -64,8 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     a group of related sections contains each section between them once.
   - TOML: each `[[array.table]]` is a chunk, headers can be quoted or have a comment, and
     comments before the first table stay. The `toml` package is no longer needed.
-  - YAML: a chunk ends at the next top-level key. Dashed and quoted keys, lists at the top
-    level, several documents and custom tags work.
+  - YAML: the chunk of a block section ends before the next top-level entry. Consecutive
+    root values share a chunk. Dashed and quoted keys, lists at the top level, several
+    documents and custom tags work.
   - Files without a known extension: assignments with a URL are read as INI, and text in
     an unknown format is one chunk.
 - The chunks of `ConfigProcessor` have the right line and byte positions, also those of
