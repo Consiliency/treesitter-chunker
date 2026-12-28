@@ -78,7 +78,7 @@ Details for subsection 2...
 
 Neighbouring sections are merged until `chunk_size` words are reached, whatever their header level. This short example gives a single chunk.
 
-Within a section, only recognized code blocks, tables and front matter cause a split. Lists and blockquotes do not start a chunk. A code block in a list becomes its own chunk, with the list marker on its first line. A long section without such elements stays one chunk.
+Within a section, only recognized code blocks, tables and front matter cause a split. Lists and blockquotes do not start a chunk. A fenced code block in a list becomes its own chunk. If the opening fence follows a list marker on the same line, that chunk includes the marker. A long section without such elements stays one chunk.
 
 ### Code Block Handling
 A code block becomes its own chunk and is never split:
@@ -101,7 +101,7 @@ Additional explanation...
 Fences use three or more backticks or tildes. They may be indented, follow a list marker on the same line (such as `- ~~~sh`) and have an info string; after backticks, the info string cannot contain a backtick. The closing fence is a line with only the same character, at least as often as in the opening fence, and at most three columns further to the right. Spaces and tabs may follow it. An unclosed fence runs to the end of the file. Fences in blockquotes are not recognized.
 
 ### Table Preservation
-Tables are treated as atomic units if the separator row has no spaces or colons. Tables with `| --- | --- |` or `|:--|--:|` stay in the text of their section.
+Tables are treated as atomic units if the separator row has no spaces or colons between its `|` marks. Tables with `| --- | --- |` or `|:--|--:|` stay in the text of their section.
 
 ```markdown
 | Column 1 | Column 2 | Column 3 |

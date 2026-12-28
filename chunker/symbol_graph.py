@@ -919,8 +919,9 @@ def assemble_symbol_graph(
     ``variant_paths``, or None if the inventory is incomplete. Assembly does
     no filesystem access. ``extensionless_paths`` lists the files that can
     shadow an import without an extension (root-relative POSIX paths, e.g.
-    from extensionless_siblings). An empty sequence proves absence. Without
-    it, the names in ``variant_paths`` are used; if both are None,
+    from extensionless_siblings). An empty sequence proves absence, unless
+    ``variant_paths`` names such a file: the two are combined. Without
+    ``extensionless_paths``, only ``variant_paths`` is used; if both are None,
     extensionless proofs are withheld.
     """
     if resolution_mode not in RESOLUTION_MODES:
