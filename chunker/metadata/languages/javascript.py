@@ -599,8 +599,9 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                 break
         return node.start_byte
 
-    @staticmethod
-    def _is_call_result(node: Node) -> bool:
+    @classmethod
+    def _is_call_result(cls, node: Node) -> bool:
+        parenthesized = node.type == "parenthesized_expression"
         while node.type == "parenthesized_expression":
             expressions = [
                 child
@@ -610,7 +611,10 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             if len(expressions) != 1:
                 return False
             node = expressions[0]
-        return node.type == "call_expression"
+        if node.type != "call_expression":
+            return False
+        # ``(await f<T>())`` is the result of ``await``, not of the call.
+        return not parenthesized or cls._expression_start(node) == node.start_byte
 
     def _extract_member_name(self, member_node: Node, source: bytes) -> str | None:
         """Extract the full name from a member expression."""

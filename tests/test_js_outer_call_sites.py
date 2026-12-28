@@ -220,7 +220,11 @@ def test_annex_b_comment_in_script_parentheses(tmp_path, language, ext):
         ("await a.b<T>()!.c(1)", ["a.b<T>()", "a.b<T>()!.c(1)"]),
         ("x + a.b<T>().c(1)", ["a.b<T>()", "a.b<T>().c(1)"]),
         ("await f<T>()()", ["f<T>()", "f<T>()()"]),
-        ("(await f<T>())()", ["(await f<T>())()", "f<T>()"]),
+        # Parenthesized operators are no outer call, as without type arguments.
+        ("(await f<T>())()", ["f<T>()"]),
+        ("await (await f<T>())<U>()", ["f<T>()"]),
+        ("((!f<T>().g()))()", ["f<T>()", "f<T>().g()"]),
+        ("await (f<T>())<U>()", ["(f<T>())<U>()", "f<T>()"]),
         ("await (await g<A>()).h<B>()", ["(await g<A>()).h<B>()", "g<A>()"]),
         ("await f<T>`x`", ["f<T>`x`"]),
         ("await f<typeof import('m')>(x)", ["f<typeof import('m')>(x)"]),
