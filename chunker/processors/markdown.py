@@ -28,6 +28,7 @@ _IN_LINE = r"(?:[^\r\n]|\r(?!\n))"
 # For files with another name: one fence line can also be a reStructuredText title.
 _CLOSED_CODE_BLOCK = re.compile(r"```[a-zA-Z0-9_+-]*\n[\s\S]*?\n```")
 _BLANK_LINES = re.compile(r"\r?\n(?:[ \t]*\r?\n)+")
+_LINE_END = re.compile(r"\r\n?|\n")
 _INDENT = re.compile(r"[ \t]*")
 _LIST_LINE = re.compile(
     r"(?P<indent> {0,3})(?P<marker>[-*+]|\d{1,9}[.)])(?:(?P<space>[ \t]+)(?=[^ \t])|[ \t]*\Z)"
@@ -38,7 +39,7 @@ _HEADING_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*\Z")
 _LEAD_IN = re.compile(
     r".*[:\uff1a][\s*_]*\Z|[ \t]*(\*{2,3}|_{2,3})(?:(?!\1).)+\1\s*\Z", re.DOTALL
 )
-_HEADING_OR_QUOTE = re.compile(r" {0,3}(?:#{1,6}(?:[ \t]|\Z)|>)")
+_HEADING = re.compile(r"#{1,6}(?:[ \t]|\Z)")
 _RULE = re.compile(r"([-*_])(?:[ \t]*\1){2,}")
 _CLOSING_TAGS = re.compile(r"(?:</[A-Za-z][A-Za-z0-9-]*\s*>\s*)+")
 
@@ -69,45 +70,36 @@ def _indent(line: str) -> int:
 def _list_column(text: str, column: int) -> int:
     """Return the column that a paragraph after ``text`` needs to be in its list.
 
-    It is 0 if ``text`` does not end in a list. ``column`` is the one before it.
+    It is 0 if ``text`` does not end in a list. ``column`` is the one before it. Each
+    line like `2. b` counts as an item, also if it is part of a paragraph: it is worse
+    to split a list than to keep the text after such a line with it.
     """
     is_first = True
-    in_quote = False
-    for full_line in text.split("\n"):
-        line = full_line.removesuffix("\r")
+    for line in _LINE_END.split(text):
         if not line.strip(" \t"):
             is_first = True
-            in_quote = False
             continue
         indent = _indent(line)
         in_item = 0 < column <= indent
-        is_rule = _RULE.fullmatch(line.strip()) or _HEADING_OR_QUOTE.match(line)
+        # With an indent of four columns, a line is not a block of its own.
+        is_block = indent - (column if in_item else 0) < 4
+        is_rule = is_block and _RULE.fullmatch(line.strip(" \t"))
+        is_heading = is_block and _HEADING.match(line.lstrip(" \t"))
+        is_quote = is_block and line.lstrip(" \t").startswith(">")
         item = None if is_rule else _LIST_LINE.match(line)
-        if item and not (is_first or column or in_quote):
-            # Only such an item can follow a line of a paragraph.
-            number = item["marker"][:-1]
-            if not item["space"] or (number and int(number) != 1):
-                item = None
         if item and not in_item:
             column = len(item["indent"] + item["marker"]) + 1
             if item["space"]:
                 text_column = _columns(item.group())
                 column = text_column if text_column < column + 4 else column
-        elif not in_item and (is_first or is_rule):
+        elif not in_item and (is_first or is_rule or is_heading or is_quote):
             column = 0
-        # The text of a quote can go on without `>`.
-        in_quote = line.lstrip().startswith(">") or (in_quote and not (is_rule or item))
-        # A line after `---`, a heading, a quote or indented code is a first one too.
+        # The line after one of these does not go on with a paragraph of the list.
         is_first = bool(
             is_rule
+            or is_heading
             or (item and not item["space"])
-            or (item and _HEADING_OR_QUOTE.match(line[item.end() :]))
-            or (is_first and not column and indent >= 4)
-            or (
-                not is_first
-                and in_item == bool(column)
-                and _HEADING_UNDERLINE.match(line)
-            )
+            or (item and _HEADING.match(line[item.end() :]))
         )
     return column
 
@@ -379,18 +371,21 @@ class MarkdownProcessor(SpecializedProcessor):
         ends = [*(before for before, _ in blanks), end]
         for i in range(1, len(blocks)):
             block = content[blocks[i - 1] : ends[i - 1]]
-            following = content[blocks[i] : ends[i]]
+            following = content[blocks[i] : ends[i]].lstrip("\r\n")
             if not block.strip():
                 continue
             column = _list_column(block, column)
             indent = _indent(following)
-            first_line = following.partition("\n")[0].removesuffix("\r")
+            first_line = _LINE_END.split(following, maxsplit=1)[0]
+            is_item = _LIST_LINE.match(first_line) and not _RULE.fullmatch(
+                first_line.strip(" \t")
+            )
             if not (
                 _introduces(block)
                 or _is_closing(following)
                 or (i == len(blocks) - 1 and _introduces(following.rstrip()))
                 or indent >= 4
-                or (column and (indent >= column or _LIST_LINE.match(first_line)))
+                or (column and (indent >= column or is_item))
             ):
                 cuts.append(blocks[i])
         parts: list[tuple[int, int]] = []

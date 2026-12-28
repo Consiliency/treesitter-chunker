@@ -83,7 +83,7 @@ Within a section, only recognized code blocks, tables and front matter cause a s
 
 A long text is split at blank lines. Each part has as many paragraphs as fit into `chunk_size` words, and the metadata `header` and `header_level` name the section of each part. Not split are:
 
-- a paragraph or list, also if the list has blank lines in it. Such a part can be longer than `chunk_size`.
+- a paragraph or list, also if the list has blank lines in it. Such a part can be longer than `chunk_size`. Each line that looks like a list item counts as one, also the line `1986. A good year.` in a paragraph.
 - a header, a line that ends with a colon, or a line in bold from the text after it. The same goes for an underlined header, which does not start a section. If a line with a colon, a line in bold or an underlined header is the last text of its section, or the last text before a code block or table, it stays with the text before it.
 - a horizontal rule or closing HTML tags from the text before them, if there are blank lines on both sides.
 - indented code from the text before it. That is each paragraph with an indent of four or more columns.
