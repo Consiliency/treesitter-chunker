@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Preserve repeated INI sections, recognize inline header comments, and return
+  intervening sections once when grouping related sections (Consiliency/treesitter-chunker#1040).
+- Preserve repeated TOML array tables and leading comments, and recognize table
+  headers with quoted names or inline comments (Consiliency/treesitter-chunker#1040).
+- Split YAML at the actual top-level keys and preserve lists, multiple documents,
+  and custom tags (Consiliency/treesitter-chunker#1040).
+- Detect extensionless INI assignments with URLs and keep unrecognized config
+  text (Consiliency/treesitter-chunker#1040).
+- Report source positions for split JSON and preserve the written property and
+  item values, including repeated properties (Consiliency/treesitter-chunker#1040).
+- Keep CRLF on config file reads and report exact UTF-8 spans for sections
+  (Consiliency/treesitter-chunker#1040).
+
 ## [9.0.0] - 2026-12-28
 
 This major release reads PostgreSQL files, parses more TypeScript and TSX calls, gives
