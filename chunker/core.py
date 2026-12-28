@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ._internal.base_types import base_type_names
 from ._internal.chunk_parse import parse_chunk_source
 from ._internal.file_utils import FileMetadata
 from .languages import language_config_registry
@@ -930,6 +931,10 @@ def _walk(
                     "lines_of_code": complexity.lines_of_code,
                     "logical_lines": complexity.logical_lines,
                 }
+
+            base_types = base_type_names(node, source)
+            if base_types:
+                metadata["inherits"] = base_types
 
             # Set metadata type field for all languages when metadata extraction is enabled
             if language in {"typescript", "tsx"}:

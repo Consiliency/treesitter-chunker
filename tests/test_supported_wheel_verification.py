@@ -330,11 +330,11 @@ def _installed_python(target, code, *args):
 def test_payload_inventory_matches_trusted_source():
     expected = _source_inventory()
     assert set(expected) == _REQUIRED_WHEEL_PAYLOAD
-    assert len(expected) == 364
+    assert len(expected) == 365
     assert hashlib.sha256(
         "".join(name + "\n" for name in expected).encode()
     ).hexdigest() == (
-        "2a871c4a9fa87f3c15a969764fdcc9b5d910ce2402f2c252a319d17789070252"
+        "4d72c564fe2b942d0e50e46af714491d233ea64da81d662bed6c2d03b23b935f"
     )
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
         "project"
