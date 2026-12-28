@@ -24,8 +24,8 @@ def select_node_identity(
     Boundary IR node id stays STABLE across edits/moves — its purpose for diffing
     and impact analysis. For same-name overloads whose ``definition_id`` collides,
     the adapter (``_dedupe_node_identities``) appends an ordinal (``#1``, ``#2``) in
-    input order, so distinct definitions never share a Boundary id and no node id
-    depends on a position.
+    input order, so distinct definitions never share a Boundary id. The ordinal does
+    not depend on a position, but the route of a definition without a name does.
     """
     if chunk.definition_id:
         return {"source": "definition_id", "value": chunk.definition_id}

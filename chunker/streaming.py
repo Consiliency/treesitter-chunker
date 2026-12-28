@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import mmap
 import os
+import re
 import stat
 import tempfile
 from dataclasses import dataclass
@@ -195,8 +196,9 @@ class StreamingChunker:
             )
             if include_retrieval_metadata:
                 chunk.metadata = _build_retrieval_metadata(chunk)
-                # Without a name of its own, metadata["symbol"] is that of a parent.
-                if def_name:
+                # Without a name of its own, metadata["symbol"] can be that of a
+                # parent. For a name such as #run, chunk_file() has "<anonymous>".
+                if def_name and _PLAIN_NAME.fullmatch(def_name):
                     chunk.symbol_id = compute_symbol_id(
                         self.language, file_path, def_name
                     )
@@ -293,6 +295,7 @@ class StreamingChunker:
 
 
 _COPY_BLOCK_SIZE = 1024 * 1024
+_PLAIN_NAME = re.compile(r"(?!\d)[\w$]+")
 
 
 def _can_snapshot_streaming(path: Path) -> bool:

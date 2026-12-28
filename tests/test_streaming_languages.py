@@ -172,6 +172,18 @@ def test_streaming_gives_an_unnamed_chunk_no_symbol_id(tmp_path):
     assert arrow.symbol_id is None
 
 
+@pytest.mark.parametrize("language", ["javascript", "typescript"])
+@pytest.mark.parametrize("name", ["#run", "'run'", "['run']", "1"])
+def test_streaming_gives_other_names_no_different_symbol_id(tmp_path, language, name):
+    path = tmp_path / "sample"
+    path.write_text(f"class A {{ {name}() {{}} }}\n", encoding="utf-8")
+    streamed = chunk_file_streaming(path, language, include_retrieval_metadata=True)
+    assert [(c.node_type, bool(c.symbol_id)) for c in streamed] == [
+        ("class_declaration", True),
+        ("method_definition", False),
+    ]
+
+
 def test_streaming_unknown_language_raises_explicit_error(tmp_path):
     """An unknown language must raise, not silently yield nothing."""
     fpath = tmp_path / "sample.rs"

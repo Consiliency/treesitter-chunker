@@ -120,8 +120,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `chunk_file()`. Before, they could give no chunks, or chunks from outside the code blocks
   (Consiliency/treesitter-chunker#1049).
 - With `include_retrieval_metadata=True`, `chunk_file_streaming()` sets `symbol_id` for
-  chunks with a name of their own, to the same value as `chunk_file()`. Before, it was
-  `None` (Consiliency/treesitter-chunker#1049).
+  chunks with an ordinary name of their own. Before, it was `None`
+  (Consiliency/treesitter-chunker#1049).
 
 ## [9.0.0] - 2026-12-28
 
