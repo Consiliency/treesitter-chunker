@@ -61,11 +61,7 @@ _NOT_IN_NAME = frozenset(
         ")",
         "annotation",
         "argument_list",
-        "block_comment",
-        "comment",
-        "line_comment",
         "marker_annotation",
-        "multiline_comment",
         "template",  # The keyword of C++
         "template_argument_list",
         "type_argument_list",
@@ -86,7 +82,7 @@ def base_type_names(node: Any, source: bytes) -> list[str]:
     is not a name, such as a call, is not in the list.
     """
     if node.type == "variable_declarator":  # const A = class extends B {}
-        node = node.child_by_field_name("value")
+        node = _without_parentheses(node.child_by_field_name("value"))
         if node is None or node.type != "class":
             return []
     bases = node.child_by_field_name("superclasses")  # Python
@@ -102,20 +98,30 @@ def base_type_names(node: Any, source: bytes) -> list[str]:
     return list(names)
 
 
+def _without_parentheses(node: Any) -> Any:
+    """Return the only expression in the parentheses, or None if there are more."""
+    while node is not None and node.type in _PARENTHESES:
+        inner = [child for child in node.named_children if not child.is_extra]
+        node = inner[0] if len(inner) == 1 else None
+    return node
+
+
 def _name(node: Any, source: bytes) -> str | None:
-    while node.type == "subscript" or node.type in _PARENTHESES:
-        inner = [child for child in node.named_children if child.type != "comment"]
-        if node.type != "subscript":
-            if len(inner) != 1:
-                return None
-        elif any(index.type in _NUMBERS for index in inner[1:]):
-            return None  # Python: bases[0], unlike Base[T]
-        node = inner[0]
+    node = _without_parentheses(node)
+    while node is not None and node.type == "subscript":
+        for index in node.children_by_field_name("subscript"):
+            item = _without_parentheses(index)
+            if item is None or item.type in _NUMBERS:
+                return None  # Python: bases[0], unlike Base[T]
+        node = _without_parentheses(node.child_by_field_name("value"))
+    if node is None:
+        return None
     parts = []
     stack = [node]
     while stack:
         part = stack.pop()
-        if part.type in _NOT_IN_NAME:
+        # Extra nodes are comments, and the line continuation in Python.
+        if part.is_extra or part.type in _NOT_IN_NAME:
             continue
         if part.type in _NAME_PARTS or not part.is_named:
             parts.append(source[part.start_byte : part.end_byte])

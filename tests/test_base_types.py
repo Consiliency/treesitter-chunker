@@ -19,12 +19,18 @@ from chunker.types import CodeChunk
         ),
         ("python", "class A(f(B), g(x)[T], B if x else C): pass", None),
         ("python", "class A(b[0].C, (B[T]), D): pass", ["B", "D"]),
-        ("python", "class A(b[0], b[-1], B['C']): pass", ["B"]),
+        (
+            "python",
+            "class A(b[0], b[(-1)], b[:], B['C'], D[E, F][G]): pass",
+            ["B", "D"],
+        ),
         ("python", "class A(  # c\n  (  # c\n  B),  # c\n  m . C): pass", ["B", "m.C"]),
+        ("python", "class A(b.\\\nC, (\\\nD)): pass", ["b.C", "D"]),
         ("python", "class A(B, B): pass", ["B"]),
         ("python", "class A(): pass", None),
         ("javascript", "class A extends b.C {}", ["b.C"]),
         ("javascript", "const A = class extends B {}", ["B"]),
+        ("javascript", "const A = (/* c */ class extends B {})", ["B"]),
         ("javascript", "class A extends mixin(B) {}", None),
         (
             "typescript",
@@ -175,6 +181,13 @@ def test_the_edges_stay_in_one_language_and_leave_out_the_class_itself() -> None
             ("h.cs", "c_sharp", "class H : G {}\n"),
             ("i.cpp", "cpp", "template<> class I<n::X> {};\n"),
             ("j.cpp", "cpp", "class J : I<n::X> {};\n"),
+            ("k.cpp", "cpp", "template<class T> struct K<L<T>>::M {};\n"),
+            ("n.cpp", "cpp", "struct N : K<L<int>>::M {};\nstruct O : K<int> {};\n"),
+            ("p.js", "javascript", "const P = (class extends Q {});\n"),
+            ("r.js", "javascript", "const P = class$factory();\n"),
+            ("s.js", "javascript", "const P = class { static x() {} }.x();\n"),
+            ("t.js", "javascript", "const P = (class { static x() {} }).x();\n"),
+            ("u.js", "javascript", "class U extends P {}\n"),
             ("f.js", "javascript", "const D = () => class {};\nclass F extends D {}\n"),
         ]
         for chunk in chunk_text(source, language, path)
@@ -184,5 +197,7 @@ def test_the_edges_stay_in_one_language_and_leave_out_the_class_itself() -> None
         ("d.ts class_declaration:D", "c.js class_declaration:A"),
         ("h.cs class_declaration:H", "g.cs class_declaration:G"),
         ("j.cpp class_specifier:J", "i.cpp class_specifier:I<n::X>"),
+        ("n.cpp struct_specifier:N", "k.cpp struct_specifier:K<L<T>>::M"),
+        ("u.js class_declaration:U", "p.js variable_declarator:P"),
         ("f.js class_declaration:F", "d.ts class_declaration:D"),
     ]

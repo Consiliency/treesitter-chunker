@@ -29,19 +29,26 @@ _LANGUAGE_FAMILIES = {
     "typescript": "javascript",
 }
 # JavaScript: const A = class { ... }
-_CLASS_VALUE = re.compile(r"[^=]*=[\s(]*class\b")
+_CLASS_VALUE = re.compile(r"[^=]*=\s*class(?![\w$])")
+_TYPE_ARGUMENTS = re.compile(r"<[^<>]*>")
 
 
 def _last_name(name: str) -> str:
-    # A specialization in C++ has type arguments in its name.
-    return re.split(r"[.:\\]", name.partition("<")[0])[-1]
+    # C++ has type arguments in the names Base<int> and Outer<T>::Inner.
+    count = 1
+    while count:
+        name, count = _TYPE_ARGUMENTS.subn("", name)
+    return re.split(r"[.:\\]", name)[-1].strip()
 
 
 def _type_name(c: CodeChunk) -> str | None:
     """Return the name of a class or interface. These chunks have no signature."""
-    if c.node_type not in _BASE_TYPES and not (
-        c.node_type == "variable_declarator" and _CLASS_VALUE.match(c.content)
-    ):
+    if c.node_type == "variable_declarator":
+        if not (c.metadata or {}).get("inherits") and not (
+            _CLASS_VALUE.match(c.content) and c.content.endswith("}")
+        ):
+            return None
+    elif c.node_type not in _BASE_TYPES:
         return None
     name = ((c.metadata or {}).get("signature") or {}).get("name")
     if not name and c.qualified_route:
