@@ -229,6 +229,8 @@ def test_annex_b_comment_in_script_parentheses(tmp_path, language, ext):
         ("await f<T>`x`", ["f<T>`x`"]),
         ("await f<typeof import('m')>(x)", ["f<typeof import('m')>(x)"]),
         ("await f<typeof g>(x)", ["f<typeof g>(x)"]),
+        ("await f<{ [k?.a]: T }>()", ["f<{ [k?.a]: T }>()"]),
+        ("x + f<{ [+1]: T }>()", ["f<{ [+1]: T }>()"]),
         # Here the operator belongs to the callee.
         ("(await f)<T>(x)", []),
         # Comparisons that the grammar reads as calls.
