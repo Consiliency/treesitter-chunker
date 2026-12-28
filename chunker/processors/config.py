@@ -125,7 +125,7 @@ class ConfigProcessor(SpecializedProcessor):
     def _has_config_name(file_path: str) -> bool:
         """Check for a known configuration file extension or name."""
         path: PurePath = Path(file_path)
-        if _WINDOWS_DRIVE.match(file_path):
+        if _WINDOWS_DRIVE.match(str(file_path)):
             path = PureWindowsPath(file_path)
         if path.suffix.lower() in {
             ".ini",

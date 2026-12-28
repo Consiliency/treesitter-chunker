@@ -4,6 +4,7 @@ Tests section-based chunking for INI, TOML, YAML, and JSON files.
 """
 
 import json
+from pathlib import Path
 
 import pytest
 import yaml
@@ -741,6 +742,11 @@ def test_yaml_root_properties_do_not_move_the_sections(prefix):
         *sections,
     ]
     assert [chunk.metadata["indent"] for chunk in chunks[-2:]] == [0, 0]
+
+
+@pytest.mark.parametrize("name", ["app.yaml", "settings"])
+def test_can_handle_accepts_a_path_object(name):
+    assert ConfigProcessor().can_handle(Path(name))
 
 
 def test_lone_cr_decides_the_order_and_the_format():
