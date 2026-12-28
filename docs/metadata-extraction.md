@@ -75,7 +75,7 @@ imports. Kotlin classes get no such edges, because their chunks have no name.
 ## Call Span Contract
 
 `call_spans` records have `name`, `start`, `end`, `raw_reference` (the callee as
-written), `callee_start` and `callee_end` keys. `function_start`,
+written, without the `!` after it in TypeScript), `callee_start` and `callee_end` keys. `function_start`,
 `function_end`, `arguments_start` and `arguments_end` are optional: JavaScript
 and TypeScript records do not have them. `calls` is the list of the names alone.
 Offsets refer to the UTF-8 bytes **actually parsed**; ends are exclusive.

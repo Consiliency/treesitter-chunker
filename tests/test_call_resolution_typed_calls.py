@@ -1,7 +1,8 @@
 """Calls with type arguments after an operator (Consiliency/treesitter-chunker#1068).
 
 The grammar reads ``await ns.f<T>(x)`` as ``(await ns.f)<T>(x)``. The scope facts
-must treat it as a call, like ``await ns.f(x)``.
+must treat it as a call, like ``await ns.f(x)``. The grammar reads ``!ns.f!(x)`` as
+``((!ns.f)!)(x)`` (Consiliency/treesitter-chunker#1075).
 """
 
 from __future__ import annotations
@@ -96,9 +97,19 @@ def _facts_in(language: str, source: str) -> dict[str, Any]:
     ],
 )
 def test_the_facts_do_not_depend_on_type_arguments(call: str, head: str) -> None:
+    for operator in ("<any>", "!<any>"):
+        # In TSX, ``<any>`` starts an element.
+        typed = f"{head}async function run(x, a) {{ return {operator}{call}; }}\n"
+        facts = _facts_in("typescript", typed.replace("<T>", ""))
+        for ending in ("<T>", "!", "!<T>"):
+            source = typed.replace("<T>", ending)
+            assert _facts_in("typescript", source) == facts, (operator, ending)
     for operator in OPERATORS:
         typed = f"{head}async function run(x, a) {{ return {operator}{call}; }}\n"
-        assert _facts(typed) == _facts(typed.replace("<T>", "")), operator
+        facts = _facts(typed.replace("<T>", ""))
+        assert _facts(typed) == facts, operator
+        assert _facts(typed.replace("<T>", "!")) == facts, operator
+        assert _facts(typed.replace("<T>", "!<T>")) == facts, operator
 
 
 @pytest.mark.parametrize(
@@ -121,7 +132,8 @@ def test_a_change_of_a_result_does_not_change_the_function(
     head = f'{IMPORTS}import {{ f }} from "./six";\nr("./four");\n'
     for start in (head, ""):
         typed = f"{start}function h() {{}}\nfunction run(x) {{ {operator}{call}.n; }}\n"
-        assert _facts(typed) == _facts(typed.replace("<T>", ""))
+        facts = _facts(typed.replace("<T>", ""))
+        assert _facts(typed) == _facts(typed.replace("<T>", "!")) == facts
 
 
 @pytest.mark.parametrize(
@@ -144,9 +156,36 @@ def test_a_property_writer_is_found(call: str) -> None:
     ]
 
 
-@pytest.mark.parametrize("type_arguments", ["", "<T>"])
+@pytest.mark.parametrize("mode", ["structural", "imports"])
+@pytest.mark.parametrize("ext", ["ts", "tsx"])
+@pytest.mark.parametrize("name", ["h", "h!", "(window as any).h", "(window as any).h!"])
+def test_a_comparison_does_not_hide_an_update(
+    tmp_path: Path, name: str, ext: str, mode: str
+) -> None:
+    # The grammar reads ``++h < +1 > (x)`` as ``(++h)<+1>(x)``.
+    (tmp_path / f"use.{ext}").write_text(
+        f"function h() {{}}\nfunction run(x) {{ ++{name} < +1 > (x); h(); }}\n"
+    )
+    (tmp_path / f"other.{ext}").write_text("export function h() { return 0; }\n")
+    graph = extract_symbol_graph(tmp_path, call_resolution=mode)
+    assert [
+        (edge["reference"], edge["resolution"])
+        for edge in graph["relationships"]
+        if edge["type"] == "calls"
+    ] == [("h", "ambiguous")]
+
+
+@pytest.mark.parametrize("ending", ["", "!", "!!", "!<T>"])
+@pytest.mark.parametrize("operator", ["new ", "!new ", "x + new "])
+def test_a_template_after_new_calls_the_function(operator: str, ending: str) -> None:
+    source = f"{IMPORTS}function run(x) {{ return {operator}ns.f{ending}`x`; }}\n"
+    assert _facts(source)["module_bindings"]["ns_uses"] == [["./one", "f", "call"]]
+
+
+@pytest.mark.parametrize("type_arguments", ["", "<T>", "!", "!<T>"])
+@pytest.mark.parametrize("operator", ["", "await ", "!"])
 def test_a_namespace_call_keeps_the_check_of_this(
-    tmp_path: Path, type_arguments: str
+    tmp_path: Path, operator: str, type_arguments: str
 ) -> None:
     files = {
         "one.ts": "export function f(x) { return this; }\n"
@@ -155,7 +194,7 @@ def test_a_namespace_call_keeps_the_check_of_this(
         "export function g(x) { return x; }\n",
         "use.ts": 'import * as ns from "./one";\nimport { g } from "./one";\n'
         "export async function run(x) "
-        f"{{ g(x); return await ns.f{type_arguments}(x); }}\n",
+        f"{{ g(x); return {operator}ns.f{type_arguments}(x); }}\n",
     }
     for name, source in files.items():
         (tmp_path / name).write_text(source, encoding="utf-8")

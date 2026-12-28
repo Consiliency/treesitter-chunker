@@ -1434,11 +1434,7 @@ class _Analysis:
         current, parent = self._use_site(node)
         if self._inert_use(current, parent):
             return
-        if (
-            parent is None
-            or parent.type != "call_expression"
-            or not _same(called_node(parent), current)
-        ):
+        if parent is None or not _same(call_of(current), parent):
             # Tier 2 (E5-3): only a call runs source text, and Node rejects a
             # string timer; an alias or a saved/restored timer is not an
             # evaluator by itself.

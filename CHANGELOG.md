@@ -107,6 +107,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer recorded, as for `(await f())()` (Consiliency/treesitter-chunker#1037).
   With `call_resolution`, such a call is now checked as a call, not as a value that is
   read (Consiliency/treesitter-chunker#1068).
+- TypeScript and TSX: a call whose callee ends with `!`, such as `this.onClose!(x)`, is in
+  the `calls` metadata, the symbol graph and the Boundary IR call edges. Previously, such
+  calls were missing without an error. A callee such as `b!.c` in `a + b!.c(x)` or
+  `<T>b!.c(x)` no longer begins at the operator or the type
+  (Consiliency/treesitter-chunker#1075). `new a!.b(x)` is no longer recorded as a call of
+  the method `b`: TypeScript constructs `a!.b`. Constructor calls with `!` are still
+  recorded only up to the first `!` (Consiliency/treesitter-chunker#1077).
 - Boundary IR warns about TypeScript code that the parser hides. TypeScript reads
   `f<T> / b() / (x)` as two divisions, but the parser reads the regular expression
   `/ b() /`, so the call `b()` is missing. The file now has a `boundary.code_unread`

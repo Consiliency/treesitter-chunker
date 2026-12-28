@@ -243,16 +243,132 @@ def test_annex_b_comment_in_script_parentheses(tmp_path, language, ext):
         ("a++ < U > (b)", []),
     ],
 )
-def test_operator_before_a_call_with_type_arguments(language, expression, expected):
+def test_operators_around_the_callee(language, expression, expected):
+    calls = _calls(language, expression)
+    assert [call for _, call in calls] == expected
+    # The callee is the call without its arguments.
+    assert all(call.startswith(reference) for reference, call in calls)
+
+
+def _calls(language, expression):
     source = f"async function run(x) {{ return {expression}; }}"
     (chunk,) = chunk_text(source, language, "a.ts")
     spans = chunk.metadata.get("call_spans", [])
-    assert sorted(source[span["start"] : span["end"]] for span in spans) == expected
     for span in spans:
         reference = span["raw_reference"]
         assert source[span["callee_start"] : span["callee_end"]] == reference
-        # The callee is the call without its arguments.
-        assert source[span["start"] :].startswith(reference)
+    return sorted(
+        ((s["raw_reference"], source[s["start"] : s["end"]]) for s in spans),
+        key=lambda call: call[1],
+    )
+
+
+NON_NULL_CALLS = [
+    ("f!(x)", [("f", "f!(x)")]),
+    ("f!!(x)", [("f", "f!!(x)")]),
+    ("f!?.(x)", [("f", "f!?.(x)")]),
+    ("f!`x`", [("f", "f!`x`")]),
+    ("f!<T>(x)", [("f", "f!<T>(x)")]),
+    ("f/* c */!(x)", [("f", "f/* c */!(x)")]),
+    ("this.f!(x)", [("this.f", "this.f!(x)")]),
+    ("a.b!.c!(x)", [("a.b!.c", "a.b!.c!(x)")]),
+    ("f()!(x)", [("f", "f()"), ("f()", "f()!(x)")]),
+    (
+        "f!(x)!.g!(h!(y))",
+        [("f", "f!(x)"), ("f!(x)!.g", "f!(x)!.g!(h!(y))"), ("h", "h!(y)")],
+    ),
+    ("await f!(x)", [("f", "f!(x)")]),
+    ("!f!(x)", [("f", "f!(x)")]),
+    ("!a.b!<T>(x)", [("a.b", "a.b!<T>(x)")]),
+    ("!a!.b(x)", [("a!.b", "a!.b(x)")]),
+    ("!a!.b().c()", [("a!.b", "a!.b()"), ("a!.b().c", "a!.b().c()")]),
+    ("x + f!(y)", [("f", "f!(y)")]),
+    ("x + a!.b(y)", [("a!.b", "a!.b(y)")]),
+    ("x || a.b[0]!.c(y)", [("a.b[0]!.c", "a.b[0]!.c(y)")]),
+    ("x + a!.b<T>(y)", [("a!.b", "a!.b<T>(y)")]),
+    ("x! < f!(y)", [("f", "f!(y)")]),
+    ("typeof -f!(x)", [("f", "f!(x)")]),
+    ("!f!", []),
+    ("(!f)!(x)", []),
+    ("(f!)(x)", []),
+    ("(f)(x)", []),
+    # TypeScript constructs ``a!.b``, so this is no call of a method.
+    ("new a!.b(x)", [("a", "new a")]),
+    ("new a!.b!(x)", [("a", "new a")]),
+    ("x + new a!.b![0]!.c!<T>(y)", [("a", "new a")]),
+    ("new a(x).b!(y)", [("a", "new a(x)"), ("new a(x).b", "new a(x).b!(y)")]),
+    ("new a!(x).b!(y)", [("a", "new a"), ("new a!(x).b", "new a!(x).b!(y)")]),
+    # But a template belongs to the callee, so ``new`` constructs its result.
+    ("new a!.b`x`", [("a!.b", "a!.b`x`"), ("a", "new a")]),
+    ("new a!.b`x`(y)", [("a!.b", "a!.b`x`"), ("a", "new a")]),
+    ("new a!`x`.c!(y)", [("a", "a!`x`"), ("a", "new a")]),
+    ("new a!`x`!.c`y`", [("a", "a!`x`"), ("a!`x`!.c", "a!`x`!.c`y`"), ("a", "new a")]),
+    ("(new a!`x`)(y)", [("a", "a!`x`"), ("a", "new a")]),
+    ("new a!(x).b`y`", [("a", "new a"), ("new a!(x).b", "new a!(x).b`y`")]),
+    # Arguments belong to the last ``new`` that has none yet.
+    ("new new a!().b!()", [("a", "new a")]),
+    ("new a!()()", [("a", "new a")]),
+    ("(new a!())()", [("a", "new a")]),
+    ("new new a!.b()`x`", [("a", "new a"), ("new a!.b", "new new a!.b()")]),
+    ("new new a!().b!`x`", [("a", "new a"), ("new a!().b", "new a!().b!`x`")]),
+    (
+        "new new a!()().b!()",
+        [("a", "new a"), ("new new a!()().b", "new new a!()().b!()")],
+    ),
+    # Comparisons that the grammar reads as calls.
+    ("a! < +1 > (b)", []),
+    ("x + a! < +1 > (b)", []),
+    ("!a! < typeof f!(x) > (b)", [("f", "f!(x)")]),
+]
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize(("expression", "expected"), NON_NULL_CALLS)
+def test_the_operator_after_the_callee_is_not_part_of_it(
+    language, expression, expected
+):
+    assert _calls(language, expression) == expected
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("<T>f(x)", [("f", "f(x)")]),
+        ("<T>f<U>(x)", [("f", "f<U>(x)")]),
+        ("<T>f!(x)", [("f", "f!(x)")]),
+        ("<T>a.b!<U>(x)", [("a.b", "a.b!<U>(x)")]),
+        ("<T>a!.b(x)", [("a!.b", "a!.b(x)")]),
+        ("<T>f(x)!.g()", [("f", "f(x)"), ("f(x)!.g", "f(x)!.g()")]),
+        ("!<T>/* c */<U>f!(x)", [("f", "f!(x)")]),
+        ("<T>!f!(x)", [("f", "f!(x)")]),
+        ("(<T>f)!(x)", []),
+        ("(<T>f)(x)", []),
+        ("<T>f!", []),
+    ],
+)
+def test_a_type_before_the_callee_is_not_part_of_it(expression, expected):
+    # In TSX, ``<T>`` starts an element.
+    assert _calls("typescript", expression) == expected
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("new new a().b`x`", [("a", "new a()"), ("new a().b", "new a().b`x`")]),
+        ("new new a().b`x`(y)", [("a", "new a()"), ("new a().b", "new a().b`x`")]),
+        ("(new a).b(x)", [("(new a).b", "(new a).b(x)"), ("a", "new a")]),
+        ("new a().b(x)", [("a", "new a()"), ("new a().b", "new a().b(x)")]),
+        ("new a.b(x)", [("a.b", "new a.b(x)")]),
+    ],
+)
+@pytest.mark.parametrize("language", ["javascript", "typescript", "tsx"])
+def test_a_template_after_new_is_called(language, expression, expected):
+    assert _calls(language, expression) == expected
+
+
+def test_a_constructed_member_is_no_call_of_a_method():
+    # JavaScript constructs ``(new a()).b``, but the grammar reads a call.
+    assert _calls("javascript", "new new a().b(x)") == [("a", "new a()")]
 
 
 @pytest.mark.parametrize("operator", ["", "await "])
@@ -272,11 +388,13 @@ def test_operator_is_not_in_the_name_of_a_callable_result():
 @pytest.mark.parametrize("ext", ["ts", "tsx"])
 @pytest.mark.parametrize("mode", ["name", "structural", "imports"])
 @pytest.mark.parametrize("operator", ["await ", "!", "x + "])
-def test_type_arguments_do_not_change_the_edge(tmp_path, ext, mode, operator):
+def test_type_arguments_and_assertions_do_not_change_the_edge(
+    tmp_path, ext, mode, operator
+):
     (tmp_path / f"one.{ext}").write_text("export function f(x) { return x; }\n")
     (tmp_path / f"two.{ext}").write_text("export function f(y) { return 2; }\n")
     edges = []
-    for call in ("f(x)", "f<T>(x)"):
+    for call in ("f(x)", "f<T>(x)", "f!(x)"):
         (tmp_path / f"use.{ext}").write_text(
             f'import {{ f }} from "./one";\n'
             f"export async function run(x) {{ return {operator}{call}; }}\n"
@@ -294,6 +412,6 @@ def test_type_arguments_do_not_change_the_edge(tmp_path, ext, mode, operator):
                 if edge["type"] == "calls"
             ]
         )
-    assert edges[0] == edges[1]
+    assert edges[0] == edges[1] == edges[2]
     resolutions = [resolution for resolution, _, _ in edges[1]]
     assert resolutions == ["resolved" if mode == "imports" else "ambiguous"] * 2
