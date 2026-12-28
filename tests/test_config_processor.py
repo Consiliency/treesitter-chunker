@@ -99,23 +99,8 @@ version = "1.0.0"
 name = "requests"
 version = "2.28.0\"
 """
-        try:
-            assert (
-                self.processor.detect_format(
-                    "pyproject.toml",
-                    toml_content,
-                )
-                == "toml"
-            )
-            assert (
-                self.processor.detect_format(
-                    "unknown",
-                    toml_content,
-                )
-                == "toml"
-            )
-        except ImportError:
-            pytest.skip("toml library not available")
+        for path in ("pyproject.toml", "unknown"):
+            assert self.processor.detect_format(path, toml_content) == "toml"
 
     def test_chunk_ini_file(self):
         """Test chunking INI files."""
