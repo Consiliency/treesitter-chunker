@@ -86,7 +86,11 @@ ARCHIVE_MANIFEST = BASELINE_MANIFEST.replace("baseline/", "baseline_v3/")
 # snapshot moved to version 49 (treesitter-chunker#890).
 PY48_MANIFEST = BASELINE_MANIFEST.replace("baseline/", "baseline_py48/")
 PY48_SHA256 = "0e97a9bebf20a93687534f5b1478c03522295a37c36bc8c1cb8fabab2bccae31"
-CANDIDATE_SHA256 = "14e2f556a7a01613f4c3f04ff321c3992b519c2ff9d86076037c4cadfdb882f3"
+# The snapshot before C and C++ functions had their names in their IDs, kept byte
+# for byte when the canonical snapshot got them (treesitter-chunker#1049).
+PY49_MANIFEST = BASELINE_MANIFEST.replace("baseline/", "baseline_py49/")
+PY49_SHA256 = "14e2f556a7a01613f4c3f04ff321c3992b519c2ff9d86076037c4cadfdb882f3"
+CANDIDATE_SHA256 = "0c60f009b09da227362455751d1f0e7d8fc366f01f4f35ffaa4e13dd1ab387a2"
 
 
 @pytest.mark.parametrize(
@@ -95,6 +99,7 @@ CANDIDATE_SHA256 = "14e2f556a7a01613f4c3f04ff321c3992b519c2ff9d86076037c4cadfdb8
         (BASELINE_MANIFEST, CANDIDATE_SHA256),
         (ARCHIVE_MANIFEST, MANIFEST_SHA256),
         (PY48_MANIFEST, PY48_SHA256),
+        (PY49_MANIFEST, PY49_SHA256),
     ],
 )
 def test_reviewed_snapshots_are_intact(manifest: str, expected: str) -> None:
@@ -162,8 +167,10 @@ def _pr0_projection(call: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_manifest_sha256_is_pinned() -> None:
-    assert capture.MANIFEST.relative_to(ROOT).as_posix() == BASELINE_MANIFEST
-    assert hashlib.sha256(capture.MANIFEST.read_bytes()).hexdigest() == CANDIDATE_SHA256
+    # Live checks read the earlier snapshot until the change of the C and C++ IDs
+    # lands (treesitter-chunker#1049); that change selects the canonical one.
+    assert capture.MANIFEST.relative_to(ROOT).as_posix() == PY49_MANIFEST
+    assert hashlib.sha256(capture.MANIFEST.read_bytes()).hexdigest() == PY49_SHA256
 
 
 def test_committed_documents_match_the_manifest() -> None:
@@ -353,7 +360,9 @@ def test_baseline_manifest_never_changes_with_product_code() -> None:
 
 
 def _product_paths_changed_with_baseline(changed: set[str]) -> list[str]:
-    if changed.isdisjoint({BASELINE_MANIFEST, ARCHIVE_MANIFEST, PY48_MANIFEST}):
+    if changed.isdisjoint(
+        {BASELINE_MANIFEST, ARCHIVE_MANIFEST, PY48_MANIFEST, PY49_MANIFEST}
+    ):
         return []
     return sorted(path for path in changed if path.startswith(PRODUCT_PREFIXES))
 
@@ -396,6 +405,7 @@ def test_baseline_policy_flags_only_mixed_diffs() -> None:
     assert _product_paths_changed_with_baseline(
         {BASELINE_MANIFEST, "chunker/symbol_graph.py", "cli/main.py", "tests/x.py"}
     ) == ["chunker/symbol_graph.py", "cli/main.py"]
-    assert _product_paths_changed_with_baseline(
-        {PY48_MANIFEST, "chunker/call_resolution/facts.py"}
-    ) == ["chunker/call_resolution/facts.py"]
+    for manifest in (PY48_MANIFEST, PY49_MANIFEST):
+        assert _product_paths_changed_with_baseline(
+            {manifest, "chunker/call_resolution/facts.py"}
+        ) == ["chunker/call_resolution/facts.py"]

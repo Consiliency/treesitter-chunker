@@ -1,0 +1,27 @@
+{
+ "files": {
+  "K.java": {
+   "cache_key": "boundary:v4:a128f77eedc132fb43503ce657451e24809d6aef7ef8bf6bb436b03fe445b040",
+   "key_payload": {
+    "content_hash": "sha1:3f52ae2804dea5946de4abc7d1cc8a802bbf6bc0",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-java:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "java",
+    "path": "K.java",
+    "resolution_mode": "permissive",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  }
+ },
+ "volatile_fields": [
+  "grammar_version",
+  "runtime_version",
+  "tool_version"
+ ]
+}
