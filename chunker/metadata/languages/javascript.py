@@ -521,6 +521,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
         The grammar also accepts a call other than an import, an optional chain and
         a unary plus. So ``a < typeof f(x) > (b)`` and ``a < +1 > (b)`` compare.
+        A computed property name in a type can contain any expression.
         """
         # A long union is a deep tree, so do not recurse.
         nodes = [type_arguments]
@@ -535,7 +536,11 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                     node.type == "unary_expression" and first == "+"
                 ):
                     return True
-                nodes.extend(children)
+                nodes.extend(
+                    child
+                    for child in children
+                    if child.type != "computed_property_name"
+                )
         return False
 
     @classmethod
