@@ -38,8 +38,7 @@ def test_lua_function_declarations(tmp_path, source, name_node_type, name, end_b
         raw.decode(), "lua", str(path), include_retrieval_metadata=True
     )
     assert asdict(regular) == asdict(fresh)
-    # Streaming does not set symbol_id.
-    assert asdict(regular) == {**asdict(streamed), "symbol_id": regular.symbol_id}
+    assert asdict(regular) == asdict(streamed)
     assert regular.node_type == "function_declaration"
     assert (
         regular.content == source == raw[regular.byte_start : regular.byte_end].decode()
