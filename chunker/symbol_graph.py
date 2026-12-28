@@ -123,8 +123,9 @@ def module_layout(
 ) -> tuple[bool, tuple[str, ...] | None]:
     """Return the ordinary link flag and a fresh inventory for JS alias lookup.
 
-    A missing inventory withholds only alias substitution. The check for
-    extensionless imports uses extensionless_siblings().
+    A missing inventory withholds alias substitution and the exception for
+    ordinary named imports when ``module-system`` is the only cause. The check
+    for extensionless files uses extensionless_siblings().
     """
     root = Path(path)
     linked = has_directory_symlink(root, exclude_dir=exclude_dir)
@@ -162,7 +163,7 @@ def module_layout(
 
 
 def extensionless_siblings(
-    root: str | Path, files: Sequence[Path]
+    root: str | Path, files: Sequence[Path], *, exclude_dir: Path | None = None
 ) -> tuple[str, ...] | None:
     """List the files without an extension that can shadow a collected JS/TS file.
 
@@ -180,12 +181,13 @@ def extensionless_siblings(
         root = root.parent
     for file_path in files:
         path = file_path.relative_to(root).as_posix()
-        if "\\" in path:
-            # Boundary display paths turn a literal POSIX backslash into "/".
-            return None
         stem, extension = posixpath.splitext(path)
         if extension.lower() not in JS_EXTENSION_LANGUAGES:
             continue
+        if "\\" in path:
+            # Boundary display paths turn a literal POSIX backslash into "/".
+            # So neither its own imports nor imports of it can be placed.
+            return None
         if not posixpath.splitext(stem)[1]:
             bases.add(fold_path(stem))
         directory, _, name = stem.rpartition("/")
@@ -207,6 +209,7 @@ def extensionless_siblings(
                 for name in directories
                 if name not in {".git", "node_modules"}
                 and fold_path((prefix / name).as_posix()) in parents
+                and not _within_excluded_dir(folder / name, exclude_dir)
             ]
             for name in names:
                 path = (prefix / name).as_posix()
@@ -1236,7 +1239,9 @@ def extract_symbol_graph(
         language_filter=language,
         directory_symlinks=links,
         variant_paths=variants,
-        extensionless_paths=extensionless_siblings(root, files),
+        extensionless_paths=extensionless_siblings(
+            root, files, exclude_dir=exclude_dir
+        ),
     )
 
 
