@@ -86,6 +86,8 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from chunker._internal.unread_regex import unread_regexes
+
 from . import js_scope, py_scope
 from .engine import language_family
 
@@ -333,7 +335,8 @@ logger = logging.getLogger(__name__)
 # Python 47 omits local callee spans in files with a parse hazard.
 # Python 49 withholds local class shapes after reflective, implicit-receiver,
 # class-cell, bound-classmethod and zero-argument super() escapes (#890).
-CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "34", "python": "49"}
+# JS 35 withholds the facts of files that hide code in a regular expression (#1063).
+CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "35", "python": "49"}
 
 ANALYZED_LANGUAGES = frozenset({"python", "javascript", "typescript", "tsx"})
 # Extensions that make a JavaScript/TypeScript file an ES module.
@@ -541,6 +544,10 @@ def compute_scope_facts(
             # HTML-like comment past a JS line terminator it does not honour,
             # with no error; the file counts as unparsed (E5-7).
             logger.debug("call resolution: %s tree may hide code", language)
+            return fallback
+        if family == "js" and unread_regexes(source, language, root):
+            # The code in such a regular expression is missing from the tree.
+            logger.debug("call resolution: %s tree hides code in a regex", language)
             return fallback
         if family == "js" and suffix in _MODULE_SUFFIXES:
             partial = js_scope.analyze(
