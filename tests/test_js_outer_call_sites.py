@@ -298,6 +298,13 @@ NON_NULL_CALLS = [
     ("x + new a!.b![0]!.c!<T>(y)", [("a", "new a")]),
     ("new a(x).b!(y)", [("a", "new a(x)"), ("new a(x).b", "new a(x).b!(y)")]),
     ("new a!(x).b!(y)", [("a", "new a"), ("new a!(x).b", "new a!(x).b!(y)")]),
+    # But a template belongs to the callee, so ``new`` constructs its result.
+    ("new a!.b`x`", [("a!.b", "a!.b`x`"), ("a", "new a")]),
+    ("new a!.b`x`(y)", [("a!.b", "a!.b`x`"), ("a", "new a")]),
+    ("new a!`x`.c!(y)", [("a", "new a")]),
+    ("new a!`x`!.c`y`", [("a!`x`!.c", "a!`x`!.c`y`"), ("a", "new a")]),
+    ("(new a!`x`)(y)", [("a", "new a")]),
+    ("new a!(x).b`y`", [("a", "new a"), ("new a!(x).b", "new a!(x).b`y`")]),
     # Comparisons that the grammar reads as calls.
     ("a! < +1 > (b)", []),
     ("x + a! < +1 > (b)", []),
@@ -334,10 +341,24 @@ def test_a_type_before_the_callee_is_not_part_of_it(expression, expected):
     assert _calls("typescript", expression) == expected
 
 
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("new new a().b`x`", [("a", "new a()"), ("new a().b", "new a().b`x`")]),
+        ("new new a().b`x`(y)", [("a", "new a()"), ("new a().b", "new a().b`x`")]),
+        ("(new a).b(x)", [("(new a).b", "(new a).b(x)"), ("a", "new a")]),
+        ("new a().b(x)", [("a", "new a()"), ("new a().b", "new a().b(x)")]),
+        ("new a.b(x)", [("a.b", "new a.b(x)")]),
+    ],
+)
+@pytest.mark.parametrize("language", ["javascript", "typescript", "tsx"])
+def test_a_template_after_new_is_called(language, expression, expected):
+    assert _calls(language, expression) == expected
+
+
 def test_a_constructed_member_is_no_call_of_a_method():
-    # JavaScript constructs ``(new a()).b``.
+    # JavaScript constructs ``(new a()).b``, but the grammar reads a call.
     assert _calls("javascript", "new new a().b(x)") == [("a", "new a()")]
-    assert ("(new a).b", "(new a).b(x)") in _calls("javascript", "(new a).b(x)")
 
 
 @pytest.mark.parametrize("operator", ["", "await "])

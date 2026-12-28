@@ -111,9 +111,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the `calls` metadata, the symbol graph and the Boundary IR call edges. Previously, such
   calls were missing without an error. A callee such as `b!.c` in `a + b!.c(x)` or
   `<T>b!.c(x)` no longer begins at the operator or the type
-  (Consiliency/treesitter-chunker#1075). `new a!.b(x)` is no longer recorded
-  as a call of the method `b`, but constructor calls with `!` are still recorded only
-  up to the first `!` (Consiliency/treesitter-chunker#1077).
+  (Consiliency/treesitter-chunker#1075). `new a!.b(x)` is no longer recorded as a call of
+  the method `b`: TypeScript constructs `a!.b`. Constructor calls with `!` are still
+  recorded only up to the first `!` (Consiliency/treesitter-chunker#1077).
 - Boundary IR warns about TypeScript code that the parser hides. TypeScript reads
   `f<T> / b() / (x)` as two divisions, but the parser reads the regular expression
   `/ b() /`, so the call `b()` is missing. The file now has a `boundary.code_unread`

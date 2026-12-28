@@ -455,7 +455,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         if not call_node.children:
             return None
         func_node = self.called_node(call_node)
-        if self._is_constructor(func_node):
+        if not self._is_template_call(call_node) and self._is_constructor(func_node):
             return None
         start = self._expression_start(func_node)
         reference = source[start : func_node.end_byte].decode("utf-8")
@@ -476,7 +476,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             name = "super"
             call_type = "super"
 
-        if any(child.type == "template_string" for child in call_node.children[1:]):
+        if self._is_template_call(call_node):
             call_type = "tagged_template"
 
         if not name:
@@ -509,24 +509,34 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             is_call = node.type == "non_null_expression"
         return cls._asserted(node) if is_call else node
 
+    @staticmethod
+    def _is_template_call(call_node: Node) -> bool:
+        return any(child.type == "template_string" for child in call_node.children[1:])
+
     @classmethod
     def _is_constructor(cls, node: Node) -> bool:
         """Whether a callee is what ``new`` constructs.
 
         The grammar reads ``new a!.b(x)`` as ``((new a)!).b(x)``. TypeScript
-        constructs ``a!.b`` and calls no method.
+        constructs ``a!.b`` and calls no method. But ``new a!.b`x`(y)`` calls ``b``
+        with the template and constructs the result.
         """
         while True:
             if node.type == "non_null_expression":
                 node = cls._asserted(node)
+            elif node.type == "call_expression" and cls._is_template_call(node):
+                node = cls.called_node(node)
             elif node.type in {"member_expression", "subscript_expression"}:
                 node = node.children[0]
             else:
-                break
-        return (
-            node.type == "new_expression"
-            and node.child_by_field_name("arguments") is None
-        )
+                return cls._constructed(node) is not None
+
+    @staticmethod
+    def _constructed(node: Node) -> Node | None:
+        """Return the constructor if ``node`` is ``new`` without arguments."""
+        if node.type != "new_expression" or node.child_by_field_name("arguments"):
+            return None
+        return node.child_by_field_name("constructor")
 
     @classmethod
     def call_of(cls, node: Node) -> Node | None:
@@ -604,13 +614,18 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
     @classmethod
     def _expression_start(cls, node: Node) -> int:
         """Find where a callee starts, without an operator before its first call."""
+        has_arguments = False
         while node.children:
             if node.type == "call_expression":
+                # In ``new a!(x).b(y)``, ``new`` takes the first arguments.
+                has_arguments = has_arguments or not cls._is_template_call(node)
                 node = cls.called_node(node)
             elif node.type == "non_null_expression":
                 node = cls._asserted(node)
             elif node.type in {"member_expression", "subscript_expression"}:
                 node = node.children[0]
+            elif not has_arguments and (constructed := cls._constructed(node)):
+                node = constructed
             else:
                 break
         return node.start_byte
