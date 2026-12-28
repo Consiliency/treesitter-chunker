@@ -37,6 +37,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `CacheManager.invalidate_file()` in `chunker.performance` takes the path literally.
   Before, it left the entries of files such as `[slug].py` in the cache
   (Consiliency/treesitter-chunker#1039).
+- `chunker.performance` (Consiliency/treesitter-chunker#1039):
+  - `PerformanceManager` rates only percentages. Before, it took sizes, CPU frequencies
+    and load averages for percentages, so `overall_health` was `critical` on practically
+    every machine, and `optimize_system()` changed settings of the process without need.
+    The metrics now have correct units.
+  - The memory optimization no longer turns on the garbage collection statistics on
+    stderr.
+  - `OptimizationEngine.validate_optimization()` uses the newest result of a strategy. An
+    exception in a strategy is recorded as a failure.
+  - `PerformanceUtils.get_function_performance_stats()` finds the times and the memory use
+    of a function that has both decorators.
+  - `MemoryPool` can give out and take back `byte_buffer` and `chunk_list`. Before, both
+    raised a `TypeError`. `get_stats()` includes parsers.
+  - `PerformanceMonitor` no longer keeps a record of every operation.
 - `MarkdownProcessor` no longer loses or cuts text: a code block or table directly after
   front matter, a code block directly after a table, table rows without a line break or
   with spaces at the end, text of one or two characters, elements with CRLF line ends,

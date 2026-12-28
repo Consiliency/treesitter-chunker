@@ -74,7 +74,9 @@ parser = pool.acquire_parser("python")
 pool.release_parser(parser, "python")
 ```
 
-`warm_up` has no effect for parsers, and neither has `EnhancedChunker.warm_up`. Known limit: the other resource types, `byte_buffer` and `chunk_list`, cannot be used, because `acquire` and `release` raise `TypeError` for them.
+`warm_up` has no effect for parsers, and neither has `EnhancedChunker.warm_up`. `get_stats()` counts how often parsers are acquired and released; their `created`, `pooled` and `in_use` are always 0.
+
+The pool reuses two other resource types: `acquire("byte_buffer")` gives a `bytearray` of 1 MiB filled with zeros, and `acquire("chunk_list")` an empty list. `release(resource)` empties the resource and keeps it for the next `acquire`, so do not use it after that. A buffer whose size you changed is not reused.
 
 ### 4. Performance Monitoring
 
@@ -97,6 +99,8 @@ monitor.record_metric('file_size', 1024)
 stats = monitor.get_metrics()
 print(monitor.get_summary())
 ```
+
+The statistics cover the last 1000 values of each metric.
 
 ### 5. Batch Processing
 
@@ -201,6 +205,6 @@ python profiling/profile_chunker.py
 
 - `cache.memory_usage()` is a rough lower bound: it does not include the contents of trees and chunks
 - Each cache drops its least recently used entry when it exceeds its size limit
-- `EnhancedChunker` also keeps the source, tree and chunks of every file for incremental parsing, and its monitor keeps a record of every operation. Neither has a limit: call `chunker.clear_caches()` in long-running processes
+- `EnhancedChunker` also keeps the source, tree and chunks of every file for incremental parsing, without a limit: call `chunker.clear_caches()` in long-running processes
 - Use `cache.evict_expired()` to clean up expired entries
 - Clear caches periodically with `cache.clear()` if needed

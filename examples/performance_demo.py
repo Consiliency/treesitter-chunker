@@ -162,11 +162,7 @@ def demo_memory_pooling():
 
     pool = MemoryPool(max_pool_size=5)
 
-    # Warm up pool
-    print("\nWarming up parser pool...")
-    pool.warm_up("parser:python", 3)
-
-    # Acquire and release parsers
+    # Parsers belong to their thread, so the pool only counts their use
     print("\nAcquiring and releasing parsers...")
     parsers_used = []
 
@@ -185,15 +181,17 @@ def demo_memory_pooling():
     if "parser:python" in stats:
         p_stats = stats["parser:python"]
         print("\nPool statistics:")
-        print(f"  Created: {p_stats['created']} parsers")
         print(f"  Acquired: {p_stats['acquired']} times")
         print(f"  Released: {p_stats['released']} times")
-        print(f"  Currently pooled: {p_stats['pooled']}")
 
-        reuse_rate = (
-            p_stats["acquired"] / p_stats["created"] if p_stats["created"] > 0 else 0
-        )
-        print(f"  Reuse rate: {reuse_rate:.2f}x")
+    # Buffers are pooled: a released one is used again
+    print("\nAcquiring and releasing buffers...")
+    for _ in range(5):
+        pool.release(pool.acquire("byte_buffer"))
+    b_stats = pool.get_stats()["byte_buffer"]
+    print(f"  Created: {b_stats['created']} buffers")
+    print(f"  Acquired: {b_stats['acquired']} times")
+    print(f"  Currently pooled: {b_stats['pooled']}")
 
 
 def demo_performance_monitoring():
