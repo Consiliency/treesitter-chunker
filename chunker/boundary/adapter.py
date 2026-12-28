@@ -1102,9 +1102,9 @@ def _dedupe_node_identities(node_records: list[dict[str, Any]]) -> None:
     Same-name overloads share a ``definition_id`` because ``qualified_route``
     cannot express the signature, so ``select_node_identity`` would give them the
     same Boundary node id and the id-keyed ``symbol_indexes`` would collapse them
-    (dropping one). When two nodes carry the same ``id`` we append the
-    collision-free ``node_id`` (IDENTITY phase) to make them distinct, in stable
-    input order, without making non-colliding ids position-sensitive.
+    (dropping one). When several nodes carry the same ``id``, the first keeps it and
+    the others get an ordinal (``#1``, ``#2``) in stable input order. Unlike the
+    ``node_id``, it does not depend on a position.
     """
     seen: dict[str, int] = {}
     for node in node_records:
@@ -1138,8 +1138,8 @@ def _node_symbol_indexes(node_records: list[dict[str, Any]]) -> dict[str, str]:
             value = node.get(key)
             if value:
                 # first-wins: do NOT let a later same-name overload
-                # silently steal edges from the first (COREFIX owns signature-aware
-                # overload edge disambiguation).
+                # silently steal edges from the first. Edges are not matched to
+                # overloads by signature.
                 indexes.setdefault(str(value), node_id)
         module_name = _module_name(str(node.get("path") or ""))
         for key in ("qualified_name", "symbol"):

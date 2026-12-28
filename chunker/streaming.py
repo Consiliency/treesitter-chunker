@@ -195,6 +195,11 @@ class StreamingChunker:
             )
             if include_retrieval_metadata:
                 chunk.metadata = _build_retrieval_metadata(chunk)
+                # Without a name of its own, metadata["symbol"] is that of a parent.
+                if def_name:
+                    chunk.symbol_id = compute_symbol_id(
+                        self.language, file_path, def_name
+                    )
             yield chunk
             # Pre-order: this chunk is the parent of its own descendants, so
             # parent links are resolved in a single pass (no second materialized

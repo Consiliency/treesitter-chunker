@@ -133,6 +133,45 @@ def test_streaming_matches_chunk_file_per_language(
     )
 
 
+@pytest.mark.parametrize(
+    ("language", "source", "names"),
+    [
+        ("rust", RUST_SOURCE, ["Point", "add", "main"]),
+        ("go", GO_SOURCE, ["Point", "Add", "main"]),
+        ("javascript", JS_SOURCE, ["add", "Calculator", "multiply", "main", "c"]),
+        ("python", "class A:\n    def f(self):\n        pass\n", ["A", "f"]),
+    ],
+)
+def test_streaming_sets_the_symbol_id_of_chunk_file(tmp_path, language, source, names):
+    path = tmp_path / "sample"
+    path.write_text(source, encoding="utf-8")
+
+    regular = {
+        c.node_id: c.symbol_id
+        for c in chunk_file(path, language, include_retrieval_metadata=True)
+    }
+    streamed = list(
+        chunk_file_streaming(path, language, include_retrieval_metadata=True)
+    )
+    named = [c for c in streamed if c.symbol_id]
+
+    assert [c.metadata["symbol"] for c in named] == names
+    assert {c.node_id: c.symbol_id for c in named}.items() <= regular.items()
+    assert not any(c.symbol_id for c in chunk_file_streaming(path, language))
+
+
+def test_streaming_gives_an_unnamed_chunk_no_symbol_id(tmp_path):
+    path = tmp_path / "sample.js"
+    path.write_text("function main() { return [1].map((x) => x); }\n", encoding="utf-8")
+    main, arrow = chunk_file_streaming(
+        path, "javascript", include_retrieval_metadata=True
+    )
+    assert main.symbol_id
+    # This is the name of the parent.
+    assert arrow.metadata["symbol"] == "main"
+    assert arrow.symbol_id is None
+
+
 def test_streaming_unknown_language_raises_explicit_error(tmp_path):
     """An unknown language must raise, not silently yield nothing."""
     fpath = tmp_path / "sample.rs"

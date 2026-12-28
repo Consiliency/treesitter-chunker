@@ -270,7 +270,8 @@ predicate, but does not repeat:
   definition, MATLAB scripts and Vue component definitions;
 - extracted metadata and dependencies, and the symbol IDs derived from them.
   `include_retrieval_metadata=True` adds retrieval metadata in both modes, but
-  streaming leaves `signature_text` as `None`, except for PostgreSQL.
+  streaming leaves `signature_text` as `None`, except for PostgreSQL and R Markdown. It
+  sets `symbol_id` for chunks with a name in the last segment of `qualified_route`.
 
 Types, spans and IDs can therefore differ. Byte offsets and IDs also differ
 after bytes that are not valid UTF-8: `chunk_file()` replaces them before
