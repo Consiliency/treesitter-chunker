@@ -16,6 +16,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A TypeScript or JavaScript import without an extension, such as `./sdk`, no longer
+  resolves differently because of files that have nothing to do with it. In 9.0.0, the
+  text `rootDirs` in any file, a file over 4 MiB, or a filename with a backslash, also in
+  `dist/` or `.venv/`, could change the result
+  (Consiliency/treesitter-chunker#1064).
+- Lua: named functions, such as `function f()`, `local function g()`, `function M.f()`
+  and `function M:m()`, give chunks and Boundary IR nodes. Before, they were missing
+  without an error. A function expression inside a named function now has it as its
+  parent, so its ID changes. Chunk Lua files again (Consiliency/treesitter-chunker#1049).
+- `EnhancedChunker.chunk_file_incremental()` gives the same chunks as a new parse of the
+  file. Before, it could miss new functions, cut chunks or keep old positions after an
+  edit, and it cached that result (Consiliency/treesitter-chunker#1039).
+- `EnhancedChunker` gives correct line numbers for Python files in which a lone CR ends
+  the lines (Consiliency/treesitter-chunker#1039).
+- The batch processor in `chunker.performance` reads `.ts` and `.tsx` files with the
+  TypeScript and TSX grammars. Before, it used JavaScript and missed declarations such as
+  interfaces (Consiliency/treesitter-chunker#1039).
+- `CacheManager.invalidate_file()` in `chunker.performance` takes the path literally.
+  Before, it left the entries of files such as `[slug].py` in the cache
+  (Consiliency/treesitter-chunker#1039).
 - `MarkdownProcessor` no longer loses or cuts text: a code block or table directly after
   another one or after front matter, the last table row without a line break, a short
   `---`, and code fences that are indented, unclosed, made of `~~~` or longer than three

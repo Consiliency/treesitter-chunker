@@ -146,6 +146,15 @@ declaration, or a TypeScript input without complete facts, therefore
 withholds substitution across the run. This includes files that the run does
 not collect, such as a `.mts` file or a `.d.ts` file in `dist/`.
 
+An import without an extension, such as `./sdk`, has its own check in all
+modes, for namespace, named and default imports. A file `sdk` beside `sdk.ts`
+withholds the target, because Node would load that file. `SDK` does so too, on
+every platform, because it is the same file as `sdk` on macOS and Windows: names
+are compared after NFC normalization and case folding.
+`extensionless_siblings(root, files)` lists these files. Pass the list as
+`extensionless_paths`. It looks only at names that can shadow a collected JS/TS
+file, so no other file and no text in a file changes these results.
+
 Python is intentionally excluded from renamed-import substitution. A failed
 `delattr` can expose the exporting module through `AttributeError.obj`, so
 a handler can replace the function before the importer binds the alias.
@@ -389,7 +398,7 @@ callable executes.
 | Python loading and rebinding | Importing `pkg.X` from another file can replace a binding on `pkg`. A sibling module can inject a builtin, a loader can choose a different module name, and a configured plugin can supply a module at runtime. Pytest path and import settings can also change what a test loads. |
 | JS/TS aliases into the run | A bare specifier can refer back into the project through a package self-reference, a workspace symlink or tsconfig `paths`. |
 | External resolution settings | A `package.json` `browser` or `exports` map, a bundler alias or extension list, or tsconfig `rootDirs` or `moduleSuffixes` can redirect a source import. A test runner can also supply a mock through its own module mappings. |
-| Files missing from the run | A writer in an uncollected `.mjs`, `.cjs`, `.mts` or `.cts` file, or a file omitted by a language filter, can change a module the tool analyzed. For an extensionless JS/TS import, a cross-file proof requires a filename snapshot that rules out a competing extensionless file at the requested path. |
+| Files missing from the run | A writer in an uncollected `.mjs`, `.cjs`, `.mts` or `.cts` file, or a file omitted by a language filter, can change a module the tool analyzed. For an extensionless JS/TS import, a cross-file proof requires a filename snapshot that rules out a competing extensionless file at the requested path (see `extensionless_siblings` above). |
 
 For the edge format, binding rules and exact list of recognized triggers,
 see the [Boundary IR specification](interface-boundary-spec.md#call-resolution-extension-experimental).

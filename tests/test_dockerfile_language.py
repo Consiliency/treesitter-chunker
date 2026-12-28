@@ -369,8 +369,8 @@ def test_enhanced_incremental_dockerfile_line_ending_changes(tmp_path):
         chunks = chunker.chunk_file_incremental(path, "dockerfile")
         _assert_instructions(chunks, raw, expected)
 
-    # The only remaining CRLF is a blank line. Replacing it with an instruction
-    # changes no old chunk, so reusing the edited tree can miss the new chunk.
+    # Replacing the CRLF blank line with an instruction adds a chunk between
+    # two instructions whose contents stay the same.
     path.write_bytes(b"FROM alpine\n\r\nCMD done")
     _assert_instructions(
         chunker.chunk_file_incremental(path, "dockerfile"),

@@ -148,7 +148,7 @@ def _extension(path: str) -> str:
     return posixpath.splitext(path)[1].lower()
 
 
-def _fold(path: str) -> str:
+def fold_path(path: str) -> str:
     return unicodedata.normalize("NFC", path).casefold()
 
 
@@ -186,8 +186,8 @@ class ModuleIndex:
         folded: dict[str, set[str]] = {}
         names: dict[str, set[str]] = {}
         for path in paths:
-            folded.setdefault(_fold(path), set()).add(path)
-            directory, _, name = _fold(path).rpartition("/")
+            folded.setdefault(fold_path(path), set()).add(path)
+            directory, _, name = fold_path(path).rpartition("/")
             names.setdefault(directory, set()).add(name)
         return cls(
             paths=frozenset(paths),
@@ -201,12 +201,12 @@ class ModuleIndex:
     def suffixed_sibling(self, candidates: Sequence[str]) -> bool:
         """Whether a run file ``<stem>.<segment>.<ext>`` may shadow a
         candidate ``<stem>.<ext>`` under a platform or module suffix."""
-        known = {_fold(candidate) for candidate in candidates}
+        known = {fold_path(candidate) for candidate in candidates}
         for candidate in candidates:
             stem = _stem(candidate)
             if stem is None:
                 continue
-            directory, _, base = _fold(stem).rpartition("/")
+            directory, _, base = fold_path(stem).rpartition("/")
             for name in self.names.get(directory, ()):
                 if (
                     not name.startswith(base + ".")
@@ -358,7 +358,7 @@ def lenient_targets(
         if stem is not None:
             candidates.extend(f"{stem}/index{ext}" for ext in _EXTENSIONS)
         for candidate in candidates:
-            for path in sorted(index.folded.get(_fold(candidate), ())):
+            for path in sorted(index.folded.get(fold_path(candidate), ())):
                 if path not in found:
                     found.append(path)
     return tuple(found)
@@ -402,7 +402,7 @@ def existing_candidates(
     candidates, _ = candidate_list(specifier, importer, language)
     found: list[str] = []
     for candidate in candidates:
-        for path in sorted(index.folded.get(_fold(candidate), ())):
+        for path in sorted(index.folded.get(fold_path(candidate), ())):
             if path not in found:
                 found.append(path)
     return tuple(found)
@@ -434,7 +434,9 @@ def resolve_specifier(
             return None, "unknown-variant"
         if any(_skipped(part) for part in candidate.split("/")):
             return None, "unknown-variant"
-        if any(path != candidate for path in index.folded.get(_fold(candidate), ())):
+        if any(
+            path != candidate for path in index.folded.get(fold_path(candidate), ())
+        ):
             # A case-insensitive file system would find this file too.
             return None, "unknown-variant"
     existing = [candidate for candidate in candidates if candidate in index.paths]
@@ -470,7 +472,7 @@ def resolve_specifier(
             return None, "unknown-variant"
         if index.extensionless_paths is None:
             return None, "unknown-variant"
-        if _fold(requested) in index.extensionless_paths:
+        if fold_path(requested) in index.extensionless_paths:
             return None, "ambiguous-extension"
     return target, None
 
@@ -543,7 +545,7 @@ def alias_module_run(run: ModuleRun, variant_paths: Sequence[str]) -> ModuleRun 
             module = run.files.get(path)
             if module is None or not module.supported:
                 return None
-        folded = _fold(path)
+        folded = fold_path(path)
         if folded.endswith(_ALIAS_EXTENSIONS):
             directory, _, name = folded.rpartition("/")
             disk_names.setdefault(directory, set()).add(name)
@@ -565,7 +567,7 @@ def alias_module_run(run: ModuleRun, variant_paths: Sequence[str]) -> ModuleRun 
 
 def _unique_alias_prefix(index: ModuleIndex, target: str) -> bool:
     """Renamed substitution also excludes any sibling with the target stem as a prefix."""
-    directory, _, selected = _fold(target).rpartition("/")
+    directory, _, selected = fold_path(target).rpartition("/")
     prefix = posixpath.splitext(selected)[0]
     return not any(
         name != selected and name.startswith(prefix)
@@ -576,7 +578,7 @@ def _unique_alias_prefix(index: ModuleIndex, target: str) -> bool:
 def _disk_path_index(paths: Sequence[str]) -> Mapping[str, frozenset[str]]:
     by_spelling: dict[str, set[str]] = {}
     for path in paths:
-        by_spelling.setdefault(_fold(path), set()).add(path)
+        by_spelling.setdefault(fold_path(path), set()).add(path)
     return {key: frozenset(files) for key, files in by_spelling.items()}
 
 
@@ -584,7 +586,7 @@ def _unique_disk_target(
     disk_paths: Mapping[str, frozenset[str]], requested: str, target: str
 ) -> bool:
     """Require one physical implementation across Node and TypeScript lookups."""
-    base = _fold(requested)
+    base = fold_path(requested)
     # Node's CommonJS loader also probes JSON and native addons.
     extensions = (*_ALIAS_EXTENSIONS, ".json", ".node")
     paths = {base}
@@ -754,9 +756,18 @@ def build_module_run(
             )
     # An uncertain call target does not imply a new write to a known export.
     # Keep namespace safety verification above on the original candidate index.
-    snapshot = disk_paths if disk_paths is not None else extensionless_paths
+    # The alias inventory can be missing for reasons that say nothing about
+    # these files, so the caller's own list decides whether the proof is possible.
+    snapshot = disk_paths
+    if extensionless_paths is not None:
+        snapshot = [
+            *extensionless_paths,
+            *(path for path in disk_paths or () if "\\" not in path),
+        ]
     extensionless = (
-        frozenset(_fold(path) for path in snapshot if not posixpath.splitext(path)[1])
+        frozenset(
+            fold_path(path) for path in snapshot if not posixpath.splitext(path)[1]
+        )
         if snapshot is not None and not any("\\" in path for path in snapshot)
         else None
     )
