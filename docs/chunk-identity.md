@@ -162,7 +162,8 @@ the same-path Python lambda fixture. This does not certify all languages or
 metadata fields. Regular extraction also renames, merges or adds chunks for some
 languages, and streaming repeats only a part of that. Node types, spans and IDs
 can therefore differ for C++, Dart, Haskell, Julia, MATLAB, R, Svelte and Vue: do
-not join streaming IDs with regular IDs there. Before 9.0.0 they also differed for
+not join streaming IDs with regular IDs there. Before 9.0.0 node types and IDs
+also differed for
 [Scala, Clojure and SQL](#streaming-kinds-for-scala-clojure-and-sql).
 
 ## Streaming ignored-subtree migration for 6.0.0
