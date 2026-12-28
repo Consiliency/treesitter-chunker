@@ -63,8 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (Consiliency/treesitter-chunker#1040):
   - INI: repeated sections and headers with a comment after them are separate chunks, and
     a group of related sections contains each section between them once.
-  - TOML: each `[[array.table]]` is a chunk, headers can be quoted or have a comment, and
-    comments before the first table stay. The `toml` package is no longer needed.
+  - TOML: each `[[array.table]]` is a chunk, a header can have a comment or a `]` in quotes,
+    and comments before the first table stay. The `toml` package is no longer needed.
   - YAML: the chunk of a block section ends before the next top-level entry. Consecutive
     root values share a chunk. Dashed and quoted keys, lists at the top level, several
     documents and custom tags work.
