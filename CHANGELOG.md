@@ -59,6 +59,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MarkdownProcessor` accepts `overlap_size` in `format_specific`. Before, it raised a
   `TypeError`. Settings given to `process_file()` apply to that call only
   (Consiliency/treesitter-chunker#1040).
+- `ConfigProcessor` no longer loses, repeats or merges text
+  (Consiliency/treesitter-chunker#1040):
+  - INI: repeated sections and headers with a comment after them are separate chunks, and
+    a group of related sections contains each section between them once.
+  - TOML: each `[[array.table]]` is a chunk, a header can have a comment or a `]` in quotes,
+    and comments before the first table stay. The `toml` package is no longer needed.
+  - YAML: the chunk of a block section ends before the next top-level entry. Consecutive
+    root values share a chunk. Dashed and quoted keys, lists at the top level, several
+    documents and custom tags work.
+  - Files without a known extension: assignments with a URL are read as INI, and text in
+    an unknown format is one chunk.
+- The chunks of `ConfigProcessor` have the right line and byte positions, also those of
+  split JSON files, which now keep the text as written. `process_file()` keeps CRLF
+  (Consiliency/treesitter-chunker#1040).
+- **Chunk again:** the IDs of config chunks change where their text or start changes, as in
+  most YAML files and split JSON files (Consiliency/treesitter-chunker#1040).
 
 ## [9.0.0] - 2026-12-28
 

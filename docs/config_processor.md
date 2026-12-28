@@ -9,32 +9,33 @@ The ConfigProcessor chunks INI, TOML, YAML and JSON files by their sections, tab
 ## Supported Formats
 
 ### INI Files (.ini, .cfg, .conf)
-- One chunk per `[section]`; sections with related names can be grouped
-- Keys before the first section go into their own chunk
+- One chunk per `[section]` occurrence, including repeated names. Sections with related names can be grouped
+- Text before the first section goes into its own chunk
+- Section headers can end with an inline `#` or `;` comment
 
 ### TOML Files (.toml)
-- Needs the `toml` package, which treesitter-chunker does not install: run `pip install toml`. Without it, a `.toml` file raises `ImportError`
-- One chunk per `[table]`, also for nested tables such as `[a.b]`
-- Keys before the first table go into their own chunk
-- Repeated `[[array.tables]]` do not get a chunk each (see [the example](#toml-file-chunking))
+- One chunk per `[table]` or `[[array.table]]` occurrence, including nested tables and headers with inline comments
+- Text before the first table goes into its own chunk
 
 ### YAML Files (.yaml, .yml)
-- One chunk per top-level key with nested content; top-level `key: value` lines go into a `yaml_root` chunk
-- One document per file: a file with several documents (`---`) or with custom tags such as `!Ref` raises a YAML error
-- Anchors and aliases stay in the text as written
+- Block mappings split at top-level sections, including quoted and dashed keys. Consecutive root values go into a `yaml_root` chunk. An entry with a `?` starts at the `?`; if its key is a list or mapping, it counts as a root value without a name
+- Top-level lists, flow mappings and scalar documents go into `yaml_root` chunks. Documents that share a line share a chunk
+- Multiple documents, custom tags, anchors and aliases stay in the text as written. An alias without an anchor before it in the same document is an error, and so are more than 1,000 nested collections
 
 ### JSON Files (.json)
-- Objects with up to 5 top-level keys and arrays with up to 10 items stay one chunk
-- Larger objects give one chunk per top-level key, larger arrays one chunk per `chunk_size` items
-- These split chunks are formatted again with 2-space indentation, and their line and byte positions do not refer to the file
+- Scalars, objects with up to 5 top-level keys and arrays with up to 10 items stay one chunk by default
+- Larger objects give one chunk per top-level property occurrence. Larger arrays give one chunk per `chunk_size` items
+- Each split chunk is valid JSON. It keeps the original property or item text, adds a missing outer brace or bracket at the split, and drops the separating comma. Its line and byte positions identify the original slice, including original separators and surrounding whitespace assigned to that slice
+
+As in Python's `json` module, the numbers `NaN`, `Infinity` and `-Infinity` are accepted.
 
 ## Features
 
 ### Format Auto-detection
-The file extension decides the format. For files without a known extension, such as `settings` or `.env`, the processor looks at the content.
+The file extension decides the format. For files without a known extension, such as `settings` or `.env`, the processor looks at the content. A bare assignment such as `URL=http://x` is INI. Unrecognized nonblank text is returned as one chunk. A nonblank file with a recognized JSON, TOML or YAML extension raises a parse error if its syntax is invalid. The INI reader keeps unrecognized lines as text.
 
 ### Text Preservation
-INI, TOML and YAML chunks contain the original lines with their comments. Include directives and environment variable references are not resolved.
+INI, TOML and YAML chunks contain contiguous original lines with their comments. LF, CRLF and a lone CR end a line. The line ending between two chunks belongs to neither of them. Line positions are one-based, `end_line` is the last line of the chunk, and byte spans are half-open UTF-8 offsets. Include directives and environment variable references are not resolved.
 
 ## Usage
 
@@ -50,6 +51,8 @@ chunks = processor.process_file("app.ini")
 # From text: returns CodeChunk objects
 chunks = processor.process("[database]\nhost = localhost\n", "app.ini")
 ```
+
+`process()` also accepts the file name first. It takes the argument with configuration syntax, such as a line break, `=` or `:`, for the content. If that does not decide, a known extension or name, such as `.json` or `settings`, marks the file name. For a one-line text such as `42.5`, use a known file name without configuration syntax, such as `app.json`, or end the text with a line break. A bracket, a colon or an equals sign in the file name can make the order ambiguous.
 
 ### With Custom Configuration
 ```python
@@ -97,7 +100,7 @@ name = "lib2"
 version = "3.0"
 ```
 
-Only the last `[[dependencies]]` entry gets its own chunk. This example gives one chunk with `[package]` and `lib1`, and one with `lib2`.
+This gives three chunks, one for `[package]` and one for each `[[dependencies]]` entry.
 
 ### YAML File Chunking
 ```yaml
@@ -112,18 +115,14 @@ database:
     host: db2.example.com
 ```
 
-This gives a `server` and a `database` chunk. Known limits:
-
-- Each chunk runs to the end of the file, so here the `server` chunk also contains `database`.
-- Top-level keys with characters other than letters, digits and `_`, such as `my-key`, do not start a chunk, and their content can be missing from the result.
-- A file with a list at the top level gives no chunks.
+This gives a `server` and a `database` chunk.
 
 ## Configuration Options
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `chunk_size` | int | 50 | Items per chunk for JSON arrays with more than 10 items |
-| `preserve_structure` | bool | True | Keep a JSON object with up to 5 top-level keys in one chunk; with `False`, every key gets a chunk |
+| `preserve_structure` | bool | True | Keep a JSON object with up to 5 top-level keys in one chunk. With `False`, each property occurrence gets a chunk |
 | `group_related` | bool | True | Group INI sections with related names |
 
 The other `ProcessorConfig` fields have no effect here.
@@ -134,9 +133,9 @@ The other `ProcessorConfig` fields have no effect here.
 
 2. **Related Grouping**: INI sections whose names start the same way (like server1, server2) are grouped, up to four at a time. A group also contains the sections that stand between them, so keep related sections next to each other or set `group_related=False`.
 
-3. **Comment Association**: Put comments on their own lines inside the section they describe. A comment above a section header goes to the section before it, and comments above the first TOML table or YAML section can be missing from the result.
+3. **Comment Association**: Put comments on their own lines inside the section they describe. A comment above a section header goes to the preceding section or to the text before the first section.
 
-4. **Format Detection**: Use a file name with a matching extension. Without one, a `:` in the content, for example in a URL, can make an INI file be read as YAML, which gives an error or no chunks. With `process()` you can choose the name, such as `"settings.ini"`.
+4. **Format Detection**: Use a file name with a matching extension to resolve ambiguous syntax. With `process()` you can choose the name, such as `"settings.ini"`.
 
 ## See Also
 

@@ -905,7 +905,7 @@ def test_markdown_process_file(tmp_path):
             ConfigProcessor,
             "example.ini",
             ["[a]\n", "x=1"],
-            ("[a]\nx=1", 1, 2, 0, 8, "ini_section"),
+            ("[a]\nx=1", 1, 2, 0, 7, "ini_section"),
         ),
     ],
 )
