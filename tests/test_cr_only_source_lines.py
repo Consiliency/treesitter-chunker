@@ -332,10 +332,10 @@ def test_multibyte_template_call(tmp_path, language):
 
 def test_anonymous_identity_keeps_parser_row(tmp_path):
     path = tmp_path / "app.c"
-    path.write_bytes(b"\r\rint outer(){return 0;}")
+    path.write_bytes(b"\r\rstruct {int member;} value;")
     for (chunk,) in entries(path, "c"):
         assert chunk.start_line == 3
-        assert chunk.qualified_route == ["function_definition:anon@1"]
+        assert chunk.qualified_route == ["struct_specifier:anon@1"]
 
 
 @pytest.mark.parametrize(

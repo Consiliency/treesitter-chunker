@@ -1,0 +1,172 @@
+"""C and C++ functions are identified by their names, not by their lines."""
+
+from __future__ import annotations
+
+import pytest
+
+from chunker import chunk_text
+from chunker.streaming import chunk_file_streaming
+
+# A member that returns a pointer or a reference is a `field_declaration`.
+FUNCTIONS = {"function_definition", "method_declaration", "field_declaration"}
+
+C_NAMES = [
+    ("int f(int a) { return a; }", "f"),
+    ("static inline const char *f(void) { return 0; }", "f"),
+    ("char **f(void) { return 0; }", "f"),
+    ("int (f)(int a) { return a; }", "f"),
+    ("int (*f(int k))(int) { return 0; }", "f"),
+    ("int f(a) int a; { return a; }", "f"),
+    ("int f(void) __attribute__((cold)) { return 0; }", "f"),
+    # The head of the definition is a macro call.
+    ("TEST(name) { check(); }", "TEST(name)"),
+    ("int FN(name)(int a) { return a; }", "FN(name)"),
+]
+CPP_NAMES = [
+    *[row for row in C_NAMES if "int a;" not in row[0]],
+    ("main() { return 0; }", "main"),
+    ("TEST(Suite,\n     name) { check(); }", "TEST(Suite, name)"),
+    ("int& f() { static int x; return x; }", "f"),
+    ("auto f() -> int { return 1; }", "f"),
+    ("bool operator==(const A& a, const A& b) { return true; }", "operator=="),
+    ('long operator"" _km(long x) { return x; }', 'operator"" _km'),
+    ("A::A() : x(1) {}", "A"),
+    ("A::~A() {}", "~A"),
+    ("int *A::f() { return 0; }", "f"),
+    ("A& n::A::operator=(const A& a) { return *this; }", "operator="),
+    ("A::operator bool() const { return true; }", "operator bool"),
+    ("A::operator const char *() const { return 0; }", "operator const char *"),
+]
+MEMBERS = [
+    ("K(Foo) {}", "K"),
+    ("~K() {}", "~K"),
+    ("operator int() { return 1; }", "operator int"),
+    ("K& operator+(int) { return *this; }", "operator+"),
+    ("K& operator=(const K&);", "operator="),
+    ("int *f() const;", "f"),
+    ("int (*f)(int);", "f"),
+    ("friend bool operator<(K a, K b) { return true; }", "operator<"),
+]
+
+
+def functions(source, language):
+    chunks = chunk_text(source, language, "x", include_retrieval_metadata=True)
+    return [chunk for chunk in chunks if chunk.node_type in FUNCTIONS]
+
+
+def name(chunk):
+    return chunk.qualified_route[-1].partition(":")[2]
+
+
+@pytest.mark.parametrize(
+    ("language", "source", "expected"),
+    [("c", *row) for row in C_NAMES]
+    + [("cpp", *row) for row in CPP_NAMES]
+    + [("cpp", f"class K {{\n  {code}\n}};", want) for code, want in MEMBERS],
+)
+def test_function_has_its_name_on_every_line(language, source, expected):
+    (chunk,) = functions(source, language)
+    (moved,) = functions(f"\n\n{source}", language)
+    assert name(chunk) == expected
+    assert moved.start_line == chunk.start_line + 2
+    assert moved.definition_id == chunk.definition_id
+
+
+CONTAINERS = [
+    ("template<class T> T f(T x) { return x; }", "template_declaration:anon@f", "f"),
+    (
+        "template<> int f<int>(int x) { return x; }",
+        "template_declaration:anon@f",
+        "f",
+    ),
+    (
+        "template<class T> requires C<T>\nclass W { int f() { return 1; } };",
+        "template_declaration:anon@W",
+        "W.f",
+    ),
+    (
+        "template<class T> template<class U> int W<T>::f(U u) { return 1; }",
+        "template_declaration:anon@f",
+        "f",
+    ),
+    ("namespace { int f() { return 1; } }", "namespace_definition:anon@", "f"),
+    ("typedef struct S { int f() { return 1; } } T;", "type_definition:anon@T", "S.f"),
+]
+
+
+@pytest.mark.parametrize(("source", "outer", "qualified_name"), CONTAINERS)
+def test_function_in_a_chunk_without_a_symbol(source, outer, qualified_name):
+    """The outer chunk adds nothing to the qualified name and no line to the ID."""
+    (chunk,) = functions(source, "cpp")
+    (moved,) = functions(f"\n\n{source}", "cpp")
+    assert chunk.qualified_route[0] == outer
+    assert chunk.metadata["qualified_name"] == qualified_name
+    assert moved.definition_id == chunk.definition_id
+
+
+def test_function_in_a_nested_class():
+    source = "class A {\n  class B { int f() { return 1; } };\n};"
+    _nested, chunk = functions(source, "cpp")
+    assert chunk.qualified_route[1] == "field_declaration:anon@B"
+    assert chunk.metadata["qualified_name"] == "A.B.f"
+    assert functions(f"\n{source}", "cpp")[1].definition_id == chunk.definition_id
+
+
+def test_template_declarations_have_different_ids():
+    source = (
+        "template<class T> using A = B<T>;\n"
+        "template<class T> constexpr T pi = T(3);\n"
+        "template<class T> void f(T);\n"
+        "template<class T> struct S;\n"
+        "template<class T> concept C = true;\n"
+    )
+    chunks = [
+        chunk
+        for chunk in chunk_text(source, "cpp", "x", include_retrieval_metadata=True)
+        if chunk.node_type == "template_declaration"
+    ]
+    assert [name(c) for c in chunks] == [
+        "anon@A",
+        "anon@pi",
+        "anon@f",
+        "anon@S",
+        "anon@C",
+    ]
+    assert all(c.metadata["qualified_name"] is None for c in chunks)
+
+
+def test_overloads_share_the_definition_id_only():
+    first, second = functions("void f(int) {}\nvoid f(char) {}\n", "cpp")
+    assert first.definition_id == second.definition_id
+    assert first.chunk_id != second.chunk_id
+
+
+def test_data_members_and_unnamed_types_keep_their_routes():
+    source = "struct K { int a, *b; int *c; int d[2]; union { int e; }; };"
+    routes = [c.qualified_route[-1] for c in chunk_text(source, "cpp", "x")]
+    assert routes == [
+        "struct_specifier:K",
+        "field_declaration:a",
+        "field_declaration:c",
+        "field_declaration:anon@1",
+        "field_declaration:anon@1",
+        "union_specifier:anon@1",
+        "field_declaration:e",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("language", "rows"), [("c", C_NAMES), ("cpp", CPP_NAMES), ("cpp", CONTAINERS)]
+)
+def test_streaming_gives_the_same_names(tmp_path, language, rows):
+    source = "\n".join(row[0] for row in rows)
+    path = tmp_path / f"x.{language}"
+    path.write_text(source, encoding="utf-8")
+    streamed = [
+        [segment.partition(":")[2] for segment in c.qualified_route]
+        for c in chunk_file_streaming(path, language)
+    ]
+    assert streamed == [
+        [segment.partition(":")[2] for segment in c.qualified_route]
+        for c in chunk_text(source, language, "x")
+    ]
