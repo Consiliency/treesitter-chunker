@@ -263,21 +263,7 @@ class MarkdownProcessor(SpecializedProcessor):
                 start = element.end
         if start < len(content):
             boundaries.append((start, len(content), boundary_type))
-
-        segments = []
-        paragraph_break = re.compile(r"\r?\n(?:[ \t]*\r?\n)+")
-        for start, end, boundary_type in boundaries:
-            if (
-                boundary_type not in self.ATOMIC_ELEMENTS
-                and len(content[start:end].split()) > self.config.chunk_size
-            ):
-                for match in paragraph_break.finditer(content, start, end):
-                    split = match.end()
-                    if split < end and content[start:split].strip():
-                        segments.append((start, split, boundary_type))
-                        start = split
-            segments.append((start, end, boundary_type))
-        return segments
+        return boundaries
 
     def _create_chunks(
         self,

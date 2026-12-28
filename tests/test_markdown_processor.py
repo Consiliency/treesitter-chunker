@@ -587,8 +587,7 @@ def assert_source_spans(source, chunks):
             1,
             [
                 ("code_block", "```\nkept\n```"),
-                ("documentation", "\n---\n\n"),
-                ("documentation", "x"),
+                ("documentation", "\n---\n\nx"),
             ],
             id="short-nonblank-chunks",
         ),
@@ -670,10 +669,7 @@ def assert_source_spans(source, chunks):
         pytest.param(
             "one two\r\n \t\r\nthree four\r\n",
             2,
-            [
-                ("documentation", "one two\r\n \t\r\n"),
-                ("documentation", "three four\r\n"),
-            ],
+            [("documentation", "one two\r\n \t\r\nthree four\r\n")],
             id="crlf-paragraphs",
         ),
         pytest.param(
@@ -693,7 +689,7 @@ def test_markdown_preserves_source(source, chunk_size, expected):
     assert_source_spans(source, chunks)
 
 
-def test_markdown_paragraph_spans():
+def test_markdown_long_section_stays_whole():
     source = "one two\n\nthree four\n"
     chunks = MarkdownProcessor(ProcessorConfig(chunk_size=2)).process(
         source, "example.md"
@@ -707,7 +703,7 @@ def test_markdown_paragraph_spans():
             chunk.byte_end,
         )
         for chunk in chunks
-    ] == [("one two\n\n", 1, 2, 0, 9), ("three four\n", 3, 3, 9, 20)]
+    ] == [("one two\n\nthree four\n", 1, 3, 0, 20)]
     assert_source_spans(source, chunks)
 
 

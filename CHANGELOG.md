@@ -9,26 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `MarkdownProcessor.process_file()` chunks the file contents and preserves CRLF
-  line endings (Consiliency/treesitter-chunker#1040).
-- `process_stream()` returns text chunks for Markdown and configuration files
+- `MarkdownProcessor` no longer loses or cuts text: a code block or table directly after
+  another one or after front matter, the last table row without a line break, a short
+  `---`, and code fences that are indented, unclosed, made of `~~~` or longer than three
+  marks (Consiliency/treesitter-chunker#1040).
+- `MarkdownProcessor` takes `---` lines for front matter only at the start of the file
   (Consiliency/treesitter-chunker#1040).
-- Markdown keeps indented, nested, tilde and unclosed fenced code blocks intact
+- The chunks of `MarkdownProcessor` have byte offsets in UTF-8 bytes, not characters, and
+  `end_line` is the last line of the chunk. Chunk IDs contain the offset, so they change
+  in files where a character outside ASCII comes before the chunk. Chunk such files again
   (Consiliency/treesitter-chunker#1040).
-- Markdown recognizes `---` front matter only at the start of the file
+- `MarkdownProcessor.process_file()` reads the file. Before, it chunked the file name
   (Consiliency/treesitter-chunker#1040).
-- Markdown can split long text spans at paragraph breaks
-  (Consiliency/treesitter-chunker#1040).
-- Markdown reports UTF-8 byte offsets and the inclusive line range of each chunk
-  (Consiliency/treesitter-chunker#1040).
-- Markdown honors `format_specific["overlap_size"]`
-  (Consiliency/treesitter-chunker#1040).
-- Markdown preserves tables and fenced blocks that immediately follow another atomic
-  element (Consiliency/treesitter-chunker#1040).
-- Markdown keeps the final table row with its table when the file ends without a line
-  break (Consiliency/treesitter-chunker#1040).
-- Markdown keeps short nonblank chunks, including standalone thematic breaks
-  (Consiliency/treesitter-chunker#1040).
+- `process_stream()` of `MarkdownProcessor` and `ConfigProcessor` returns the chunks.
+  Before, it returned nothing (Consiliency/treesitter-chunker#1040).
+- `MarkdownProcessor` accepts `overlap_size` in `format_specific`. Before, it raised a
+  `TypeError` (Consiliency/treesitter-chunker#1040).
 
 ## [9.0.0] - 2026-12-28
 

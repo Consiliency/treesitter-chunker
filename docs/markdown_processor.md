@@ -10,7 +10,7 @@ The MarkdownProcessor starts sections at headers and keeps code blocks, tables a
 
 ### Header-Aware Chunking
 - Recognizes ATX headers (`#` through `######`)
-- Merges short neighbouring sections up to `chunk_size` words and splits longer sections at paragraph breaks
+- Merges short neighbouring sections up to `chunk_size` words
 - Treats Setext headers (underlined with `===` or `---`) as plain text
 
 ### Code Block Preservation
@@ -78,7 +78,7 @@ Details for subsection 2...
 
 Neighbouring sections are merged until `chunk_size` words are reached, whatever their header level. This short example gives a single chunk.
 
-Within a section, recognized code blocks, tables and front matter are separate chunks. When a text span exceeds `chunk_size`, paragraph breaks provide additional boundaries. A single long paragraph stays whole.
+Within a section, only recognized code blocks, tables and front matter cause a split. Lists and blockquotes therefore stay whole, and a long section stays one chunk.
 
 ### Code Block Handling
 A code block becomes its own chunk and is never split:
@@ -130,20 +130,20 @@ TOML front matter (`+++`) is not recognized.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `chunk_size` | int | 50 | Target words per chunk when sections are merged or split at paragraph breaks |
+| `chunk_size` | int | 50 | Target words per chunk when sections are merged; larger sections are not split |
 | `overlap_size` | int | None | Words of the previous chunk to repeat at the start of the next one, followed by `[...]`; also in front of code blocks and tables. Off by default |
 
 The other `ProcessorConfig` fields have no effect here.
 
 ## Best Practices
 
-1. **Headers**: Use `#` headers for predictable section boundaries.
+1. **Headers**: Use `#` headers; they are the only section boundaries.
 
 2. **Code Blocks**: Use a longer outer fence for examples that contain fences.
 
 3. **Table Formatting**: Write the separator row as `|---|---|`, and keep tables reasonably sized as they cannot be split.
 
-4. **Paragraph Size**: Break up very long paragraphs to give the processor more places to split.
+4. **Section Size**: Avoid very long sections, as they stay one chunk.
 
 ## See Also
 
