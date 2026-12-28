@@ -17,6 +17,8 @@ from typing import Any
 
 import yaml
 from yaml import events as yaml_events
+from yaml.composer import ComposerError
+from yaml.tokens import KeyToken
 
 from chunker.types import CodeChunk
 
@@ -26,7 +28,7 @@ __all__ = ["ConfigProcessor", "ProcessorConfig"]
 
 
 _INI_SECTION = re.compile(
-    r"^[^\S\r\n]*\[([^\]\r\n]+)\][^\S\r\n]*(?:[#;][^\r\n]*)?\r?$", re.MULTILINE
+    r"^\ufeff?[^\S\r\n]*\[([^\]\r\n]+)\][^\S\r\n]*(?:[#;][^\r\n]*)?\r?$", re.MULTILINE
 )
 _TOML_BASIC_STRING = r'"(?:\\.|[^"\\\r\n])*"'
 _TOML_LITERAL_STRING = r"'[^'\r\n]*'"
@@ -43,13 +45,20 @@ _TOML_TOKEN = re.compile(
     rf"|{_TOML_BASIC_STRING}|{_TOML_LITERAL_STRING}|#[^\n]*|[\[\]{{}}\n]",
 )
 _YAML_NESTED_KEY = re.compile(r"\w+:")
+_YAML_EXPLICIT_KEY = re.compile(r"^\ufeff? *\?", re.MULTILINE)
 _JSON_WHITESPACE = re.compile(r"[ \t\r\n]*")
+_WINDOWS_DRIVE = re.compile(r"[A-Za-z]:[\\/]")
 
 
 def _line_starts(source: bytes | str) -> list[int]:
     if isinstance(source, bytes):
-        return [0, *(match.end() for match in re.finditer(b"\n", source))]
-    return [0, *(match.end() for match in re.finditer("\n", source))]
+        return [0, *(match.end() for match in re.finditer(rb"\r\n|\r|\n", source))]
+    return [0, *(match.end() for match in re.finditer(r"\r\n|\r|\n", source))]
+
+
+def _lf_for_lone_cr(content: str) -> str:
+    """Return a text of the same length whose lines all end with a line feed."""
+    return re.sub(r"\r(?!\n)", "\n", content)
 
 
 def _skip_json_whitespace(content: str, start: int = 0) -> int:
@@ -72,9 +81,12 @@ def _line_chunk(
     byte_start = line_starts[start]
     byte_end = len(source)
     if end + 1 < len(line_starts):
-        byte_end = line_starts[end + 1] - 1
-        if source[byte_end - 1 : byte_end] == b"\r":
-            byte_end -= 1
+        byte_end = line_starts[end + 1]
+        # Leave out one line ending.
+        byte_end -= 2 if source[byte_start:byte_end].endswith(b"\r\n") else 1
+    elif end > start and line_starts[end] == len(source):
+        # There is no line after the final line ending.
+        end -= 1
     return CodeChunk(
         content=source[byte_start:byte_end].decode(),
         start_line=start + 1,
@@ -100,6 +112,15 @@ class ConfigProcessor(SpecializedProcessor):
 
     def can_handle(self, file_path: str, content: str | None = None) -> bool:
         """Check if this processor can handle the file."""
+        if self._has_config_name(file_path):
+            return True
+        if content:
+            return self.detect_format(file_path, content) is not None
+        return False
+
+    @staticmethod
+    def _has_config_name(file_path: str) -> bool:
+        """Check for a known configuration file extension or name."""
         path = Path(file_path)
         if path.suffix.lower() in {
             ".ini",
@@ -116,8 +137,6 @@ class ConfigProcessor(SpecializedProcessor):
             return True
         if path.name == ".env" or path.name.endswith(".env"):
             return True
-        if content:
-            return self.detect_format(file_path, content) is not None
         return False
 
     def detect_format(self, file_path: str, content: str) -> str | None:
@@ -148,6 +167,9 @@ class ConfigProcessor(SpecializedProcessor):
         Supports both call orders for backward compatibility:
         - process(content, file_path)
         - process(file_path, content)
+
+        Text with configuration syntax is the content. If that does not decide,
+        a known configuration file extension or name marks the path.
         """
         # Determine which argument is content vs file_path
         content: str
@@ -159,17 +181,27 @@ class ConfigProcessor(SpecializedProcessor):
         else:
             a_is_content = self._looks_like_content(arg1)
             b_is_content = self._looks_like_content(arg2)
-            if a_is_content and not b_is_content:
+            if a_is_content == b_is_content:
+                # A path is the opposite of content.
+                a_is_content = not self._is_config_path(arg1)
+                b_is_content = not self._is_config_path(arg2)
+            if a_is_content == b_is_content:
+                a_is_content = not Path(arg1).suffix
+            if a_is_content:
                 content, file_path = arg1, arg2
-            elif (b_is_content and not a_is_content) or Path(arg1).suffix:
-                file_path, content = arg1, arg2
             else:
-                content, file_path = arg1, arg2
+                file_path, content = arg1, arg2
 
         return self._process_content(content, file_path)
 
+    @classmethod
+    def _is_config_path(cls, value: str) -> bool:
+        return "\n" not in value and cls._has_config_name(value)
+
     @staticmethod
     def _looks_like_content(value: str) -> bool:
+        if _WINDOWS_DRIVE.match(value):
+            value = value[2:]
         return any(mark in value for mark in ("\n", "{", "[", ":", "=")) or (
             value.lstrip().startswith(("- ", "#", "!", "%"))
             or value.strip() in {"-", "---", "..."}
@@ -224,12 +256,12 @@ class ConfigProcessor(SpecializedProcessor):
                 pass
         return None
 
-    @staticmethod
-    def _detect_yaml_by_content(_file_path: str, content: str) -> str | None:
+    @classmethod
+    def _detect_yaml_by_content(cls, _file_path: str, content: str) -> str | None:
         """Detect a YAML collection or explicit document by content."""
         try:
             has_structure = False
-            for event in yaml.parse(content):
+            for event in cls._yaml_events(content):
                 if isinstance(event, yaml_events.CollectionStartEvent) or (
                     isinstance(event, yaml_events.DocumentStartEvent) and event.explicit
                 ):
@@ -281,7 +313,7 @@ class ConfigProcessor(SpecializedProcessor):
 
     def _parse_ini_structure(self, content: str) -> dict[str, Any]:
         """Parse INI file structure."""
-        lines = content.split("\n")
+        lines = _lf_for_lone_cr(content.removeprefix("\ufeff")).split("\n")
         sections: list[dict[str, Any]] = []
         global_section: dict[str, Any] = {"start": 0, "end": len(lines) - 1, "keys": []}
         current = global_section
@@ -342,6 +374,36 @@ class ConfigProcessor(SpecializedProcessor):
         return {"fmt": "toml", "tables": tables, "root_keys": list(data)}
 
     @staticmethod
+    def _yaml_events(content: str) -> Iterator[yaml_events.Event]:
+        """Parse YAML and refuse an alias whose anchor is not defined before it."""
+        anchors: set[str] = set()
+        for event in yaml.parse(content):
+            if isinstance(event, yaml_events.DocumentStartEvent):
+                anchors.clear()
+            elif isinstance(event, yaml_events.AliasEvent):
+                if event.anchor not in anchors:
+                    raise ComposerError(
+                        None,
+                        None,
+                        f"found undefined alias {event.anchor!r}",
+                        event.start_mark,
+                    )
+            elif isinstance(event, yaml_events.NodeEvent) and event.anchor:
+                anchors.add(event.anchor)
+            yield event
+
+    @staticmethod
+    def _yaml_key_marks(content: str) -> dict[int, list[int]]:
+        """Find the keys by column, beginning at the question mark if there is one."""
+        marks: dict[int, list[int]] = {}
+        if _YAML_EXPLICIT_KEY.search(content):
+            for token in yaml.scan(content):
+                if isinstance(token, KeyToken):
+                    mark = token.start_mark
+                    marks.setdefault(mark.column, []).append(mark.index)
+        return marks
+
+    @staticmethod
     def _yaml_children(
         events: Iterator[yaml_events.Event],
         node: yaml_events.Event,
@@ -366,6 +428,7 @@ class ConfigProcessor(SpecializedProcessor):
         root: yaml_events.Event,
         content: str,
         line_starts: list[int],
+        key_marks: dict[int, list[int]],
     ) -> list[dict[str, Any]]:
         if not isinstance(root, yaml_events.MappingStartEvent) or root.flow_style:
             for _ in cls._yaml_children(events, root):
@@ -373,6 +436,7 @@ class ConfigProcessor(SpecializedProcessor):
             return []
         entries: list[dict[str, Any]] = []
         can_split = True
+        marks = key_marks.get(root.start_mark.column, [])
         for key in events:
             if isinstance(key, yaml_events.MappingEndEvent):
                 break
@@ -380,15 +444,15 @@ class ConfigProcessor(SpecializedProcessor):
                 pass
             value = next(events)
             children = cls._yaml_children(events, value)
-            if not isinstance(key, yaml_events.ScalarEvent):
-                can_split = False
-                for _ in children:
-                    pass
-                continue
-
-            line = bisect_right(line_starts, key.start_mark.index) - 1
+            key_index = key.start_mark.index
+            preceding = bisect_right(marks, key_index)
+            if preceding:
+                key_index = marks[preceding - 1]
+            line = bisect_right(line_starts, key_index) - 1
             if entries and line <= entries[-1]["start"]:
                 can_split = False
+            # Only a scalar key can name a section.
+            name = key.value if isinstance(key, yaml_events.ScalarEvent) else None
             is_section = (
                 isinstance(value, yaml_events.CollectionStartEvent)
                 and not value.flow_style
@@ -412,10 +476,10 @@ class ConfigProcessor(SpecializedProcessor):
 
             entries.append(
                 {
-                    "name": key.value,
+                    "name": name,
                     "start": line,
-                    "is_section": is_section,
-                    "indent": key.start_mark.column,
+                    "is_section": is_section and name is not None,
+                    "indent": root.start_mark.column,
                     "keys": nested_keys,
                 },
             )
@@ -424,8 +488,10 @@ class ConfigProcessor(SpecializedProcessor):
     @classmethod
     def _parse_yaml_structure(cls, content: str) -> dict[str, Any]:
         """Parse YAML documents without constructing tagged values or resolving aliases."""
+        content = _lf_for_lone_cr(content)
         line_starts = _line_starts(content)
-        events = iter(yaml.parse(content))
+        events = cls._yaml_events(content)
+        key_marks = cls._yaml_key_marks(content)
         regions: list[dict[str, Any]] = []
         for event in events:
             if not isinstance(event, yaml_events.DocumentStartEvent):
@@ -433,10 +499,13 @@ class ConfigProcessor(SpecializedProcessor):
             start = (
                 bisect_right(line_starts, event.start_mark.index) - 1 if regions else 0
             )
-            entries = cls._yaml_entries(events, next(events), content, line_starts)
+            entries = cls._yaml_entries(
+                events, next(events), content, line_starts, key_marks
+            )
             if not entries or entries[0]["start"] > start:
                 regions.append({"start": start, "keys": []})
             for entry in entries:
+                names = [] if entry["name"] is None else [entry["name"]]
                 if entry["is_section"]:
                     regions.append(entry)
                 elif (
@@ -444,11 +513,17 @@ class ConfigProcessor(SpecializedProcessor):
                     and "name" not in regions[-1]
                     and regions[-1]["start"] >= start
                 ):
-                    regions[-1]["keys"].append(entry["name"])
+                    regions[-1]["keys"].extend(names)
                 else:
-                    regions.append({"start": entry["start"], "keys": [entry["name"]]})
+                    regions.append({"start": entry["start"], "keys": names})
         if not regions:
             regions.append({"start": 0, "keys": []})
+        # YAML has more line endings than an editor counts. Keep one chunk per line.
+        regions = [
+            region
+            for index, region in enumerate(regions)
+            if index == 0 or region["start"] > regions[index - 1]["start"]
+        ]
         for current, following in zip(regions, regions[1:]):
             current["end"] = following["start"] - 1
         regions[-1]["end"] = len(line_starts) - 1
@@ -643,7 +718,9 @@ class ConfigProcessor(SpecializedProcessor):
             value, end = decoder.raw_decode(content, start)
             next_separator = _skip_json_whitespace(content, end)
             # Give indentation on the member's own line to that member.
-            newline = content.rfind("\n", separator + 1, member_start)
+            newline = max(
+                content.rfind(mark, separator + 1, member_start) for mark in "\r\n"
+            )
             boundary = newline + 1 if newline >= 0 else member_start
             members.append((boundary, next_separator, key, value))
             separator = next_separator
@@ -675,7 +752,7 @@ class ConfigProcessor(SpecializedProcessor):
                 CodeChunk(
                     content=content,
                     start_line=1,
-                    end_line=content.count("\n") + 1,
+                    end_line=bisect_right(_line_starts(content), len(content) - 1),
                     node_type=f"json_{kind}",
                     parent_context="root",
                     file_path=file_path,
@@ -712,8 +789,8 @@ class ConfigProcessor(SpecializedProcessor):
                 newline = ""
                 if content[start - 2 : start] == "\r\n":
                     newline = "\r\n"
-                elif content[start - 1] == "\n":
-                    newline = "\n"
+                elif content[start - 1] in "\r\n":
+                    newline = content[start - 1]
                 chunk_content = content[opening] + newline + chunk_content
 
             if is_object:

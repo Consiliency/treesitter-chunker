@@ -38,10 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Before, it left the entries of files such as `[slug].py` in the cache
   (Consiliency/treesitter-chunker#1039).
 - `MarkdownProcessor` no longer loses or cuts text: a code block or table directly after
-  another one or after front matter, table rows without a line break or with spaces at the
-  end, text of one or two characters, elements with CRLF line ends, and code fences that
-  are indented, unclosed, made of `~~~` or longer than three marks. The written-out
-  characters `\n\n` no longer split text (Consiliency/treesitter-chunker#1040).
+  front matter, a code block directly after a table, table rows without a line break or
+  with spaces at the end, text of one or two characters, elements with CRLF line ends,
+  and code fences that are indented, unclosed, made of `~~~` or longer than three marks.
+  The written-out characters `\n\n` no longer split text
+  (Consiliency/treesitter-chunker#1040).
 - `MarkdownProcessor` takes `---` lines for front matter only if the file starts with one
   (Consiliency/treesitter-chunker#1040).
 - The chunks of `MarkdownProcessor` have byte offsets in UTF-8 bytes, not characters, and
@@ -64,8 +65,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     a group of related sections contains each section between them once.
   - TOML: each `[[array.table]]` is a chunk, headers can be quoted or have a comment, and
     comments before the first table stay. The `toml` package is no longer needed.
-  - YAML: a chunk ends at the next top-level key. Dashed and quoted keys, lists at the top
-    level, several documents and custom tags work.
+  - YAML: the chunk of a block section ends before the next top-level entry. Consecutive
+    root values share a chunk. Dashed and quoted keys, lists at the top level, several
+    documents and custom tags work.
   - Files without a known extension: assignments with a URL are read as INI, and text in
     an unknown format is one chunk.
 - The chunks of `ConfigProcessor` have the right line and byte positions, also those of

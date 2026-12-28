@@ -673,3 +673,138 @@ def test_json_scalar_and_empty_object_preserve_source(source, kind):
 def test_known_formats_report_parse_errors(file_path, source, error):
     with pytest.raises(error):
         ConfigProcessor().process(file_path, source)
+
+
+@pytest.mark.parametrize(
+    ("content", "path"),
+    [
+        ("42.5", "x.json"),
+        ("plain text", "settings"),
+        ("42", r"C:\app.json"),
+        ("x = 1", "C:/dir/app.ini"),
+        ("a: 1", "dir[1]/app.yaml"),
+        ("one.two", "a.conf"),
+    ],
+)
+def test_process_finds_the_path_in_both_orders(content, path):
+    for arguments in ((content, path), (path, content)):
+        (chunk,) = ConfigProcessor().process(*arguments)
+        assert (chunk.content, chunk.file_path) == (content, path)
+
+
+def test_process_accepts_empty_content_in_both_orders():
+    assert ConfigProcessor().process("settings", "") == []
+    assert ConfigProcessor().process("", "settings") == []
+
+
+@pytest.mark.parametrize(
+    ("newline", "path", "parts"),
+    [
+        (newline, path, parts)
+        for path, parts in [
+            ("x.ini", ["# é|", "[a]|x = 1|", "[b]|y = 2|"]),
+            ("x.yaml", ["r: é|", "a:|  x: 1|", "b:|  y: 2|"]),
+            ("x.toml", ["r = 1|", "[a]|x = 'é'|", "[b]|y = 2|"]),
+        ]
+        for newline in ["\n", "\r\n", "\r"]
+        # A lone CR is not valid in TOML.
+        if (path, newline) != ("x.toml", "\r")
+    ],
+)
+def test_line_endings_keep_chunks_and_positions(tmp_path, newline, path, parts):
+    parts = [part.replace("|", newline) for part in parts]
+    source = "".join(parts)
+    # Only the last chunk keeps its line ending.
+    contents = [part.removesuffix(newline) for part in parts[:-1]] + parts[-1:]
+    first = len(parts[0].encode())
+    second = first + len(parts[1].encode())
+    lines = [(1, 1), (2, 3), (4, 5)]
+    chunks = ConfigProcessor().process(path, source)
+    assert [chunk.content for chunk in chunks] == contents
+    assert [(chunk.start_line, chunk.end_line) for chunk in chunks] == lines
+    assert [chunk.byte_start for chunk in chunks] == [0, first, second]
+    file = tmp_path / path
+    file.write_bytes(source.encode())
+    from_file = ConfigProcessor().process_file(file)
+    assert [chunk.content for chunk in from_file] == contents
+    assert [(chunk.start_line, chunk.end_line) for chunk in from_file] == lines
+
+
+@pytest.mark.parametrize("mark", ["\u0085", "\u2028", "\u2029"])
+def test_yaml_line_separators_do_not_overlap_chunks(mark):
+    source = f"a:\n  x: é{mark}--- # two\nb:\n  y: 1{mark}--- # three\nc:\n  z: 1\n"
+    chunks = ConfigProcessor().process("x.yaml", source)
+    data = source.encode()
+    position = 0
+    for chunk in chunks:
+        assert not data[position : chunk.byte_start].strip()
+        assert data[chunk.byte_start : chunk.byte_end].decode() == chunk.content
+        position = chunk.byte_end
+    assert position == len(data)
+
+
+@pytest.mark.parametrize("source", ["a: *missing", "a: &x 1\n---\nb: *x"])
+def test_yaml_undefined_alias_is_an_error(source):
+    processor = ConfigProcessor()
+    with pytest.raises(yaml.YAMLError, match="undefined alias"):
+        processor.process("x.yaml", source)
+    assert processor.detect_format("unknown", source) is None
+
+
+def test_yaml_defined_alias_is_accepted():
+    source = "a: &x\n  k: 1\nb: *x"
+    chunks = ConfigProcessor().process("x.yaml", source)
+    assert [chunk.content for chunk in chunks] == ["a: &x\n  k: 1", "b: *x"]
+
+
+def test_yaml_explicit_keys_begin_at_the_question_mark():
+    source = (
+        "a:\n  x: 1\n"
+        "? # comment\n  name\n:\n  y: 1\n"
+        "? [p, q]\n: 1\n"
+        'q: "?\n  ?\n  end"\n'
+        "b: |\n  ?\n"
+        "c:\n  z: 1"
+    )
+    chunks = ConfigProcessor().process("x.yaml", source)
+    assert_source_chunks(
+        chunks,
+        source,
+        [
+            ("yaml_section", "a:\n  x: 1", 1, 2, 0, 9),
+            ("yaml_section", "? # comment\n  name\n:\n  y: 1", 3, 6, 10, 37),
+            ("yaml_root", '? [p, q]\n: 1\nq: "?\n  ?\n  end"', 7, 11, 38, 67),
+            ("yaml_section", "b: |\n  ?", 12, 13, 68, 76),
+            ("yaml_section", "c:\n  z: 1", 14, 15, 77, 86),
+        ],
+    )
+    assert [chunk.parent_context for chunk in chunks] == ["a", "name", "root", "b", "c"]
+    assert chunks[2].metadata["keys"] == ["q"]
+
+
+def test_ini_byte_order_mark_hides_nothing():
+    chunks = ConfigProcessor().process("x.ini", "\ufeff[a]\nx=1\n[b]\ny=1")
+    assert [chunk.content for chunk in chunks] == ["\ufeff[a]\nx=1", "[b]\ny=1"]
+    assert [chunk.metadata["section"] for chunk in chunks] == ["a", "b"]
+    (chunk,) = ConfigProcessor().process("x.ini", "\ufeffx=1")
+    assert chunk.metadata["keys"] == ["x"]
+
+
+@pytest.mark.parametrize(
+    ("path", "source", "end_line"),
+    [
+        ("x.ini", "[a]\nx=1\n", 2),
+        ("x.toml", "[a]\nx=1\n", 2),
+        ("x.yaml", "a:\n  x: 1\n", 2),
+        ("x.json", '{"a":\n1}\n', 2),
+        ("x.ini", "[a]\nx=1\n\n", 3),
+    ],
+)
+def test_end_line_is_the_last_line_of_the_file(path, source, end_line):
+    (chunk,) = ConfigProcessor().process(path, source)
+    assert (chunk.content, chunk.end_line) == (source, end_line)
+
+
+def test_json_numbers_of_python_are_accepted():
+    (chunk,) = ConfigProcessor().process("x.json", '{"a": NaN, "b": -Infinity}')
+    assert chunk.metadata["keys"] == ["a", "b"]

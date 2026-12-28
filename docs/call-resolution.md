@@ -146,17 +146,19 @@ declaration, or a TypeScript input without complete facts, therefore
 withholds substitution across the run. This includes files that the run does
 not collect, such as a `.mts` file or a `.d.ts` file in `dist/`.
 
-An import without an extension, such as `./sdk`, has its own check in all
-modes, for namespace, named and default imports. A file `sdk` beside `sdk.ts`
-withholds the target, because Node would load that file. `SDK` does so too, on
-every platform, because it is the same file as `sdk` on macOS and Windows: names
-are compared after NFC normalization and case folding.
+An import without an extension, such as `./sdk`, has its own check: for namespace
+imports in all modes, and for named and default imports in `imports` mode. A file
+`sdk` beside `sdk.ts` withholds the proof of the target, because Node would load
+that file. A bare call can still resolve by its name. `SDK` counts too, on every
+platform, because it is the same file as `sdk` on macOS and Windows: names are
+compared after NFC normalization and case folding.
 `extensionless_siblings(root, files)` lists these files. Pass the list as
 `extensionless_paths`. The check reads no file contents and depends only on
-files whose name can shadow a collected JS/TS file. One exception: if the name of
+files whose name can shadow a collected JS/TS file. If the name of
 a collected JS/TS file or of its folder contains a backslash (possible on Linux and
 macOS), the whole run gets no proof for these imports, because the displayed paths
-are ambiguous. Substitution for renamed imports, and the exception for ordinary
+are ambiguous. The same applies if a folder that could hold such a file cannot be
+read. Substitution for renamed imports, and the exception for ordinary
 named imports when `module-system` is the only cause, still need the full inventory.
 
 Python is intentionally excluded from renamed-import substitution. A failed

@@ -18,14 +18,16 @@ The ConfigProcessor chunks INI, TOML, YAML and JSON files by their sections, tab
 - Text before the first table goes into its own chunk
 
 ### YAML Files (.yaml, .yml)
-- Block mappings split at top-level sections, including quoted and dashed keys. Consecutive root values go into a `yaml_root` chunk
+- Block mappings split at top-level sections, including quoted and dashed keys. Consecutive root values go into a `yaml_root` chunk. An entry with a `?` starts at the `?`; if its key is a list or mapping, it counts as a root value without a name
 - Top-level lists, flow mappings and scalar documents each go into a `yaml_root` chunk
-- Multiple documents, custom tags, anchors and aliases stay in the text as written
+- Multiple documents, custom tags, anchors and aliases stay in the text as written. An alias without an anchor before it in the same document is an error
 
 ### JSON Files (.json)
 - Scalars, objects with up to 5 top-level keys and arrays with up to 10 items stay one chunk by default
 - Larger objects give one chunk per top-level property occurrence. Larger arrays give one chunk per `chunk_size` items
 - Each split chunk is valid JSON. It keeps the original property or item text, adds a missing outer brace or bracket at the split, and drops the separating comma. Its line and byte positions identify the original slice, including original separators and surrounding whitespace assigned to that slice
+
+As in Python's `json` module, the numbers `NaN`, `Infinity` and `-Infinity` are accepted.
 
 ## Features
 
@@ -33,7 +35,7 @@ The ConfigProcessor chunks INI, TOML, YAML and JSON files by their sections, tab
 The file extension decides the format. For files without a known extension, such as `settings` or `.env`, the processor looks at the content. A bare assignment such as `URL=http://x` is INI. Unrecognized nonblank text is returned as one chunk. A nonblank file with a recognized JSON, TOML or YAML extension raises a parse error if its syntax is invalid. The INI reader keeps unrecognized lines as text.
 
 ### Text Preservation
-INI, TOML and YAML chunks contain contiguous original lines with their comments. Line positions are one-based and byte spans are half-open UTF-8 offsets. Include directives and environment variable references are not resolved.
+INI, TOML and YAML chunks contain contiguous original lines with their comments. LF, CRLF and a lone CR end a line. The line ending between two chunks belongs to neither of them. Line positions are one-based, `end_line` is the last line of the chunk, and byte spans are half-open UTF-8 offsets. Include directives and environment variable references are not resolved.
 
 ## Usage
 
@@ -49,6 +51,8 @@ chunks = processor.process_file("app.ini")
 # From text: returns CodeChunk objects
 chunks = processor.process("[database]\nhost = localhost\n", "app.ini")
 ```
+
+`process()` also accepts the file name first. It takes the argument with configuration syntax, such as a line break, `=` or `:`, for the content. If that does not decide, a known extension or name, such as `.json` or `settings`, marks the file name. For a one-line text such as `42.5`, use such a file name or end the text with a line break.
 
 ### With Custom Configuration
 ```python
