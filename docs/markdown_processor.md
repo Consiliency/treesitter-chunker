@@ -101,7 +101,7 @@ Additional explanation...
 Fences use three or more backticks or tildes. They may be indented, follow a list marker on the same line (such as `- ~~~sh`) and have an info string; after backticks, the info string cannot contain a backtick. The closing fence is a line with only the same character, at least as often as in the opening fence, and at most three columns further to the right. Spaces and tabs may follow it. An unclosed fence runs to the end of the file. Fences in blockquotes are not recognized.
 
 ### Table Preservation
-Tables are treated as atomic units if the separator row has no spaces or colons between its `|` marks. Tables with `| --- | --- |` or `|:--|--:|` stay in the text of their section.
+Tables are treated as atomic units when each row starts with `|` and ends with `|` followed by optional spaces or tabs, and each cell of the separator row contains only one or more hyphens. Tables with `| --- | --- |` or `|:--|--:|` stay in the text of their section.
 
 ```markdown
 | Column 1 | Column 2 | Column 3 |
