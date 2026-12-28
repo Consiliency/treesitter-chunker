@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Use the command line instead: `treesitter-chunker chunk FILE --json`
   (Consiliency/treesitter-chunker#1046).
 
+### Fixed
+
+- Lua: named functions, such as `function f()`, `local function g()`, `function M.f()`
+  and `function M:m()`, give chunks and Boundary IR nodes. Before, they were missing
+  without an error. A function expression inside a named function now has it as its
+  parent, so its ID changes. Chunk Lua files again (Consiliency/treesitter-chunker#1049).
+
 ## [9.0.0] - 2026-12-28
 
 This major release reads PostgreSQL files, parses more TypeScript and TSX calls, gives

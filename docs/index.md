@@ -94,7 +94,7 @@ Simple API with powerful capabilities:
 - **Detailed Documentation**: API reference, guides, and examples
 
 ### 🌐 Multi-Language Support
-The pinned language pack has 371 grammars, and 370 of them load. Chunk extraction is verified for 29 languages (28 in 8.0.0), including Python, JavaScript, TypeScript, Go, Java, Rust, C and C++. A grammar that loads does not guarantee useful chunks: see the [language coverage report](language-coverage.md).
+The pinned language pack has 371 grammars, and 370 of them load. Chunk extraction is verified for 30 languages (28 in 8.0.0), including Python, JavaScript, TypeScript, Go, Java, Rust, C and C++. A grammar that loads does not guarantee useful chunks: see the [language coverage report](language-coverage.md).
 
 Versions after 8.0.0 chunk PostgreSQL files by statement if you name the language `postgres`. BAML needs the optional `baml` extra.
 

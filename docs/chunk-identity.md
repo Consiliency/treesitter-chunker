@@ -25,6 +25,12 @@ a `definition_id` within a file, such as Java overloads, are matched by
 maps use `chunk_id`/`node_id` (the same namespace). Boundary symbol indexes
 also prefer the emitted `definition_id` contract when it is available.
 
+In versions after 9.0.0, Lua gives a `function_declaration` chunk for each named
+function, local functions and names such as `M.f` and `M:m` included. Function
+expressions (`function_definition`) inside a named function now have it as their
+parent, so their routes and IDs change. Other Lua chunks keep their IDs. Chunk Lua
+files again when you upgrade.
+
 ## PostgreSQL
 
 In versions after 8.0.0, the language `postgres` turns a file into a flat list
