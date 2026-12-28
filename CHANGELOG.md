@@ -81,7 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - With `chunk_by="level"`, only entries that follow each other are grouped, so the
     chunks keep the order of the file.
   - Timestamps such as `2024-01-01 12:00:00`, also with an offset, are read, so time
-    windows split such logs.
+    windows split such logs. A text that only looks like a timestamp, such as
+    `JOB 42 12:00:00 done`, is no longer an error.
 - The chunks of `LogProcessor` have the right line and byte positions and keep the line
   ends of the file. `can_process()` accepts a string (Consiliency/treesitter-chunker#1040).
 - TypeScript and TSX: a call with type arguments after an operator, such as

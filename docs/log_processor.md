@@ -139,9 +139,11 @@ The name in parentheses is the one in `chunk.metadata['formats']`.
 
 ### Timestamps
 
-UTC offsets are read in Apache logs and in ISO timestamps with a space or a
-`T` between the date and time. ISO timestamps can include fractional seconds.
+UTC offsets are read in Apache logs and in ISO timestamps. An ISO timestamp has a
+space or a `T` between the date and time, and can include fractional seconds. Its
+offset is `Z`, `+HH:MM`, `+HHMM` or `+HH`, also with `-`, and follows the time directly.
 Timestamps without an offset are taken as UTC, and syslog lines get the current year.
+A line whose timestamp is not valid stays an entry without a timestamp.
 
 ### Log Level Detection
 
@@ -184,7 +186,7 @@ Streaming differs from `process()`:
 
 Pass the original line endings to keep byte offsets aligned with the file.
 When a streamed item has no line ending and another item follows, offsets
-and chunk text use one LF between them.
+and the text inside a chunk use one LF between them.
 
 ### Session Tracking
 

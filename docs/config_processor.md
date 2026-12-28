@@ -19,7 +19,7 @@ The ConfigProcessor chunks INI, TOML, YAML and JSON files by their sections, tab
 
 ### YAML Files (.yaml, .yml)
 - Block mappings split at top-level sections, including quoted and dashed keys. Consecutive root values go into a `yaml_root` chunk. An entry with a `?` starts at the `?`; if its key is a list or mapping, it counts as a root value without a name
-- Top-level lists, flow mappings and scalar documents each go into a `yaml_root` chunk
+- Top-level lists, flow mappings and scalar documents go into `yaml_root` chunks. Documents that share a line share a chunk
 - Multiple documents, custom tags, anchors and aliases stay in the text as written. An alias without an anchor before it in the same document is an error, and so are more than 1,000 nested collections
 
 ### JSON Files (.json)
@@ -52,7 +52,7 @@ chunks = processor.process_file("app.ini")
 chunks = processor.process("[database]\nhost = localhost\n", "app.ini")
 ```
 
-`process()` also accepts the file name first. It takes the argument with configuration syntax, such as a line break, `=` or `:`, for the content. If that does not decide, a known extension or name, such as `.json` or `settings`, marks the file name. For a one-line text such as `42.5`, use such a file name or end the text with a line break.
+`process()` also accepts the file name first. It takes the argument with configuration syntax, such as a line break, `=` or `:`, for the content. If that does not decide, a known extension or name, such as `.json` or `settings`, marks the file name. For a one-line text such as `42.5`, use a known file name without configuration syntax, such as `app.json`, or end the text with a line break. A bracket, a colon or an equals sign in the file name can make the order ambiguous.
 
 ### With Custom Configuration
 ```python

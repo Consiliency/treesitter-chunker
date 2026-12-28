@@ -660,6 +660,8 @@ def test_known_formats_report_parse_errors(file_path, source, error):
         ("42.5", "x.json"),
         ("plain text", "settings"),
         ("42", r"C:\app.json"),
+        ("plain text", r"C:\settings"),
+        ("one\rtwo.json", "settings"),
         ("x = 1", "C:/dir/app.ini"),
         ("a: 1", "dir[1]/app.yaml"),
         ("one.two", "a.conf"),
@@ -709,17 +711,53 @@ def test_line_endings_keep_chunks_and_positions(tmp_path, newline, path, parts):
     assert [(chunk.start_line, chunk.end_line) for chunk in from_file] == lines
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "a:\n  x: é|--- # two\nb:\n  y: 1|--- # three\nc:\n  z: 1\n",
+        "é|---\nfoo\n",
+    ],
+)
 @pytest.mark.parametrize("mark", ["\u0085", "\u2028", "\u2029"])
-def test_yaml_line_separators_do_not_overlap_chunks(mark):
-    source = f"a:\n  x: é{mark}--- # two\nb:\n  y: 1{mark}--- # three\nc:\n  z: 1\n"
+def test_yaml_line_separators_do_not_overlap_chunks(source, mark):
+    source = source.replace("|", mark)
     chunks = ConfigProcessor().process("x.yaml", source)
     data = source.encode()
     position = 0
     for chunk in chunks:
+        assert position <= chunk.byte_start <= chunk.byte_end <= len(data)
         assert not data[position : chunk.byte_start].strip()
         assert data[chunk.byte_start : chunk.byte_end].decode() == chunk.content
         position = chunk.byte_end
     assert position == len(data)
+
+
+@pytest.mark.parametrize("prefix", ["", "--- &root\n", "--- !!map\n"])
+def test_yaml_root_properties_do_not_move_the_sections(prefix):
+    sections = ["a:\n    x: 1", "? b\n:\n    y: 2"]
+    chunks = ConfigProcessor().process("x.yaml", prefix + "\n".join(sections))
+    assert [chunk.content for chunk in chunks] == [
+        *([prefix.rstrip()] if prefix else []),
+        *sections,
+    ]
+    assert [chunk.metadata["indent"] for chunk in chunks[-2:]] == [0, 0]
+
+
+def test_lone_cr_decides_the_order_and_the_format():
+    processor = ConfigProcessor()
+    for arguments in (("42.5\r", "unknown"), ("unknown", "42.5\r")):
+        (chunk,) = processor.process(*arguments)
+        assert (chunk.content, chunk.file_path) == ("42.5\r", "unknown")
+    text = "# first\rURL=http://x"
+    assert processor.detect_format("unknown", text) == "ini"
+    assert processor.can_handle("unknown", text)
+
+
+@pytest.mark.parametrize("prefix", ["", "? a\n: "])
+def test_yaml_nesting_is_limited(prefix):
+    source = f"{prefix}{'[' * 1001}{']' * 1001}"
+    with pytest.raises(yaml.YAMLError, match="more than 1000 nested"):
+        ConfigProcessor().process("x.yaml", source)
 
 
 @pytest.mark.parametrize("source", ["a: *missing", "a: &x 1\n---\nb: *x"])
