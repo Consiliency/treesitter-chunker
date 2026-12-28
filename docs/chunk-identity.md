@@ -160,9 +160,10 @@ Streaming honors those configured ignored-subtree boundaries too
 The two APIs preserve spans, contents, occurrence IDs, parents and routes for
 the same-path Python lambda fixture. This does not certify all languages or
 metadata fields. Regular extraction also renames, merges or adds chunks for some
-languages, and streaming does not. Node types, spans and IDs can therefore differ
-for C++, Clojure, Dart, Haskell, Julia, MATLAB, R, Scala, SQL, Svelte and Vue: do
-not join streaming IDs with regular IDs there.
+languages, and streaming repeats only a part of that. Node types, spans and IDs
+can therefore differ for C++, Dart, Haskell, Julia, MATLAB, R, Svelte and Vue: do
+not join streaming IDs with regular IDs there. Before 9.0.0 they also differed for
+[Scala, Clojure and SQL](#streaming-kinds-for-scala-clojure-and-sql).
 
 ## Streaming ignored-subtree migration for 6.0.0
 
@@ -215,4 +216,6 @@ retrieval records. Spans, content, lines and regular output are preserved.
 Real-parser fixtures in `tests/test_streaming_languages.py` compare complete
 records from the three streaming entry points with regular chunking at the same
 identity path, with metadata disabled. Other language-specific differences
-remain documented in `chunker.streaming.StreamingChunker`.
+are described in
+[Streaming Large Files](performance-guide.md#streaming-large-files) and in the
+[traceability matrix](development/traceability-matrix.md#confirmed-streaming-differences).
