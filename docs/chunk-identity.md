@@ -160,9 +160,11 @@ Streaming honors those configured ignored-subtree boundaries too
 The two APIs preserve spans, contents, occurrence IDs, parents and routes for
 the same-path Python lambda fixture. This does not certify all languages or
 metadata fields. Regular extraction also renames, merges or adds chunks for some
-languages, and streaming does not. Node types, spans and IDs can therefore differ
-for C++, Clojure, Dart, Haskell, Julia, MATLAB, R, Scala, SQL, Svelte and Vue: do
-not join streaming IDs with regular IDs there.
+languages, and streaming repeats only a part of that. Node types, spans and IDs
+can therefore differ for C++, Dart, Haskell, Julia, MATLAB, R, Svelte and Vue: do
+not join streaming IDs with regular IDs there. Before 9.0.0 node types and IDs
+also differed for
+[Scala, Clojure and SQL](#streaming-kinds-for-scala-clojure-and-sql).
 
 ## Streaming ignored-subtree migration for 6.0.0
 
@@ -185,3 +187,36 @@ language-specific span transformations. Release 6.0.0 does not invalidate
 existing cached payloads: use `use_cache=False` with its parallel helpers. Since
 7.0.0, the cache keeps regular and streaming chunks apart and does not read
 entries of earlier releases (treesitter-chunker#358).
+
+## Streaming kinds for Scala, Clojure and SQL
+
+`chunk_file_streaming`, VFS streaming (including files over 10 MiB) and
+`ParallelChunker(use_streaming=True)` classify Scala, Clojure and SQL chunks as
+regular chunking does (treesitter-chunker#815). Earlier streaming output used
+the grammar's own node kinds:
+
+| Language | Source | Earlier streaming kind | Kind in both modes now |
+| --- | --- | --- | --- |
+| Scala | function inside a class, trait, object or template body | `function_definition` | `method_definition` |
+| Scala | `case class` | `class_definition` | `case_class_definition` |
+| Clojure | list led by `defn`, `defn-`, `def`, `defmacro`, `defprotocol`, `deftype`, `defrecord`, `defmulti`, `defmethod`, `defonce` or `defstruct` | `list_lit` | the leading symbol, such as `defn` |
+| SQL | `SELECT`, `INSERT`, `UPDATE` and `DELETE` | `select`, `insert`, `update`, `delete` | `select_statement`, `insert_statement`, `update_statement`, `delete_statement` |
+| SQL | `CREATE` statements | `create_table`, `create_view` and other `create_` kinds | `create_table_statement`, `create_view_statement` and so on |
+| SQL | rejected text containing `create procedure` or `create function` | `ERROR` | `create_procedure_statement`, `create_function_statement` |
+
+This change is for 9.0.0. Streaming output in 8.x keeps the earlier kinds and
+IDs. Apply the following when adopting 9.0.0.
+
+Relabelled chunks get new kinds. Their routes, definition IDs and occurrence IDs
+change, as do those of their descendants. Children of chunks whose IDs change
+get updated parent links. With retrieval metadata enabled, a changed normalized
+kind also updates `metadata["kind"]` and `metadata["semantic_text"]`. Rechunk
+affected streamed Scala, Clojure and SQL collections and refresh stored
+retrieval records. Spans, content, lines and regular output are preserved.
+
+Real-parser fixtures in `tests/test_streaming_languages.py` compare complete
+records from the three streaming entry points with regular chunking at the same
+identity path, with metadata disabled. Other language-specific differences
+are described in
+[Streaming Large Files](performance-guide.md#streaming-large-files) and in the
+[traceability matrix](development/traceability-matrix.md#confirmed-streaming-differences).

@@ -262,8 +262,8 @@ source into memory and builds all chunks before it yields the first one.
 PostgreSQL files give the same chunks in both modes. For other languages,
 streaming uses the core node-selection predicate, but does not repeat:
 
-- most per-language type and span rewrites, such as those for C++ methods,
-  Scala, SQL and R assignments;
+- some per-language type and span rewrites, such as those for C++ methods and R
+  assignments;
 - most merged or synthesized chunks, such as Julia comments joined to their
   definition, MATLAB scripts and Vue component definitions;
 - the extraction of R code blocks from R Markdown: it parses the whole file as R;

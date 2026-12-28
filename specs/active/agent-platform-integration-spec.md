@@ -97,7 +97,7 @@ Back-compat:
   - Add `parent_route` threading analogous to core.
   - Fill `node_id`, `parent_chunk_id`, `parent_route`.
 - `chunk_file_streaming(...)`:
-  - Ensure byte-span derived IDs identical to non-streaming path. Some languages still differ: treesitter-chunker#815 and treesitter-chunker#838.
+  - Ensure byte-span derived IDs identical to non-streaming path. Some languages still differ: treesitter-chunker#838.
 
 ## XRef Graph and GraphCut
 

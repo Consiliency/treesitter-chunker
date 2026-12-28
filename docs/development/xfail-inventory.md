@@ -127,9 +127,11 @@ details below describe the code before the fix (kept for provenance):
 
 The [traceability matrix](traceability-matrix.md#confirmed-streaming-differences)
 records the four original failures, their current disposition and the differences
-that remain open (treesitter-chunker#815, treesitter-chunker#838). Streaming now
+that remain open (treesitter-chunker#838). Streaming now
 emits Dart declarations with their associated bodies, R S4 declarations, Elixir
-declaration kinds and Svelte template markers. The public real-parser fixtures
+declaration kinds and Svelte template markers. Consiliency/treesitter-chunker#815
+aligned Scala methods and case classes, Clojure defining forms and SQL statement
+kinds with regular chunking. The public real-parser fixtures
 in `tests/test_streaming_languages.py` check ordered chunks, identities and source
 spans. The mmap walker yields individual chunks as it traverses the file.
 
