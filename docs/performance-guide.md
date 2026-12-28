@@ -259,8 +259,8 @@ whole syntax tree. It does not provide bounded-memory parsing, a read-buffer
 retains all chunks in memory. For PostgreSQL files (`postgres`) and R Markdown, it
 copies the source into memory and builds all chunks before it yields the first one.
 
-PostgreSQL files give the same chunks in both modes. For other languages,
-streaming uses the core node-selection predicate, but does not repeat:
+PostgreSQL and R Markdown files give the same chunks in both modes. For other
+files, streaming uses the core node-selection predicate, but does not repeat:
 
 - some per-language type and span rewrites, such as those for C++ methods and R
   assignments;
