@@ -2,6 +2,7 @@
 
 This processor handles Markdown files with special consideration for:
 - Headers as natural boundaries
+- Paragraphs (long sections are split between them)
 - Code blocks (never split)
 - Tables (never split)
 - Lists (preserve continuity)
@@ -12,6 +13,7 @@ This processor handles Markdown files with special consideration for:
 import logging
 import re
 from dataclasses import dataclass, field
+from itertools import pairwise
 from re import Pattern
 from typing import Any, ClassVar
 
@@ -25,6 +27,25 @@ logger = logging.getLogger(__name__)
 _IN_LINE = r"(?:[^\r\n]|\r(?!\n))"
 # For files with another name: one fence line can also be a reStructuredText title.
 _CLOSED_CODE_BLOCK = re.compile(r"```[a-zA-Z0-9_+-]*\n[\s\S]*?\n```")
+_BLANK_LINES = re.compile(r"\r?\n(?:[ \t]*\r?\n)+")
+_INDENT = re.compile(r"[ \t]*")
+_LIST_LINE = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]", re.MULTILINE)
+_HEADING_LINE = re.compile(r"#{1,6}(?:[ \t].*)?\Z", re.DOTALL)
+_HEADING_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*\Z")
+# `Example:` or `**Example**`
+_LEAD_IN = re.compile(
+    r".*[:\uff1a][\s*_]*\Z|[ \t]*(\*\*|__)(?:(?!\1).)+\1\s*\Z", re.DOTALL
+)
+# A block such as `---` or `</details>`, which means nothing without the text before it.
+_NO_TEXT = re.compile(r"(?:</[A-Za-z][A-Za-z0-9-]*\s*>|[\W_])*\Z")
+
+
+def _introduces(block: str) -> bool:
+    """Return if a block is a heading, or ends with a line that leads to the next."""
+    *before, last = block.removesuffix("\r").rsplit("\n", 2)
+    if _HEADING_LINE.match(last) or _LEAD_IN.match(last):
+        return True
+    return bool(before and before[-1].strip() and _HEADING_UNDERLINE.match(last))
 
 
 @dataclass
@@ -280,6 +301,55 @@ class MarkdownProcessor(SpecializedProcessor):
             boundaries.append((start, len(content), boundary_type))
         return boundaries
 
+    def _split_section(
+        self, content: str, start: int, end: int
+    ) -> list[tuple[int, int]]:
+        """Split text at its paragraphs into parts of up to ``chunk_size`` words.
+
+        The blank lines after a paragraph belong to its part. A heading, or a line
+        such as ``Example:``, stays with the text after it. A list stays whole, also
+        with blank lines in it. Such a part can be longer than ``chunk_size``. A line
+        such as ``Example:`` at the end stays with the text before it.
+        """
+        cuts = [start]
+        in_list = True  # The text after a code block can go on with a list.
+        blanks = [
+            match.span()
+            for match in _BLANK_LINES.finditer(content, start, end)
+            if match.end() < end
+        ]
+        blocks = [start, *(after for _, after in blanks)]
+        ends = [*(before for before, _ in blanks), end]
+        for i in range(1, len(blocks)):
+            block = content[blocks[i - 1] : ends[i - 1]]
+            following = content[blocks[i] : ends[i]]
+            if not block.strip():
+                continue
+            in_list = bool(_LIST_LINE.search(block)) or (
+                in_list and block.startswith((" ", "\t"))
+            )
+            indent = _INDENT.match(following)
+            columns = self._columns(indent.group()) if indent else 0
+            if not (
+                _introduces(block)
+                or _NO_TEXT.match(following)
+                or (i == len(blocks) - 1 and _introduces(following.rstrip()))
+                or columns >= 4
+                or (in_list and (columns or _LIST_LINE.match(following)))
+            ):
+                cuts.append(blocks[i])
+        parts: list[tuple[int, int]] = []
+        size = 0
+        for part_start, part_end in pairwise([*cuts, end]):
+            words = len(content[part_start:part_end].split())
+            if parts and size + words <= self.config.chunk_size:
+                parts[-1] = (parts[-1][0], part_end)
+                size += words
+            else:
+                parts.append((part_start, part_end))
+                size = words
+        return parts
+
     def _create_chunks(
         self,
         content: str,
@@ -296,70 +366,42 @@ class MarkdownProcessor(SpecializedProcessor):
         Returns:
             List of code chunks
         """
-        chunks = []
-        current_chunk_segments = []
-        current_size = 0
+        headers = {e.start: e for e in self.elements if e.type == "header"}
+        header = None
+        groups: list[tuple[MarkdownElement | None, list[tuple[int, int, str]]]] = []
+        size = 0
+        is_open = False
         for start, end, boundary_type in boundaries:
-            segment_content = content[start:end]
-            segment_size = len(segment_content.split())
-            is_atomic = boundary_type in self.ATOMIC_ELEMENTS
-            if is_atomic:
-                if current_chunk_segments:
-                    chunk = self._create_chunk_from_segments(
-                        current_chunk_segments,
-                        content,
-                        file_path,
-                    )
-                    if chunk and chunk.content.strip():
-                        chunks.append(chunk)
-                chunk = self._create_chunk_from_segments(
-                    [(start, end, boundary_type)],
-                    content,
-                    file_path,
-                )
-                if chunk:
-                    chunks.append(chunk)
-                else:
-                    logger.warning(
-                        "Failed to create chunk for atomic element: %s",
-                        boundary_type,
-                    )
-
-                # Reset for next chunk
-
-                current_chunk_segments = []
-                current_size = 0
-            elif (
-                current_size + segment_size > self.config.chunk_size
-                and current_chunk_segments
-            ):
-                chunk = self._create_chunk_from_segments(
-                    current_chunk_segments,
-                    content,
-                    file_path,
-                )
-                if chunk and chunk.content.strip():
-                    chunks.append(chunk)
-                current_chunk_segments = [(start, end, boundary_type)]
-                current_size = segment_size
+            header = headers.get(start, header)
+            words = len(content[start:end].split())
+            if boundary_type in self.ATOMIC_ELEMENTS:
+                groups.append((None, [(start, end, boundary_type)]))
+                is_open = False
+            elif is_open and size + words <= self.config.chunk_size:
+                groups[-1][1].append((start, end, boundary_type))
+                size += words
+            elif words <= self.config.chunk_size:
+                groups.append((header, [(start, end, boundary_type)]))
+                size = words
+                is_open = True
             else:
-                current_chunk_segments.append((start, end, boundary_type))
-                current_size += segment_size
-        if current_chunk_segments:
-            chunk = self._create_chunk_from_segments(
-                current_chunk_segments,
-                content,
-                file_path,
-            )
-            if chunk and chunk.content.strip():
-                chunks.append(chunk)
-        return chunks
+                groups.extend(
+                    (header, [(part_start, part_end, boundary_type)])
+                    for part_start, part_end in self._split_section(content, start, end)
+                )
+                is_open = False
+        chunks = [
+            self._create_chunk_from_segments(segments, content, file_path, header)
+            for header, segments in groups
+        ]
+        return [chunk for chunk in chunks if chunk and chunk.content.strip()]
 
     def _create_chunk_from_segments(
         self,
         segments: list[tuple[int, int, str]],
         content: str,
         file_path: str,
+        header: MarkdownElement | None = None,
     ) -> CodeChunk | None:
         """Create a chunk from segment list.
 
@@ -367,6 +409,7 @@ class MarkdownProcessor(SpecializedProcessor):
             segments: List of (start, end, type) tuples
             content: Original content
             file_path: Source file path
+            header: Header of the section in which the first segment is
 
         Returns:
             CodeChunk or None if segments are empty
@@ -387,12 +430,9 @@ class MarkdownProcessor(SpecializedProcessor):
             "segment_types": list(set(segment_types)),
             "dominant_type": chunk_type,
         }
-        if segments[0][2].startswith("header_"):
-            for element in self.elements:
-                if element.type == "header" and element.start == segments[0][0]:
-                    metadata["header"] = element.metadata["title"]
-                    metadata["header_level"] = element.level
-                    break
+        if header is not None:
+            metadata["header"] = header.metadata["title"]
+            metadata["header_level"] = header.level
         return CodeChunk(
             content=chunk_content,
             start_line=start_line,

@@ -4,13 +4,14 @@ The Markdown Processor is a specialized component of the tree-sitter-chunker tha
 
 ## Overview
 
-The MarkdownProcessor starts sections at headers and keeps code blocks, tables and front matter as separate chunks. It handles `.md`, `.markdown`, `.mdown` and `.mkd` files.
+The MarkdownProcessor starts sections at headers, splits long sections between paragraphs, and keeps code blocks, tables and front matter as separate chunks. It handles `.md`, `.markdown`, `.mdown` and `.mkd` files.
 
 ## Features
 
 ### Header-Aware Chunking
 - Recognizes ATX headers (`#` through `######`)
 - Merges short neighbouring sections up to `chunk_size` words
+- Splits longer sections between paragraphs into parts of up to `chunk_size` words
 - Treats Setext headers (underlined with `===` or `---`) as plain text
 
 ### Code Block Preservation
@@ -78,7 +79,16 @@ Details for subsection 2...
 
 Neighbouring sections are merged until `chunk_size` words are reached, whatever their header level. This short example gives a single chunk.
 
-Within a section, only recognized code blocks, tables and front matter cause a split. Lists and blockquotes do not start a chunk. A fenced code block in a list becomes its own chunk. If the opening fence follows a list marker on the same line, that chunk includes the marker. A long section without such elements stays one chunk.
+Within a section, only recognized code blocks, tables and front matter cause a split, and paragraphs if the text is longer than `chunk_size` words. Lists and blockquotes do not start a chunk. A fenced code block in a list becomes its own chunk. If the opening fence follows a list marker on the same line, that chunk includes the marker.
+
+A long text is split at blank lines. Each part has as many paragraphs as fit into `chunk_size` words, and the metadata `header` and `header_level` name the section of each part. Not split are:
+
+- a paragraph or list, also if the list has blank lines in it. Such a part can be longer than `chunk_size`.
+- a header (also an underlined one), a line that ends with a colon, or a line in bold from the text after it. If such a line is the last one, it stays with the text before it.
+- a horizontal rule, or closing HTML tags, from the text before them.
+- indented code from the text before it.
+
+The processor does not know other HTML blocks, so it can split a long one at a blank line.
 
 ### Code Block Handling
 A code block becomes its own chunk and is never split:

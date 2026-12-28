@@ -57,13 +57,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and code fences that are indented, unclosed, made of `~~~` or longer than three marks.
   The written-out characters `\n\n` no longer split text
   (Consiliency/treesitter-chunker#1040).
+- `MarkdownProcessor` splits a section with more than `chunk_size` words (default: 50)
+  between its paragraphs. Before, a long section stayed one chunk. Paragraphs and lists
+  stay whole, and headers stay with the text after them. The metadata `header` and
+  `header_level` name the section also in its later parts
+  (Consiliency/treesitter-chunker#1040).
 - `MarkdownProcessor` takes `---` lines for front matter only if the file starts with one
   (Consiliency/treesitter-chunker#1040).
 - The chunks of `MarkdownProcessor` have byte offsets in UTF-8 bytes, not characters, and
   `end_line` is the last line of the chunk (Consiliency/treesitter-chunker#1040).
 - **Chunk again:** the IDs of Markdown chunks depend on the content and the start offset.
-  They change where the chunks themselves change and where a character outside ASCII
-  comes before the chunk (Consiliency/treesitter-chunker#1040).
+  They change where the chunks themselves change, so in most files with long sections, and
+  where a character outside ASCII comes before the chunk
+  (Consiliency/treesitter-chunker#1040).
 - `MarkdownProcessor.process_file()` reads the file. Before, it chunked the file name
   (Consiliency/treesitter-chunker#1040).
 - `process_stream()` of `MarkdownProcessor` and `ConfigProcessor` returns the chunks.
