@@ -110,8 +110,8 @@ different response shapes; see [cross-language usage](cross-language-usage.md).
 Direct `chunk_file()` does not automatically use the SQLite chunk cache.
 See [performance](performance-guide.md) for explicit caching and correctly
 configured process pools. Streaming saves chunk-list memory but still builds
-a whole syntax tree. For `postgres` it builds all chunks before it returns the
-first one.
+a whole syntax tree. For `postgres` and R Markdown it builds all chunks before
+it returns the first one.
 
 ```python
 from chunker import chunk_file_streaming

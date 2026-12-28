@@ -48,11 +48,13 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         params_node = self._find_child_by_type(node, "formal_parameters")
         if params_node:
             parameters = self._extract_parameters(params_node, source)
+        elif single := node.child_by_field_name("parameter"):
+            # ``x => x`` has no parentheses.
+            if self._has_name(single):
+                parameters = [self._parse_parameter(single, source)]
         return_type = None
-        type_annotation_node = self._find_child_by_type(
-            node,
-            "type_annotation",
-        )
+        # The field also covers ``x is T`` and ``asserts x`` annotations.
+        type_annotation_node = node.child_by_field_name("return_type")
         if type_annotation_node:
             return_type = (
                 self._get_node_text(
@@ -234,109 +236,53 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         source: bytes,
     ) -> list[dict[str, Any]]:
         """Extract parameter information from formal_parameters node."""
-        parameters = []
-        for child in params_node.children:
-            if child.type in {
-                "identifier",
-                "required_parameter",
-                "optional_parameter",
-                "rest_parameter",
-                "object_pattern",
-                "array_pattern",
-                "assignment_pattern",
-            }:
-                param = self._parse_parameter(child, source)
-                if param:
-                    parameters.append(param)
-        return parameters
+        # ``ERROR`` and a missing name come from the recovery after a syntax error.
+        return [
+            self._parse_parameter(child, source)
+            for child in params_node.named_children
+            if child.type not in {"comment", "html_comment", "ERROR"}
+            and self._has_name(child)
+        ]
 
-    def _safe_get_child(
-        self,
-        node: Node,
-        index: int,
-        default: Node | None = None,
-    ) -> Node | None:
-        """Safely get child node by index.
+    @classmethod
+    def _has_name(cls, param_node: Node) -> bool:
+        """Whether a parameter has a name, which can be missing after an error."""
+        node = cls._parameter_name(param_node)
+        while node.type == "rest_pattern":
+            # ``...: T`` has an ``ERROR`` before its type.
+            for child in node.named_children:
+                if child.type not in {"comment", "html_comment"}:
+                    node = child
+                    break
+            else:
+                return False
+        return node.type != "ERROR" and node.end_byte > node.start_byte
 
-        Args:
-            node: Parent node.
-            index: Child index (supports negative indexing).
-            default: Value to return if index out of bounds.
+    @staticmethod
+    def _parameter_name(param_node: Node) -> Node:
+        """Return the name or pattern: ``pattern`` or, in JavaScript, ``left``."""
+        field = param_node.child_by_field_name
+        return field("pattern") or field("left") or param_node
 
-        Returns:
-            Child node at index, or default if not found.
-        """
-        children = getattr(node, "children", [])
-        if not children:
-            return default
-        try:
-            return children[index]
-        except IndexError:
-            return default
-
-    def _parse_parameter(
-        self,
-        param_node: Node,
-        source: bytes,
-    ) -> dict[str, Any] | None:
+    def _parse_parameter(self, param_node: Node, source: bytes) -> dict[str, Any]:
         """Parse a single parameter node."""
-        param_info = {"name": None, "type": None, "default": None}
-        if param_node.type == "identifier":
-            param_info["name"] = self._get_node_text(param_node, source)
-        elif param_node.type == "required_parameter":
-            pattern_node = self._find_child_by_type(param_node, "identifier")
-            if pattern_node:
-                param_info["name"] = self._get_node_text(pattern_node, source)
-            type_node = self._find_child_by_type(param_node, "type_annotation")
-            if type_node:
-                param_info["type"] = (
-                    self._get_node_text(
-                        type_node,
-                        source,
-                    )
-                    .strip(":")
-                    .strip()
-                )
-        elif param_node.type == "optional_parameter":
-            pattern_node = self._find_child_by_type(param_node, "identifier")
-            if pattern_node:
-                param_info["name"] = self._get_node_text(pattern_node, source)
-                text = self._get_node_text(param_node, source)
-                if "?" in text:
-                    param_info["name"] += "?"
-            type_node = self._find_child_by_type(param_node, "type_annotation")
-            if type_node:
-                param_info["type"] = (
-                    self._get_node_text(
-                        type_node,
-                        source,
-                    )
-                    .strip(":")
-                    .strip()
-                )
-            for i, child in enumerate(param_node.children):
-                if child.type == "=":
-                    next_child = self._safe_get_child(param_node, i + 1)
-                    if next_child:
-                        param_info["default"] = self._get_node_text(
-                            next_child,
-                            source,
-                        )
-        elif param_node.type == "rest_parameter":
-            identifier = self._find_child_by_type(param_node, "identifier")
-            if identifier:
-                param_info["name"] = "..." + self._get_node_text(identifier, source)
-        elif param_node.type in {"object_pattern", "array_pattern"}:
-            param_info["name"] = self._get_node_text(param_node, source)
-        elif param_node.type == "assignment_pattern":
-            # Safe access with bounds check
-            first_child = self._safe_get_child(param_node, 0)
-            third_child = self._safe_get_child(param_node, 2)
-            if first_child:
-                param_info["name"] = self._get_node_text(first_child, source)
-            if third_child:
-                param_info["default"] = self._get_node_text(third_child, source)
-        return param_info if param_info["name"] else None
+        name = self._get_node_text(self._parameter_name(param_node), source)
+        if param_node.type == "optional_parameter":
+            name += "?"
+        field = param_node.child_by_field_name
+        type_node = field("type")
+        default_node = field("value") or field("right")
+        return {
+            "name": name,
+            "type": (
+                self._get_node_text(type_node, source).strip(":").strip()
+                if type_node
+                else None
+            ),
+            "default": (
+                self._get_node_text(default_node, source) if default_node else None
+            ),
+        }
 
     def _has_async_modifier(self, node: Node, source: bytes) -> bool:
         """Check if function has async modifier."""

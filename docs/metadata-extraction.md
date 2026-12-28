@@ -3,7 +3,7 @@
 `chunk_file()` and `chunk_text()` add metadata by default. Streaming does not
 run the extractors: chunks from `chunk_file_streaming()`, and from `VFSChunker`
 with `streaming=True` or for files over 10 MiB, have no signature, docstring,
-complexity or call spans. Only PostgreSQL chunks have the same metadata in both.
+complexity or call spans. Only PostgreSQL and R Markdown chunks have the same metadata in both.
 Fields depend on the language, node type and extractor: do not assume every
 chunk has a signature, docstring, complexity record or import list. Call spans
 describe syntax, not resolved runtime targets or a complete call graph.
@@ -37,9 +37,10 @@ A `signature` record has `name`, `parameters`, `return_type`, `decorators` and
 `modifiers`. `parameters` lists what is declared inside the parameter list, in
 source order: as dicts with `name`, `type` and `default` for Python, JavaScript
 and TypeScript, and as source text such as `a int` for the other languages.
-Known limits: in JavaScript and TypeScript, rest parameters (`...args`) and the
-parameter of `x => x` are missing; in TypeScript, default values are missing too, and
-destructured parameters are missing or have a wrong name.
+The name includes `*`, `**` or `...` of a parameter that takes the rest, and the `?` of
+an optional one. A destructured parameter has its source text as the name. A Python
+parameter before `/` has `kind` `"positional_only"`. An ordinary parameter after `*` or
+`*args` has `kind` `"keyword_only"`. `*args` and `**kw` have no `kind` key.
 PostgreSQL functions and procedures have only `name`, `parameters` (the types of
 the input arguments) and `return_type`. TypeScript method declarations without a
 body, as in an interface, have no `signature`. A method whose grammar declares a
