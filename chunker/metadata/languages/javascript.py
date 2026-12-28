@@ -509,6 +509,17 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         func_node = call_node.children[0] if call_node.children else None
         if not func_node:
             return None
+        start = call_node.start_byte
+        if call_node.child_by_field_name("type_arguments"):
+            # The grammar reads ``await f<T>(x)`` as ``(await f)<T>(x)``, and
+            # ``!f<T>(x)`` as ``(!f)<T>(x)``. TypeScript calls ``f`` first.
+            while func_node.type in {"await_expression", "unary_expression"}:
+                func_node = next(
+                    child
+                    for child in func_node.named_children
+                    if child.type not in {"comment", "html_comment"}
+                )
+                start = func_node.start_byte
 
         # Extract the function name
         name = None
@@ -519,9 +530,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         elif func_node.type == "member_expression":
             name = self._extract_member_name(func_node, source)
             call_type = "method"
-        elif self._is_call_result(
-            func_node
-        ) and func_node == call_node.child_by_field_name("function"):
+        elif self._is_call_result(func_node):
             # Keep the full callee spelling, including parentheses and comments.
             name = self._get_node_text(func_node, source)
         elif func_node.type == "super":
@@ -536,7 +545,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
         return {
             "name": name,
-            "start": call_node.start_byte,
+            "start": start,
             "end": call_node.end_byte,
             "type": call_type,
             "raw_reference": self._get_node_text(func_node, source),

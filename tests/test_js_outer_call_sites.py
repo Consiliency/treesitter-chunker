@@ -2,7 +2,7 @@
 
 import pytest
 
-from chunker import chunk_file, extract_boundary_ir, get_parser
+from chunker import chunk_file, chunk_text, extract_boundary_ir, get_parser
 from chunker.symbol_graph import extract_symbol_graph
 
 LANGUAGES = [("javascript", "js"), ("typescript", "ts"), ("tsx", "tsx")]
@@ -197,3 +197,64 @@ def test_annex_b_comment_in_script_parentheses(tmp_path, language, ext):
     assert sorted(r["reference"] for r in graph["call_facts"]) == sorted(
         ["f", reference]
     )
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("await f<T>(x)", ["f"]),
+        ("!f<T>(x)", ["f"]),
+        ("typeof f<T>(x)", ["f"]),
+        ("void f<T>()", ["f"]),
+        ("-f<T>()", ["f"]),
+        ("await /* c */ f<T>(x)", ["f"]),
+        ("await a.b<T>(x)", ["a.b"]),
+        ("!await a.b<T>(x)", ["a.b"]),
+        ("await a.b<T>().c<U>(1)", ["a.b", "c"]),
+        ("await (await g<A>()).h<B>()", ["g", "h"]),
+        ("f(await g<T>())", ["f", "g"]),
+        ("await f<T>`x`", ["f"]),
+        # Here the operator belongs to the callee.
+        ("(await f)<T>(x)", []),
+    ],
+)
+def test_prefix_operator_before_a_call_with_type_arguments(
+    language, expression, expected
+):
+    source = f"async function run(x) {{ return {expression}; }}"
+    (chunk,) = chunk_text(source, language, "a.ts")
+    assert sorted(chunk.metadata.get("calls", [])) == expected
+
+
+def test_prefix_operator_is_outside_the_call_site():
+    source = "async function run(x) { return !(await a.b<T>(x)); }"
+    (chunk,) = chunk_text(source, "typescript", "a.ts")
+    (span,) = chunk.metadata["call_spans"]
+    assert source[span["start"] : span["end"]] == "a.b<T>(x)"
+    assert source[span["callee_start"] : span["callee_end"]] == "a.b"
+    assert span["raw_reference"] == "a.b"
+
+
+@pytest.mark.parametrize("mode", ["name", "structural", "imports"])
+def test_prefix_operator_does_not_change_the_edge(tmp_path, mode):
+    resolutions = {}
+    for call in ("await f<T>(x)", "await f(x)", "!f<T>(x)", "!f(x)"):
+        root = tmp_path / str(len(resolutions))
+        root.mkdir()
+        (root / "one.ts").write_text("export function f(x) { return x; }\n")
+        (root / "two.ts").write_text("export function f(y) { return 2; }\n")
+        (root / "use.ts").write_text(
+            'import { f } from "./one";\n'
+            f"export async function run(x) {{ return {call}; }}\n"
+        )
+        graph = extract_symbol_graph(root, call_resolution=mode)
+        ir = extract_boundary_ir(root, call_resolution=mode)
+        resolutions[call] = [
+            edge["resolution"]
+            for edges in (graph["relationships"], ir["edges"])
+            for edge in edges
+            if edge["type"] == "calls"
+        ]
+    expected = "resolved" if mode == "imports" else "ambiguous"
+    assert set(map(tuple, resolutions.values())) == {(expected, expected)}
