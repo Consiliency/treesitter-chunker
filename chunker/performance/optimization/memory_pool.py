@@ -144,7 +144,8 @@ class MemoryPool(MemoryPoolInterface):
         """Get pool statistics.
 
         Parsers belong to their thread: the pool counts how often they are
-        acquired and released, but ``created``, ``pooled`` and ``in_use`` are 0.
+        acquired, and how often they are released with ``release_parser()``, but
+        ``created``, ``pooled`` and ``in_use`` are 0.
         """
         with self._lock:
             return {

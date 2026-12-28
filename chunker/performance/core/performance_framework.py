@@ -234,6 +234,9 @@ class PerformanceManager:
                 ("io", collector.collect_io_metrics()),
             ):
                 for name, value in values.items():
+                    if isinstance(value, str):
+                        # An error message, which the collector has logged
+                        continue
                     unit = collector._get_metric_unit(name)
                     # Only a percentage says how close to its limit a value is.
                     severity = "normal"
@@ -1026,7 +1029,8 @@ class OptimizationEngine:
             # Record optimization attempt
             optimization_record: dict[str, Any] = {
                 "timestamp": datetime.now().isoformat(),
-                "optimization": optimization,
+                # A copy, because the caller can use the dictionary again
+                "optimization": dict(optimization),
                 "status": "attempting",
             }
 
@@ -1059,7 +1063,7 @@ class OptimizationEngine:
             return False
 
     def validate_optimization(self, optimization: dict[str, Any]) -> bool:
-        """Check that the newest of the last ten attempts of this strategy succeeded."""
+        """Check whether the newest matching attempt of the last ten succeeded."""
         try:
             strategy_name = optimization.get("strategy")
 

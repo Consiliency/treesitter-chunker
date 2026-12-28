@@ -74,9 +74,9 @@ parser = pool.acquire_parser("python")
 pool.release_parser(parser, "python")
 ```
 
-`warm_up` has no effect for parsers, and neither has `EnhancedChunker.warm_up`. `get_stats()` counts how often parsers are acquired and released; their `created`, `pooled` and `in_use` are always 0.
+`warm_up` has no effect for parsers, and neither has `EnhancedChunker.warm_up`. `get_stats()` counts how often parsers are acquired, and released with `release_parser`; their `created`, `pooled` and `in_use` are always 0.
 
-The pool reuses two other resource types: `acquire("byte_buffer")` gives a `bytearray` of 1 MiB filled with zeros, and `acquire("chunk_list")` an empty list. `release(resource)` empties the resource and keeps it for the next `acquire`, so do not use it after that. A buffer whose size you changed is not reused.
+The pool reuses two other resource types: `acquire("byte_buffer")` gives a `bytearray` of 1 MiB filled with zeros, and `acquire("chunk_list")` an empty list. Stop using a resource after `release(resource)`. If the pool has room, it clears the list or zeroes the buffer and keeps it for reuse. It discards resources when full and buffers whose size differs from 1 MiB.
 
 ### 4. Performance Monitoring
 
