@@ -19,12 +19,11 @@ from __future__ import annotations
 import hashlib
 import mmap
 import os
-import re
 import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from ._internal.chunk_parse import parse_chunk_source
 from ._internal.file_utils import FileMetadata as _CacheFileMetadata
@@ -33,16 +32,19 @@ from .core import (
     _chunk_file_text,
     _chunk_postgres,
     _extract_definition_name,
+    _extract_signature,
     _is_r_markdown,
     _lone_cr_parse_copy,
     _chunk_line_offsets,
     _physical_row,
+    _route_symbol_name,
     _select_declaration,
     _svelte_control_flow_chunks,
     resolve_chunk_predicates,
 )
 from .exceptions import ParsingError
 from .languages import language_config_registry
+from .metadata import MetadataExtractorFactory
 from .parser import get_parser
 from .types import CodeChunk, compute_symbol_id
 
@@ -99,6 +101,7 @@ class StreamingChunker:
 
     def __init__(self, language: str):
         self.language = language
+        self._extractor = MetadataExtractorFactory.create_extractor(language)
 
     @property
     def parser(self) -> Parser:
@@ -196,12 +199,9 @@ class StreamingChunker:
             )
             if include_retrieval_metadata:
                 chunk.metadata = _build_retrieval_metadata(chunk)
-                # Without a name of its own, metadata["symbol"] can be that of a
-                # parent. For a name such as #run, chunk_file() has "<anonymous>".
-                if def_name and _PLAIN_NAME.fullmatch(def_name):
-                    chunk.symbol_id = compute_symbol_id(
-                        self.language, file_path, def_name
-                    )
+                name = self._symbol_name(node, mmap_data, chunk)
+                if name:
+                    chunk.symbol_id = compute_symbol_id(self.language, file_path, name)
             yield chunk
             # Pre-order: this chunk is the parent of its own descendants, so
             # parent links are resolved in a single pass (no second materialized
@@ -225,6 +225,29 @@ class StreamingChunker:
                 should_ignore,
                 line_offsets,
             )
+
+    def _symbol_name(
+        self, node: Node, source: mmap.mmap | bytes, chunk: CodeChunk
+    ) -> str | None:
+        """Return the name that ``chunk_file()`` makes the symbol ID from.
+
+        This is None if the chunk has no name of its own: ``metadata["symbol"]`` can
+        then be the name or type of a parent. It is also None if the chunk contains
+        U+FFFD: ``chunk_file()`` replaces invalid UTF-8 by it, so names can differ.
+        """
+        if "\ufffd" in chunk.content:
+            return None
+        signature = None
+        if self._extractor is not None:
+            try:
+                signature = _extract_signature(
+                    self._extractor, node, cast("bytes", source), self.language
+                )
+            except UnicodeDecodeError:  # For example in a decorator before the node.
+                return None
+        if signature is not None and signature.name:
+            return signature.name
+        return _route_symbol_name(chunk.qualified_route[-1])
 
     def chunk_file_streaming(
         self,
@@ -295,7 +318,6 @@ class StreamingChunker:
 
 
 _COPY_BLOCK_SIZE = 1024 * 1024
-_PLAIN_NAME = re.compile(r"(?!\d)[\w$]+")
 
 
 def _can_snapshot_streaming(path: Path) -> bool:

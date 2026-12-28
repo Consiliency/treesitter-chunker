@@ -272,8 +272,8 @@ predicate, but does not repeat:
   `include_retrieval_metadata=True` adds retrieval metadata in both modes, but
   streaming leaves `signature_text` as `None`, except for PostgreSQL. In these other
   files, except for the template markers of Svelte, it also leaves `symbol_id` as `None`
-  for chunks without a name of their own, and for names that start with a digit or have
-  other characters than letters, digits, `_` and `$`, such as `#run`.
+  for chunks without a name of their own, where `chunk_file()` can use the name or type of a
+  parent, and for chunks that contain invalid UTF-8 or the character U+FFFD.
 
 Types, spans and IDs can therefore differ. Byte offsets and IDs also differ
 after bytes that are not valid UTF-8: `chunk_file()` replaces them before

@@ -161,26 +161,51 @@ def test_streaming_sets_the_symbol_id_of_chunk_file(tmp_path, language, source, 
 
 
 def test_streaming_gives_an_unnamed_chunk_no_symbol_id(tmp_path):
-    path = tmp_path / "sample.js"
-    path.write_text("function main() { return [1].map((x) => x); }\n", encoding="utf-8")
-    main, arrow = chunk_file_streaming(
-        path, "javascript", include_retrieval_metadata=True
-    )
-    assert main.symbol_id
+    path = tmp_path / "sample.c"
+    path.write_text("struct A { struct { int x; } y; };\n", encoding="utf-8")
+    outer, inner = chunk_file_streaming(path, "c", include_retrieval_metadata=True)
+    assert outer.symbol_id
     # This is the name of the parent.
-    assert arrow.metadata["symbol"] == "main"
-    assert arrow.symbol_id is None
+    assert inner.metadata["symbol"] == "A"
+    assert inner.symbol_id is None
 
 
-@pytest.mark.parametrize("language", ["javascript", "typescript"])
-@pytest.mark.parametrize("name", ["#run", "'run'", "['run']", "1"])
-def test_streaming_gives_other_names_no_different_symbol_id(tmp_path, language, name):
+@pytest.mark.parametrize(
+    ("language", "source"),
+    [
+        ("javascript", "class A { #run() {} 'x'() {} [k]() {} 1() {} get y() {} }\n"),
+        ("typescript", "class A { #run() {} 'x'() {} [k]() {} 1() {} get y() {} }\n"),
+        ("cpp", "struct A { int *operator()(), x; };\nstruct B { int a, *b, f(); };\n"),
+        ("bash", "run½() { echo hi; }\n"),
+        # The signature of a function without a name has the name "<anonymous>".
+        ("javascript", "function f() { return [1].map((x) => x); }\n"),
+    ],
+)
+def test_streaming_takes_the_name_from_where_chunk_file_does(
+    tmp_path, language, source
+):
     path = tmp_path / "sample"
-    path.write_text(f"class A {{ {name}() {{}} }}\n", encoding="utf-8")
-    streamed = chunk_file_streaming(path, language, include_retrieval_metadata=True)
+    path.write_text(source, encoding="utf-8")
+    regular, streamed = (
+        {
+            (c.byte_start, c.byte_end): c.symbol_id
+            for c in read(path, language, include_retrieval_metadata=True)
+        }
+        for read in (chunk_file, chunk_file_streaming)
+    )
+    assert streamed == regular
+    assert all(streamed.values())
+
+
+def test_streaming_gives_a_chunk_with_invalid_utf8_no_symbol_id(tmp_path):
+    path = tmp_path / "sample.py"
+    path.write_bytes(b"def f\xff(): pass\n@d('\xff')\ndef g(): pass\ndef h(): pass\n")
+    streamed = chunk_file_streaming(path, "python", include_retrieval_metadata=True)
     assert [(c.node_type, bool(c.symbol_id)) for c in streamed] == [
-        ("class_declaration", True),
-        ("method_definition", False),
+        ("function_definition", False),
+        ("decorated_definition", False),
+        ("function_definition", False),
+        ("function_definition", True),
     ]
 
 

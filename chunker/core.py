@@ -12,7 +12,7 @@ from bisect import bisect_left
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ._internal.chunk_parse import parse_chunk_source
 from ._internal.file_utils import FileMetadata
@@ -39,6 +39,8 @@ if TYPE_CHECKING:
     import mmap
 
     from tree_sitter import Node
+
+    from .interfaces.metadata import MetadataExtractor, SignatureInfo
 
 # Languages whose source treats a lone CR as a line terminator everywhere, so
 # parsing a CR->LF copy has the same meaning as the raw file. Python's lexical
@@ -152,6 +154,18 @@ def _extract_definition_name(
         return cpp_name
 
     return None
+
+
+def _extract_signature(
+    extractor: MetadataExtractor, node: Node, source: bytes, language: str
+) -> SignatureInfo | None:
+    """Return the signature that a chunk for ``node`` has in its metadata."""
+    # TypeScript method declarations without a body keep their existing chunk
+    # output: adding the signature here would change Boundary IR, symbol IDs and
+    # graph edges (Consiliency/treesitter-chunker#936).
+    if language in {"typescript", "tsx"} and node.type == "method_signature":
+        return None
+    return extractor.extract_signature(node, source)
 
 
 def _extract_c_member_name(node: Node, source: bytes) -> str | None:
@@ -860,19 +874,10 @@ def _walk(
 
         # Extract metadata if extractors are available
         if extractor or analyzer:
-            metadata = {}
+            metadata: dict[str, Any] = {}
 
             if extractor:
-                # Extract signature. TypeScript method declarations without a body
-                # keep their existing chunk output: adding the signature here would
-                # change Boundary IR, symbol IDs and graph edges
-                # (Consiliency/treesitter-chunker#936).
-                signature = None
-                if (
-                    language not in {"typescript", "tsx"}
-                    or node.type != "method_signature"
-                ):
-                    signature = extractor.extract_signature(node, source)
+                signature = _extract_signature(extractor, node, source, language)
                 if signature:
                     metadata["signature"] = {
                         "name": signature.name,
