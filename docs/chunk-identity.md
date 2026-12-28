@@ -25,10 +25,11 @@ a `definition_id` within a file, such as Java overloads, are matched by
 maps use `chunk_id`/`node_id` (the same namespace). Boundary symbol indexes
 also prefer the emitted `definition_id` contract when it is available.
 
-The default Lua rules use `function_declaration` for named functions, including
-local functions and names such as `M.f` and `M:m`. Lua function expressions use
-`function_definition`. Their routes and parent links count only enclosing
-function expressions to preserve their existing IDs.
+In versions after 9.0.0, Lua gives a `function_declaration` chunk for each named
+function, local functions and names such as `M.f` and `M:m` included. Function
+expressions (`function_definition`) inside a named function now have it as their
+parent, so their routes and IDs change. Other Lua chunks keep their IDs. Chunk Lua
+files again when you upgrade.
 
 ## PostgreSQL
 

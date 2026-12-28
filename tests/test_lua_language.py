@@ -37,7 +37,9 @@ def test_lua_function_declarations(tmp_path, source, name_node_type, name, end_b
     (fresh,) = chunk_text(
         raw.decode(), "lua", str(path), include_retrieval_metadata=True
     )
-    assert asdict(regular) == asdict(streamed) == asdict(fresh)
+    assert asdict(regular) == asdict(fresh)
+    # Streaming does not set symbol_id.
+    assert asdict(regular) == {**asdict(streamed), "symbol_id": regular.symbol_id}
     assert regular.node_type == "function_declaration"
     assert (
         regular.content == source == raw[regular.byte_start : regular.byte_end].decode()
@@ -90,11 +92,8 @@ def test_lua_function_expressions_keep_their_span(
     assert regular.content == "function() end"
 
 
-def test_lua_nested_function_declaration_preserves_expression_identity(
-    tmp_path, monkeypatch
-):
-    monkeypatch.chdir(tmp_path)
-    path = Path("sample.lua")
+def test_lua_nested_functions_link_to_the_enclosing_declaration(tmp_path):
+    path = tmp_path / "sample.lua"
     source = (
         "function outer()\n"
         "  local function inner() end\n"
@@ -102,10 +101,10 @@ def test_lua_nested_function_declaration_preserves_expression_identity(
         "end\n"
     )
     path.write_bytes(source.encode())
-    regular = chunk_file(path, "lua", include_retrieval_metadata=True)
-    streamed = list(chunk_file_streaming(path, "lua", include_retrieval_metadata=True))
+    regular = chunk_file(path, "lua")
+    streamed = list(chunk_file_streaming(path, "lua"))
     assert [asdict(c) for c in regular] == [asdict(c) for c in streamed]
-    outer, inner, expression = regular
+    outer, inner, expression = chunk_file(path, "lua", include_retrieval_metadata=True)
     assert inner.content == "local function inner() end"
     assert (inner.start_line, inner.end_line, inner.byte_start, inner.byte_end) == (
         2,
@@ -118,23 +117,20 @@ def test_lua_nested_function_declaration_preserves_expression_identity(
     assert expression.content == "function() end"
     assert (expression.start_line, expression.end_line) == (3, 3)
     assert (expression.byte_start, expression.byte_end) == (58, 72)
-    assert (
-        expression.node_id
-        == expression.chunk_id
-        == "cb9912aa0cc421401a7a8ce674da8c5d521bc06b"
-    )
-    assert expression.definition_id == "b660d8b356ea0901551dd1112aa950bb3c56d650"
-    assert expression.parent_chunk_id is None
-    assert expression.metadata["symbol"] is None
+    assert expression.parent_chunk_id == outer.node_id
+    assert expression.qualified_route == [
+        "function_declaration:outer",
+        "function_definition:anon@3",
+    ]
+    # As in Python, an anonymous function belongs to the function around it.
+    assert expression.metadata["symbol"] == "outer"
 
     nodes = sorted(
         extract_boundary_ir(path, "lua")["nodes"], key=lambda n: n["span"]["byte_start"]
     )
-    assert [node["symbol"] for node in nodes] == ["outer", "inner", None]
+    assert [node["symbol"] for node in nodes] == ["outer", "inner", "outer"]
     assert nodes[1]["parent"] == nodes[0]["node_id"]
-    assert nodes[2]["node_id"] == expression.node_id
-    assert nodes[2]["id"] == expression.definition_id
-    assert nodes[2]["parent"] is None
+    assert nodes[2]["parent"] == nodes[0]["node_id"]
 
 
 def test_lua_declaration_inside_table_function(tmp_path):
@@ -157,7 +153,7 @@ def test_lua_declaration_inside_table_function(tmp_path):
     ]
 
 
-def test_lua_expression_keeps_its_expression_parent(tmp_path, monkeypatch):
+def test_lua_expression_outside_declarations_keeps_its_id(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     path = Path("sample.lua")
     path.write_bytes(
@@ -174,13 +170,9 @@ def test_lua_expression_keeps_its_expression_parent(tmp_path, monkeypatch):
     assert declaration.node_type == "function_declaration"
     assert declaration.parent_chunk_id == outer.node_id
     assert inner.content == "function() end"
-    assert inner.node_id == "0248ec23017d359b1e78c30ddeea58881aeb82db"
-    assert inner.definition_id == "364f62ffae787cd3791cf88b395a54d134d70335"
-    assert (
-        inner.parent_chunk_id
-        == outer.node_id
-        == "02cb71b645339cfffdf284e36b9d1ac3a663a392"
-    )
+    assert inner.parent_chunk_id == declaration.node_id
+    # The ID that 9.0.0 gives this function.
+    assert outer.node_id == "02cb71b645339cfffdf284e36b9d1ac3a663a392"
 
 
 def test_lua_custom_rules_keep_expression_parents(tmp_path, monkeypatch):

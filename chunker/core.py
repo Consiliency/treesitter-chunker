@@ -237,21 +237,6 @@ def _parse_route_segment(segment: str) -> tuple[str, str]:
     return node_type, name
 
 
-def _lua_expression_lineage(
-    parent: CodeChunk | None, qualified_name: str
-) -> tuple[str, str | None, list[str], list[str]]:
-    """Keep Lua expression links and routes from before declarations were chunked."""
-    kind = "function_definition"
-    if parent is None:
-        return "", None, [kind], [qualified_name]
-    return (
-        kind,
-        parent.node_id,
-        [*parent.parent_route, kind],
-        [*parent.qualified_route, qualified_name],
-    )
-
-
 def _normalize_kind(node_type: str) -> str:
     """Normalize language-specific node types to retrieval-friendly kinds."""
     lowered = (node_type or "").lower()
@@ -738,7 +723,6 @@ def _walk(
     depth: int = 0,
     line_offsets: Sequence[int] = (),
     syntax: _MetadataSyntax | None = None,
-    lua_expression_parent: CodeChunk | None = None,
 ) -> list[CodeChunk]:
     """Walk the AST and extract chunks based on language configuration."""
     if language == "postgres":
@@ -847,18 +831,6 @@ def _walk(
             qualified_name = f"{adjusted_node_type}:anon@{start_line}"
         current_qualified_route = [*(parent_qualified_route or []), qualified_name]
 
-        context = parent_ctx or ""
-        parent_id = parent_chunk.node_id if parent_chunk else None
-        route, qualified_route = current_route, current_qualified_route
-        is_lua_expression = (
-            language == "lua"
-            and node.type == "function_definition"
-            and language_config_registry.get(language) is None
-        )
-        if is_lua_expression:
-            context, parent_id, route, qualified_route = _lua_expression_lineage(
-                lua_expression_parent, qualified_name
-            )
         current_chunk = CodeChunk(
             language=language,
             file_path="",
@@ -871,14 +843,12 @@ def _walk(
             ),
             byte_start=span_start,
             byte_end=span_end,
-            parent_context=context,
+            parent_context=parent_ctx or "",
             content=text,
-            parent_chunk_id=parent_id,
-            parent_route=route,
-            qualified_route=qualified_route,
+            parent_chunk_id=(parent_chunk.node_id if parent_chunk else None),
+            parent_route=current_route,
+            qualified_route=current_qualified_route,
         )
-        if is_lua_expression:
-            lua_expression_parent = current_chunk
 
         # Extract metadata if extractors are available
         if extractor or analyzer:
@@ -1104,7 +1074,6 @@ def _walk(
                 depth=depth + 1,
                 line_offsets=line_offsets,
                 syntax=syntax,
-                lua_expression_parent=lua_expression_parent,
             ),
         )
 

@@ -9,8 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Lua chunking and Boundary IR now include named function declarations,
-  including local functions and table methods (Consiliency/treesitter-chunker#1049).
+- Lua: named functions, such as `function f()`, `local function g()`, `function M.f()`
+  and `function M:m()`, give chunks and Boundary IR nodes. Before, they were missing
+  without an error. A function expression inside a named function now has it as its
+  parent, so its ID changes. Chunk Lua files again (Consiliency/treesitter-chunker#1049).
 
 ## [9.0.0] - 2026-12-28
 

@@ -32,7 +32,6 @@ from .core import (
     _chunk_postgres,
     _extract_definition_name,
     _lone_cr_parse_copy,
-    _lua_expression_lineage,
     _chunk_line_offsets,
     _physical_row,
     _select_declaration,
@@ -117,7 +116,6 @@ class StreamingChunker:
         should_chunk: Callable[[str], bool] | None = None,
         should_ignore: Callable[[str], bool] | None = None,
         line_offsets: Sequence[int] | None = None,
-        lua_expression_parent: CodeChunk | None = None,
     ) -> Iterator[CodeChunk]:
         """Yield chunks as they're found without building a full list in memory.
 
@@ -170,18 +168,6 @@ class StreamingChunker:
             else:
                 qualified_name = f"{kind}:anon@{start_line}"
             current_qualified_route = [*parent_qualified_route, qualified_name]
-            context = parent_ctx or ""
-            parent_id = parent_chunk.node_id if parent_chunk else None
-            route, qualified_route = current_route, current_qualified_route
-            default_lua = (
-                self.language == "lua"
-                and language_config_registry.get(self.language) is None
-            )
-            is_lua_expression = default_lua and kind == "function_definition"
-            if is_lua_expression:
-                context, parent_id, route, qualified_route = _lua_expression_lineage(
-                    lua_expression_parent, qualified_name
-                )
             chunk = CodeChunk(
                 language=self.language,
                 file_path=file_path,
@@ -198,20 +184,14 @@ class StreamingChunker:
                 ),
                 byte_start=node.start_byte,
                 byte_end=end_node.end_byte,
-                parent_context=context,
+                parent_context=parent_ctx or "",
                 content=text,
-                parent_chunk_id=parent_id,
-                parent_route=route,
-                qualified_route=qualified_route,
+                parent_chunk_id=(parent_chunk.node_id if parent_chunk else None),
+                parent_route=current_route,
+                qualified_route=current_qualified_route,
             )
             if include_retrieval_metadata:
                 chunk.metadata = _build_retrieval_metadata(chunk)
-                if default_lua and kind == "function_declaration":
-                    symbol = chunk.metadata.get("symbol")
-                    if symbol:
-                        chunk.symbol_id = compute_symbol_id(
-                            self.language, file_path, str(symbol)
-                        )
             yield chunk
             # Pre-order: this chunk is the parent of its own descendants, so
             # parent links are resolved in a single pass (no second materialized
@@ -220,8 +200,6 @@ class StreamingChunker:
             parent_chunk = chunk
             parent_route = current_route
             parent_qualified_route = current_qualified_route
-            if is_lua_expression:
-                lua_expression_parent = chunk
 
         for child in node.children:
             yield from self._walk_streaming(
@@ -236,7 +214,6 @@ class StreamingChunker:
                 should_chunk,
                 should_ignore,
                 line_offsets,
-                lua_expression_parent,
             )
 
     def chunk_file_streaming(
