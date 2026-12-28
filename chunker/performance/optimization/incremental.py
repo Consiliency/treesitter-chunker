@@ -2,7 +2,7 @@
 
 import difflib
 import logging
-from dataclasses import replace
+from copy import copy
 
 from tree_sitter import Parser, Tree
 
@@ -259,9 +259,9 @@ class IncrementalParser(IncrementalParserInterface):
             if start_byte <= chunk.byte_start:
                 byte_adjustment += new_end_byte - old_end_byte
         if byte_adjustment != 0:
-            return replace(
-                chunk,
-                byte_start=chunk.byte_start + byte_adjustment,
-                byte_end=chunk.byte_end + byte_adjustment,
-            )
+            # replace() would run __post_init__ and fill empty IDs.
+            moved = copy(chunk)
+            moved.byte_start += byte_adjustment
+            moved.byte_end += byte_adjustment
+            return moved
         return chunk

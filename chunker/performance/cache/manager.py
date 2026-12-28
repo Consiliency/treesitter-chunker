@@ -160,7 +160,7 @@ class CacheManager(CacheManagerInterface):
             language: Language of the file
             parse_time_ms: Time taken to parse
         """
-        key = f"ast:{file_path}:{source_hash}"
+        key = self._file_key("ast", file_path, source_hash)
         value = {
             "ast": ast,
             "language": language,
@@ -179,7 +179,7 @@ class CacheManager(CacheManagerInterface):
         Returns:
             Cached AST data or None
         """
-        key = f"ast:{file_path}:{source_hash}"
+        key = self._file_key("ast", file_path, source_hash)
         return self.get(key)
 
     def cache_chunks(
@@ -195,7 +195,7 @@ class CacheManager(CacheManagerInterface):
             source_hash: Hash of the source code
             chunks: List of code chunks
         """
-        key = f"chunk:{file_path}:{source_hash}"
+        key = self._file_key("chunk", file_path, source_hash)
         self.put(key, chunks, ttl_seconds=1800)
 
     def get_cached_chunks(self, file_path: str, source_hash: str) -> Any | None:
@@ -208,7 +208,7 @@ class CacheManager(CacheManagerInterface):
         Returns:
             Cached chunks or None
         """
-        key = f"chunk:{file_path}:{source_hash}"
+        key = self._file_key("chunk", file_path, source_hash)
         return self.get(key)
 
     def invalidate_file(self, file_path: str) -> int:
@@ -220,12 +220,18 @@ class CacheManager(CacheManagerInterface):
         Returns:
             Number of entries invalidated
         """
-        # The part after the last colon is the source hash; a path can have colons.
+        # The part after the last colon is the hash (see _file_key).
         hashed = (f"ast:{file_path}", f"chunk:{file_path}")
         prefixes = (f"query:{file_path}:", f"metadata:{file_path}:")
         return self._cache.invalidate_matching(
             lambda key: key.rpartition(":")[0] in hashed or key.startswith(prefixes),
         )
+
+    @staticmethod
+    def _file_key(level: str, file_path: str, source_hash: str) -> str:
+        """Key with an escaped hash, because a path can have colons too."""
+        escaped = source_hash.replace("%", "%25").replace(":", "%3A")
+        return f"{level}:{file_path}:{escaped}"
 
     @staticmethod
     def compute_source_hash(source: bytes) -> str:
