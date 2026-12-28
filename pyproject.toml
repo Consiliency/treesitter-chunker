@@ -242,7 +242,6 @@ exclude = [
     "grammars",
     "archive",
     "worktrees",
-    "ide",
     "node_modules",
 ]
 # Byte-pinned call-resolution fixture trees (treesitter-chunker#682). This is

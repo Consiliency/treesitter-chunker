@@ -122,8 +122,8 @@ result = api.chunk_text(code, "python")
 ```
 
 Some grammars, such as Markdown, have no applicable chunk rules. Their text
-yields line chunks. A Lua file with only an assignment yields an empty result
-because the grammar has structural rules for other constructs.
+yields line chunks. Lua chunks function declarations and function expressions.
+A Lua file containing only `local x = 1` yields an empty result.
 
 ```python
 result = api.chunk_text("One paragraph.\n", "markdown")

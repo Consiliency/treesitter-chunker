@@ -7,8 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The VS Code extension under `ide/vscode/treesitter-chunker`. Its commands to chunk and
+  export did not work with current releases, and it was not part of the Python package.
+  Use the command line instead: `treesitter-chunker chunk FILE --json`
+  (Consiliency/treesitter-chunker#1046).
+
 ### Fixed
 
+- Lua: named functions, such as `function f()`, `local function g()`, `function M.f()`
+  and `function M:m()`, give chunks and Boundary IR nodes. Before, they were missing
+  without an error. A function expression inside a named function now has it as its
+  parent, so its ID changes. Chunk Lua files again (Consiliency/treesitter-chunker#1049).
 - `EnhancedChunker` extracts all chunks after an incremental parse and keeps
   cached trees valid for earlier revisions (Consiliency/treesitter-chunker#1039).
 - Incremental parsing applies multiple edits in the original coordinate space

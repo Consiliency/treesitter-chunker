@@ -56,8 +56,8 @@ of them. If its reason is `grammar_missing`, its message has this command.
 ## Headline
 
 - **370 / 371** pack languages **LOAD** (grammar loads + parses a trivial input under the pinned runtime); **1** fail to load.
-- **21 RICH** (>= 2 distinct boundary kinds) + **8 SPARSE** (exactly 1 kind) extraction-verified on a curated valid sample.
-- **17 EMPTY** (parse clean, 0 boundaries) and **1 EXTRACTION-GAP** (chunker maps the extension but has no safe parser; see `cobol` below).
+- **21 RICH** (>= 2 distinct boundary kinds) + **9 SPARSE** (exactly 1 kind) extraction-verified on a curated valid sample.
+- **16 EMPTY** (parse clean, 0 boundaries) and **1 EXTRACTION-GAP** (chunker maps the extension but has no safe parser; see `cobol` below).
 - **324 LOAD-ONLY** -- the long tail with no curated sample, so this sweep does *not* test their extraction. Chunking can still work: `dockerfile`, `haskell`, `svelte`, `toml`, `tsx` and `vue`, for example, give structural chunks.
 
 ## Honest tiers
@@ -70,11 +70,11 @@ of them. If its reason is `grammar_missing`, its message has this command.
 
 **EXTRACTION-GAP (no safe backing parser):** `cobol`. chunker's `EXTENSION_MAP` routes these file types to a language the parser layer cannot safely resolve; the IR records `boundary.parse_error` ("Language 'X' not found") and emits 0 nodes. The pack grammar for `cobol` is disabled because it hangs on malformed input. The JSON `load_error` distinguishes name-mapping gaps from grammars disabled after a bounded malformed-input probe.
 
-**EMPTY -- genuine extraction gaps (code that parses but yields no boundaries):** `asm`, `erlang`, `fortran`, `fsharp`, `lua`, `nim`, `pascal`, `perl`, `powershell`, `verilog`, `vhdl`. These are real source languages whose grammar loads and parses cleanly, but chunker emits no boundary nodes for their samples today. In Lua, function expressions such as `M.f = function() end` do give a node; function declarations do not.
+**EMPTY -- genuine extraction gaps (code that parses but yields no boundaries):** `asm`, `erlang`, `fortran`, `fsharp`, `nim`, `pascal`, `perl`, `powershell`, `verilog`, `vhdl`. These are real source languages whose grammar loads and parses cleanly, but chunker emits no boundary nodes for their samples today.
 
 **EMPTY -- expected (data/markup, no function/type surface):** `css`, `html`, `json`, `latex`, `markdown`, `rst`. 0 boundaries is correct for these formats.
 
-**SPARSE (1 kind -- thin surface):** `bash`, `elisp`, `julia`, `matlab`, `r`, `vim`, `xml`, `zig`. This is the result for one small sample per language, not a ceiling: `julia`, `matlab`, `r` and `zig` give more kinds for files with more than functions, for example structs, classes or tests.
+**SPARSE (1 kind -- thin surface):** `bash`, `elisp`, `julia`, `lua`, `matlab`, `r`, `vim`, `xml`, `zig`. This is the result for one small sample per language, not a ceiling: `julia`, `matlab`, `r` and `zig` give more kinds for files with more than functions, for example structs, classes or tests.
 
 ## Full per-language table
 
@@ -262,7 +262,7 @@ of them. If its reason is `grammar_missing`, its message has this command.
 | `liquid` | yes | load_only | - | - |
 | `llvm` | yes | load_only | - | - |
 | `llvm_mir` | yes | load_only | - | - |
-| `lua` | yes | empty | 0 | - |
+| `lua` | yes | sparse | 2 | `function` |
 | `luadoc` | yes | load_only | - | - |
 | `luap` | yes | load_only | - | - |
 | `luau` | yes | load_only | - | - |
