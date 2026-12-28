@@ -283,12 +283,6 @@ path = "src/main.rs"
 name = "cli"
 path = "src/cli.rs\"
 """
-        try:
-            import toml as _toml
-
-            assert _toml is not None
-        except ImportError:
-            pytest.skip("toml library not available")
         chunks = self.processor.process("Cargo.toml", toml_content)
         assert len(chunks) >= 3
         table_types = set()
