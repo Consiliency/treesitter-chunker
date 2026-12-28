@@ -53,8 +53,9 @@ can share a `definition_id`; their `chunk_id` differs. A member declaration such
 `int a, f();` is one chunk and has the name of its first function. The spaces
 and comments in the code do not change a name: `operator ==` is `operator==`. Members
 that are arrays of data, unnamed structs, unions and enums, and functions that the
-grammar cannot read still have their line. `X(void) {` counts as a function without
-parameters, so its name is `X`, also if `X` is a macro.
+grammar cannot read still have their line. Without
+macros, `X(void) {` is a function `X` without parameters, and `X(f(void)) {` a function
+`f` that returns `X`. They have these names also if `X` is a macro.
 
 ## PostgreSQL
 

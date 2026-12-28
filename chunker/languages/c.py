@@ -168,9 +168,9 @@ def _is_argument(parameter: Node, source: bytes) -> bool:
     if parameter.child_by_field_name("type") is None:
         return False
     declarator = parameter.child_by_field_name("declarator")
-    if declarator is None:
-        return parameter.text != b"void"
-    return _declared_name(parameter, declarator, source)[0] is None
+    return declarator is None or (
+        _declared_name(parameter, declarator, source)[0] is None
+    )
 
 
 def _nested_name(outer: Node, declarator: Node, source: bytes) -> str | None:
@@ -252,18 +252,6 @@ def _is_constructor(head: Node, owner: Node | None) -> bool:
     return bool(name and class_name and name.text == class_name.text)
 
 
-def _is_copy_constructor(head: Node, parameter: Node) -> bool:
-    """Return if this is `K(const K&) {` in a class that the parser cannot read."""
-    name = _last_name(parameter.child_by_field_name("type"))
-    declarator = parameter.child_by_field_name("declarator")
-    if name is None or name.text != head.text or declarator is None:
-        return False
-    root = head
-    while root.parent is not None:
-        root = root.parent
-    return root.has_error and "reference_declarator" in declarator.type
-
-
 def _untyped_name(node: Node, declarator: Node, source: bytes) -> str | None:
     """Return the name in `X(...) {` or `X(...);`, if it is not simply `X`."""
     head = declarator.child_by_field_name("declarator")
@@ -288,7 +276,7 @@ def _untyped_name(node: Node, declarator: Node, source: bytes) -> str | None:
             return _text(source, name)
     if is_declaration or head.type != "identifier":
         return None
-    if parameters and _is_copy_constructor(head, parameters[0]):
+    if [parameter.text for parameter in parameters] == [b"void"]:
         return None
     # A function has names for its parameters, a macro call has only arguments.
     is_macro = any(_is_argument(parameter, source) for parameter in parameters)
