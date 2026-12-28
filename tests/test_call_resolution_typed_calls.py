@@ -1,8 +1,8 @@
 """Calls with type arguments after an operator (Consiliency/treesitter-chunker#1068).
 
 The grammar reads ``await ns.f<T>(x)`` as ``(await ns.f)<T>(x)``. The scope facts
-must be the same as for ``await ns.f(x)``. It reads ``!ns.f!(x)`` as ``((!ns.f)!)(x)``
-(Consiliency/treesitter-chunker#1075).
+must treat it as a call, like ``await ns.f(x)``. The grammar reads ``!ns.f!(x)`` as
+``((!ns.f)!)(x)`` (Consiliency/treesitter-chunker#1075).
 """
 
 from __future__ import annotations

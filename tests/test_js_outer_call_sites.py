@@ -258,6 +258,8 @@ def test_annex_b_comment_in_script_parentheses(tmp_path, language, ext):
         ("!a!.b(x)", ["a!.b(x)"]),
         ("!a!.b().c()", ["a!.b()", "a!.b().c()"]),
         ("x + f!(y)", ["f!(y)"]),
+        ("x + a!.b(y)", ["a!.b(y)"]),
+        ("x || a.b[0]!.c(y)", ["a.b[0]!.c(y)"]),
         ("x + a!.b<T>(y)", ["a!.b<T>(y)"]),
         ("x! < f!(y)", ["f!(y)"]),
         ("typeof -f!(x)", ["f!(x)"]),
