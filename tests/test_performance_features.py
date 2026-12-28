@@ -194,6 +194,14 @@ class TestCacheManager:
         assert manager.size() == 5
         assert manager.get_cached_chunks(other, "hash1") == []
 
+    @classmethod
+    def test_file_invalidation_keeps_longer_path_with_colon(cls):
+        manager = CacheManager()
+        manager.cache_chunks("a.py", "hash1", [])
+        manager.cache_chunks("a.py:backup.py", "hash1", [])
+        assert manager.invalidate_file("a.py") == 1
+        assert manager.get_cached_chunks("a.py:backup.py", "hash1") == []
+
 
 class TestIncrementalParser:
     """Test incremental parsing functionality."""
@@ -262,7 +270,10 @@ class TestIncrementalParser:
         incremental = IncrementalParser()
         parser = get_parser("python")
         old_tree = parser.parse(old_source)
-        old_chunks = chunk_text(old_source.decode(), "python", extract_metadata=False)
+        old_chunks = chunk_text(
+            old_source.decode(), "python", "a.py", include_retrieval_metadata=True
+        )
+        assert old_chunks[0].metadata and old_chunks[0].definition_id
         edits = incremental.detect_changes(old_source, new_source)
         new_tree = incremental.parse_incremental(
             old_tree, new_source, edits, language="python"
@@ -270,6 +281,11 @@ class TestIncrementalParser:
         (kept,) = incremental.update_chunks(old_chunks, old_tree, new_tree, edits)
         assert (kept.byte_start, kept.byte_end) == (7, 24)
         assert new_source[kept.byte_start : kept.byte_end] == b"def f():\n    pass"
+        assert asdict(kept) == {
+            **asdict(old_chunks[0]),
+            "byte_start": 7,
+            "byte_end": 24,
+        }
 
 
 class TestMemoryPool:
@@ -438,7 +454,7 @@ class TestBatchProcessor:
         cls, tmp_path, suffix, language, source, expected
     ):
         path = tmp_path / f"example{suffix}"
-        path.write_text(source, encoding="utf-8")
+        path.write_bytes(source.encode("utf-8"))
         processor = BatchProcessor(max_workers=1)
         processor.add_file(str(path))
         chunks = processor.process_batch(parallel=False)[str(path)]
@@ -453,6 +469,20 @@ class TestBatchProcessor:
 
 class TestEnhancedChunker:
     """Test enhanced chunker with all optimizations."""
+
+    @classmethod
+    @pytest.mark.parametrize("edit", [b"", b"interface B {}\n"])
+    @pytest.mark.parametrize("method", ["chunk_file", "chunk_file_incremental"])
+    def test_change_of_language_for_a_path(cls, tmp_path, method, edit):
+        path = tmp_path / "a.ts"
+        path.write_bytes(b"interface A { x: string }\nfunction f() {}\n")
+        chunker = EnhancedChunker()
+        chunker.chunk_file(path, "javascript")
+        path.write_bytes(edit + path.read_bytes())
+        chunks = getattr(chunker, method)(path, "typescript")
+        fresh = EnhancedChunker().chunk_file(path, "typescript")
+        assert [asdict(c) for c in chunks] == [asdict(c) for c in fresh]
+        assert "interface_declaration" in {c.node_type for c in chunks}
 
     @classmethod
     def test_caching_behavior(cls):

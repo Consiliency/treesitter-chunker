@@ -250,7 +250,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed guidelines.
 - **Version**: Only the latest release on [PyPI](https://pypi.org/project/treesitter-chunker/) is supported. See the [changelog](CHANGELOG.md) for changes
 - **Python**: 3.14 or newer
 - **Status**: Active Development
-- **Languages Supported**: 370 parsers load; chunk extraction is verified for 29 languages, 28 in 8.0.0 ([coverage report](docs/language-coverage.md))
+- **Languages Supported**: 370 parsers load; chunk extraction is verified for 30 languages, 28 in 8.0.0 ([coverage report](docs/language-coverage.md))
 - **Test Coverage**: Measured in CI, without a percentage target (treesitter-chunker#69)
 - **Documentation**: Comprehensive
 

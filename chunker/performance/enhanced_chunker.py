@@ -54,6 +54,10 @@ class EnhancedChunker:
             "Initialized EnhancedChunker with caching and performance optimizations",
         )
 
+    @staticmethod
+    def _source_key(source: bytes, language: str) -> str:
+        return CacheManager.compute_source_hash(language.encode() + b"\0" + source)
+
     def chunk_file(
         self,
         path: str | Path,
@@ -79,7 +83,7 @@ class EnhancedChunker:
         with self._monitor.measure("enhanced_chunk_file"):
             # Read file content
             src = Path(path).read_bytes()
-            source_hash = CacheManager.compute_source_hash(src)
+            source_hash = self._source_key(src, language)
 
             # Check chunk cache first (fastest)
             if not force_reparse:
@@ -129,6 +133,7 @@ class EnhancedChunker:
                     "tree": tree,
                     "source": src,
                     "source_hash": source_hash,
+                    "language": language,
                     "chunks": chunks,
                 }
 
@@ -160,11 +165,14 @@ class EnhancedChunker:
         with self._monitor.measure("incremental_chunk_file"):
             # Read current file content
             new_source = Path(path).read_bytes()
-            new_hash = CacheManager.compute_source_hash(new_source)
+            new_hash = self._source_key(new_source, language)
 
             # Check if we have previous state
-            if file_path not in self._file_state:
-                # First time parsing this file
+            if (
+                file_path not in self._file_state
+                or self._file_state[file_path]["language"] != language
+            ):
+                # First time parsing this file in this language
                 return self.chunk_file(path, language)
 
             old_state = self._file_state[file_path]
@@ -226,6 +234,7 @@ class EnhancedChunker:
                 "tree": new_tree,
                 "source": new_source,
                 "source_hash": new_hash,
+                "language": language,
                 "chunks": new_chunks,
             }
 
