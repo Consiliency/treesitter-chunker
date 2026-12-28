@@ -1,13 +1,13 @@
 # Log Processor Documentation
 
-The `LogProcessor` is a specialized text processor designed to handle various log file formats. It supports timestamp-based chunking, session detection, log level grouping, and error context extraction.
+The `LogProcessor` handles various log file formats. It supports timestamp-based chunking, session detection, log level grouping, and error context grouping.
 
 ## Features
 
 - **Multi-format Support**: Automatically detects and parses various log formats (syslog, Apache, ISO timestamps, Log4j, etc.)
 - **Flexible Chunking Strategies**: Time-based, line-based, session-based, or log level-based chunking
 - **Session Detection**: Finds session boundaries by phrases such as `login`, `session start`, `logout` and `disconnected`
-- **Error Context Extraction**: Reduces chunks with errors to the errors and the lines around them (on by default)
+- **Error Context Grouping**: Groups errors with nearby entries and keeps every entry in source order (on by default)
 - **Streaming Support**: `process_stream()` reads a log line by line and yields chunks as they are complete
 - **Multi-line Entry Handling**: Keeps stack traces and other continuation lines with the entry before them (not in `process_stream()`)
 - **Custom Pattern Support**: Add your own log format patterns
@@ -32,7 +32,7 @@ processor = LogProcessor()
 chunks = processor.process_file('application.log')
 
 # Or process text that is already in memory
-with open('application.log', 'r') as f:
+with open('application.log', encoding='utf-8', newline='') as f:
     chunks = processor.process(f.read())
 
 # Each chunk contains:
@@ -42,7 +42,8 @@ for chunk in chunks:
     print(f"Log levels: {chunk.metadata['levels']}")
 ```
 
-With the default settings, chunks with errors do not contain all lines: see [Error Context Grouping](#error-context-grouping).
+Line numbers start at 1. The zero-based UTF-8 byte span
+`[chunk.start_byte, chunk.end_byte)` selects exactly `chunk.content`.
 
 ## Configuration Options
 
@@ -69,12 +70,11 @@ processor = LogProcessor(config={
 
 # Log level-based chunking
 processor = LogProcessor(config={
-    'chunk_by': 'level',
-    'group_errors': False  # Otherwise errors can replace the lines of other levels
+    'chunk_by': 'level'
 })
 ```
 
-The values shown for `time_window`, `max_chunk_lines` and `detect_sessions` are the defaults. `max_chunk_lines` also limits the chunks of the other strategies.
+The values shown for `time_window`, `max_chunk_lines` and `detect_sessions` are the defaults. `max_chunk_lines` also limits the chunks of the other strategies. Level-based chunking groups consecutive entries with the same level.
 
 ### Error Context Grouping
 
@@ -85,9 +85,12 @@ processor = LogProcessor(config={
 })
 ```
 
-A chunk with an `ERROR` or `CRITICAL` entry is cut to the part from `context_lines` before its first error to `context_lines` after its last error; the other lines are dropped. Entries that reach into this part are kept whole. The part can include lines of the neighbouring chunks. `entry_count`, `levels`, `start_time` and `end_time` still describe the whole chunk. Set `'group_errors': False` to keep every line.
-
-This matters most with `'chunk_by': 'level'`: an error that stands between the first and the last line of an `INFO` chunk counts for that chunk too, so its text can become the error instead of the `INFO` lines.
+Within each chunk, the processor groups the entries from `context_lines`
+before the first `ERROR` or `CRITICAL` entry through `context_lines` after the
+last. Entries touched by that range stay whole. Earlier and later entries
+form their own chunks in source order. Each chunk's metadata describes its
+own entries. Set `'group_errors': False` to use the chunk boundaries from
+`chunk_by` alone.
 
 ### Custom Patterns
 
@@ -136,9 +139,9 @@ The name in parentheses is the one in `chunk.metadata['formats']`.
 
 ### Timestamps
 
-UTC offsets are read in Apache logs and in ISO timestamps with a `T`. Other timestamps are taken as UTC, and syslog lines get the current year.
-
-Known limit: the time of `2024-01-01 12:00:00` (a space and no milliseconds) is not read, so time-based chunking does not split such logs. Use `'chunk_by': 'lines'` for them.
+UTC offsets are read in Apache logs and in ISO timestamps with a space or a
+`T` between the date and time. ISO timestamps can include fractional seconds.
+Timestamps without an offset are taken as UTC, and syslog lines get the current year.
 
 ### Log Level Detection
 
@@ -163,9 +166,8 @@ def process_large_log(file_path):
     })
     
     def line_generator():
-        with open(file_path, 'r') as f:
-            for line in f:
-                yield line.rstrip('\n')
+        with open(file_path, encoding='utf-8', newline='') as f:
+            yield from f
     
     for chunk in processor.process_stream(line_generator()):
         # Process each chunk as it's generated
@@ -178,6 +180,10 @@ Streaming differs from `process()`:
 - `group_errors` has no effect, and `session_id`, `log_level`, `has_errors` and `error_count` are not set.
 - `max_chunk_lines` works only with `'chunk_by': 'lines'`.
 - With `'chunk_by': 'level'`, or when the timestamps can't be read in time mode, the whole log ends up in one chunk.
+
+Pass the original line endings to keep byte offsets aligned with the file.
+When a streamed item has no line ending and another item follows, offsets
+and chunk text use one LF between them.
 
 ### Session Tracking
 

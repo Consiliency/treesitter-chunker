@@ -333,3 +333,194 @@ class TestLogProcessor:
         assert "pattern_names" in metadata
         assert "log4j" in metadata["pattern_names"]
         assert "syslog" in metadata["pattern_names"]
+
+
+@pytest.mark.parametrize(
+    "chunk_by",
+    ["time", "lines", "session", "level"],
+)
+@pytest.mark.parametrize(
+    ("group_errors", "context_lines"), [(False, 0), (True, 0), (True, 1)]
+)
+def test_chunk_strategies_preserve_entries(chunk_by, group_errors, context_lines):
+    source = "INFO first\nERROR failed\n  trace\nINFO logout\nINFO end"
+    chunks = LogProcessor(
+        {
+            "chunk_by": chunk_by,
+            "max_chunk_lines": 3,
+            "group_errors": group_errors,
+            "context_lines": context_lines,
+        },
+    ).process(source)
+    if chunk_by == "level":
+        expected = [
+            ("INFO first", 1),
+            ("ERROR failed\n  trace", 1),
+            ("INFO logout\nINFO end", 2),
+        ]
+        assert [chunk.metadata["log_level"] for chunk in chunks] == [
+            "INFO",
+            "ERROR",
+            "INFO",
+        ]
+    elif group_errors and context_lines == 0:
+        expected = [
+            ("INFO first", 1),
+            ("ERROR failed\n  trace", 1),
+            ("INFO logout", 1),
+            ("INFO end", 1),
+        ]
+    else:
+        expected = [
+            ("INFO first\nERROR failed\n  trace\nINFO logout", 3),
+            ("INFO end", 1),
+        ]
+    assert [
+        (chunk.content, chunk.metadata["entry_count"]) for chunk in chunks
+    ] == expected
+    if chunk_by == "session":
+        assert {chunk.metadata["session_id"] for chunk in chunks} == {"session_0"}
+    for chunk in chunks:
+        has_errors = group_errors and "ERROR failed" in chunk.content
+        assert chunk.metadata.get("has_errors", False) == has_errors
+        assert chunk.metadata.get("error_count", 0) == (2 if has_errors else 0)
+        assert (
+            source.encode()[chunk.start_byte : chunk.end_byte] == chunk.content.encode()
+        )
+
+
+def test_error_context_stays_within_chunk():
+    source = "INFO before\nERROR failed\n  trace\nINFO after"
+    chunks = LogProcessor({"chunk_by": "lines", "max_chunk_lines": 1}).process(source)
+    assert [(chunk.content, chunk.metadata["entry_count"]) for chunk in chunks] == [
+        ("INFO before", 1),
+        ("ERROR failed\n  trace", 1),
+        ("INFO after", 1),
+    ]
+    assert chunks[1].metadata["levels"] == ["ERROR"]
+    assert chunks[1].metadata["error_count"] == 2
+
+
+def test_error_context_keeps_whole_entries_and_updates_metadata():
+    source = (
+        "2024-01-01 12:00:00,000 [DEBUG] before\n"
+        "2024-01-01 12:00:01,000 [INFO] request\n"
+        "  details\n"
+        "2024-01-01 12:00:02,000 [ERROR] failed\n"
+        "  trace\n"
+        "2024-01-01 12:00:03,000 [DEBUG] after"
+    )
+    chunks = LogProcessor({"context_lines": 1}).process(source)
+    assert [
+        (chunk.content, chunk.start_line, chunk.end_line, chunk.metadata["entry_count"])
+        for chunk in chunks
+    ] == [
+        ("2024-01-01 12:00:00,000 [DEBUG] before", 1, 1, 1),
+        (
+            "2024-01-01 12:00:01,000 [INFO] request\n"
+            "  details\n"
+            "2024-01-01 12:00:02,000 [ERROR] failed\n"
+            "  trace\n"
+            "2024-01-01 12:00:03,000 [DEBUG] after",
+            2,
+            6,
+            3,
+        ),
+    ]
+    assert chunks[1].metadata["start_time"] == "2024-01-01T12:00:01+00:00"
+    assert chunks[1].metadata["end_time"] == "2024-01-01T12:00:03+00:00"
+    assert chunks[1].metadata["error_count"] == 2
+
+
+def test_space_separated_iso_timestamps_split_time_windows():
+    source = (
+        "2024-01-01 12:00:00 [INFO] first\n"
+        "2024-01-01 14:00:00.100+02:00 [INFO] second\n"
+        "2024-01-01 08:10:00-0400 [INFO] third"
+    )
+    chunks = LogProcessor().process(source)
+    assert [chunk.content for chunk in chunks] == [
+        "2024-01-01 12:00:00 [INFO] first\n2024-01-01 14:00:00.100+02:00 [INFO] second",
+        "2024-01-01 08:10:00-0400 [INFO] third",
+    ]
+    assert [chunk.metadata["entry_count"] for chunk in chunks] == [2, 1]
+    assert [chunk.metadata["levels"] for chunk in chunks] == [["INFO"], ["INFO"]]
+    assert [
+        (chunk.metadata["start_time"], chunk.metadata["end_time"]) for chunk in chunks
+    ] == [
+        ("2024-01-01T12:00:00+00:00", "2024-01-01T14:00:00.100000+02:00"),
+        ("2024-01-01T08:10:00-04:00", "2024-01-01T08:10:00-04:00"),
+    ]
+
+
+def test_can_process_string_path():
+    processor = LogProcessor()
+    assert processor.can_process("x.log")
+    assert not processor.can_process("x.py")
+
+
+def test_log_file_byte_spans(tmp_path):
+    source = b"INFO caf\xc3\xa9\r\nERROR failed\r\n  trace\r\n\r\nINFO fin"
+    path = tmp_path / "example.log"
+    path.write_bytes(source)
+    processor = LogProcessor({"chunk_by": "lines", "max_chunk_lines": 1})
+    chunks = processor.process_file(path)
+    assert chunks == processor.process(source.decode())
+    assert [
+        (
+            chunk.content,
+            chunk.start_line,
+            chunk.end_line,
+            chunk.start_byte,
+            chunk.end_byte,
+        )
+        for chunk in chunks
+    ] == [
+        ("INFO café", 1, 1, 0, 10),
+        ("ERROR failed\r\n  trace\r\n", 2, 4, 12, 35),
+        ("INFO fin", 5, 5, 37, 45),
+    ]
+    for chunk in chunks:
+        assert source[chunk.start_byte : chunk.end_byte] == chunk.content.encode()
+
+
+def test_terminal_newline_does_not_add_a_log_line():
+    [chunk] = LogProcessor().process("INFO ok\n")
+    assert (
+        chunk.content,
+        chunk.start_line,
+        chunk.end_line,
+        chunk.start_byte,
+        chunk.end_byte,
+    ) == (
+        "INFO ok\n",
+        1,
+        1,
+        0,
+        8,
+    )
+
+
+def test_stream_byte_spans_match_source():
+    lines = ["INFO café\r\n", "\r\n", "INFO fin"]
+    chunks = list(
+        LogProcessor({"chunk_by": "lines", "max_chunk_lines": 2}).process_stream(
+            iter(lines)
+        )
+    )
+    assert [
+        (
+            chunk.content,
+            chunk.start_line,
+            chunk.end_line,
+            chunk.start_byte,
+            chunk.end_byte,
+        )
+        for chunk in chunks
+    ] == [
+        ("INFO café\r\n\r\n", 1, 2, 0, 14),
+        ("INFO fin", 3, 3, 14, 22),
+    ]
+    source = "".join(lines).encode()
+    for chunk in chunks:
+        assert source[chunk.start_byte : chunk.end_byte] == chunk.content.encode()
