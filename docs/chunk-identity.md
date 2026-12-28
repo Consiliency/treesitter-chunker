@@ -55,7 +55,8 @@ and comments in the code do not change a name: `operator ==` is `operator==`. Me
 that are arrays of data, unnamed structs, unions and enums, and functions that the
 grammar cannot read still have their line. Without
 macros, `X(void) {` is a function `X` without parameters, and `X(f(void)) {` a function
-`f` that returns `X`. They have these names also if `X` is a macro.
+`f` that returns `X`, unless `f` is a template parameter. They have these names also if
+`X` is a macro.
 
 ## PostgreSQL
 
