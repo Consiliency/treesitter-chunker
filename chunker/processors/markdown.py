@@ -21,6 +21,9 @@ from . import ProcessorConfig, SpecializedProcessor
 
 logger = logging.getLogger(__name__)
 
+# A character of a line; a CR that does not end the line is one too.
+_IN_LINE = r"(?:[^\r\n]|\r(?!\n))"
+
 
 @dataclass
 class MarkdownElement:
@@ -45,17 +48,19 @@ class MarkdownProcessor(SpecializedProcessor):
 
     PATTERNS: ClassVar[dict[str, Pattern]] = {
         "front_matter": re.compile(
-            r"\A---\r?\n(?:(.*?)\r?\n)?---(?:\r?\n|\Z)", re.DOTALL
+            r"\A\ufeff?---\r?\n(?:(.*?)\r?\n)??---(?:\r?\n|\Z)", re.DOTALL
         ),
         "header": re.compile(r"^(#{1,6})\s+(.+)$", re.MULTILINE),
         "code_block": re.compile(
-            r"^[ \t]*(?P<fence>(?P<backticks>`{3,})|~{3,})"
-            r"(?P<info>(?(backticks)[^`\r\n]*|[^\r\n]*))(?:\r?\n|\Z)",
+            r"^(?P<indent>(?:\A\ufeff)?[ \t]*"
+            r"(?P<list>(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*))"
+            r"(?P<fence>(?P<backticks>`{3,})|~{3,})"
+            rf"(?P<info>(?(backticks)(?:(?!`){_IN_LINE})*|{_IN_LINE}*))(?:\r?\n|\Z)",
             re.MULTILINE,
         ),
         "table": re.compile(
             r"^\|([^\r\n]+)\|\r?\n\|(?:-+\|)+(?:\r?\n|\Z)"
-            r"(?:\|[^\r\n]+\|(?:\r?\n|\Z))*",
+            rf"(?:\|{_IN_LINE}*\|[ \t]*(?:\r?\n|\Z))*",
             re.MULTILINE,
         ),
         "list_item": re.compile(r"^(\s*)([-*+]|\d+\.)\s+(.+)$", re.MULTILINE),
@@ -131,6 +136,10 @@ class MarkdownProcessor(SpecializedProcessor):
             chunks = self._apply_overlap(chunks, overlap_size)
         return chunks
 
+    @staticmethod
+    def _columns(indent: str) -> int:
+        return len(indent.removeprefix("\ufeff").expandtabs(4))
+
     def extract_structure(self, content: str) -> dict[str, Any]:
         """Extract structural information from Markdown.
 
@@ -186,12 +195,16 @@ class MarkdownProcessor(SpecializedProcessor):
         fences = self.PATTERNS["code_block"].finditer(content, body_start)
         for opening in fences:
             fence = opening.group("fence")
+            # A deeper line belongs to the code (up to three columns are free).
+            max_indent = self._columns(opening.group("indent")) + 3
             end = len(content)
             for closing in fences:
                 closer = closing.group("fence")
                 if (
                     closer[0] == fence[0]
                     and len(closer) >= len(fence)
+                    and not closing.group("list")
+                    and self._columns(closing.group("indent")) <= max_indent
                     and not closing.group("info").strip(" \t")
                 ):
                     end = closing.end("info")

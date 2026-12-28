@@ -39,7 +39,7 @@ chunks = processor.process(text, "README.md")
 
 `process(content, file_path)` returns `CodeChunk` objects. `process_file(path)` reads a UTF-8 file and returns `TextChunk` objects. `process_stream(stream, file_path)` joins the input strings and yields `TextChunk` objects.
 
-With overlap off, each nonblank line appears once in source order. The processor skips chunks that contain only whitespace. Byte offsets are UTF-8 offsets with an exclusive end, and line numbers are one-based and inclusive. When overlap adds text, the offsets and line numbers still describe the original span.
+With overlap off, each nonblank line appears once in source order. The processor skips chunks that contain only whitespace. Byte offsets are UTF-8 offsets with an exclusive end, and line numbers are one-based and inclusive. When overlap adds text, the offsets and line numbers still describe the original span. Lines end with LF or CRLF; a CR alone does not end a line.
 
 ### With Custom Configuration
 ```python
@@ -98,7 +98,7 @@ def process_data(input_data):
 Additional explanation...
 ````
 
-Fences use three or more backticks or tildes and may be indented or have an info string. The closing fence uses the same character and at least as many marks as the opening fence. An unclosed fence runs to the end of the file.
+Fences use three or more backticks or tildes. They may be indented, follow a list marker on the same line (such as `- ~~~sh`) and have an info string; after backticks, the info string cannot contain a backtick. The closing fence is a line with only the same character, at least as often as in the opening fence, and at most three columns further to the right. Spaces and tabs may follow it. An unclosed fence runs to the end of the file. Fences in blockquotes are not recognized.
 
 ### Table Preservation
 Tables are treated as atomic units if the separator row has no spaces or colons. Tables with `| --- | --- |` or `|:--|--:|` stay in the text of their section.
@@ -124,7 +124,7 @@ date: 2024-01-23
 ...
 ```
 
-TOML front matter (`+++`) is not recognized.
+The first line must be `---` (a byte order mark may come before it), and the front matter ends at the next `---` line. A file that starts with `---` as a horizontal rule and has another such line later is therefore read as front matter up to there. TOML front matter (`+++`) is not recognized.
 
 ## Configuration Options
 
@@ -133,7 +133,7 @@ TOML front matter (`+++`) is not recognized.
 | `chunk_size` | int | 50 | Target words per chunk when sections are merged; larger sections are not split |
 | `overlap_size` | int | None | Words of the previous chunk to repeat at the start of the next one, followed by `[...]`; also in front of code blocks and tables. Off by default |
 
-The other `ProcessorConfig` fields have no effect here.
+`overlap_size` can also be given in `format_specific`, for example `format_specific={"overlap_size": 20}`; the `overlap_size` field wins if both are set. The other `ProcessorConfig` fields have no effect here.
 
 ## Best Practices
 

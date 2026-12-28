@@ -228,7 +228,7 @@ class SpecializedProcessor(ABC):
             content = f.read()
         if config:
             old_config = self.config.format_specific
-            self.config.format_specific.update(config)
+            self.config.format_specific = {**(old_config or {}), **config}
         try:
             return [
                 self._as_text_chunk(chunk)

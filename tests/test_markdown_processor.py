@@ -678,6 +678,72 @@ def assert_source_spans(source, chunks):
             [("documentation", "café\n"), ("code_block", "```\né🙂\n```")],
             id="utf8",
         ),
+        *(
+            pytest.param(
+                f"{marker}```py\n{pad}x = 1\n{pad}```\n\n# Next\nbody\n",
+                50,
+                [
+                    ("code_block", f"{marker}```py\n{pad}x = 1\n{pad}```"),
+                    ("section_h1", "\n\n# Next\nbody\n"),
+                ],
+                id=f"fence-after-{marker!r}",
+            )
+            for marker, pad in [
+                ("- ", "  "),
+                ("* ", "  "),
+                ("1. ", "   "),
+                ("2) ", "   "),
+                ("  - ", "    "),
+                ("- 1. ", "     "),
+                ("-\t", "\t"),
+                ("\ufeff", ""),
+            ]
+        ),
+        *(
+            pytest.param(
+                f"```py\ns = '''\n{line}\n'''\n```\n\n# Next\nbody\n",
+                50,
+                [
+                    ("code_block", f"```py\ns = '''\n{line}\n'''\n```"),
+                    ("section_h1", "\n\n# Next\nbody\n"),
+                ],
+                id=f"no-closing-fence-{line!r}",
+            )
+            for line in ["    ```", "\t```", "- ```", "x```", "``", "~~~", "```py"]
+        ),
+        pytest.param(
+            "```\nx\n   ```\ny",
+            50,
+            [("code_block", "```\nx\n   ```"), ("documentation", "\ny")],
+            id="closing-fence-with-three-spaces",
+        ),
+        pytest.param(
+            "```py\rx\n```\ny",
+            50,
+            [("code_block", "```py\rx\n```"), ("documentation", "\ny")],
+            id="lone-cr-in-fence-line",
+        ),
+        pytest.param(
+            "---\n---\n# A\n\n---\nb\n",
+            50,
+            [("front_matter", "---\n---\n"), ("section_h1", "# A\n\n---\nb\n")],
+            id="empty-front-matter",
+        ),
+        pytest.param(
+            "\ufeff---\ntitle: x\n---\nb\n",
+            50,
+            [
+                ("front_matter", "\ufeff---\ntitle: x\n---\n"),
+                ("documentation", "b\n"),
+            ],
+            id="front-matter-after-byte-order-mark",
+        ),
+        pytest.param(
+            "|a|\n|---|\n||\n|b|  \n|c|\nend",
+            50,
+            [("table", "|a|\n|---|\n||\n|b|  \n|c|\n"), ("documentation", "end")],
+            id="table-rows-empty-or-with-trailing-spaces",
+        ),
     ],
 )
 def test_markdown_preserves_source(source, chunk_size, expected):
@@ -813,6 +879,40 @@ def test_process_stream_converts_code_chunks(
         chunk.chunk_type,
     ) == expected
     assert chunk.metadata == processor.process("".join(parts), file_name)[0].metadata
+
+
+@pytest.mark.parametrize("file_name", ["example.ini", "a=b.ini", "a[1].ini"])
+def test_config_file_name_is_not_taken_for_content(tmp_path, file_name):
+    path = tmp_path / file_name
+    path.write_text("plain", encoding="utf-8")
+    processor = ConfigProcessor()
+    expected = [chunk.content for chunk in processor.process_file(path)]
+    assert expected == ["plain"]
+    assert [
+        chunk.content for chunk in processor.process_stream(iter(["plain"]), path)
+    ] == ["plain"]
+
+
+def test_config_subclass_keeps_its_process_method(tmp_path):
+    class Custom(ConfigProcessor):
+        def process(self, arg1, arg2=None):
+            return super().process("[a]\nx=1", "x.ini")
+
+    path = tmp_path / "x.ini"
+    path.write_text("[b]\ny=2", encoding="utf-8")
+    assert [c.content for c in Custom().process_file(path)] == ["[a]\nx=1"]
+
+
+def test_process_file_settings_apply_to_one_call(tmp_path):
+    path = tmp_path / "x.md"
+    path.write_text("one two\n# Next\nfour", encoding="utf-8")
+    processor = MarkdownProcessor(ProcessorConfig(chunk_size=2))
+    contents = [
+        [chunk.content for chunk in processor.process_file(path, options)]
+        for options in (None, {"overlap_size": 1}, None)
+    ]
+    assert contents[0] == contents[2] == ["one two\n", "# Next\nfour"]
+    assert contents[1] == ["one two\n", "two\n[...]\n# Next\nfour"]
 
 
 DOCS_ROOT = Path(__file__).resolve().parents[1] / "docs"
