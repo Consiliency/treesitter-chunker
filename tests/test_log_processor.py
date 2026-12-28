@@ -566,6 +566,28 @@ def test_stream_uses_the_time_windows_of_process(prefix):
         assert span.decode() == chunk.content
 
 
+def test_stream_inside_a_stream_keeps_its_entries():
+    processor = LogProcessor()
+
+    def lines():
+        yield "A\n"
+        (inner,) = processor.process_stream(iter(["other\n"]))
+        assert inner.content == "other\n"
+        yield "B\n"
+
+    (chunk,) = processor.process_stream(lines())
+    assert (chunk.content, chunk.start_line, chunk.end_line) == ("A\nB\n", 1, 2)
+    assert (chunk.start_byte, chunk.end_byte) == (0, 4)
+
+
+@pytest.mark.parametrize("name", ["custom", "generic_timestamp"])
+def test_invalid_timestamp_of_a_custom_pattern_is_an_error(name):
+    pattern = r"^(?P<timestamp>\d{2}:\d{2}:\d{2}) (?P<message>.*)"
+    processor = LogProcessor({"patterns": {name: pattern}})
+    with pytest.raises(ValueError, match="99:99:99"):
+        processor.process("99:99:99 text")
+
+
 def test_closed_or_parallel_stream_keeps_its_entries():
     first = ["2024-01-01T12:00:00Z one\n", "2024-01-01T12:10:00Z two\n"]
     second = [line.upper() for line in first]
