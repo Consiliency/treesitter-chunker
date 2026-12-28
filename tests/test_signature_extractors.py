@@ -620,9 +620,27 @@ def test_signatures_have_every_parameter(language, source, text, parameters):
     ] == parameters
 
 
-@pytest.mark.parametrize("language", ["javascript", "typescript", "tsx"])
-def test_signature_after_a_syntax_error_has_only_real_parameters(language):
-    source = "function f(a,,b) {}"
+@pytest.mark.parametrize(
+    ("language", "source"),
+    [
+        *[
+            (name, "function f(a,,b) {}")
+            for name in ("javascript", "typescript", "tsx")
+        ],
+        *[(name, "function f(a, ?: T, b) {}") for name in ("typescript", "tsx")],
+        *[(name, "function f(a, b, ...: T[]) {}") for name in ("typescript", "tsx")],
+        ("javascript", "function f(a, b, ...) {}"),
+        ("typescript", "function f(a, b, public ...) {}"),
+    ],
+)
+def test_signature_after_a_syntax_error_has_only_real_parameters(language, source):
     assert get_parser(language).parse(source.encode()).root_node.has_error
     (chunk,) = chunk_text(source, language, include_retrieval_metadata=True)
     assert chunk.metadata["signature_text"] == "f(a, b)"
+
+
+def test_arrow_without_a_parameter_name_has_no_parameter():
+    source = "function g() { return [=? => 1] }"
+    chunks = chunk_text(source, "javascript")
+    signatures = [chunk.metadata["signature"] for chunk in chunks]
+    assert [signature["parameters"] for signature in signatures] == [[], []]

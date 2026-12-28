@@ -3,7 +3,7 @@
 `chunk_file()` and `chunk_text()` add metadata by default. Streaming does not
 run the extractors: chunks from `chunk_file_streaming()`, and from `VFSChunker`
 with `streaming=True` or for files over 10 MiB, have no signature, docstring,
-complexity or call spans. Only PostgreSQL chunks have the same metadata in both.
+complexity or call spans. Only PostgreSQL and R Markdown chunks have the same metadata in both.
 Fields depend on the language, node type and extractor: do not assume every
 chunk has a signature, docstring, complexity record or import list. Call spans
 describe syntax, not resolved runtime targets or a complete call graph.

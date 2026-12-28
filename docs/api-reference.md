@@ -571,9 +571,9 @@ It recurses through the directory; it does not accept `pattern` or `show_progres
 
 Import from `chunker` or `chunker.streaming`. Takes `path`, `language` and
 `include_retrieval_metadata=False`; yields `CodeChunk` objects. It memory-maps
-source and parses a whole tree, then yields chunks lazily. For `postgres`, all
-chunks are built before the first one is yielded. It does not accept a
-read-buffer `chunk_size`. See [performance](performance-guide.md) for language
+source and parses a whole tree, then yields chunks lazily. For `postgres` and
+R Markdown, all chunks are built before the first one is yielded. It does not
+accept a read-buffer `chunk_size`. See [performance](performance-guide.md) for language
 parity limitations.
 
 ### StreamingChunker

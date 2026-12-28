@@ -50,7 +50,8 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             parameters = self._extract_parameters(params_node, source)
         elif single := node.child_by_field_name("parameter"):
             # ``x => x`` has no parentheses.
-            parameters = [self._parse_parameter(single, source)]
+            if self._has_name(single):
+                parameters = [self._parse_parameter(single, source)]
         return_type = None
         # The field also covers ``x is T`` and ``asserts x`` annotations.
         type_annotation_node = node.child_by_field_name("return_type")
@@ -236,22 +237,32 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
     ) -> list[dict[str, Any]]:
         """Extract parameter information from formal_parameters node."""
         # ``ERROR`` and a missing name come from the recovery after a syntax error.
-        parameters = (
+        return [
             self._parse_parameter(child, source)
             for child in params_node.named_children
             if child.type not in {"comment", "html_comment", "ERROR"}
-        )
-        return [parameter for parameter in parameters if parameter["name"]]
+            and self._has_name(child)
+        ]
+
+    @classmethod
+    def _has_name(cls, param_node: Node) -> bool:
+        node = cls._parameter_name(param_node)
+        while node.type == "rest_pattern" and node.named_children:
+            node = node.named_children[-1]
+        return node.end_byte > node.start_byte
+
+    @staticmethod
+    def _parameter_name(param_node: Node) -> Node:
+        """Return the name or pattern: ``pattern`` or, in JavaScript, ``left``."""
+        field = param_node.child_by_field_name
+        return field("pattern") or field("left") or param_node
 
     def _parse_parameter(self, param_node: Node, source: bytes) -> dict[str, Any]:
         """Parse a single parameter node."""
-        # ``left`` and ``right`` are the names in JavaScript.
-        field = param_node.child_by_field_name
-        name = self._get_node_text(
-            field("pattern") or field("left") or param_node, source
-        )
+        name = self._get_node_text(self._parameter_name(param_node), source)
         if param_node.type == "optional_parameter":
             name += "?"
+        field = param_node.child_by_field_name
         type_node = field("type")
         default_node = field("value") or field("right")
         return {
