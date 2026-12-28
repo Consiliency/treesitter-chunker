@@ -587,7 +587,8 @@ def assert_source_spans(source, chunks):
             1,
             [
                 ("code_block", "```\nkept\n```"),
-                ("documentation", "\n---\n\nx"),
+                ("documentation", "\n---\n\n"),
+                ("documentation", "x"),
             ],
             id="short-nonblank-chunks",
         ),
@@ -669,7 +670,10 @@ def assert_source_spans(source, chunks):
         pytest.param(
             "one two\r\n \t\r\nthree four\r\n",
             2,
-            [("documentation", "one two\r\n \t\r\nthree four\r\n")],
+            [
+                ("documentation", "one two\r\n \t\r\n"),
+                ("documentation", "three four\r\n"),
+            ],
             id="crlf-paragraphs",
         ),
         pytest.param(
@@ -802,7 +806,179 @@ def test_written_out_line_breaks_do_not_split():
     assert [chunk.content for chunk in chunks] == [source]
 
 
-def test_markdown_long_section_stays_whole():
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "a b c\n\nd e\n\nf\n\ng h",
+            ["a b c\n\nd e\n\n", "f\n\ng h"],
+            id="up-to-chunk-size",
+        ),
+        pytest.param(
+            "a b c d e f\ng h\n\ni", ["a b c d e f\ng h\n\n", "i"], id="long-paragraph"
+        ),
+        pytest.param(
+            "# T\n\na b c d\n\ne f",
+            ["# T\n\na b c d\n\n", "e f"],
+            id="header-stays-with-its-text",
+        ),
+        pytest.param(
+            "a b c d e\n\nTitle\n=====\n\nf g h i",
+            ["a b c d e\n\n", "Title\n=====\n\nf g h i"],
+            id="underlined-header-stays-with-its-text",
+        ),
+        *(
+            pytest.param(
+                f"a b c d e\n\n{line}\n\n- f g h i",
+                ["a b c d e\n\n", f"{line}\n\n- f g h i"],
+                id=f"stays-with-the-text-after-it-{line!r}",
+            )
+            for line in ["Example:", "**Example**", "***Example***", "__Example:__"]
+        ),
+        *(
+            pytest.param(
+                f"a b c d e\n\n{line}\n\n",
+                [f"a b c d e\n\n{line}\n\n"],
+                id=f"stays-with-the-text-before-it-{line!r}",
+            )
+            for line in [
+                "Example:",
+                "**Example**",
+                "Title\n---",
+                "---",
+                "___",
+                "</details>",
+                "</div>\n</div>",
+            ]
+        ),
+        *(
+            pytest.param(
+                f"a b c d e\n\n{line}{end}",
+                [f"a b c d e\n\n{line}{end}"],
+                id=f"stays-with-the-text-before-it-{line + end!r}",
+            )
+            for line in ["Example:", "**Example**", "---"]
+            for end in ["", "\n", "\n\n  ", "\r\n\r\n\t\r\n "]
+        ),
+        pytest.param(
+            "- a b c\n\n- d e f\n\n  g h\n\n      i\n- j\n\nk l",
+            ["- a b c\n\n- d e f\n\n  g h\n\n      i\n- j\n\n", "k l"],
+            id="list-with-blank-lines",
+        ),
+        pytest.param(
+            "- a b c d\n\n-\n  e f g\n\n1.\n\nh i j k l",
+            ["- a b c d\n\n-\n  e f g\n\n1.\n\n", "h i j k l"],
+            id="list-with-empty-first-lines",
+        ),
+        pytest.param(
+            "- a\n  ```\n  x\n  ```\n\n  b c d e\n\n- f g\n\nh i",
+            ["- a\n", "  ```\n  x\n  ```", "\n\n  b c d e\n\n- f g\n\n", "h i"],
+            id="list-with-code",
+        ),
+        pytest.param(
+            "- a\n  ```\n  x\n  ```\n  b c d e f\n\n- g h\n\ni j",
+            ["- a\n", "  ```\n  x\n  ```", "\n  b c d e f\n\n- g h\n\n", "i j"],
+            id="list-goes-on-directly-after-code",
+        ),
+        pytest.param(
+            "- a\n  ```\n  - x\n  ```\n\n b c d e f\n\n g",
+            ["- a\n", "  ```\n  - x\n  ```", "\n\n b c d e f\n\n", " g"],
+            id="paragraphs-after-a-list-with-code",
+        ),
+        *(
+            pytest.param(
+                f"{first}\n\n{second}", [f"{first}\n\n", second], id=repr(first)
+            )
+            for first, second in [
+                (" a b c d e", " f"),
+                ("- a b c d", " e f"),
+                ("1. a b c d", "  e f"),
+                ("a b c\n1999. d e", "  f"),
+                ("a b\n* * *\nc d e", "- f"),
+                ("- # a\nb c d e", "  f"),
+                ("- a b c d", "* * *\ne f"),
+                ("-\na b c d e", "  f"),
+                ("a b c d e", "🚲 🚗"),
+                ("a b c d e", "* * *\nf"),
+            ]
+        ),
+        *(
+            pytest.param(
+                f"{first}\n\n{second}", [f"{first}\n\n{second}"], id=repr(first)
+            )
+            for first, second in [
+                ("- a b c d", "  e f"),
+                ("10) a b c d", "    e f"),
+                ("-     a b c d", "  e f"),
+                ("-\ta b c d", "\te f"),
+                ("a b c d\n1. e", "2. f"),
+                ("---\n10. a b c d e", "11. f"),
+                ("a\n---\n10. b c d e", "11. f"),
+                ("    a\n10. b c d e", "11. f"),
+                ("# T\n2. b c d e", "3. f"),
+                ("> a\n2. b c d e", "3. f"),
+                ("> a\nb\n2. c d e", "3. f"),
+                ("[a]: /b\n2. c d e f", "3. g"),
+                ("a\r- b c d e", "- f"),
+                ("- a b c d", " \r- f"),
+                ("- a b c d\n---\u00a0", "- f"),
+                ("- > a b c d\ne", "- f"),
+                ("- a b c d\n      ***\ne", "- f"),
+                ("a\n1986. b c d", "- f"),
+                ("T\r\n===\r\n2. b c d e", "3. f"),
+                ("a\n01. b c d e", "2. f"),
+                ("- a b c d", "- \u00a0f"),
+                ("- a b c d", "-\r\n  f"),
+                ("- a\nb\n===\nc d e", "- f"),
+                ("#\u00a0a", "b c d e f"),
+                ("a b c d e", "* * *"),
+                ("a b c d e", "</p> </div>\n---"),
+            ]
+        ),
+        pytest.param(
+            "a b c d e\n\n    f g\n\n    h i\n\nj",
+            ["a b c d e\n\n    f g\n\n    h i\n\n", "j"],
+            id="indented-code",
+        ),
+        pytest.param(
+            "a b c d e\n\nf\n\n# T\ng h",
+            ["a b c d e\n\n", "f\n\n", "# T\ng h"],
+            id="next-section-starts-a-new-chunk",
+        ),
+    ],
+)
+def test_markdown_splits_long_sections_at_paragraphs(source, expected):
+    chunks = MarkdownProcessor(ProcessorConfig(chunk_size=5)).process(source, "x.md")
+    assert [chunk.content for chunk in chunks] == expected
+    assert_source_spans(source, chunks)
+
+
+def test_markdown_part_of_a_section_names_its_header():
+    source = "# T\na b\n\nc d\n\n```\n# x\n```\n\ne\n\n## U\nf"
+    chunks = MarkdownProcessor(ProcessorConfig(chunk_size=3)).process(source, "x.md")
+    assert [
+        (chunk.content.split()[0], chunk.node_type, chunk.metadata.get("header"))
+        for chunk in chunks
+    ] == [
+        ("#", "section_h1", "T"),
+        ("c", "section_h1", "T"),
+        ("```", "code_block", None),
+        ("e", "section_h1", "T"),
+        ("##", "section_h2", "U"),
+    ]
+    assert chunks[1].metadata["header_level"] == 1
+
+
+@pytest.mark.parametrize("blank", ["\n", "\n\n", "\n\n \n"])
+def test_markdown_header_after_a_code_block(blank):
+    source = f"# Old\n\n~~~\nx\n~~~{blank}## New\ntext"
+    chunk = MarkdownProcessor().process(source, "x.md")[-1]
+    assert chunk.content == f"{blank}## New\ntext"
+    assert chunk.node_type == "section_h2"
+    assert (chunk.metadata["header"], chunk.metadata["header_level"]) == ("New", 2)
+
+
+def test_markdown_paragraph_spans():
     source = "one two\n\nthree four\n"
     chunks = MarkdownProcessor(ProcessorConfig(chunk_size=2)).process(
         source, "example.md"
@@ -816,7 +992,7 @@ def test_markdown_long_section_stays_whole():
             chunk.byte_end,
         )
         for chunk in chunks
-    ] == [("one two\n\nthree four\n", 1, 3, 0, 20)]
+    ] == [("one two\n\n", 1, 2, 0, 9), ("three four\n", 3, 3, 9, 20)]
     assert_source_spans(source, chunks)
 
 
