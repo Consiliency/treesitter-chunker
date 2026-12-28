@@ -5,8 +5,8 @@
    "callee_byte_end": 52,
    "callee_byte_start": 46,
    "file": "a.cpp",
-   "from": "a1f93f486ba1ec7a9a0cadb83ddce5d178e9f56a",
-   "id": "call:ba48720e03efbf47d36286daac5a63de8ca1670d",
+   "from": "be9abbf42ab3689d5d5342a9d747c20ead495c47",
+   "id": "call:edba17e4d1dcf878be8630cff7ab08343d6e843e",
    "location": {
     "byte_end": 54,
     "byte_start": 46,
@@ -29,12 +29,12 @@
  "relationships": [
   {
    "candidates": [
-    "87b93cf159ac67cff8662ca4ddc7c4cc63e343d7",
+    "04fb5e0d981ed48d656741a06afe1d7fe3071b3f",
     "ef346d88dc5e0546e680df5b1deeb47324581f49",
-    "f7ec512714bf4759abf89590726a4cf4742cff69"
+    "f0bc6f2b71ab01c4c18a36fc398fc6dd75d220a2"
    ],
    "file": "a.cpp",
-   "from": "a1f93f486ba1ec7a9a0cadb83ddce5d178e9f56a",
+   "from": "be9abbf42ab3689d5d5342a9d747c20ead495c47",
    "is_internal": false,
    "line": 2,
    "provenance": {
@@ -49,16 +49,16 @@
   },
   {
    "call_kind": "call",
-   "call_site_id": "call:ba48720e03efbf47d36286daac5a63de8ca1670d",
+   "call_site_id": "call:edba17e4d1dcf878be8630cff7ab08343d6e843e",
    "callee_byte_end": 52,
    "callee_byte_start": 46,
    "candidates": [
-    "87b93cf159ac67cff8662ca4ddc7c4cc63e343d7",
+    "04fb5e0d981ed48d656741a06afe1d7fe3071b3f",
     "ef346d88dc5e0546e680df5b1deeb47324581f49",
-    "f7ec512714bf4759abf89590726a4cf4742cff69"
+    "f0bc6f2b71ab01c4c18a36fc398fc6dd75d220a2"
    ],
    "file": "a.cpp",
-   "from": "a1f93f486ba1ec7a9a0cadb83ddce5d178e9f56a",
+   "from": "be9abbf42ab3689d5d5342a9d747c20ead495c47",
    "is_internal": false,
    "line": 2,
    "location": {
@@ -79,8 +79,8 @@
   }
  ],
  "symbol_lookup": {
-  "87b93cf159ac67cff8662ca4ddc7c4cc63e343d7": {
-   "definition_id": "87b93cf159ac67cff8662ca4ddc7c4cc63e343d7",
+  "04fb5e0d981ed48d656741a06afe1d7fe3071b3f": {
+   "definition_id": "04fb5e0d981ed48d656741a06afe1d7fe3071b3f",
    "end_line": 1,
    "file": "a.cpp",
    "kind": "function",
@@ -88,14 +88,14 @@
    "line": 1,
    "module": "a",
    "name": "helper",
-   "node_id": "0f7af33745d9661e2011e2579783f1800384ad65",
+   "node_id": "c3dee49485f22da155d040ecffecfe0ac6086b47",
    "parent_class": "",
    "qualified_name": "helper",
    "semantic_path": "a.cpp::helper",
    "signature": "helper() -> int"
   },
-  "a1f93f486ba1ec7a9a0cadb83ddce5d178e9f56a": {
-   "definition_id": "a1f93f486ba1ec7a9a0cadb83ddce5d178e9f56a",
+  "be9abbf42ab3689d5d5342a9d747c20ead495c47": {
+   "definition_id": "be9abbf42ab3689d5d5342a9d747c20ead495c47",
    "end_line": 2,
    "file": "a.cpp",
    "kind": "function",
@@ -103,7 +103,7 @@
    "line": 2,
    "module": "a",
    "name": "use",
-   "node_id": "03bf1162b24ffd8c51c459606affa6a8eb1e3850",
+   "node_id": "4581d4c3c27a3367d84f6fd016d9eec970973708",
    "parent_class": "",
    "qualified_name": "use",
    "semantic_path": "a.cpp::use",
@@ -124,8 +124,8 @@
    "semantic_path": "c.cpp::helper",
    "signature": null
   },
-  "f7ec512714bf4759abf89590726a4cf4742cff69": {
-   "definition_id": "f7ec512714bf4759abf89590726a4cf4742cff69",
+  "f0bc6f2b71ab01c4c18a36fc398fc6dd75d220a2": {
+   "definition_id": "f0bc6f2b71ab01c4c18a36fc398fc6dd75d220a2",
    "end_line": 1,
    "file": "b.cpp",
    "kind": "function",
@@ -133,7 +133,7 @@
    "line": 1,
    "module": "b",
    "name": "helper",
-   "node_id": "5bed46e9d27ec3bf62fe2ba62c1bc5965f824d02",
+   "node_id": "75f9e647b2884e75474cc30511f246760c48b799",
    "parent_class": "",
    "qualified_name": "helper",
    "semantic_path": "b.cpp::helper",
@@ -160,7 +160,7 @@
   ],
   "functions": [
    {
-    "definition_id": "87b93cf159ac67cff8662ca4ddc7c4cc63e343d7",
+    "definition_id": "04fb5e0d981ed48d656741a06afe1d7fe3071b3f",
     "end_line": 1,
     "file": "a.cpp",
     "kind": "function",
@@ -168,14 +168,14 @@
     "line": 1,
     "module": "a",
     "name": "helper",
-    "node_id": "0f7af33745d9661e2011e2579783f1800384ad65",
+    "node_id": "c3dee49485f22da155d040ecffecfe0ac6086b47",
     "parent_class": "",
     "qualified_name": "helper",
     "semantic_path": "a.cpp::helper",
     "signature": "helper() -> int"
    },
    {
-    "definition_id": "a1f93f486ba1ec7a9a0cadb83ddce5d178e9f56a",
+    "definition_id": "be9abbf42ab3689d5d5342a9d747c20ead495c47",
     "end_line": 2,
     "file": "a.cpp",
     "kind": "function",
@@ -183,14 +183,14 @@
     "line": 2,
     "module": "a",
     "name": "use",
-    "node_id": "03bf1162b24ffd8c51c459606affa6a8eb1e3850",
+    "node_id": "4581d4c3c27a3367d84f6fd016d9eec970973708",
     "parent_class": "",
     "qualified_name": "use",
     "semantic_path": "a.cpp::use",
     "signature": "use() -> int"
    },
    {
-    "definition_id": "f7ec512714bf4759abf89590726a4cf4742cff69",
+    "definition_id": "f0bc6f2b71ab01c4c18a36fc398fc6dd75d220a2",
     "end_line": 1,
     "file": "b.cpp",
     "kind": "function",
@@ -198,7 +198,7 @@
     "line": 1,
     "module": "b",
     "name": "helper",
-    "node_id": "5bed46e9d27ec3bf62fe2ba62c1bc5965f824d02",
+    "node_id": "75f9e647b2884e75474cc30511f246760c48b799",
     "parent_class": "",
     "qualified_name": "helper",
     "semantic_path": "b.cpp::helper",
