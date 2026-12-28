@@ -125,7 +125,8 @@ incremental caching has its own contract; see
 [Boundary IR](interface-boundary-spec.md).
 
 Streaming still builds a full AST and retains source access while yielding
-chunks. For PostgreSQL it builds all chunks before it yields the first one.
+chunks. For PostgreSQL and R Markdown it builds all chunks before it yields the
+first one.
 Measure elapsed time and peak memory on representative fixtures; there is no
 guaranteed fixed speedup or bounded-RAM parsing contract.
 

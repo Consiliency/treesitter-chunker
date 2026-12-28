@@ -632,6 +632,7 @@ def test_signatures_have_every_parameter(language, source, text, parameters):
         ("javascript", "function f(a, b, ...) {}"),
         ("typescript", "function f(a, b, public ...) {}"),
         ("typescript", "function f(a, b, ...: T) {}"),
+        ("typescript", "function f(a, b, ...=1) {}"),
         ("tsx", "function f(a, b, ...: [T, U]) {}"),
     ],
 )
@@ -641,7 +642,7 @@ def test_signature_after_a_syntax_error_has_only_real_parameters(language, sourc
     assert chunk.metadata["signature_text"] == "f(a, b)"
 
 
-@pytest.mark.parametrize("splat", ["*: T", "**: T", "*: *T"])
+@pytest.mark.parametrize("splat", ["*: T", "**: T", "*: *T", "*\\\n: *T"])
 def test_python_splat_without_a_name_is_no_parameter(splat):
     source = f"def f(a, {splat}): pass"
     (chunk,) = chunk_text(source, "python", include_retrieval_metadata=True)

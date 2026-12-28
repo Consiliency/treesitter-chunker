@@ -344,7 +344,7 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
         if node.type not in {"list_splat_pattern", "dictionary_splat_pattern"}:
             return False
         for child in node.named_children:
-            if child.type != "comment":
+            if child.type not in {"comment", "line_continuation"}:
                 # ``*: int`` has an ``ERROR`` before its type.
                 return child.type == "ERROR" or child.end_byte == child.start_byte
         return True
