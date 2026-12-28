@@ -35,10 +35,10 @@ LOG_PATTERNS = {
         r'^(?P<ip>\S+)\s+\S+\s+\S+\s+\[(?P<timestamp>[^\]]+)\]\s+"(?P<request>[^"]+)"\s+(?P<status>\d+)\s+(?P<size>\S+)(?:\s+"(?P<referer>[^"]+)"\s+"(?P<agent>[^"]+)")?',
     ),
     "iso_timestamp": re.compile(
-        r"^(?P<timestamp>\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:[,\.]\d{3})?(?:Z|[+-]\d{2}:?\d{2})?)\s*(?:\[(?P<level>\w+)\])?\s*(?P<message>.*?)$",
+        r"^(?P<timestamp>\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:[,\.]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)\s*(?:\[(?P<level>\w+)\])?\s*(?P<message>.*?)$",
     ),
     "generic_timestamp": re.compile(
-        r"^(?P<timestamp>(?:\d{4}[-/]\d{2}[-/]\d{2}|\w{3}\s+\d{1,2})\s+\d{2}:\d{2}:\d{2}(?:[,\.]\d{3})?)\s+",
+        r"^(?P<timestamp>(?:\d{4}[-/]\d{2}[-/]\d{2}|\w{3}\s+\d{1,2})\s+\d{2}:\d{2}:\d{2}(?:[,\.]\d+)?)\s+",
     ),
 }
 LOG_LEVELS = {
@@ -94,7 +94,8 @@ class LogProcessor(SpecializedProcessor):
         Config options:
             chunk_by: 'time' | 'lines' | 'session' | 'level' (default: 'time')
             time_window: seconds for time-based chunking (default: 300)
-            max_chunk_lines: maximum lines per chunk (default: 1000)
+            max_chunk_lines: maximum entries per chunk, or lines when streaming
+                by lines (default: 1000)
             context_lines: lines around errors within a chunk (default: 5)
             detect_sessions: enable session detection (default: True)
             group_errors: split out error context and keep surrounding entries (default: True)
@@ -126,6 +127,7 @@ class LogProcessor(SpecializedProcessor):
         self._validate_config()
         self._init_patterns()
         self._buffer: deque[LogEntry] = deque()
+        self._window_start: datetime | None = None
         self._current_session_id: str | None = None
         self._session_counter = 0
 
@@ -550,6 +552,8 @@ class LogProcessor(SpecializedProcessor):
         """Check if buffer should be emitted as a chunk."""
         if not self._buffer:
             return None
+        if self._window_start is None:
+            self._window_start = self._buffer[-1].timestamp
         should_emit = False
         if (
             self.chunk_by == "lines"
@@ -560,10 +564,18 @@ class LogProcessor(SpecializedProcessor):
         ):
             should_emit = True
         elif self.chunk_by == "time" and len(self._buffer) > 1:
-            first_ts = self._buffer[0].timestamp
-            last_ts = self._buffer[-1].timestamp
-            if first_ts and last_ts and last_ts - first_ts > self.time_window:
-                should_emit = True
+            entry = self._buffer[-1]
+            if (
+                entry.timestamp
+                and self._window_start
+                and entry.timestamp - self._window_start > self.time_window
+            ):
+                # As in process(), this entry starts the next window.
+                self._buffer.pop()
+                chunk = self._create_chunk_from_buffer()
+                self._buffer.append(entry)
+                self._window_start = entry.timestamp
+                return chunk
         elif self.chunk_by == "session":
             for entry in self._buffer:
                 if self._is_session_end(entry):
@@ -579,6 +591,7 @@ class LogProcessor(SpecializedProcessor):
             return None
         entries = list(self._buffer)
         self._buffer.clear()
+        self._window_start = None
         return self._create_chunk(entries)
 
     @staticmethod

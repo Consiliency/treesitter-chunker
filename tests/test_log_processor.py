@@ -524,3 +524,43 @@ def test_stream_byte_spans_match_source():
     source = "".join(lines).encode()
     for chunk in chunks:
         assert source[chunk.start_byte : chunk.end_byte] == chunk.content.encode()
+
+
+@pytest.mark.parametrize("fraction", ["", ".1", ",123", ".123456", ".123456789"])
+def test_fractional_seconds_keep_offset_and_level(fraction):
+    source = (
+        "2024-01-01 12:00:00 [INFO] one\n"
+        f"2024-01-01 14:00:01{fraction}+02:00 [INFO] error count 0\n"
+    )
+    (chunk,) = LogProcessor().process(source)
+    assert chunk.metadata["levels"] == ["INFO"]
+    assert "has_errors" not in chunk.metadata
+    entry = LogProcessor()._parse_line(source.splitlines()[1], 2, 0)
+    assert entry.timestamp.utcoffset().total_seconds() == 7200
+    digits = fraction[1:7].ljust(6, "0")
+    assert entry.timestamp.microsecond == int(digits)
+
+
+@pytest.mark.parametrize("prefix", ["", "no time\n"])
+def test_stream_uses_the_time_windows_of_process(prefix):
+    lines = [
+        *prefix.splitlines(keepends=True),
+        "2024-01-01 12:00:00 [INFO] one\n",
+        "2024-01-01 12:10:00 [INFO] two\n",
+        "2024-01-01 12:10:01 [INFO] three\n",
+    ]
+    source = "".join(lines)
+    batch = LogProcessor().process(source)
+    stream = list(LogProcessor().process_stream(iter(lines)))
+    first = len(lines) - 2
+    assert [(c.start_line, c.end_line) for c in batch] == [
+        (1, first),
+        (first + 1, first + 2),
+    ]
+    assert [(c.start_line, c.end_line) for c in stream] == [
+        (1, first),
+        (first + 1, first + 2),
+    ]
+    for chunk in stream:
+        span = source.encode()[chunk.start_byte : chunk.end_byte]
+        assert span.decode() == chunk.content
