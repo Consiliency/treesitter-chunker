@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `function M:m()`, give chunks and Boundary IR nodes. Before, they were missing
   without an error. A function expression inside a named function now has it as its
   parent, so its ID changes. Chunk Lua files again (Consiliency/treesitter-chunker#1049).
+- C and C++: `qualified_route` has the name of each function, such as
+  `function_definition:f`. Before, most functions had their line there, so a line added
+  above them changed their `definition_id`, and `symbol` and `qualified_name` of some
+  methods were those of the class. Destructors, operators and functions that a macro
+  such as `TEST(Suite, name)` defines have a name too. Functions in templates, unnamed
+  namespaces and nested classes no longer depend on the line either.
+  **Chunk again:** nearly all C and C++ files get new IDs. See
+  [C and C++](docs/chunk-identity.md#c-and-c) (Consiliency/treesitter-chunker#1049).
 - `EnhancedChunker.chunk_file_incremental()` gives the same chunks as a new parse of the
   file. Before, it could miss new functions, cut chunks or keep old positions after an
   edit, and it cached that result (Consiliency/treesitter-chunker#1039).
