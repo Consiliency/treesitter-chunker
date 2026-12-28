@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from chunker.performance.core import performance_framework
 from chunker.performance.core.performance_framework import (
     MetricsCollector,
     OptimizationEngine,
@@ -220,6 +221,8 @@ def test_a_collection_error_does_not_drop_the_other_metrics(
     profile = manager.collect_system_metrics()
     assert len(profile.get_metrics_by_category("memory")) == len(IDLE_MEMORY)
     assert profile.get_critical_metrics() == []
+    # The validation framework compares the values as numbers.
+    assert not any(isinstance(metric.value, str) for metric in profile.metrics)
 
 
 @pytest.mark.usefixtures("stopped_tracing_afterwards")
@@ -308,6 +311,22 @@ def test_validation_uses_the_newest_result() -> None:
     assert (last["status"], last["error"]) == ("failed", "broken")
 
 
+def test_history_keeps_an_optimization_that_the_caller_changes() -> None:
+    engine = OptimizationEngine()
+    outcomes = [True, False, True]
+    for name in ("a", "b"):
+        engine.register_optimization_strategy(name, lambda _: outcomes.pop(0))
+
+    engine.apply_optimization({"strategy": "a"})
+    reused = {"strategy": "a"}
+    engine.apply_optimization(reused)
+    reused["strategy"] = "b"
+    engine.apply_optimization(reused)
+
+    assert not engine.validate_optimization({"strategy": "a"})
+    assert engine.validate_optimization({"strategy": "b"})
+
+
 # PerformanceUtils
 
 
@@ -364,9 +383,38 @@ def test_decorating_a_measured_function_again_counts_each_call_once() -> None:
     assert (count(outer), count(inner)) == (1, 2)
 
 
-def test_only_the_last_100_timings_are_kept() -> None:
-    function = PerformanceUtils.measure_execution_time(lambda: 1)
-    for _ in range(130):
-        function()
-    stats = PerformanceUtils.get_function_performance_stats(function)
-    assert stats["timing_stats"]["count"] == 100
+def test_only_the_last_100_timings_are_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 0.0
+
+    def work(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+
+    function = PerformanceUtils.measure_execution_time(work)
+    monkeypatch.setattr(performance_framework.time, "perf_counter", lambda: now)
+    for call in range(130):
+        function(float(call))
+
+    timing = PerformanceUtils.get_function_performance_stats(function)["timing_stats"]
+    assert (timing["count"], timing["min_ms"], timing["max_ms"]) == (
+        100,
+        30_000.0,
+        129_000.0,
+    )
+
+
+@pytest.mark.usefixtures("tracing")
+def test_only_the_last_100_memory_measurements_are_kept() -> None:
+    kept: list[bytes] = []
+
+    def work(size: int) -> None:
+        kept.append(bytes(size))
+
+    function = PerformanceUtils.profile_memory_usage(work)
+    function(5_000_000)
+    for _ in range(100):
+        function(1)
+
+    memory = PerformanceUtils.get_function_performance_stats(function)["memory_stats"]
+    assert memory["count"] == 100
+    assert memory["max_bytes"] < 1_000_000

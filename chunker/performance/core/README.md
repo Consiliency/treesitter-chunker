@@ -109,7 +109,7 @@ if analysis['overall_health'] != 'good':
 
 `overall_health` depends only on percentages, such as `cpu_percent`, `cpu_core_0_percent` and `memory_percent`: one value above 90% makes it `critical`, also that of a single CPU core, and more than two values above 70% make it `warning`. Sizes, frequencies, load averages and counts are reported, but not rated.
 
-`optimize_system()` changes nothing if the health is `good`. Otherwise it changes the current process and does not undo it: it can raise the garbage collection thresholds, limit the process to CPU cores 0-3 and set the thread stack size to 512 KB.
+`optimize_system()` applies no optimizations when health is `good`. Otherwise it may raise garbage collection thresholds, limit the process to CPU cores 0-3 or set the thread stack size to 512 KB. It does not undo these changes.
 
 ### Budget Management
 ```python
