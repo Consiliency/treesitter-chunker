@@ -27,6 +27,8 @@ _LANGUAGE_FAMILIES = {
     "tsx": "javascript",
     "typescript": "javascript",
 }
+# JavaScript: const A = class { ... }
+_CLASS_VALUE = re.compile(r"[^=]*=[\s(]*class\b")
 
 
 def _last_name(name: str) -> str:
@@ -35,7 +37,9 @@ def _last_name(name: str) -> str:
 
 def _type_name(c: CodeChunk) -> str | None:
     """Return the name of a class or interface. These chunks have no signature."""
-    if c.node_type not in _BASE_TYPES:
+    if c.node_type not in _BASE_TYPES and not (
+        c.node_type == "variable_declarator" and _CLASS_VALUE.match(c.content)
+    ):
         return None
     name = ((c.metadata or {}).get("signature") or {}).get("name")
     if not name and c.qualified_route:
@@ -197,7 +201,7 @@ def build_xref(
             if not base:
                 continue
             for t in type_index.get(_last_name(base), ()):
-                if t is c or family(t) != family(c):
+                if node_key(t) == node_key(c) or family(t) != family(c):
                     continue
                 add_edge(
                     node_key(c),

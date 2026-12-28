@@ -37,6 +37,7 @@ _NAMES = frozenset(
         "annotated_type",
         "attribute",
         "constructor_invocation",
+        "dependent_name",
         "generic_name",
         "generic_type",
         "member_expression",
@@ -64,6 +65,8 @@ _NOT_IN_NAME = frozenset(
         "comment",
         "line_comment",
         "marker_annotation",
+        "multiline_comment",
+        "template",  # The keyword of C++
         "template_argument_list",
         "type_argument_list",
         "type_arguments",
@@ -72,11 +75,15 @@ _NOT_IN_NAME = frozenset(
 )
 
 
-def base_type_names(node: Any, source: bytes) -> list[str]:
-    """Return the base types of a class declaration, as written, in source order.
+_PARENTHESES = frozenset({"parenthesized_expression", "parenthesized_statements"})
+_NUMBERS = frozenset({"float", "integer", "slice", "unary_operator"})
 
-    Type arguments are left out. An expression that is not a name, such as a call,
-    is not in the list.
+
+def base_type_names(node: Any, source: bytes) -> list[str]:
+    """Return the names of the base types of a class declaration, in source order.
+
+    Type arguments are left out, and a name is in the list once. An expression that
+    is not a name, such as a call, is not in the list.
     """
     if node.type == "variable_declarator":  # const A = class extends B {}
         node = node.child_by_field_name("value")
@@ -96,8 +103,14 @@ def base_type_names(node: Any, source: bytes) -> list[str]:
 
 
 def _name(node: Any, source: bytes) -> str | None:
-    while node.type in {"parenthesized_expression", "subscript"}:  # Python: (Base[T])
-        node = node.named_children[0]
+    while node.type == "subscript" or node.type in _PARENTHESES:
+        inner = [child for child in node.named_children if child.type != "comment"]
+        if node.type != "subscript":
+            if len(inner) != 1:
+                return None
+        elif any(index.type in _NUMBERS for index in inner[1:]):
+            return None  # Python: bases[0], unlike Base[T]
+        node = inner[0]
     parts = []
     stack = [node]
     while stack:

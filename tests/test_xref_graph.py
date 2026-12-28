@@ -30,7 +30,7 @@ def make_chunk(
         byte_start=0,
         byte_end=10,
         parent_context="module",
-        content="def f():\n  pass\n",
+        content=f"def {name}():\n  pass\n",
         metadata=md,
     )
 
