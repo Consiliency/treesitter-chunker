@@ -28,6 +28,7 @@ _IN_LINE = r"(?:[^\r\n]|\r(?!\n))"
 # For files with another name: one fence line can also be a reStructuredText title.
 _CLOSED_CODE_BLOCK = re.compile(r"```[a-zA-Z0-9_+-]*\n[\s\S]*?\n```")
 _BLANK_LINES = re.compile(r"\r?\n(?:[ \t]*\r?\n)+")
+_BLANK_START = re.compile(r"\A(?:[ \t]*[\r\n])+")
 _LINE_END = re.compile(r"\r\n?|\n")
 _INDENT = re.compile(r"[ \t]*")
 _LIST_LINE = re.compile(
@@ -371,7 +372,7 @@ class MarkdownProcessor(SpecializedProcessor):
         ends = [*(before for before, _ in blanks), end]
         for i in range(1, len(blocks)):
             block = content[blocks[i - 1] : ends[i - 1]]
-            following = content[blocks[i] : ends[i]].lstrip("\r\n")
+            following = _BLANK_START.sub("", content[blocks[i] : ends[i]])
             if not block.strip():
                 continue
             column = _list_column(block, column)
