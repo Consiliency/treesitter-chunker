@@ -2,6 +2,7 @@
 
 import difflib
 import logging
+from dataclasses import replace
 
 from tree_sitter import Parser, Tree
 
@@ -258,19 +259,9 @@ class IncrementalParser(IncrementalParserInterface):
             if start_byte <= chunk.byte_start:
                 byte_adjustment += new_end_byte - old_end_byte
         if byte_adjustment != 0:
-            return CodeChunk(
-                language=chunk.language,
-                file_path=chunk.file_path,
-                node_type=chunk.node_type,
-                start_line=chunk.start_line,
-                end_line=chunk.end_line,
+            return replace(
+                chunk,
                 byte_start=chunk.byte_start + byte_adjustment,
                 byte_end=chunk.byte_end + byte_adjustment,
-                parent_context=chunk.parent_context,
-                content=chunk.content,
-                chunk_id=chunk.chunk_id,
-                parent_chunk_id=chunk.parent_chunk_id,
-                references=chunk.references,
-                dependencies=chunk.dependencies,
             )
         return chunk
