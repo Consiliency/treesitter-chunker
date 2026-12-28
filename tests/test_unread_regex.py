@@ -31,6 +31,8 @@ HIDDEN = [
     ("const r = f<import('x').T<U> & Y> / b() / (x);", "/ b() /"),
     ("const r = f<T & U | V> / b() / (x);", "/ b() /"),
     ("const r = f<'&&'> / b() / (x);", "/ b() /"),
+    ("const r = f<typeof import('x').y> / b() / (x);", "/ b() /"),
+    ("const r = f<T.import> / b() / (x);", "/ b() /"),
     # Without the first division, the place would be in another regular expression.
     ("const r = f<T> / g<U> / b() / (x);", "/ b() /"),
 ]
@@ -58,6 +60,14 @@ READ = [
     "if (i < a.length || c > /end/i.exec(s)!.index) {}",
     "if (i < a[0] && s > /end/i.source) {}",
     "if (i < (n) && s > /end/ + '') {}",
+    "g(a < super.b, c > /end/.exec(s)!.index);",
+    "g(a < b, super.c > /end/i.exec(s)!.index);",
+    "g(a < b\n[c], d > /end/.exec(s)!.index);",
+    "g(a < b // c\n[c], d > /end/.exec(s)!.index);",
+    "g(a < b[+1], c > /end/.exec(s)!.index);",
+    "g(a < b, import.meta.c > /end/i.exec(s)!.index);",
+    "g(a < b.import('c'), d > /end/i.exec(s)!.index);",
+    "g(a < b, typeof c?.d > /end/i.source);",
     "g(a++ < b<c, d >> /end/i.exec(s)!.index);",
     "const r = f<T> / b > /x/.exec(s);",
     "const r = f<T> / b >> /x/.exec(s);",

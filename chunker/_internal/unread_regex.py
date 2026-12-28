@@ -26,7 +26,8 @@ _OPERATIONS = frozenset(
 _WITHOUT_TYPE_ARGUMENTS = frozenset(
     {"++", "--", "as_expression", "satisfies_expression"}
 )
-_IMPORT_TYPE = re.compile(rb"""\bimport\s*\(\s*(?:"[^"\n]*"|'[^'\n]*')\s*\)""")
+_NOT_TYPE_NAMES = frozenset({b"delete", b"import", b"super"})
+_IMPORT_TYPE = re.compile(rb"""(?<!\.)\bimport\s*\(\s*(?:"[^"\n]*"|'[^'\n]*')\s*\)""")
 # Each check parses the file again. Later candidates count as unread without a check.
 _MAX_CHECKS = 20
 _MAX_REPLACEMENTS = 5
@@ -51,34 +52,49 @@ def _regexes_after_operator(root: Any) -> Iterator[tuple[Any, int]]:
         operator_end = node.end_byte if is_operator else None
 
 
-def _has_logical_operator(node: Any) -> bool:
-    """Tell whether the grammar read ``&&`` or ``||`` as two operators of a type."""
-    stack = [node]
-    previous = None
-    while stack:
-        node = stack.pop()
-        if node.children:
-            stack.extend(reversed(node.children))
-            continue
-        if (
-            previous is not None
-            and node.type in {"&", "|"}
-            and node.type == previous.type
-            and node.start_byte == previous.end_byte
-        ):
-            return True
-        previous = node
-    return False
+def _is_not_type(node: Any, previous: Any) -> bool:
+    """Tell whether a token of type arguments cannot be there in TypeScript.
+
+    ``previous`` is the token before it. The grammar also reads ``a && b`` as
+    ``a & (& b)``, a line end before ``[``, ``+1``, ``a?.b``, ``import.meta`` and
+    ``super.a``.
+    """
+    kind = node.type
+    if kind in {"&", "|"}:
+        return bool(previous.type == kind and previous.end_byte == node.start_byte)
+    if kind == "[":
+        return bool(
+            node.parent.type in {"array_type", "lookup_type"}
+            and node.start_point[0] != previous.end_point[0]
+        )
+    if kind == "+":
+        return bool(node.parent.type == "unary_expression")
+    if kind == ".":
+        return bool(previous.type == "import")
+    if kind in {"identifier", "type_identifier"}:
+        return node.text in _NOT_TYPE_NAMES and previous.type != "."
+    return bool(kind == "?.")
 
 
 def _reads_type_arguments(type_arguments: Any) -> bool:
-    """Tell whether TypeScript reads these type arguments as well.
-
-    The grammar also reads them in ``a < b.c && d > e``, and after ``a++`` and
-    ``a as number``.
-    """
-    if _has_logical_operator(type_arguments):
+    """Tell whether TypeScript reads these type arguments as well."""
+    if type_arguments.has_error or type_arguments.parent.type == "ERROR":
         return False
+    stack = [type_arguments]
+    previous = type_arguments
+    while stack:
+        node = stack.pop()
+        if node.type in _COMMENTS:
+            continue
+        children = node.children
+        if children:
+            stack.extend(reversed(children))
+            continue
+        if _is_not_type(node, previous):
+            return False
+        previous = node
+
+    # The grammar also reads type arguments after "a++" and "a as number".
     node = type_arguments.prev_sibling
     while node is not None and node.type in _COMMENTS:
         node = node.prev_sibling
