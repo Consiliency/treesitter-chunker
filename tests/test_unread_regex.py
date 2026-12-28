@@ -29,6 +29,8 @@ HIDDEN = [
     # The grammar cannot read these type arguments, also before "*".
     ('const r = f<import("x").T<U>> / b() / (x);', "/ b() /"),
     ("const r = f<import('x').T<U> & Y> / b() / (x);", "/ b() /"),
+    ("const r = f<T & U | V> / b() / (x);", "/ b() /"),
+    ("const r = f<'&&'> / b() / (x);", "/ b() /"),
     # Without the first division, the place would be in another regular expression.
     ("const r = f<T> / g<U> / b() / (x);", "/ b() /"),
 ]
@@ -52,6 +54,10 @@ READ = [
     "g(a as number < b, c > /end/i.exec(s)!.index);",
     "g(a satisfies number[] < b, c > /end/i.exec(s)!.index);",
     "g(x + a-- < b, c > /end/i.exec(s)!.index);",
+    "if (i < a.length && c > /end/i.exec(s)!.index) {}",
+    "if (i < a.length || c > /end/i.exec(s)!.index) {}",
+    "if (i < a[0] && s > /end/i.source) {}",
+    "if (i < (n) && s > /end/ + '') {}",
     "g(a++ < b<c, d >> /end/i.exec(s)!.index);",
     "const r = f<T> / b > /x/.exec(s);",
     "const r = f<T> / b >> /x/.exec(s);",
@@ -221,6 +227,7 @@ def test_cached_boundary_ir_reports_the_file_too(tmp_path: Path) -> None:
         ("f<T> / b() / (x)", "ambiguous"),
         ("h(x++ < y, z > /x/.exec(s)!.index)", "resolved"),
         ("h(x++ < y, z > /end/i.exec(s)!.index)", "resolved"),
+        ("x < s.length && z > /end/i.exec(s)!.index", "resolved"),
     ],
 )
 def test_call_resolution_does_not_trust_the_file(

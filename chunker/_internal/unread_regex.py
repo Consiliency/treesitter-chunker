@@ -50,11 +50,34 @@ def _regexes_after_operator(root: Any) -> Iterator[tuple[Any, int]]:
         operator_end = node.end_byte if is_operator else None
 
 
-def _reads_type_arguments(type_arguments: Any) -> bool:
-    """Tell whether TypeScript reads type arguments after what is before these.
+def _has_logical_operator(node: Any) -> bool:
+    """Tell whether the grammar read ``&&`` or ``||`` as two operators of a type."""
+    stack = [node]
+    previous = None
+    while stack:
+        node = stack.pop()
+        if node.children:
+            stack.extend(reversed(node.children))
+            continue
+        if (
+            previous is not None
+            and node.type in {"&", "|"}
+            and node.type == previous.type
+            and node.start_byte == previous.end_byte
+        ):
+            return True
+        previous = node
+    return False
 
-    The grammar also reads them after ``a++`` and ``a as number``.
+
+def _reads_type_arguments(type_arguments: Any) -> bool:
+    """Tell whether TypeScript reads these type arguments as well.
+
+    The grammar also reads them in ``a < b.c && d > e``, and after ``a++`` and
+    ``a as number``.
     """
+    if _has_logical_operator(type_arguments):
+        return False
     node = type_arguments.prev_sibling
     while node is not None and node.type in _COMMENTS:
         node = node.prev_sibling
