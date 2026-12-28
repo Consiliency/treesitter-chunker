@@ -10,15 +10,15 @@ Handles chunking of configuration files including:
 import json
 import re
 import tomllib
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterator
-from pathlib import Path
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 
 import yaml
 from yaml import events as yaml_events
 from yaml.composer import ComposerError
-from yaml.tokens import KeyToken
+from yaml.tokens import BlockMappingStartToken, KeyToken
 
 from chunker.types import CodeChunk
 
@@ -124,7 +124,9 @@ class ConfigProcessor(SpecializedProcessor):
     @staticmethod
     def _has_config_name(file_path: str) -> bool:
         """Check for a known configuration file extension or name."""
-        path = Path(file_path)
+        path: PurePath = Path(file_path)
+        if _WINDOWS_DRIVE.match(file_path):
+            path = PureWindowsPath(file_path)
         if path.suffix.lower() in {
             ".ini",
             ".cfg",
@@ -199,13 +201,13 @@ class ConfigProcessor(SpecializedProcessor):
 
     @classmethod
     def _is_config_path(cls, value: str) -> bool:
-        return "\n" not in value and cls._has_config_name(value)
+        return not re.search(r"[\r\n]", value) and cls._has_config_name(value)
 
     @staticmethod
     def _looks_like_content(value: str) -> bool:
         if _WINDOWS_DRIVE.match(value):
             value = value[2:]
-        return any(mark in value for mark in ("\n", "{", "[", ":", "=")) or (
+        return any(mark in value for mark in ("\n", "\r", "{", "[", ":", "=")) or (
             value.lstrip().startswith(("- ", "#", "!", "%"))
             or value.strip() in {"-", "---", "..."}
         )
@@ -289,6 +291,7 @@ class ConfigProcessor(SpecializedProcessor):
     @staticmethod
     def _detect_ini_by_content(_file_path: str, content: str) -> str | None:
         """Detect INI format by content."""
+        content = _lf_for_lone_cr(content)
         if _INI_SECTION.search(content):
             return "ini"
         if "=" in content:
@@ -412,15 +415,24 @@ class ConfigProcessor(SpecializedProcessor):
             yield event
 
     @staticmethod
-    def _yaml_key_marks(content: str) -> dict[int, list[int]]:
-        """Find the keys by column, beginning at the question mark if there is one."""
+    def _yaml_key_marks(
+        content: str,
+    ) -> tuple[dict[int, list[int]], list[tuple[int, int]]]:
+        """Find keys that can begin at a question mark.
+
+        Return the starts of the keys by column, and the start and column of each
+        block mapping.
+        """
         marks: dict[int, list[int]] = {}
+        mappings: list[tuple[int, int]] = []
         if _YAML_EXPLICIT_KEY.search(content):
             for token in yaml.scan(content):
+                mark = token.start_mark
                 if isinstance(token, KeyToken):
-                    mark = token.start_mark
                     marks.setdefault(mark.column, []).append(mark.index)
-        return marks
+                elif isinstance(token, BlockMappingStartToken):
+                    mappings.append((mark.index, mark.column))
+        return marks, mappings
 
     @staticmethod
     def _yaml_children(
@@ -447,7 +459,7 @@ class ConfigProcessor(SpecializedProcessor):
         root: yaml_events.Event,
         content: str,
         line_starts: list[int],
-        key_marks: dict[int, list[int]],
+        key_marks: tuple[dict[int, list[int]], list[tuple[int, int]]],
     ) -> list[dict[str, Any]]:
         if not isinstance(root, yaml_events.MappingStartEvent) or root.flow_style:
             for _ in cls._yaml_children(events, root):
@@ -455,7 +467,13 @@ class ConfigProcessor(SpecializedProcessor):
             return []
         entries: list[dict[str, Any]] = []
         can_split = True
-        marks = key_marks.get(root.start_mark.column, [])
+        # An anchor or a tag of the root can stand on the line before its first key.
+        column: int | None = None
+        marks: list[int] = []
+        first = bisect_left(key_marks[1], (root.start_mark.index, 0))
+        if first < len(key_marks[1]):
+            column = key_marks[1][first][1]
+            marks = key_marks[0].get(column, [])
         for key in events:
             if isinstance(key, yaml_events.MappingEndEvent):
                 break
@@ -464,6 +482,8 @@ class ConfigProcessor(SpecializedProcessor):
             value = next(events)
             children = cls._yaml_children(events, value)
             key_index = key.start_mark.index
+            if column is None:
+                column = key.start_mark.column
             preceding = bisect_right(marks, key_index)
             if preceding:
                 key_index = marks[preceding - 1]
@@ -498,7 +518,7 @@ class ConfigProcessor(SpecializedProcessor):
                     "name": name,
                     "start": line,
                     "is_section": is_section and name is not None,
-                    "indent": root.start_mark.column,
+                    "indent": column,
                     "keys": nested_keys,
                 },
             )
@@ -509,7 +529,8 @@ class ConfigProcessor(SpecializedProcessor):
         """Parse YAML documents without constructing tagged values or resolving aliases."""
         content = _lf_for_lone_cr(content)
         line_starts = _line_starts(content)
-        events = cls._yaml_events(content)
+        # Check the depth of all documents before the second scan.
+        events = iter(list(cls._yaml_events(content)))
         key_marks = cls._yaml_key_marks(content)
         regions: list[dict[str, Any]] = []
         for event in events:

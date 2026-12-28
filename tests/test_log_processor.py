@@ -564,3 +564,50 @@ def test_stream_uses_the_time_windows_of_process(prefix):
     for chunk in stream:
         span = source.encode()[chunk.start_byte : chunk.end_byte]
         assert span.decode() == chunk.content
+
+
+def test_closed_or_parallel_stream_keeps_its_entries():
+    first = ["2024-01-01T12:00:00Z one\n", "2024-01-01T12:10:00Z two\n"]
+    second = [line.upper() for line in first]
+    processor = LogProcessor()
+    stream = processor.process_stream(iter(first))
+    assert next(stream).content == first[0]
+    stream.close()
+    (chunk,) = processor.process_stream(iter(["new file\n"]))
+    assert (chunk.content, chunk.start_byte, chunk.end_byte) == ("new file\n", 0, 9)
+    pairs = zip(
+        processor.process_stream(iter(first)),
+        processor.process_stream(iter(second)),
+        strict=True,
+    )
+    assert [(a.content, b.content) for a, b in pairs] == list(zip(first, second))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "JOB 42 12:00:00.123456 finished",
+        "Feb 30 12:00:00 host app: finished",
+        '1.1.1.1 - - [today] "GET /" 200 1',
+    ],
+)
+def test_invalid_timestamp_is_text(line):
+    (chunk,) = LogProcessor().process(line)
+    assert chunk.content == line
+    assert "start_time" not in chunk.metadata
+
+
+@pytest.mark.parametrize(
+    ("suffix", "timestamp"),
+    [
+        ("Z", "2024-01-01T12:00:00+00:00"),
+        ("+02", "2024-01-01T12:00:00+02:00"),
+        ("-0530", "2024-01-01T12:00:00-05:30"),
+        # Not an offset.
+        ("-12abc", "2024-01-01T12:00:00+00:00"),
+        ("-99", "2024-01-01T12:00:00+00:00"),
+    ],
+)
+def test_iso_offsets(suffix, timestamp):
+    (chunk,) = LogProcessor().process(f"2024-01-01T12:00:00{suffix} [INFO] text")
+    assert chunk.metadata["start_time"] == timestamp
