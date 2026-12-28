@@ -286,9 +286,7 @@ chunks = fallback.chunk_text(config, "config.yaml")
 ```
 
 Config files still go through the `ConfigProcessor` first. A format error, such as
-invalid JSON, or a TOML file without the `toml` package can therefore raise an error,
-and a YAML file with a list at the top level normally gives no chunks. A single line
-that looks like a file name, such as `- package.json`, can be mistaken for the path.
+invalid JSON, can therefore raise an error.
 
 For chunks that follow the structure of the file, call `MarkdownProcessor`,
 `LogProcessor` or `ConfigProcessor` from `chunker.processors` directly.

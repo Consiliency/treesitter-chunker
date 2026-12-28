@@ -7,20 +7,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The VS Code extension under `ide/vscode/treesitter-chunker`. Its commands to chunk and
+  export did not work with current releases, and it was not part of the Python package.
+  Use the command line instead: `treesitter-chunker chunk FILE --json`
+  (Consiliency/treesitter-chunker#1046).
+
 ### Fixed
 
-- Log error grouping keeps every entry and reports metadata for the entries
-  in each chunk (Consiliency/treesitter-chunker#1040).
-- Level-based log chunking groups consecutive entries so that chunks stay in
-  file order (Consiliency/treesitter-chunker#1040).
-- Log time windows read space-separated ISO timestamps with or without UTC
-  offsets and fractional seconds (Consiliency/treesitter-chunker#1040).
-- Log chunks report the original line numbers and UTF-8 byte spans, including
-  for CRLF input and streamed lines (Consiliency/treesitter-chunker#1040).
-- `LogProcessor.can_process()` accepts string paths
+- A TypeScript or JavaScript import without an extension, such as `./sdk`, no longer
+  resolves differently because of files that have nothing to do with it. In 9.0.0, the
+  text `rootDirs` in any file, a file over 4 MiB, or a filename with a backslash, also in
+  `dist/` or `.venv/`, could change the result
+  (Consiliency/treesitter-chunker#1064).
+- Lua: named functions, such as `function f()`, `local function g()`, `function M.f()`
+  and `function M:m()`, give chunks and Boundary IR nodes. Before, they were missing
+  without an error. A function expression inside a named function now has it as its
+  parent, so its ID changes. Chunk Lua files again (Consiliency/treesitter-chunker#1049).
+- `EnhancedChunker.chunk_file_incremental()` gives the same chunks as a new parse of the
+  file. Before, it could miss new functions, cut chunks or keep old positions after an
+  edit, and it cached that result (Consiliency/treesitter-chunker#1039).
+- `EnhancedChunker` no longer returns the cached chunks of another language if a file is
+  read again with a different `language` (Consiliency/treesitter-chunker#1039).
+- `EnhancedChunker` gives correct line numbers for Python files in which a lone CR ends
+  the lines (Consiliency/treesitter-chunker#1039).
+- The batch processor in `chunker.performance` reads `.ts` and `.tsx` files with the
+  TypeScript and TSX grammars. Before, it used JavaScript and missed declarations such as
+  interfaces (Consiliency/treesitter-chunker#1039).
+- `CacheManager.invalidate_file()` in `chunker.performance` takes the path literally.
+  Before, it left the entries of files such as `[slug].py` in the cache
+  (Consiliency/treesitter-chunker#1039).
+- `MarkdownProcessor` no longer loses or cuts text: a code block or table directly after
+  another one or after front matter, table rows without a line break or with spaces at the
+  end, text of one or two characters, elements with CRLF line ends, and code fences that
+  are indented, unclosed, made of `~~~` or longer than three marks. The written-out
+  characters `\n\n` no longer split text (Consiliency/treesitter-chunker#1040).
+- `MarkdownProcessor` takes `---` lines for front matter only if the file starts with one
   (Consiliency/treesitter-chunker#1040).
-
-## [9.0.0] - 2026-12-28
+- The chunks of `MarkdownProcessor` have byte offsets in UTF-8 bytes, not characters, and
+  `end_line` is the last line of the chunk (Consiliency/treesitter-chunker#1040).
+- **Chunk again:** the IDs of Markdown chunks depend on the content and the start offset.
+  They change where the chunks themselves change and where a character outside ASCII
+  comes before the chunk (Consiliency/treesitter-chunker#1040).
+- `MarkdownProcessor.process_file()` reads the file. Before, it chunked the file name
+  (Consiliency/treesitter-chunker#1040).
+- `process_stream()` of `MarkdownProcessor` and `ConfigProcessor` returns the chunks.
+  Before, it returned nothing (Consiliency/treesitter-chunker#1040).
+- `ConfigProcessor.process_file()` no longer takes a file name with `=`, `:` or a bracket
+  for the content (Consiliency/treesitter-chunker#1040).
+- `MarkdownProcessor` accepts `overlap_size` in `format_specific`. Before, it raised a
+  `TypeError`. Settings given to `process_file()` apply to that call only
+- `ConfigProcessor` no longer loses, repeats or merges text
+  (Consiliency/treesitter-chunker#1040):
+  - INI: repeated sections and headers with a comment after them are separate chunks, and
+    a group of related sections contains each section between them once.
+  - TOML: each `[[array.table]]` is a chunk, headers can be quoted or have a comment, and
+    comments before the first table stay. The `toml` package is no longer needed.
+  - YAML: a chunk ends at the next top-level key. Dashed and quoted keys, lists at the top
+    level, several documents and custom tags work.
+  - Files without a known extension: assignments with a URL are read as INI, and text in
+    an unknown format is one chunk.
+- The chunks of `ConfigProcessor` have the right line and byte positions, also those of
+  split JSON files, which now keep the text as written. `process_file()` keeps CRLF
+  (Consiliency/treesitter-chunker#1040).
+- **Chunk again:** the IDs of config chunks change where their text or start changes, as in
+  most YAML files and split JSON files (Consiliency/treesitter-chunker#1040).
+- 2026-12-28
+- `LogProcessor` no longer loses or repeats lines (Consiliency/treesitter-chunker#1040):
+  - The lines around an error group stay, in chunks of their own. Before, they were
+    dropped. The metadata describes the entries of the chunk.
+  - With `chunk_by="level"`, only entries that follow each other are grouped, so the
+    chunks keep the order of the file.
+  - Timestamps such as `2024-01-01 12:00:00`, also with an offset, are read, so time
+    windows split such logs.
+- The chunks of `LogProcessor` have the right line and byte positions and keep the line
+  ends of the file. `can_process()` accepts a string (Consiliency/treesitter-chunker#1040).
+- 2026-12-28
 
 This major release reads PostgreSQL files, parses more TypeScript and TSX calls, gives
 streamed Scala, Clojure and SQL chunks the regular kinds, and fixes security defects in

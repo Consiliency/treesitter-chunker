@@ -58,7 +58,7 @@ Abstract base class for all specialized processors.
 - `detect_format(file_path, content)`, `parse_structure(content, fmt)` and `chunk_content(content, structure, file_path)`, which the inherited `process(file_path, content)` calls in this order. `ConfigProcessor` implements these
 - An own `process`, as in `LogProcessor` and `MarkdownProcessor`
 
-The inherited `process_file()` and `process_stream()` call `process(file_path, content)`. If your `process` takes `(content, file_path)`, override them too. The inherited `process_stream()` reads the whole stream first and yields only `TextChunk` objects, no `CodeChunk` objects.
+The inherited `process_file()` and `process_stream()` call `_process_text(file_path, content)`. If your `process` takes `(content, file_path)`, override `_process_text` as `MarkdownProcessor` does. Both methods convert `CodeChunk` results to `TextChunk` objects. `process_stream()` reads the whole stream before yielding chunks.
 
 #### ProcessorConfig
 

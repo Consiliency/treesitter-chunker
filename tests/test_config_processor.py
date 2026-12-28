@@ -6,6 +6,7 @@ Tests section-based chunking for INI, TOML, YAML, and JSON files.
 import json
 
 import pytest
+import yaml
 
 from chunker.processors.config import ConfigProcessor, ProcessorConfig
 from chunker.types import CodeChunk
@@ -373,3 +374,302 @@ DEBUG_MODE=false
         assert ".json" in extensions["json"]
         assert ".yaml" in extensions["yaml"]
         assert ".toml" in extensions["toml"]
+
+
+def assert_source_chunks(chunks, source, expected):
+    source_bytes = source.encode()
+    assert [
+        (
+            chunk.node_type,
+            chunk.content,
+            chunk.start_line,
+            chunk.end_line,
+            chunk.byte_start,
+            chunk.byte_end,
+        )
+        for chunk in chunks
+    ] == expected
+    for chunk in chunks:
+        assert source_bytes[chunk.byte_start : chunk.byte_end] == chunk.content.encode()
+
+
+def test_ini_repeated_sections_and_inline_comments():
+    source = "# preface\n[a] # first\nx=é\n; between\n[a] ; second\nx=2"
+    chunks = ConfigProcessor().process("config.ini", source)
+    assert_source_chunks(
+        chunks,
+        source,
+        [
+            ("ini_global", "# preface", 1, 1, 0, 9),
+            ("ini_section", "[a] # first\nx=é\n; between", 2, 4, 10, 36),
+            ("ini_section", "[a] ; second\nx=2", 5, 6, 37, 53),
+        ],
+    )
+    assert [chunk.metadata["keys"] for chunk in chunks] == [[], ["x"], ["x"]]
+
+
+def test_ini_group_keeps_intervening_section_once():
+    source = "[a1]\nx=1\n[b]\nx=2\n[a2]\nx=3\n[c]\nx=4"
+    chunks = ConfigProcessor().process("config.ini", source)
+    assert_source_chunks(
+        chunks,
+        source,
+        [
+            ("ini_section_group", "[a1]\nx=1\n[b]\nx=2\n[a2]\nx=3", 1, 6, 0, 25),
+            ("ini_section", "[c]\nx=4", 7, 8, 26, 33),
+        ],
+    )
+    assert chunks[0].metadata["sections"] == ["a1", "a2"]
+    assert chunks[0].chunk_id == "0ed2424e89d418883b47de93732a92d3f2c4e0df"
+
+
+def test_ini_crlf_preserves_sections_and_bytes_on_disk(tmp_path):
+    source = "[a]\r\nx=café\r\n[b]\r\ny=2"
+    path = tmp_path / "config.ini"
+    path.write_bytes(source.encode())
+    processor = ConfigProcessor()
+    expected = [
+        ("ini_section", "[a]\r\nx=café", 1, 2, 0, 12),
+        ("ini_section", "[b]\r\ny=2", 3, 4, 14, 22),
+    ]
+    assert_source_chunks(processor.process(str(path), source), source, expected)
+    assert [
+        (
+            chunk.chunk_type,
+            chunk.content,
+            chunk.start_line,
+            chunk.end_line,
+            chunk.start_byte,
+            chunk.end_byte,
+        )
+        for chunk in processor.process_file(path)
+    ] == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "path", "expected"),
+    [
+        (
+            "URL=http://x",
+            "settings.unknown",
+            [("ini_global", "URL=http://x", 1, 1, 0, 12)],
+        ),
+        (
+            "[a]\nURL=http://x",
+            "settings",
+            [("ini_section", "[a]\nURL=http://x", 1, 2, 0, 16)],
+        ),
+        (
+            "# first\n# second",
+            "settings",
+            [("ini_global", "# first\n# second", 1, 2, 0, 16)],
+        ),
+        ("- package.json", "settings", [("yaml_root", "- package.json", 1, 1, 0, 14)]),
+        ("bad: [\ntext", "settings", [("ini_global", "bad: [\ntext", 1, 2, 0, 11)]),
+    ],
+)
+def test_extensionless_format_detection_keeps_text(source, path, expected):
+    processor = ConfigProcessor()
+    assert_source_chunks(processor.process(source, path), source, expected)
+    assert_source_chunks(processor.process(path, source), source, expected)
+
+
+def test_toml_repeated_array_tables_and_inline_comments():
+    source = '# preface\n[[a]] # one\nx=1\n# between\n["b-key"] # two\ny=2\n[[a]]\nx=3'
+    chunks = ConfigProcessor().process("config.toml", source)
+    assert_source_chunks(
+        chunks,
+        source,
+        [
+            ("toml_root", "# preface", 1, 1, 0, 9),
+            ("toml_array_table", "[[a]] # one\nx=1\n# between", 2, 4, 10, 35),
+            ("toml_table", '["b-key"] # two\ny=2', 5, 6, 36, 55),
+            ("toml_array_table", "[[a]]\nx=3", 7, 8, 56, 65),
+        ],
+    )
+    assert [chunk.metadata["name"] for chunk in chunks] == [
+        "[root]",
+        "[[a]]",
+        '["b-key"]',
+        "[[a]]",
+    ]
+
+
+def test_toml_headers_inside_multiline_values_are_text():
+    source = 'value = """one\n[fake]\nend"""\narr = [\n[1, 2]\n]\n["a]b"]\nx=1'
+    assert_source_chunks(
+        ConfigProcessor().process("config.toml", source),
+        source,
+        [
+            (
+                "toml_root",
+                'value = """one\n[fake]\nend"""\narr = [\n[1, 2]\n]',
+                1,
+                6,
+                0,
+                45,
+            ),
+            ("toml_table", '["a]b"]\nx=1', 7, 8, 46, 57),
+        ],
+    )
+
+
+def test_yaml_top_level_sections_and_root_runs():
+    source = '# préface\na: # first\n  x: 1\n# between\n"b-key":\n  y: 2\nflag: true\nc-key:\n  z: 3'
+    chunks = ConfigProcessor().process("config.yaml", source)
+    assert_source_chunks(
+        chunks,
+        source,
+        [
+            ("yaml_root", "# préface", 1, 1, 0, 10),
+            ("yaml_section", "a: # first\n  x: 1\n# between", 2, 4, 11, 38),
+            ("yaml_section", '"b-key":\n  y: 2', 5, 6, 39, 54),
+            ("yaml_root", "flag: true", 7, 7, 55, 65),
+            ("yaml_section", "c-key:\n  z: 3", 8, 9, 66, 79),
+        ],
+    )
+    assert [chunk.metadata["name"] for chunk in chunks] == [
+        "root",
+        "a",
+        "b-key",
+        "root",
+        "c-key",
+    ]
+    assert [chunk.metadata["keys"] for chunk in chunks] == [
+        [],
+        ["x"],
+        ["y"],
+        ["flag"],
+        ["z"],
+    ]
+
+
+def test_yaml_ends_each_block_section_before_the_next_key():
+    source = "a:\n  x: 1\nb:\n  y: 2"
+    assert_source_chunks(
+        ConfigProcessor().process("x.yaml", source),
+        source,
+        [
+            ("yaml_section", "a:\n  x: 1", 1, 2, 0, 9),
+            ("yaml_section", "b:\n  y: 2", 3, 4, 10, 19),
+        ],
+    )
+
+
+def test_yaml_multiple_documents_list_custom_tag_and_duplicates():
+    source = "---\n- !Ref café\n- next\n...\n---\nkey:\n  a: 1\nkey:\n  b: !Thing two"
+    chunks = ConfigProcessor().process("config.yaml", source)
+    assert_source_chunks(
+        chunks,
+        source,
+        [
+            ("yaml_root", "---\n- !Ref café\n- next\n...", 1, 4, 0, 27),
+            ("yaml_root", "---", 5, 5, 28, 31),
+            ("yaml_section", "key:\n  a: 1", 6, 7, 32, 43),
+            ("yaml_section", "key:\n  b: !Thing two", 8, 9, 44, 64),
+        ],
+    )
+
+
+def test_yaml_single_section_keeps_chunk_id():
+    (chunk,) = ConfigProcessor().process("x.yaml", "b:\n  y: 2")
+    assert chunk.chunk_id == "ba5632021c722efbec9b6e913323b647a7f03fe0"
+
+
+def test_split_json_properties_keep_nested_text_and_source_spans():
+    source = '{\r\n  "café": {"deep": [1,2,3]},\r\n  "b": 1e0\r\n}'
+    chunks = ConfigProcessor(
+        ProcessorConfig(preserve_structure=False, chunk_size=1),
+    ).process("config.json", source)
+    assert [
+        (
+            chunk.content,
+            chunk.start_line,
+            chunk.end_line,
+            chunk.byte_start,
+            chunk.byte_end,
+        )
+        for chunk in chunks
+    ] == [
+        ('{\r\n  "café": {"deep": [1,2,3]}\r\n}', 1, 2, 0, 34),
+        ('{\r\n  "b": 1e0\r\n}', 3, 4, 34, 47),
+    ]
+    assert [source.encode()[chunk.byte_start : chunk.byte_end] for chunk in chunks] == [
+        b'{\r\n  "caf\xc3\xa9": {"deep": [1,2,3]},\r\n',
+        b'  "b": 1e0\r\n}',
+    ]
+    assert [json.loads(chunk.content) for chunk in chunks] == [
+        {"café": {"deep": [1, 2, 3]}},
+        {"b": 1.0},
+    ]
+
+
+def test_split_json_array_tracks_item_groups_and_positions():
+    source = '[\n0,1,2,3,4,5,6,7,8,9,\n{"deep":[10,11,12]}\n]'
+    chunks = ConfigProcessor(ProcessorConfig(chunk_size=10)).process(
+        "config.json", source
+    )
+    assert [
+        (
+            chunk.content,
+            chunk.start_line,
+            chunk.end_line,
+            chunk.byte_start,
+            chunk.byte_end,
+        )
+        for chunk in chunks
+    ] == [
+        ("[\n0,1,2,3,4,5,6,7,8,9\n]", 1, 2, 0, 23),
+        ('[\n{"deep":[10,11,12]}\n]', 3, 4, 23, 44),
+    ]
+    assert [source.encode()[chunk.byte_start : chunk.byte_end] for chunk in chunks] == [
+        b"[\n0,1,2,3,4,5,6,7,8,9,\n",
+        b'{"deep":[10,11,12]}\n]',
+    ]
+    assert [chunk.parent_context for chunk in chunks] == ["items[0:10]", "items[10:11]"]
+    assert [
+        value for chunk in chunks for value in json.loads(chunk.content)
+    ] == json.loads(source)
+
+
+def test_split_json_keeps_duplicate_properties_and_same_line_offsets():
+    source = '{"same":1,"same":2}'
+    chunks = ConfigProcessor(ProcessorConfig(preserve_structure=False)).process(
+        "config.json", source
+    )
+    assert [
+        (
+            chunk.content,
+            chunk.start_line,
+            chunk.end_line,
+            chunk.byte_start,
+            chunk.byte_end,
+        )
+        for chunk in chunks
+    ] == [
+        ('{"same":1}', 1, 1, 0, 10),
+        ('{"same":2}', 1, 1, 10, 19),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "kind"), [("42", "json_scalar"), ("{}", "json_object")]
+)
+def test_json_scalar_and_empty_object_preserve_source(source, kind):
+    chunks = ConfigProcessor(ProcessorConfig(preserve_structure=False)).process(
+        "config.json", source
+    )
+    assert_source_chunks(chunks, source, [(kind, source, 1, 1, 0, 2)])
+
+
+@pytest.mark.parametrize(
+    ("file_path", "source", "error"),
+    [
+        ("config.json", '{"invalid":}', ValueError),
+        ("config.toml", "[table\nkey=1", ValueError),
+        ("config.yaml", "key: [broken", yaml.YAMLError),
+    ],
+)
+def test_known_formats_report_parse_errors(file_path, source, error):
+    with pytest.raises(error):
+        ConfigProcessor().process(file_path, source)
