@@ -301,10 +301,20 @@ NON_NULL_CALLS = [
     # But a template belongs to the callee, so ``new`` constructs its result.
     ("new a!.b`x`", [("a!.b", "a!.b`x`"), ("a", "new a")]),
     ("new a!.b`x`(y)", [("a!.b", "a!.b`x`"), ("a", "new a")]),
-    ("new a!`x`.c!(y)", [("a", "new a")]),
-    ("new a!`x`!.c`y`", [("a!`x`!.c", "a!`x`!.c`y`"), ("a", "new a")]),
-    ("(new a!`x`)(y)", [("a", "new a")]),
+    ("new a!`x`.c!(y)", [("a", "a!`x`"), ("a", "new a")]),
+    ("new a!`x`!.c`y`", [("a", "a!`x`"), ("a!`x`!.c", "a!`x`!.c`y`"), ("a", "new a")]),
+    ("(new a!`x`)(y)", [("a", "a!`x`"), ("a", "new a")]),
     ("new a!(x).b`y`", [("a", "new a"), ("new a!(x).b", "new a!(x).b`y`")]),
+    # Arguments belong to the last ``new`` that has none yet.
+    ("new new a!().b!()", [("a", "new a")]),
+    ("new a!()()", [("a", "new a")]),
+    ("(new a!())()", [("a", "new a")]),
+    ("new new a!.b()`x`", [("a", "new a"), ("new a!.b", "new new a!.b()")]),
+    ("new new a!().b!`x`", [("a", "new a"), ("new a!().b", "new a!().b!`x`")]),
+    (
+        "new new a!()().b!()",
+        [("a", "new a"), ("new new a!()().b", "new new a!()().b!()")],
+    ),
     # Comparisons that the grammar reads as calls.
     ("a! < +1 > (b)", []),
     ("x + a! < +1 > (b)", []),

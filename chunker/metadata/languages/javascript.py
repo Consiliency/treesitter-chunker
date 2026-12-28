@@ -395,10 +395,19 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
         return calls
 
-    def _extract_calls_recursive(self, node: Node, source: bytes, calls: list) -> None:
-        """Recursively extract calls from the AST."""
+    def _extract_calls_recursive(
+        self,
+        node: Node,
+        source: bytes,
+        calls: list,
+        outer_new: tuple[int, ...] = (),
+    ) -> None:
+        """Recursively extract calls from the AST.
+
+        ``outer_new`` has the start of each ``new`` directly before ``node``.
+        """
         if node.type == "call_expression":
-            call_info = self._extract_js_call_info(node, source)
+            call_info = self._extract_js_call_info(node, source, outer_new)
             if call_info:
                 calls.append(call_info)
 
@@ -443,21 +452,29 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                     )
 
         # Recurse into children
+        if node.type == "new_expression":
+            first = node.child_by_field_name("constructor")
+            outer_new = (*outer_new, node.start_byte)
+        else:
+            first = node.children[0] if node.type in self._CHAIN else None
         for child in node.children:
-            self._extract_calls_recursive(child, source, calls)
+            self._extract_calls_recursive(
+                child, source, calls, outer_new if child == first else ()
+            )
 
     def _extract_js_call_info(
         self,
         call_node: Node,
         source: bytes,
+        outer_new: tuple[int, ...] = (),
     ) -> dict[str, Any] | None:
         """Extract information from a JavaScript call expression."""
         if not call_node.children:
             return None
-        func_node = self.called_node(call_node)
-        if not self._is_template_call(call_node) and self._is_constructor(func_node):
+        start, is_constructor = self._callee_start(call_node, outer_new)
+        if is_constructor:
             return None
-        start = self._expression_start(func_node)
+        func_node, skipped_new = self._callee(call_node)
         reference = source[start : func_node.end_byte].decode("utf-8")
 
         # Extract the function name
@@ -469,7 +486,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         elif func_node.type == "member_expression":
             name = self._extract_member_name(func_node, source)
             call_type = "method"
-        elif self._is_call_result(func_node):
+        elif self._is_call_result(func_node, (*outer_new, *skipped_new)):
             # Keep the full callee spelling, including parentheses and comments.
             name = reference
         elif func_node.type == "super":
@@ -492,6 +509,16 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             "callee_end": func_node.end_byte,
         }
 
+    # What can follow a callee: a call, a member, or ``!``.
+    _CHAIN = frozenset(
+        {
+            "call_expression",
+            "member_expression",
+            "non_null_expression",
+            "subscript_expression",
+        }
+    )
+
     @classmethod
     def called_node(cls, call_node: Node) -> Node:
         """Return the callee of a call as TypeScript reads it.
@@ -499,8 +526,31 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         The grammar reads ``await f<T>(x)`` as ``(await f)<T>(x)``, and
         ``a + f<T>(x)`` as ``(a + f)<T>(x)``. TypeScript calls ``f`` first.
         The callee of ``f!(x)`` is ``f``, and the grammar reads ``!f!(x)`` as
-        ``((!f)!)(x)``.
+        ``((!f)!)(x)``. ``new f!`x``` calls ``f`` and constructs the result.
         """
+        return cls._callee(call_node)[0]
+
+    @classmethod
+    def _callee(cls, call_node: Node) -> tuple[Node, list[int]]:
+        """Return the callee, and the start of each ``new`` between it and the call."""
+        node = cls._without_operators(call_node)
+        skipped_new = []
+        if cls._is_template_call(call_node):
+            while (constructor := cls._constructor(node)) is not None:
+                skipped_new.append(node.start_byte)
+                node = cls._asserted(constructor)
+        return node, skipped_new
+
+    @staticmethod
+    def _constructor(node: Node) -> Node | None:
+        """Return what ``new`` without arguments constructs."""
+        if node.type != "new_expression" or node.child_by_field_name("arguments"):
+            return None
+        return node.child_by_field_name("constructor")
+
+    @classmethod
+    def _without_operators(cls, call_node: Node) -> Node:
+        """Return the callee of a call without an operator or ``!`` around it."""
         node = call_node.children[0]
         type_arguments = call_node.child_by_field_name("type_arguments")
         if type_arguments:
@@ -514,31 +564,6 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         return any(child.type == "template_string" for child in call_node.children[1:])
 
     @classmethod
-    def _is_constructor(cls, node: Node) -> bool:
-        """Whether a callee is what ``new`` constructs.
-
-        The grammar reads ``new a!.b(x)`` as ``((new a)!).b(x)``. TypeScript
-        constructs ``a!.b`` and calls no method. But ``new a!.b`x`(y)`` calls ``b``
-        with the template and constructs the result.
-        """
-        while True:
-            if node.type == "non_null_expression":
-                node = cls._asserted(node)
-            elif node.type == "call_expression" and cls._is_template_call(node):
-                node = cls.called_node(node)
-            elif node.type in {"member_expression", "subscript_expression"}:
-                node = node.children[0]
-            else:
-                return cls._constructed(node) is not None
-
-    @staticmethod
-    def _constructed(node: Node) -> Node | None:
-        """Return the constructor if ``node`` is ``new`` without arguments."""
-        if node.type != "new_expression" or node.child_by_field_name("arguments"):
-            return None
-        return node.child_by_field_name("constructor")
-
-    @classmethod
     def call_of(cls, node: Node) -> Node | None:
         """Return the call whose callee is ``node``, as TypeScript reads it."""
         outer = node
@@ -548,7 +573,10 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         while (parent := outer.parent) is not None:
             if parent.type == "call_expression":
                 return parent if cls.called_node(parent) == node else None
-            if parent.type != "non_null_expression" and cls._operand(parent) != outer:
+            if parent.type != "non_null_expression" and outer not in {
+                cls._operand(parent),
+                cls._constructor(parent),
+            }:
                 return None
             outer = parent
         return None
@@ -612,26 +640,42 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         return False
 
     @classmethod
-    def _expression_start(cls, node: Node) -> int:
-        """Find where a callee starts, without an operator before its first call."""
-        has_arguments = False
+    def _callee_start(
+        cls, call_node: Node, outer_new: tuple[int, ...]
+    ) -> tuple[int, bool]:
+        """Find where a callee starts, and whether ``new`` constructs it.
+
+        An operator before the first call is not part of the callee. Arguments belong
+        to the last ``new`` that has none yet. So ``new a!.b(x)``, which the grammar
+        reads as ``((new a)!).b(x)``, constructs ``a!.b`` and calls no method. But a
+        template belongs to the callee: ``new a!.b`x`(y)`` calls ``a!.b`` with it.
+        """
+        starts = list(outer_new)
+        arguments = 0
+        node = cls._without_operators(call_node)
         while node.children:
             if node.type == "call_expression":
-                # In ``new a!(x).b(y)``, ``new`` takes the first arguments.
-                has_arguments = has_arguments or not cls._is_template_call(node)
-                node = cls.called_node(node)
-            elif node.type == "non_null_expression":
+                arguments += not cls._is_template_call(node)
+                node = cls._without_operators(node)
+            elif node.type == "new_expression":
+                starts.append(node.start_byte)
+                arguments += node.child_by_field_name("arguments") is not None
+                node = node.child_by_field_name("constructor") or node.children[0]
+            elif node.type in {"non_null_expression", "type_assertion"}:
                 node = cls._asserted(node)
-            elif node.type in {"member_expression", "subscript_expression"}:
+            elif node.type in cls._CHAIN:
                 node = node.children[0]
-            elif not has_arguments and (constructed := cls._constructed(node)):
-                node = constructed
             else:
                 break
-        return node.start_byte
+        starts.append(node.start_byte)
+        without_arguments = max(0, len(starts) - 1 - arguments)
+        return (
+            starts[without_arguments],
+            without_arguments > 0 and not cls._is_template_call(call_node),
+        )
 
     @classmethod
-    def _is_call_result(cls, node: Node) -> bool:
+    def _is_call_result(cls, node: Node, outer_new: tuple[int, ...]) -> bool:
         parenthesized = node.type == "parenthesized_expression"
         while node.type == "parenthesized_expression":
             expressions = [
@@ -644,8 +688,13 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             node = expressions[0]
         if node.type != "call_expression":
             return False
+        start, is_constructor = cls._callee_start(
+            node, () if parenthesized else outer_new
+        )
+        if is_constructor:
+            return False
         # ``(await f<T>())`` is the result of ``await``, not of the call.
-        return not parenthesized or cls._expression_start(node) == node.start_byte
+        return not parenthesized or start == node.start_byte
 
     def _extract_member_name(self, member_node: Node, source: bytes) -> str | None:
         """Extract the full name from a member expression."""

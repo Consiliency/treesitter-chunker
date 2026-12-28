@@ -175,6 +175,13 @@ def test_a_comparison_does_not_hide_an_update(
     ] == [("h", "ambiguous")]
 
 
+@pytest.mark.parametrize("ending", ["", "!", "!!", "!<T>"])
+@pytest.mark.parametrize("operator", ["new ", "!new ", "x + new "])
+def test_a_template_after_new_calls_the_function(operator: str, ending: str) -> None:
+    source = f"{IMPORTS}function run(x) {{ return {operator}ns.f{ending}`x`; }}\n"
+    assert _facts(source)["module_bindings"]["ns_uses"] == [["./one", "f", "call"]]
+
+
 @pytest.mark.parametrize("type_arguments", ["", "<T>", "!", "!<T>"])
 @pytest.mark.parametrize("operator", ["", "await ", "!"])
 def test_a_namespace_call_keeps_the_check_of_this(
