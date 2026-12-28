@@ -89,10 +89,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   metadata, the symbol graph and the Boundary IR call edges. Previously, some such calls
   were missing without an error, and a following call, such as `.c()` in
   `await a.b<T>().c()`, began at the operator (Consiliency/treesitter-chunker#1037).
-- TypeScript and TSX: a call with type arguments after `await`, `!`, `typeof`, `void` or
-  another prefix operator, such as `await api.get<User>("/me")` or `!isUser<T>(x)`, is in
-  the `calls` metadata, the symbol graph and the Boundary IR call edges. Before, it was
-  missing without an error (Consiliency/treesitter-chunker#1037).
 - Signatures contain every parameter (Consiliency/treesitter-chunker#1049):
   - Python: `*args: int` and `**kw: str` are no longer missing. `signature_text` keeps `/`
     and `*`, and a parameter that is only positional or only a keyword has `kind`.
