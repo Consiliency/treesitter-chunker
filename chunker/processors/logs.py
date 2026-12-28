@@ -10,7 +10,7 @@ formats (syslog, apache, custom) with features like:
 """
 
 import re
-from collections import OrderedDict, deque
+from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -126,8 +126,6 @@ class LogProcessor(SpecializedProcessor):
             self.group_errors = self.config.format_specific.get("group_errors", True)
         self._validate_config()
         self._init_patterns()
-        self._buffer: deque[LogEntry] = deque()
-        self._window_start: datetime | None = None
         self._current_session_id: str | None = None
         self._session_counter = 0
 
@@ -208,8 +206,9 @@ class LogProcessor(SpecializedProcessor):
         _file_path: Path | None = None,
     ) -> Iterator[TextChunk]:
         """Process log content from a stream."""
-        self._buffer.clear()
-        self._window_start = None
+        # Local, so that streams of one processor cannot mix.
+        entries: list[LogEntry] = []
+        window_start: datetime | None = None
         byte_offset = 0
         for line_number, line in enumerate(stream, 1):
             entry = self._parse_line(line.rstrip("\r\n"), line_number, byte_offset)
@@ -219,18 +218,24 @@ class LogProcessor(SpecializedProcessor):
             if not line.endswith(("\n", "\r")):
                 entry.line_ending = "\n"
             byte_offset = end_byte + len(entry.line_ending)
-            self._buffer.append(entry)
-            chunk = self._check_emit_chunk()
-            if chunk:
-                # Another stream can run, or this one can end, before the next line.
-                buffer, window_start = self._buffer, self._window_start
-                self._buffer, self._window_start = deque(), None
-                yield chunk
-                self._buffer, self._window_start = buffer, window_start
-        if self._buffer:
-            chunk = self._create_chunk_from_buffer()
-            if chunk:
-                yield chunk
+            if (
+                self.chunk_by == "time"
+                and window_start
+                and entry.timestamp
+                and entry.timestamp - window_start > self.time_window
+            ):
+                # As in process(), this entry starts the next window.
+                yield self._create_chunk(entries)
+                entries, window_start = [], None
+            entries.append(entry)
+            window_start = window_start or entry.timestamp
+            if (self.chunk_by == "lines" and len(entries) >= self.max_chunk_lines) or (
+                self.chunk_by == "session" and self._is_session_end(entry)
+            ):
+                yield self._create_chunk(entries)
+                entries, window_start = [], None
+        if entries:
+            yield self._create_chunk(entries)
 
     def _parse_entries(self, lines: Iterator[str]) -> list[LogEntry]:
         """Parse all log entries from lines."""
@@ -287,10 +292,16 @@ class LogProcessor(SpecializedProcessor):
                 groups = match.groupdict()
                 entry.metadata["format"] = format_name
                 if "timestamp" in groups:
-                    entry.timestamp = self._parse_timestamp(
-                        groups["timestamp"],
-                        format_name,
-                    )
+                    try:
+                        entry.timestamp = self._parse_timestamp(
+                            groups["timestamp"],
+                            format_name,
+                        )
+                    except (ValueError, OverflowError):
+                        # A text such as ``JOB 42 12:00:00`` only looks like a
+                        # timestamp. A custom pattern must match a valid one.
+                        if pattern is not LOG_PATTERNS.get(format_name):
+                            raise
                 if groups.get("level"):
                     entry.level = groups["level"].upper()
                 else:
@@ -332,7 +343,7 @@ class LogProcessor(SpecializedProcessor):
 
     @staticmethod
     def _parse_timestamp(timestamp_str: str, format_name: str) -> datetime | None:
-        """Parse a timestamp, or return ``None`` if it is not valid."""
+        """Parse timestamp string based on format."""
         try:
             if format_name == "syslog":
                 current_year = datetime.now().year
@@ -370,10 +381,9 @@ class LogProcessor(SpecializedProcessor):
                     if dt.tzinfo is None:
                         dt = dt.replace(tzinfo=UTC)
                     return dt
-                except (IndexError, KeyError):
+                except (ImportError, IndexError, KeyError):
                     pass
-        except (ValueError, OverflowError, IndexError, KeyError):
-            # The text only looks like a timestamp, such as ``JOB 42 12:00:00``.
+        except (ImportError, IndexError, KeyError):
             pass
         return None
 
@@ -554,52 +564,6 @@ class LogProcessor(SpecializedProcessor):
             metadata=metadata,
             chunk_type="log",
         )
-
-    def _check_emit_chunk(self) -> TextChunk | None:
-        """Check if buffer should be emitted as a chunk."""
-        if not self._buffer:
-            return None
-        if self._window_start is None:
-            self._window_start = self._buffer[-1].timestamp
-        should_emit = False
-        if (
-            self.chunk_by == "lines"
-            and len(
-                self._buffer,
-            )
-            >= self.max_chunk_lines
-        ):
-            should_emit = True
-        elif self.chunk_by == "time" and len(self._buffer) > 1:
-            entry = self._buffer[-1]
-            if (
-                entry.timestamp
-                and self._window_start
-                and entry.timestamp - self._window_start > self.time_window
-            ):
-                # As in process(), this entry starts the next window.
-                self._buffer.pop()
-                chunk = self._create_chunk_from_buffer()
-                self._buffer.append(entry)
-                self._window_start = entry.timestamp
-                return chunk
-        elif self.chunk_by == "session":
-            for entry in self._buffer:
-                if self._is_session_end(entry):
-                    should_emit = True
-                    break
-        if should_emit:
-            return self._create_chunk_from_buffer()
-        return None
-
-    def _create_chunk_from_buffer(self) -> TextChunk | None:
-        """Create chunk from current buffer and clear it."""
-        if not self._buffer:
-            return None
-        entries = list(self._buffer)
-        self._buffer.clear()
-        self._window_start = None
-        return self._create_chunk(entries)
 
     @staticmethod
     def get_supported_formats() -> list[str]:

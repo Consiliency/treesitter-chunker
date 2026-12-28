@@ -103,7 +103,7 @@ processor = LogProcessor(config={
 })
 ```
 
-Custom patterns are tried after the built-in ones, and the first match wins. To replace a built-in pattern, use its name (see below). The `timestamp` group must be a time that `dateutil` can parse, otherwise processing raises an error; a time without a date gets today's date.
+Custom patterns are tried after the built-in ones, and the first match wins. To replace a built-in pattern, use its name (see below). In a pattern with a new name, the `timestamp` group must be a time that `dateutil` can parse, otherwise processing raises an error; a time without a date gets today's date.
 
 ## Supported Log Formats
 
@@ -143,7 +143,8 @@ UTC offsets are read in Apache logs and in ISO timestamps. An ISO timestamp has 
 space or a `T` between the date and time, and can include fractional seconds. Its
 offset is `Z`, `+HH:MM`, `+HHMM` or `+HH`, also with `-`, and follows the time directly.
 Timestamps without an offset are taken as UTC, and syslog lines get the current year.
-A line whose timestamp is not valid stays an entry without a timestamp.
+When the parser rejects a timestamp that a built-in pattern matched, the line stays
+an entry without a timestamp.
 
 ### Log Level Detection
 
