@@ -234,6 +234,10 @@ def test_annex_b_comment_in_script_parentheses(tmp_path, language, ext):
         # Comparisons that the grammar reads as calls.
         ("await a < typeof f(x) > (b)", ["f(x)"]),
         ("x + a < typeof f(x) > (b)", ["f(x)"]),
+        ("x + a < typeof f?.x > (b)", []),
+        ("x + a < typeof f?.['x'] > (b)", []),
+        ("x + a < +1 > (b)", []),
+        ("x + a < -1 > (b)", ["a < -1 > (b)"]),
         ("a++ < U > (b)", []),
     ],
 )
@@ -249,31 +253,45 @@ def test_operator_before_a_call_with_type_arguments(language, expression, expect
         assert source[span["start"] :].startswith(reference)
 
 
+@pytest.mark.parametrize("operator", ["", "await "])
+def test_long_type_arguments_do_not_reach_the_recursion_limit(operator):
+    union = " | ".join(f"'v{i}'" for i in range(700))
+    source = f"async function run() {{ return {operator}f<{union}>(x); }}"
+    (chunk,) = chunk_text(source, "typescript", "a.ts")
+    assert (chunk.node_type, chunk.metadata["calls"]) == ("function_declaration", ["f"])
+
+
 def test_operator_is_not_in_the_name_of_a_callable_result():
     source = "async function run(é) { return await f<T>()(); }"
     (chunk,) = chunk_text(source, "typescript", "a.ts")
     assert chunk.metadata["calls"] == ["f<T>()", "f"]
 
 
+@pytest.mark.parametrize("ext", ["ts", "tsx"])
 @pytest.mark.parametrize("mode", ["name", "structural", "imports"])
-def test_operator_does_not_change_the_edge(tmp_path, mode):
-    resolutions = {}
-    for call in ("await f<T>(x)", "await f(x)", "!f<T>(x)", "x + f<T>(x)", "x + f(x)"):
-        root = tmp_path / str(len(resolutions))
-        root.mkdir()
-        (root / "one.ts").write_text("export function f(x) { return x; }\n")
-        (root / "two.ts").write_text("export function f(y) { return 2; }\n")
-        (root / "use.ts").write_text(
-            'import { f } from "./one";\n'
-            f"export async function run(x) {{ return {call}; }}\n"
+@pytest.mark.parametrize("operator", ["await ", "!", "x + "])
+def test_type_arguments_do_not_change_the_edge(tmp_path, ext, mode, operator):
+    (tmp_path / f"one.{ext}").write_text("export function f(x) { return x; }\n")
+    (tmp_path / f"two.{ext}").write_text("export function f(y) { return 2; }\n")
+    edges = []
+    for call in ("f(x)", "f<T>(x)"):
+        (tmp_path / f"use.{ext}").write_text(
+            f'import {{ f }} from "./one";\n'
+            f"export async function run(x) {{ return {operator}{call}; }}\n"
         )
-        graph = extract_symbol_graph(root, call_resolution=mode)
-        ir = extract_boundary_ir(root, call_resolution=mode)
-        resolutions[call] = [
-            edge["resolution"]
-            for edges in (graph["relationships"], ir["edges"])
-            for edge in edges
-            if edge["type"] == "calls"
-        ]
-    expected = "resolved" if mode == "imports" else "ambiguous"
-    assert set(map(tuple, resolutions.values())) == {(expected, expected)}
+        graph = extract_symbol_graph(tmp_path, call_resolution=mode)
+        ir = extract_boundary_ir(tmp_path, call_resolution=mode)
+        edges.append(
+            [
+                (edge["resolution"], edge["candidates"], edge[target])
+                for rows, target in (
+                    (graph["relationships"], "to"),
+                    (ir["edges"], "target"),
+                )
+                for edge in rows
+                if edge["type"] == "calls"
+            ]
+        )
+    assert edges[0] == edges[1]
+    resolutions = [resolution for resolution, _, _ in edges[1]]
+    assert resolutions == ["resolved" if mode == "imports" else "ambiguous"] * 2

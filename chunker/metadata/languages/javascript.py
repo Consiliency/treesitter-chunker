@@ -552,36 +552,52 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         ``a + f<T>(x)`` as ``(a + f)<T>(x)``. TypeScript calls ``f`` first.
         """
         node = call_node.children[0]
+        operand = cls._operand(node)
         type_arguments = call_node.child_by_field_name("type_arguments")
-        if type_arguments is None or cls._calls_a_function(type_arguments):
+        if operand is None or not type_arguments or cls._is_no_type(type_arguments):
             return node
-        while True:
-            operand = None
-            if node.type == "binary_expression":
-                operand = node.child_by_field_name("right")
-            elif node.type in {"await_expression", "unary_expression"} or (
-                # Not ``a++``.
-                node.type == "update_expression"
-                and not node.children[0].is_named
-            ):
-                operand = next(
-                    child
-                    for child in reversed(node.named_children)
-                    if child.type not in {"comment", "html_comment"}
-                )
-            if operand is None:
-                return node
+        while operand is not None:
             node = operand
+            operand = cls._operand(node)
+        return node
 
-    @classmethod
-    def _calls_a_function(cls, node: Node) -> bool:
-        """Whether apparent type arguments contain a call other than an import.
+    @staticmethod
+    def _operand(node: Node) -> Node | None:
+        """Return the last operand if an operator stands before it."""
+        if node.type == "binary_expression":
+            return node.child_by_field_name("right")
+        if node.type in {"await_expression", "unary_expression"} or (
+            # Not ``a++``.
+            node.type == "update_expression"
+            and not node.children[0].is_named
+        ):
+            for child in reversed(node.named_children):
+                if child.type not in {"comment", "html_comment"}:
+                    return child
+        return None
 
-        A type cannot call a function, so ``a < typeof f(x) > (b)`` compares.
+    @staticmethod
+    def _is_no_type(type_arguments: Node) -> bool:
+        """Whether apparent type arguments contain what TypeScript has in no type.
+
+        The grammar also accepts a call other than an import, an optional chain and
+        a unary plus. So ``a < typeof f(x) > (b)`` and ``a < +1 > (b)`` compare.
         """
-        if node.type == "call_expression" and node.children[0].type != "import":
-            return True
-        return any(cls._calls_a_function(child) for child in node.named_children)
+        # A long union is a deep tree, so do not recurse.
+        nodes = [type_arguments]
+        while nodes:
+            node = nodes.pop()
+            if node.type == "?.":
+                return True
+            children = node.children
+            if children:
+                first = children[0].type
+                if (node.type == "call_expression" and first != "import") or (
+                    node.type == "unary_expression" and first == "+"
+                ):
+                    return True
+                nodes.extend(children)
+        return False
 
     @classmethod
     def _expression_start(cls, node: Node) -> int:
