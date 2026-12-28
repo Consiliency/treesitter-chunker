@@ -2,89 +2,8 @@
   "diagnostics": [],
   "edges": [
     {
-      "call_site_id": "call:f61253f918359065ed086f5e97a0200cdba0ef1d",
-      "candidates": [
-        "a87ce3a17ba52279eb8da7e44ac3a6252bace7fc"
-      ],
-      "file": "widget.c",
-      "id": "call:f61253f918359065ed086f5e97a0200cdba0ef1d",
-      "location": {
-        "byte_end": 142,
-        "byte_start": 126,
-        "end_line": 10,
-        "start_line": 10
-      },
-      "metadata": {
-        "file": "widget.c",
-        "is_internal": true
-      },
-      "provenance": {
-        "enforcement_grade": "strict",
-        "resolution_mode": "strict",
-        "resolver": "extract_symbol_graph",
-        "source": "syntax"
-      },
-      "reference": "helper",
-      "resolution": "resolved",
-      "source": "4eb85efd6348631dbc4ef2ae94d21db85b8883df",
-      "target": "a87ce3a17ba52279eb8da7e44ac3a6252bace7fc",
-      "type": "calls"
-    },
-    {
-      "candidates": [
-        "a87ce3a17ba52279eb8da7e44ac3a6252bace7fc"
-      ],
-      "id": "edge:5aa50e8852e2469d",
-      "location": {
-        "byte_end": null,
-        "byte_start": null,
-        "end_line": 9,
-        "start_line": 9
-      },
-      "metadata": {
-        "file": "widget.c",
-        "is_internal": true
-      },
-      "provenance": {
-        "enforcement_grade": "strict",
-        "resolution_mode": "strict",
-        "resolver": "extract_symbol_graph",
-        "source": "syntax"
-      },
-      "reference": "helper",
-      "resolution": "resolved",
-      "source": "4eb85efd6348631dbc4ef2ae94d21db85b8883df",
-      "target": "a87ce3a17ba52279eb8da7e44ac3a6252bace7fc",
-      "type": "dependencies"
-    },
-    {
       "candidates": [],
-      "id": "edge:ee0031636684cd7c",
-      "location": {
-        "byte_end": null,
-        "byte_start": null,
-        "end_line": 9,
-        "start_line": 9
-      },
-      "metadata": {
-        "file": "widget.c",
-        "is_internal": false
-      },
-      "provenance": {
-        "enforcement_grade": "strict",
-        "resolution_mode": "strict",
-        "resolver": "extract_symbol_graph",
-        "source": "syntax"
-      },
-      "reference": "w",
-      "resolution": "unresolved",
-      "source": "4eb85efd6348631dbc4ef2ae94d21db85b8883df",
-      "target": "w",
-      "type": "dependencies"
-    },
-    {
-      "candidates": [],
-      "id": "edge:61f45469e6be16d7",
+      "id": "edge:d8f8cb1375ecc4da",
       "location": {
         "byte_end": null,
         "byte_start": null,
@@ -103,8 +22,89 @@
       },
       "reference": "value",
       "resolution": "unresolved",
-      "source": "a87ce3a17ba52279eb8da7e44ac3a6252bace7fc",
+      "source": "96030385364232dd8946b8e7b15be93b078be996",
       "target": "value",
+      "type": "dependencies"
+    },
+    {
+      "call_site_id": "call:958fcf803d1eebca8b2e8ab139911ab03ad0ba11",
+      "candidates": [
+        "96030385364232dd8946b8e7b15be93b078be996"
+      ],
+      "file": "widget.c",
+      "id": "call:958fcf803d1eebca8b2e8ab139911ab03ad0ba11",
+      "location": {
+        "byte_end": 142,
+        "byte_start": 126,
+        "end_line": 10,
+        "start_line": 10
+      },
+      "metadata": {
+        "file": "widget.c",
+        "is_internal": true
+      },
+      "provenance": {
+        "enforcement_grade": "strict",
+        "resolution_mode": "strict",
+        "resolver": "extract_symbol_graph",
+        "source": "syntax"
+      },
+      "reference": "helper",
+      "resolution": "resolved",
+      "source": "f96a4ab843c288d9aeb9a9dbc714eea23e8403db",
+      "target": "96030385364232dd8946b8e7b15be93b078be996",
+      "type": "calls"
+    },
+    {
+      "candidates": [
+        "96030385364232dd8946b8e7b15be93b078be996"
+      ],
+      "id": "edge:dc232c51109f20ab",
+      "location": {
+        "byte_end": null,
+        "byte_start": null,
+        "end_line": 9,
+        "start_line": 9
+      },
+      "metadata": {
+        "file": "widget.c",
+        "is_internal": true
+      },
+      "provenance": {
+        "enforcement_grade": "strict",
+        "resolution_mode": "strict",
+        "resolver": "extract_symbol_graph",
+        "source": "syntax"
+      },
+      "reference": "helper",
+      "resolution": "resolved",
+      "source": "f96a4ab843c288d9aeb9a9dbc714eea23e8403db",
+      "target": "96030385364232dd8946b8e7b15be93b078be996",
+      "type": "dependencies"
+    },
+    {
+      "candidates": [],
+      "id": "edge:de83f053c4bb2eec",
+      "location": {
+        "byte_end": null,
+        "byte_start": null,
+        "end_line": 9,
+        "start_line": 9
+      },
+      "metadata": {
+        "file": "widget.c",
+        "is_internal": false
+      },
+      "provenance": {
+        "enforcement_grade": "strict",
+        "resolution_mode": "strict",
+        "resolver": "extract_symbol_graph",
+        "source": "syntax"
+      },
+      "reference": "w",
+      "resolution": "unresolved",
+      "source": "f96a4ab843c288d9aeb9a9dbc714eea23e8403db",
+      "target": "w",
       "type": "dependencies"
     }
   ],
@@ -176,12 +176,92 @@
       "symbol_id": "5c2d6d53853890133e91e9be4f2e3f84222ee130"
     },
     {
-      "definition_id": "4eb85efd6348631dbc4ef2ae94d21db85b8883df",
+      "definition_id": "96030385364232dd8946b8e7b15be93b078be996",
       "file_id": "a2a9db15f65d218f03865ca3b80f19c0f0762001",
-      "id": "4eb85efd6348631dbc4ef2ae94d21db85b8883df",
+      "id": "96030385364232dd8946b8e7b15be93b078be996",
       "identity": {
         "source": "definition_id",
-        "value": "4eb85efd6348631dbc4ef2ae94d21db85b8883df"
+        "value": "96030385364232dd8946b8e7b15be93b078be996"
+      },
+      "kind": "function",
+      "language": "c",
+      "metadata": {
+        "dependencies": [
+          "value"
+        ],
+        "exports": [
+          "helper"
+        ],
+        "imports": [],
+        "parent_symbol": null,
+        "semantic_text": "language: c\nfile: widget.c\nkind: function\nsymbol: helper\nqualified name: helper\nsemantic path: widget.c::helper\nsignature text: helper(int value) -> int\nexports: helper\ndependencies: value\ncontent:\nint helper(int value) {\n    return value + 1;\n}"
+      },
+      "node_id": "dfbb234a0cf5404ad0f12586768628293905ff38",
+      "parent": null,
+      "path": "widget.c",
+      "provenance": {
+        "extractor": "chunk_file",
+        "metadata": "retrieval"
+      },
+      "qualified_name": "helper",
+      "relationships": [
+        "edge:d8f8cb1375ecc4da"
+      ],
+      "semantic_path": "widget.c::helper",
+      "signature": "helper(int value) -> int",
+      "span": {
+        "byte_end": 82,
+        "byte_start": 35,
+        "end_line": 7,
+        "start_line": 5
+      },
+      "symbol": "helper",
+      "symbol_id": "63c7daeccff88b63e2360c8a9948d3a79da4dc9b"
+    },
+    {
+      "definition_id": "b6112a6f9e1b4f7c481dc23dbaef7a4ff2d04236",
+      "file_id": "a2a9db15f65d218f03865ca3b80f19c0f0762001",
+      "id": "b6112a6f9e1b4f7c481dc23dbaef7a4ff2d04236",
+      "identity": {
+        "source": "definition_id",
+        "value": "b6112a6f9e1b4f7c481dc23dbaef7a4ff2d04236"
+      },
+      "kind": "struct",
+      "language": "c",
+      "metadata": {
+        "dependencies": [],
+        "exports": [],
+        "imports": [],
+        "parent_symbol": "render",
+        "semantic_text": "language: c\nfile: widget.c\nkind: struct\nsymbol: Widget\nqualified name: render.Widget\nparent symbol: render\nsemantic path: widget.c::render.Widget\ncontent:\nstruct Widget"
+      },
+      "node_id": "fa0bde38a7155fb85326a0d911f4af47e7de9b40",
+      "parent": "2b783402dc8a368463ac25c0af7e14dfc4fceef0",
+      "path": "widget.c",
+      "provenance": {
+        "extractor": "chunk_file",
+        "metadata": "retrieval"
+      },
+      "qualified_name": "render.Widget",
+      "relationships": [],
+      "semantic_path": "widget.c::render.Widget",
+      "signature": null,
+      "span": {
+        "byte_end": 108,
+        "byte_start": 95,
+        "end_line": 9,
+        "start_line": 9
+      },
+      "symbol": "Widget",
+      "symbol_id": "5c2d6d53853890133e91e9be4f2e3f84222ee130"
+    },
+    {
+      "definition_id": "f96a4ab843c288d9aeb9a9dbc714eea23e8403db",
+      "file_id": "a2a9db15f65d218f03865ca3b80f19c0f0762001",
+      "id": "f96a4ab843c288d9aeb9a9dbc714eea23e8403db",
+      "identity": {
+        "source": "definition_id",
+        "value": "f96a4ab843c288d9aeb9a9dbc714eea23e8403db"
       },
       "kind": "function",
       "language": "c",
@@ -197,7 +277,7 @@
         "parent_symbol": null,
         "semantic_text": "language: c\nfile: widget.c\nkind: function\nsymbol: render\nqualified name: render\nsemantic path: widget.c::render\nsignature text: render(struct Widget *w) -> int\nexports: render\ndependencies: helper, w\ncontent:\nint render(struct Widget *w) {\n    return helper(w->count);\n}"
       },
-      "node_id": "eeda2eaf83edc29c59dee540dfea6533c02a6dfc",
+      "node_id": "2b783402dc8a368463ac25c0af7e14dfc4fceef0",
       "parent": null,
       "path": "widget.c",
       "provenance": {
@@ -206,9 +286,9 @@
       },
       "qualified_name": "render",
       "relationships": [
-        "call:f61253f918359065ed086f5e97a0200cdba0ef1d",
-        "edge:5aa50e8852e2469d",
-        "edge:ee0031636684cd7c"
+        "call:958fcf803d1eebca8b2e8ab139911ab03ad0ba11",
+        "edge:dc232c51109f20ab",
+        "edge:de83f053c4bb2eec"
       ],
       "semantic_path": "widget.c::render",
       "signature": "render(struct Widget *w) -> int",
@@ -220,86 +300,6 @@
       },
       "symbol": "render",
       "symbol_id": "2d4e72009a66e84215f57e0681d6b7cc36aa3d61"
-    },
-    {
-      "definition_id": "6d3a751d52663e25620ebc79c4b9f5b1a33c9484",
-      "file_id": "a2a9db15f65d218f03865ca3b80f19c0f0762001",
-      "id": "6d3a751d52663e25620ebc79c4b9f5b1a33c9484",
-      "identity": {
-        "source": "definition_id",
-        "value": "6d3a751d52663e25620ebc79c4b9f5b1a33c9484"
-      },
-      "kind": "struct",
-      "language": "c",
-      "metadata": {
-        "dependencies": [],
-        "exports": [],
-        "imports": [],
-        "parent_symbol": null,
-        "semantic_text": "language: c\nfile: widget.c\nkind: struct\nsymbol: Widget\nqualified name: Widget\nsemantic path: widget.c::Widget\ncontent:\nstruct Widget"
-      },
-      "node_id": "116dac3119516f89febcc628146059af5ef3e1d3",
-      "parent": "eeda2eaf83edc29c59dee540dfea6533c02a6dfc",
-      "path": "widget.c",
-      "provenance": {
-        "extractor": "chunk_file",
-        "metadata": "retrieval"
-      },
-      "qualified_name": "Widget",
-      "relationships": [],
-      "semantic_path": "widget.c::Widget",
-      "signature": null,
-      "span": {
-        "byte_end": 108,
-        "byte_start": 95,
-        "end_line": 9,
-        "start_line": 9
-      },
-      "symbol": "Widget",
-      "symbol_id": "5c2d6d53853890133e91e9be4f2e3f84222ee130"
-    },
-    {
-      "definition_id": "a87ce3a17ba52279eb8da7e44ac3a6252bace7fc",
-      "file_id": "a2a9db15f65d218f03865ca3b80f19c0f0762001",
-      "id": "a87ce3a17ba52279eb8da7e44ac3a6252bace7fc",
-      "identity": {
-        "source": "definition_id",
-        "value": "a87ce3a17ba52279eb8da7e44ac3a6252bace7fc"
-      },
-      "kind": "function",
-      "language": "c",
-      "metadata": {
-        "dependencies": [
-          "value"
-        ],
-        "exports": [
-          "helper"
-        ],
-        "imports": [],
-        "parent_symbol": null,
-        "semantic_text": "language: c\nfile: widget.c\nkind: function\nsymbol: helper\nqualified name: helper\nsemantic path: widget.c::helper\nsignature text: helper(int value) -> int\nexports: helper\ndependencies: value\ncontent:\nint helper(int value) {\n    return value + 1;\n}"
-      },
-      "node_id": "4b1cd4458b5e82f3d56f712a5a06f2750e7f88f2",
-      "parent": null,
-      "path": "widget.c",
-      "provenance": {
-        "extractor": "chunk_file",
-        "metadata": "retrieval"
-      },
-      "qualified_name": "helper",
-      "relationships": [
-        "edge:61f45469e6be16d7"
-      ],
-      "semantic_path": "widget.c::helper",
-      "signature": "helper(int value) -> int",
-      "span": {
-        "byte_end": 82,
-        "byte_start": 35,
-        "end_line": 7,
-        "start_line": 5
-      },
-      "symbol": "helper",
-      "symbol_id": "63c7daeccff88b63e2360c8a9948d3a79da4dc9b"
     }
   ],
   "run": {
