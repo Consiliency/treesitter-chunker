@@ -123,6 +123,55 @@ def _last_name(node: Node | None) -> Node | None:
     return node
 
 
+def _template_parameters(node: Node) -> set[bytes]:
+    """Return the names of the type parameters of all templates around a node."""
+    names = set()
+    parent = node.parent
+    while parent is not None:
+        if parent.type == "template_declaration":
+            parameters = parent.child_by_field_name("parameters")
+            for parameter in parameters.named_children if parameters else []:
+                name = _template_parameter(parameter)
+                if name is not None and name.text:
+                    names.add(name.text)
+        parent = parent.parent
+    return names
+
+
+def _template_parameter(parameter: Node) -> Node | None:
+    """Return the `U` of `class U = f`, `class... U` or `Concept U`."""
+    if parameter.type == "template_template_parameter_declaration":
+        parameter = parameter.named_children[-1]
+    if "type_parameter" not in parameter.type:
+        return parameter.child_by_field_name("declarator")
+    if parameter.child_by_field_name("default_type") is not None:
+        return parameter.child_by_field_name("name")
+    names = [n for n in parameter.named_children if n.type == "type_identifier"]
+    return names[-1] if names else None
+
+
+def _name_like_type(parameter: Node, types: set[bytes]) -> Node | None:
+    """Return the `f` of `T (f)`, which looks like the type of a parameter.
+
+    A template parameter in ``types`` is a type, but `A::f` can have the same name.
+    """
+    type_node = parameter.child_by_field_name("type")
+    name = _last_name(type_node)
+    if name is None or (name is type_node and name.text in types):
+        return None
+    return name if name.type in _TYPE_LIKE_NAMES | {"type_identifier"} else None
+
+
+def _is_argument(parameter: Node, source: bytes) -> bool:
+    """Return if a parameter has no name, as in a macro call `TEST(Suite, name)`."""
+    if parameter.child_by_field_name("type") is None:
+        return False
+    declarator = parameter.child_by_field_name("declarator")
+    if declarator is None:
+        return parameter.text != b"void"
+    return _declared_name(parameter, declarator, source)[0] is None
+
+
 def _nested_name(outer: Node, declarator: Node, source: bytes) -> str | None:
     """Return the name in `X(name)(int a)`, which looks like a function in a function."""
     if outer.type not in _FUNCTIONS:
@@ -130,7 +179,7 @@ def _nested_name(outer: Node, declarator: Node, source: bytes) -> str | None:
     parameters = _parameters(declarator)
     if outer.child_by_field_name("type") is None and len(parameters) == 1:
         # `T (f)(int a) {`: the function `f` returns `T`.
-        name = _last_name(parameters[0].child_by_field_name("type"))
+        name = _name_like_type(parameters[0], _template_parameters(outer))
         if name is not None:
             return _text(source, name)
     # `int FN(name)(int a) {`: a macro call gives the name.
@@ -202,23 +251,6 @@ def _is_constructor(head: Node, owner: Node | None) -> bool:
     return bool(name and class_name and name.text == class_name.text)
 
 
-def _template_parameters(node: Node) -> set[bytes]:
-    """Return the names of the type parameters of all templates around a node."""
-    names = set()
-    parent = node.parent
-    while parent is not None:
-        if parent.type == "template_declaration":
-            parameters = parent.child_by_field_name("parameters")
-            names |= {
-                name.text
-                for parameter in (parameters.named_children if parameters else [])
-                for name in parameter.named_children
-                if name.type == "type_identifier" and name.text
-            }
-        parent = parent.parent
-    return names
-
-
 def _untyped_name(node: Node, declarator: Node, source: bytes) -> str | None:
     """Return the name in `X(...) {` or `X(...);`, if it is not simply `X`."""
     head = declarator.child_by_field_name("declarator")
@@ -232,24 +264,22 @@ def _untyped_name(node: Node, declarator: Node, source: bytes) -> str | None:
     ):
         return None  # `W(T) -> W<T>;` tells how to get the type of a `W`.
     parameters = _parameters(declarator)
-    # The type of a parameter can be a template parameter, a name cannot.
-    types = _template_parameters(node)
-    names = []
-    for parameter in parameters:
-        name = _last_name(parameter.child_by_field_name("type"))
-        if name is None or name.text in types:
-            continue
-        inner = parameter.child_by_field_name("declarator")
-        if inner is None and name.type == "type_identifier":
-            names.append(name)
-        elif len(parameters) == 1 and inner is not None:
-            if inner.type == "abstract_function_declarator":
-                # `T (f(void)) {`: the function `f` returns `T`.
-                return _text(source, name)
-    if is_declaration:
+    if len(parameters) == 1:
+        inner = parameters[0].child_by_field_name("declarator")
+        name = _name_like_type(parameters[0], _template_parameters(node))
+        # `T (f(void)) {`: the function `f` returns `T`.
+        is_function = inner is not None and inner.type == "abstract_function_declarator"
         # `T (a);` declares the variable `a`.
-        return _text(source, names[0]) if len(parameters) == len(names) == 1 else None
-    is_macro = head.type == "identifier" and bool(names)
+        is_variable = inner is None and is_declaration
+        if name is not None and (is_function or is_variable):
+            return _text(source, name)
+    if is_declaration or head.type != "identifier":
+        return None
+    types = [_last_name(p.child_by_field_name("type")) for p in parameters]
+    if any(name is not None and name.text == head.text for name in types):
+        return None  # `K(const K&) {` in a class that the parser cannot read.
+    # A function has names for its parameters, a macro call has only arguments.
+    is_macro = any(_is_argument(parameter, source) for parameter in parameters)
     return _call_text(declarator, source) if is_macro else None
 
 
@@ -265,6 +295,8 @@ def _macro_call(node: Node, declarator: Node, source: bytes) -> str | None:
         or declarator.type != "parenthesized_declarator"
     ):
         return None
+    if [child.text for child in declarator.named_children] == [b"void"]:
+        return _text(source, type_node)  # `main(void) {`
     return _text(source, type_node, declarator)
 
 

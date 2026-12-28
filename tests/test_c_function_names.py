@@ -28,6 +28,11 @@ C_NAMES = [
 CPP_NAMES = [
     *[row for row in C_NAMES if "int a;" not in row[0]],
     ("main() { return 0; }", "main"),
+    ("main(void) { return 0; }", "main"),
+    ("K(const K &) {}", "K"),
+    ("K(K<T> &&, int) {}", "K"),
+    ("TEST(int) { check(); }", "TEST(int)"),
+    ("TEST(int *) { check(); }", "TEST(int*)"),
     ("TEST(Suite, name) noexcept { check(); }", "TEST(Suite, name)"),
     ("TEST(Suite,\n     name) { check(); }", "TEST(Suite, name)"),
     ("int& f() { static int x; return x; }", "f"),
@@ -206,6 +211,35 @@ def test_name_around_a_function_does_not_depend_on_the_layout(first, second):
     assert [c.definition_id for c in chunk_text(first, "cpp", "x")] == [
         c.definition_id for c in chunk_text(second, "cpp", "x")
     ]
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("template<class T> R (A<T>::T(void)) {}", "T"),
+        ("template<class T> R (A<T>::T)(void) {}", "T"),
+        ("template<class U = f> U (n::f(void)) {}", "f"),
+        ("template<class U = f> U (f(void)) {}", "f"),
+        ("template<class U = f> U (f)(void) {}", "f"),
+        ("template<f x> int (f(void)) {}", "f"),
+        ("template<Concept U> U (f(U)) {}", "f"),
+        ("template<template<class> class U = f> int (f(void)) {}", "f"),
+        ("template<class... U> void (f(U...)) {}", "f"),
+        ("template<class U> TEST(U) {}", "TEST(U)"),
+        ("template<class U> FN(U)(int a) {}", "FN(U)"),
+    ],
+)
+def test_template_parameters_are_not_the_name(code, expected):
+    template, function = chunk_text(code, "cpp", "x")
+    assert name(template) == f"anon@{expected}"
+    assert name(function) == expected
+
+
+def test_macro_calls_in_a_template_class_keep_their_arguments():
+    calls = ["TEST(A, B)", "TEST(B, A)", "TEST(A)", "TEST(int)", "TEST(A(void))"]
+    body = " ".join(f"{call} {{}}" for call in [*calls, "S(A)", "S(A, B)"])
+    source = f"template<class A, class B> struct S {{ {body} }};"
+    assert [name(chunk) for chunk in functions(source, "cpp")] == [*calls, "S", "S"]
 
 
 def test_constructors_of_a_class_after_a_macro():
