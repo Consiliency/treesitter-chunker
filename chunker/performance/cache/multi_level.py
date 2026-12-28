@@ -71,13 +71,10 @@ class MultiLevelCache:
         Returns:
             Number of entries invalidated
         """
-        return self._invalidate_matching(lambda key: fnmatch.fnmatch(key, pattern))
+        return self.invalidate_matching(lambda key: fnmatch.fnmatch(key, pattern))
 
-    def invalidate_prefixes(self, prefixes: tuple[str, ...]) -> int:
-        """Invalidate keys starting with any of the literal prefixes."""
-        return self._invalidate_matching(lambda key: key.startswith(prefixes))
-
-    def _invalidate_matching(self, matches: Callable[[str], bool]) -> int:
+    def invalidate_matching(self, matches: Callable[[str], bool]) -> int:
+        """Invalidate the keys for which ``matches`` is true."""
         count = 0
         for cache in [*list(self.caches.values()), self.default_cache]:
             with cache._lock:

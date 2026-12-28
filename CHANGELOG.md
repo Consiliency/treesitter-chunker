@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `EnhancedChunker.chunk_file_incremental()` gives the same chunks as a new parse of the
   file. Before, it could miss new functions, cut chunks or keep old positions after an
   edit, and it cached that result (Consiliency/treesitter-chunker#1039).
+- `EnhancedChunker` no longer returns the cached chunks of another language if a file is
+  read again with a different `language` (Consiliency/treesitter-chunker#1039).
 - `EnhancedChunker` gives correct line numbers for Python files in which a lone CR ends
   the lines (Consiliency/treesitter-chunker#1039).
 - The batch processor in `chunker.performance` reads `.ts` and `.tsx` files with the
