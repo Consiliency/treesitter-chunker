@@ -104,6 +104,8 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from chunker.metadata.languages.javascript import JavaScriptMetadataExtractor
+
 from . import allowlist
 from .js_strings import decode_string_literal, module_export_name
 
@@ -410,6 +412,12 @@ def unwrap(node: Any) -> Any:
         # ``<T>x``: the expression follows the type arguments.
         current = named[-1] if current.type == "type_assertion" else named[0]
     return current
+
+
+# The grammar reads ``await f<T>(x)`` as ``(await f)<T>(x)``. These two find the callee
+# of a call, and the call of a callee, as TypeScript reads them.
+called_node = JavaScriptMetadataExtractor.called_node
+call_of = JavaScriptMetadataExtractor.call_of
 
 
 def _callee(node: Any) -> Any:
@@ -920,7 +928,7 @@ class _Analysis:
         self._statements(node, var, lex, depth + 1)
 
     def _call(self, node: Any, var: _Scope, lex: _Scope, depth: int) -> None:
-        function = unwrap(node.child_by_field_name("function"))
+        function = unwrap(called_node(node))
         if (
             function is not None
             and function.type == "identifier"
@@ -1216,7 +1224,7 @@ class _Analysis:
             self.global_wildcard = True
             return
         targets = self._writer_targets(
-            node.child_by_field_name("function"),
+            called_node(node),
             operand_children(node.child_by_field_name("arguments")),
         )
         if any(
@@ -1234,7 +1242,7 @@ class _Analysis:
         Main's verdict is kept as a floor, never replaced:
         :meth:`_is_property_writer` accepts every expression main's did (it
         also looks through commas), so this flags everything main flagged."""
-        function = unwrap(node.child_by_field_name("function"))
+        function = unwrap(called_node(node))
         while function is not None and function.type == "sequence_expression":
             # ``(0, Object.assign)(this, …)`` calls the last operand.
             operands = function.named_children
@@ -1280,7 +1288,7 @@ class _Analysis:
             return []
         if function.type == "call_expression":
             # ``F.bind(t, a, …)(b, …)``.
-            bound = _callee(function.child_by_field_name("function"))
+            bound = _callee(called_node(function))
             if bound is None or bound.type not in _MEMBER_ACCESS:
                 return []
             if self._member_key(bound) != "bind":
@@ -1326,7 +1334,7 @@ class _Analysis:
         if self._is_property_writer(node):
             return True
         if node.type == "call_expression":
-            node = _callee(node.child_by_field_name("function"))
+            node = _callee(called_node(node))
             if node is None or node.type not in _MEMBER_ACCESS:
                 return False
             if self._member_key(node) != "bind":
@@ -1345,7 +1353,7 @@ class _Analysis:
             TRANSPARENT_WRAPPERS
         ):
             current = current.parent
-        return current, current.parent
+        return current, call_of(current) or current.parent
 
     def _inert_use(self, current: Any, parent: Any) -> bool:
         """``typeof x``, ``!x``, ``x === y`` and the like only read ``x``."""
@@ -1421,7 +1429,7 @@ class _Analysis:
         if (
             parent is None
             or parent.type != "call_expression"
-            or not _same(parent.child_by_field_name("function"), current)
+            or not _same(called_node(parent), current)
         ):
             # Tier 2 (E5-3): only a call runs source text, and Node rejects a
             # string timer; an alias or a saved/restored timer is not an
@@ -1519,8 +1527,9 @@ class _Analysis:
                 return
             operator = parent.child_by_field_name("operator")
             operator_text = _text(operator, self.source) if operator is not None else ""
-            if (kind == "unary_expression" and operator_text in _INERT_UNARY) or (
-                kind == "binary_expression" and operator_text in _COMPARISONS
+            if call_of(current) is None and (
+                (kind == "unary_expression" and operator_text in _INERT_UNARY)
+                or (kind == "binary_expression" and operator_text in _COMPARISONS)
             ):
                 return
             self.global_wildcard = True

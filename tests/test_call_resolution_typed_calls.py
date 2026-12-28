@@ -1,0 +1,123 @@
+"""Calls with type arguments after an operator (Consiliency/treesitter-chunker#1068).
+
+The grammar reads ``await ns.f<T>(x)`` as ``(await ns.f)<T>(x)``. The scope facts
+must be the same as for ``await ns.f(x)``.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from chunker.call_resolution.js_scope import analyze
+from chunker.metadata.languages.javascript import JavaScriptMetadataExtractor
+from chunker.parser import get_parser
+from chunker.symbol_graph import extract_symbol_graph
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+IMPORTS = """import * as ns from "./one";
+import { createRequire } from "module";
+const r = createRequire(import.meta.url);
+"""
+OPERATORS = [
+    "await ",
+    "!",
+    "typeof ",
+    "void ",
+    "a + ",
+    "a === ",
+    "null == ",
+    "a && ",
+    "!await ",
+    "a + !",
+]
+
+
+def _facts(source: str) -> dict[str, Any]:
+    data = source.encode()
+    root = get_parser("typescript").parse(data).root_node
+    assert not root.has_error
+    calls = JavaScriptMetadataExtractor("typescript").extract_calls(root, data)
+    facts = analyze(
+        root,
+        data,
+        "typescript",
+        [
+            {
+                "callee_byte_start": call["callee_start"],
+                "callee_byte_end": call["callee_end"],
+            }
+            for call in calls
+        ],
+    )
+    facts["bindings"] = [
+        (outcome["outcome"], outcome.get("binding", {}).get("member"))
+        for outcome in facts["bindings"].values()
+    ]
+    return facts
+
+
+@pytest.mark.parametrize("head", [IMPORTS, ""], ids=["module", "script"])
+@pytest.mark.parametrize(
+    "call",
+    [
+        "ns.f<T>(x)",
+        "(ns.f)<T>(x)",
+        "eval<T>(x)",
+        "(eval)<T>(x)",
+        "window<T>(x)",
+        "document.defaultView<T>(x)",
+        "setTimeout<T>('x')",
+        "setTimeout<T>(() => 1)",
+        "window.setTimeout<T>(x)",
+        "x.constructor<T>('s')",
+        "Object.keys<T>(x)",
+        "Object.assign<T>(window, x)",
+        "Object.assign.call<T>(null, window, x)",
+        "Reflect.apply<T>(Object.assign, null, [window])",
+        "require<T>('./three')",
+        "require<T>(x)",
+        "require.resolve<T>('./three')",
+        "process<T>(1)",
+        "r<T>('./four')",
+        "r.resolve<T>('./four')",
+        "jest.mock<T>('./five')",
+    ],
+)
+def test_the_facts_do_not_depend_on_type_arguments(call: str, head: str) -> None:
+    for operator in OPERATORS:
+        typed = f"{head}async function run(x, a) {{ return {operator}{call}; }}\n"
+        assert _facts(typed) == _facts(typed.replace("<T>", "")), operator
+
+
+def test_a_bound_property_writer_with_type_arguments_is_found() -> None:
+    for operator in OPERATORS:
+        source = f"{operator}Object.assign.bind<T>(null)<T>(this, x);\n"
+        assert _facts(source)["script_globals"] == ["*"], operator
+
+
+@pytest.mark.parametrize("type_arguments", ["", "<T>"])
+def test_a_namespace_call_keeps_the_check_of_this(
+    tmp_path: Path, type_arguments: str
+) -> None:
+    files = {
+        "one.ts": "export function f(x) { return this; }\n"
+        "export function g(x) { return x; }\n",
+        "two.ts": "export function f(x) { return x; }\n"
+        "export function g(x) { return x; }\n",
+        "use.ts": 'import * as ns from "./one";\nimport { g } from "./one";\n'
+        "export async function run(x) "
+        f"{{ g(x); return await ns.f{type_arguments}(x); }}\n",
+    }
+    for name, source in files.items():
+        (tmp_path / name).write_text(source, encoding="utf-8")
+    graph = extract_symbol_graph(tmp_path, call_resolution="imports")
+    calls = {
+        edge["reference"]: edge["resolution"]
+        for edge in graph["relationships"]
+        if edge["type"] == "calls"
+    }
+    assert calls == {"g": "ambiguous", "ns.f": "unresolved"}

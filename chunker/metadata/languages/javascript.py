@@ -454,7 +454,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         """Extract information from a JavaScript call expression."""
         if not call_node.children:
             return None
-        func_node = self._called_node(call_node)
+        func_node = self.called_node(call_node)
         start = self._expression_start(func_node)
         reference = source[start : func_node.end_byte].decode("utf-8")
 
@@ -491,7 +491,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         }
 
     @classmethod
-    def _called_node(cls, call_node: Node) -> Node:
+    def called_node(cls, call_node: Node) -> Node:
         """Return the callee of a call as TypeScript reads it.
 
         The grammar reads ``await f<T>(x)`` as ``(await f)<T>(x)``, and
@@ -506,6 +506,18 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             node = operand
             operand = cls._operand(node)
         return node
+
+    @classmethod
+    def call_of(cls, node: Node) -> Node | None:
+        """Return the call whose callee is ``node``, as TypeScript reads it."""
+        outer = node
+        while (parent := outer.parent) is not None:
+            if parent.type == "call_expression":
+                return parent if cls.called_node(parent) == node else None
+            if cls._operand(parent) != outer:
+                return None
+            outer = parent
+        return None
 
     @staticmethod
     def _operand(node: Node) -> Node | None:
@@ -555,7 +567,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         """Find where a callee starts, without an operator before its first call."""
         while node.children:
             if node.type == "call_expression":
-                node = cls._called_node(node)
+                node = cls.called_node(node)
             elif node.type in {
                 "member_expression",
                 "subscript_expression",
