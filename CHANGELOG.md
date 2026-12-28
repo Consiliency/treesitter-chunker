@@ -57,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for the content (Consiliency/treesitter-chunker#1040).
 - `MarkdownProcessor` accepts `overlap_size` in `format_specific`. Before, it raised a
   `TypeError`. Settings given to `process_file()` apply to that call only
+  (Consiliency/treesitter-chunker#1040).
 - `ConfigProcessor` no longer loses, repeats or merges text
   (Consiliency/treesitter-chunker#1040):
   - INI: repeated sections and headers with a comment after them are separate chunks, and
@@ -72,7 +73,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (Consiliency/treesitter-chunker#1040).
 - **Chunk again:** the IDs of config chunks change where their text or start changes, as in
   most YAML files and split JSON files (Consiliency/treesitter-chunker#1040).
-- 2026-12-28
 - `LogProcessor` no longer loses or repeats lines (Consiliency/treesitter-chunker#1040):
   - The lines around an error group stay, in chunks of their own. Before, they were
     dropped. The metadata describes the entries of the chunk.
@@ -82,7 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     windows split such logs.
 - The chunks of `LogProcessor` have the right line and byte positions and keep the line
   ends of the file. `can_process()` accepts a string (Consiliency/treesitter-chunker#1040).
-- 2026-12-28
+
+## [9.0.0] - 2026-12-28
 
 This major release reads PostgreSQL files, parses more TypeScript and TSX calls, gives
 streamed Scala, Clojure and SQL chunks the regular kinds, and fixes security defects in
