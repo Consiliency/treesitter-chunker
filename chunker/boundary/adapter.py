@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from chunker._internal.language_pack import REQUIRED_GRAMMARS
 from chunker._internal.sql_setting import SqlSetting
+from chunker._internal.unread_regex import unread_regexes
 from chunker.call_resolution.facts import fact_version
 from chunker.core import _LONE_CR, _chunk_postgres, chunk_file, ensure_regular_file
 from chunker.exceptions import (
@@ -552,6 +553,29 @@ def _diagnostic(
     }
 
 
+def _unread_code(
+    path: Path, language: str | None, display_path: str
+) -> list[dict[str, Any]]:
+    """Return a warning for each part of a TypeScript file that may hide code."""
+    if language not in {"typescript", "tsx"}:
+        return []
+    # The same bytes as in chunk_file(), so that the location fits the nodes
+    source = path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")
+    return [
+        _diagnostic(
+            "The parser may have mistaken a division after type arguments for a "
+            "regular expression",
+            stage="parse",
+            code="boundary.code_unread",
+            path=display_path,
+            location=location,
+            details={"reason": "regex_after_type_arguments"},
+            severity="warning",
+        )
+        for location in unread_regexes(source, language)
+    ]
+
+
 def _timings(include_timings: bool, spans: dict[str, float]) -> dict[str, float | None]:
     if not include_timings:
         return dict.fromkeys(TIMING_KEYS)
@@ -962,6 +986,7 @@ def _extract_file_cache_record(
     diagnostics: list[dict[str, Any]] = []
     status = "parsed"
     chunks: list[CodeChunk] = []
+    unread_code: list[dict[str, Any]] = []
     parse_failures = 0
     metadata_failures = 0
     if detected_language == "postgres":
@@ -981,6 +1006,7 @@ def _extract_file_cache_record(
         try:
             started_at = time.perf_counter()
             chunks = _chunk_source(file_path, detected_language, display_path, source)
+            unread_code = _unread_code(file_path, detected_language, display_path)
             _add_duration(timing_spans, "parse_ms", started_at)
         except Exception as exc:  # pragma: no cover - parser dependent
             _add_duration(timing_spans, "parse_ms", started_at)
@@ -999,6 +1025,8 @@ def _extract_file_cache_record(
             file_diagnostics.append(str(diagnostic["id"]))
     else:
         status = "skipped"
+    diagnostics.extend(unread_code)
+    file_diagnostics.extend(str(item["id"]) for item in unread_code)
 
     module = _module_name(display_path)
     node_records: list[dict[str, Any]] = []
@@ -1466,6 +1494,7 @@ def _extract_boundary_ir_cold(
         file_diagnostics: list[str] = []
         status = "parsed"
         chunks: list[CodeChunk] = []
+        unread_code: list[dict[str, Any]] = []
         source: bytes | Exception | None = None
         if detected_language == "postgres":
             source = _read_postgres(file_path)
@@ -1475,6 +1504,7 @@ def _extract_boundary_ir_cold(
                 chunks = _chunk_source(
                     file_path, detected_language, display_path, source
                 )
+                unread_code = _unread_code(file_path, detected_language, display_path)
                 _add_duration(timing_spans, "parse_ms", started_at)
             except Exception as exc:  # pragma: no cover - parser dependent
                 _add_duration(timing_spans, "parse_ms", started_at)
@@ -1493,6 +1523,8 @@ def _extract_boundary_ir_cold(
                 file_diagnostics.append(str(diagnostic["id"]))
         else:
             status = "skipped"
+        diagnostics.extend(unread_code)
+        file_diagnostics.extend(str(item["id"]) for item in unread_code)
 
         module = _module_name(display_path)
         first_node = len(node_records)

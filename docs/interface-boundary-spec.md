@@ -395,7 +395,8 @@ and control characters. `jest.mock`/`vi.mock` of a relative path
 to that module, scoped like any other: from test code it affects only test callers.
 A JavaScript or TypeScript file the parser cannot read cleanly (including any
 file with a lone carriage return, U+2028, U+2029 or an HTML-like comment,
-including a JavaScript `<!--` or `-->` that the parser reads as code)
+including a JavaScript `<!--` or `-->` that the parser reads as code, and any
+TypeScript file with a `boundary.code_unread` diagnostic, described below)
 counts as rewriting any module (scoped like any other cause: test code affects only test
 callers unless production code reaches it). For JavaScript and TypeScript
 callers, wherever Tier 2 is off import proofs are withheld, but a proven same-file
@@ -652,6 +653,25 @@ it out:
 
 A cached record is used only for a file that still has the same language, so the cache
 needs no rebuild when the setting changes.
+
+### Unread TypeScript code
+
+TypeScript reads `f<T> / b() / (x)` as two divisions. The parser reads the regular
+expression `/ b() /` after a comparison, without an error. So everything between the two
+slashes, such as the call `b()`, is missing from the nodes and edges. Each detected place
+in a TypeScript or TSX file has a diagnostic with the code `boundary.code_unread`, the
+severity `warning`, the `location` of the regular expression, and
+`regex_after_type_arguments` in `details.reason`. The `status` of the file stays
+`parsed`. With `call_resolution`, the file counts as one that cannot be analyzed, like a
+file with a syntax error.
+
+Chunker checks up to 20 candidates per file: regular expressions after the operator `>`,
+`>>` or `>>>`, except those that start with `/=`. Later candidates are reported without a
+check. The check is a heuristic. It can miss hidden code, and it can report a real regular
+expression, also within the first 20 candidates.
+
+A file without this diagnostic can still have syntax errors, which Boundary IR does not
+report for TypeScript.
 
 ### Observability extension
 
