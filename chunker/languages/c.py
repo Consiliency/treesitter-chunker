@@ -32,16 +32,18 @@ _NAME_WRAPPERS = frozenset(
 _TYPE_LIKE_NAMES = frozenset(
     {"identifier", "template_function", "qualified_identifier"},
 )
-_NAMED_DATA_MEMBERS = frozenset(
-    {"field_identifier", "pointer_declarator", "reference_declarator"},
-)
+_POINTERS = frozenset({"pointer_declarator", "reference_declarator"})
+_LITERALS = frozenset({"char_literal", "string_literal", "raw_string_literal"})
+_WORD_END = re.compile(r"\w\Z")
+_WORD_START = re.compile(r"\w")
 _TEMPLATE_HEAD = frozenset({"template_parameter_list", "requires_clause", "comment"})
 
 
-def _comments(node: Node) -> list[Node]:
-    if node.type == "comment":
+def _tokens(node: Node) -> list[Node]:
+    """Return the tokens of a node. A literal is one token."""
+    if not node.children or node.type in _LITERALS:
         return [node]
-    return [comment for child in node.children for comment in _comments(child)]
+    return [token for child in node.children for token in _tokens(child)]
 
 
 def _text(source: bytes, first: Node, last: Node | None = None, end: int = -1) -> str:
@@ -56,17 +58,20 @@ def _text(source: bytes, first: Node, last: Node | None = None, end: int = -1) -
             for node in first.parent.children
             if first.start_byte <= node.start_byte <= last.start_byte
         ]
-    if end < 0:
-        end = nodes[-1].end_byte
+    text = ""
     position = first.start_byte
-    code = b""
-    for comment in (c for node in nodes for c in _comments(node)):
-        if comment.end_byte <= end:
-            code += source[position : comment.start_byte] + b" "
-            position = comment.end_byte
-    text = (code + source[position:end]).decode("utf-8", errors="ignore")
-    text = re.sub(r"\s+(?!\w)|(?<!\w)\s+", "", text)
-    return " ".join(text.replace(",", ", ").split())
+    for token in (token for node in nodes for token in _tokens(node)):
+        if token.type == "comment" or (0 <= end < token.end_byte):
+            continue
+        word = source[token.start_byte : token.end_byte].decode(
+            "utf-8", errors="ignore"
+        )
+        is_apart = token.start_byte > position
+        if is_apart and _WORD_END.search(text) and _WORD_START.match(word):
+            text += " "
+        text += ", " if word == "," else word
+        position = token.end_byte
+    return text.strip()
 
 
 def _inner_declarator(node: Node) -> Node | None:
@@ -126,25 +131,34 @@ def _nested_name(outer: Node, declarator: Node, source: bytes) -> str | None:
 
 def _declared_name(
     node: Node, declarator: Node | None, source: bytes
-) -> tuple[str | None, bool]:
-    """Return the name that a declarator declares, and if it is a function's."""
-    is_function = False
+) -> tuple[str | None, str]:
+    """Return the name that a declarator declares, and what it is the name of.
+
+    That is a ``function``, a ``pointer`` to a function, or empty for other data.
+    """
+    kind = outer = ""
     current = declarator
     while current is not None:
         if current.type in _NAME_TYPES:
-            return _text(source, current), is_function
+            name = _text(source, current)
+            if current.type == "operator_name" and outer == "array_declarator":
+                name += "[]"  # `operator delete [ ]` looks like an array.
+            return name, kind
         if current.type == "operator_cast":
-            return _conversion_name(current, source), True
+            return _conversion_name(current, source), "function"
         if current.type in _NAME_WRAPPERS:
             current = current.child_by_field_name("name")
             continue
         inner = _inner_declarator(current)
         if current.type == "function_declarator":
-            is_function = True
+            kind = "function"
             if inner is not None and inner.type == "function_declarator":
-                return _nested_name(node, inner, source), True
+                return _nested_name(node, inner, source), kind
+        elif kind and current.type in _POINTERS:
+            kind = "pointer"
+        outer = current.type
         current = inner
-    return None, is_function
+    return None, kind
 
 
 def _is_constructor(head: Node, owner: Node | None) -> bool:
@@ -227,8 +241,8 @@ def _function_name(node: Node, source: bytes) -> str | None:
         name = _untyped_name(node, declarator, source)
         if name is not None:
             return name
-    name, is_function = _declared_name(node, declarator, source)
-    return name if is_function else _macro_call(node, declarator, source)
+    name, kind = _declared_name(node, declarator, source)
+    return name if kind else _macro_call(node, declarator, source)
 
 
 def _type_name(node: Node, source: bytes) -> str | None:
@@ -260,8 +274,12 @@ def _template_name(node: Node, source: bytes) -> str | None:
         friend = _last_name(declared)
         if friend is not None and friend.type in _NAME_TYPES:
             return _text(source, friend)
+    if declared.type == "function_definition":
+        function = _function_name(declared, source)
+        if function is not None:
+            return function
     declarator = declared.child_by_field_name("declarator")
-    name, _is_function = _declared_name(declared, declarator, source)
+    name, _kind = _declared_name(declared, declarator, source)
     if name is not None:
         return name
     name_node = declared.child_by_field_name("name")
@@ -270,21 +288,33 @@ def _template_name(node: Node, source: bytes) -> str | None:
     return _text(source, name_node)
 
 
+def _is_named_by_core(declarator: Node | None) -> bool:
+    """Return if ``_extract_c_member_name`` in the core has the name: `a`, `*a`."""
+    while declarator is not None and declarator.type in _POINTERS:
+        declarator = _inner_declarator(declarator)
+    return declarator is not None and declarator.type == "field_identifier"
+
+
 def _member_name(node: Node, source: bytes) -> str | None:
-    """Return the name of a member function, or of a member that can contain one."""
-    name = None
-    for declarator in node.children_by_field_name("declarator"):
-        name, is_function = _declared_name(node, declarator, source)
-        if is_function:
-            return name
-        if declarator.type in _NAMED_DATA_MEMBERS:
-            return None  # `_extract_definition_name` in the core has its name.
-    type_node = node.child_by_field_name("type")
-    if name is not None and (
-        type_node is None or type_node.child_by_field_name("body") is None
-    ):
+    """Return the name of a member function, or of a member that can contain one.
+
+    In `int a, f();` this is the function.
+    """
+    declarators = node.children_by_field_name("declarator")
+    names = [_declared_name(node, declarator, source) for declarator in declarators]
+    functions = [name for name, kind in names if name and kind == "function"]
+    if functions:
+        return functions[0]
+    if any(_is_named_by_core(declarator) for declarator in declarators):
         return None
-    name = _type_name(node, source) or name
+    pointers = [name for name, kind in names if name and kind]
+    if pointers:
+        return pointers[0]
+    type_node = node.child_by_field_name("type")
+    data = [name for name, _kind in names if name]
+    if data and (type_node is None or type_node.child_by_field_name("body") is None):
+        return None
+    name = _type_name(node, source) or (data[-1] if data else None)
     return f"anon@{name}" if name else None
 
 
@@ -329,7 +359,7 @@ class CConfig(LanguageConfig):
             name = _template_name(node, source)
             return f"anon@{name}" if name else None
         if node.type == "type_definition":
-            name, _is_function = _declared_name(node, declarator, source)
+            name, _kind = _declared_name(node, declarator, source)
             return f"anon@{name}" if name else None
         if node.type == "namespace_definition" and not node.child_by_field_name("name"):
             # All unnamed namespaces of a file are the same namespace.

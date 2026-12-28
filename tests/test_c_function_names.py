@@ -63,6 +63,21 @@ MEMBERS = [
     ("int (a), f();", "f"),
     ("void (*f[4])(int);", "f"),
     ("operator int() { return 1; }", "operator int"),
+    ("operator  int() { return 1; }", "operator int"),
+    ("operator\n  unsigned /* c */ long() { return 1; }", "operator unsigned long"),
+    ("operator \\\n  bool() { return true; }", "operator bool"),
+    ("void *operator /* c */ new(size_t n) { return 0; }", "operator new"),
+    ("void operator  delete [ ](void *p) {}", "operator delete[]"),
+    ("operator X<' '>() { return {}; }", "operator X<' '>"),
+    ("operator X< ',' ,1>() { return {}; }", "operator X<',', 1>"),
+    ("K operator , (int) { return *this; }", "operator,"),
+    ("int a, f();", "f"),
+    ("int a = 1, *b, *f();", "f"),
+    ("int *(p), f();", "f"),
+    ("int *p[3], f();", "f"),
+    ("int (*cb)(int), f();", "f"),
+    ("int a, (*cb)(int);", "a"),
+    ("int (*f())[3];", "f"),
     ("K& operator+(int) { return *this; }", "operator+"),
     ("K& operator=(const K&);", "operator="),
     ("int *f() const;", "f"),
@@ -111,6 +126,16 @@ CONTAINERS = [
         "template_declaration:anon@f",
         "f",
     ),
+    (
+        "template<class T> T (f(void)) { return {}; }",
+        "template_declaration:anon@f",
+        "f",
+    ),
+    (
+        "template<class T> n::U (f(T a)) { return 1; }",
+        "template_declaration:anon@f",
+        "f",
+    ),
     ("namespace { int f() { return 1; } }", "namespace_definition:anon@", "f"),
     ("typedef struct S { int f() { return 1; } } T;", "type_definition:anon@T", "S.f"),
 ]
@@ -126,13 +151,22 @@ def test_function_in_a_chunk_without_a_symbol(source, outer, qualified_name):
     assert moved.definition_id == chunk.definition_id
 
 
-@pytest.mark.parametrize("member", ["", "(b)", "b[2]"])
+@pytest.mark.parametrize("member", ["", "(b)", "b[2]", "*(b)", "*b[2]"])
 def test_function_in_a_nested_class(member):
     source = f"class A {{\n  class B {{ int f() {{ return 1; }} }} {member};\n}};"
     _nested, chunk = functions(source, "cpp")
     assert chunk.qualified_route[1] == "field_declaration:anon@B"
     assert chunk.metadata["qualified_name"] == "A.B.f"
     assert functions(f"\n{source}", "cpp")[1].definition_id == chunk.definition_id
+
+
+def test_template_class_after_a_macro():
+    """The parser reads `class EXPORT W` as a function `W`."""
+    source = "template<class T> class EXPORT W { int f() { return 1; } };"
+    _outer, chunk = functions(source, "cpp")
+    _outer, moved = functions(f"\n{source}", "cpp")
+    assert chunk.qualified_route[0] == "template_declaration:anon@W"
+    assert moved.definition_id == chunk.definition_id
 
 
 def test_template_declarations_have_different_ids():

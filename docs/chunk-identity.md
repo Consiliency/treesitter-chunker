@@ -41,7 +41,7 @@ and C++ files again when you upgrade.
 | --- | --- |
 | `char *f(void) {`, `int A::f() {` | `function_definition:f`, `method_declaration:f` |
 | Destructor, operator, conversion | `~A`, `operator==`, `operator bool` |
-| `TEST(Suite, name) {`, `FN(name)(int a) {` | The macro call: `TEST(Suite, name)`, `FN(name)` |
+| `TEST(Suite, name) {`, `int FN(name)(int a) {` | The macro call: `TEST(Suite, name)`, `FN(name)` |
 | Template | `template_declaration:anon@f`, with the name of what it declares |
 | Typedef, member that only declares a nested class | `type_definition:anon@T`, `field_declaration:anon@B` |
 | Unnamed namespace | `namespace_definition:anon@` |
@@ -49,7 +49,8 @@ and C++ files again when you upgrade.
 `anon@` means that the chunk is no symbol of its own: `W.f` stays the
 `qualified_name` of the method `f` in the class template `W`. Overloads, and
 functions of one name in different `#if` branches or classes (`A::f` and `B::f`),
-can share a `definition_id`; their `chunk_id` differs. The spaces
+can share a `definition_id`; their `chunk_id` differs. A member declaration such as
+`int a, f();` is one chunk and has the name of its first function. The spaces
 and comments in the code do not change a name: `operator ==` is `operator==`. Members
 that are arrays of data, unnamed structs, unions and enums, and functions that the
 grammar cannot read still have their line.
