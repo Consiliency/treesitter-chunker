@@ -60,6 +60,7 @@ _REQUIRED_WHEEL_PAYLOAD = frozenset(
         "chunker/_internal/prewarm_transport.py",
         "chunker/_internal/registry.py",
         "chunker/_internal/sql_setting.py",
+        "chunker/_internal/syntax_errors.py",
         "chunker/_internal/trusted_artifacts.py",
         "chunker/_internal/unread_regex.py",
         "chunker/_internal/user_grammar_tools.py",

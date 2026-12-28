@@ -219,8 +219,9 @@ or unresolved edge keeps its reference as target instead of a guess. Open: a bar
 name with one match still counts as `resolved`, also with
 `resolution_mode="strict"`, and there is no fail-closed export. Consumers must
 reject `ambiguous` and `unresolved` edges themselves. `fail_fast` only stops on
-extraction failures; a file with syntax errors still counts as `parsed`, except in
-BAML, where a syntax error is an extraction failure. When Chunker
+extraction failures. A file with syntax errors still counts as `parsed` and has a
+`boundary.syntax_error` warning, or `boundary.sql_unread` warnings for PostgreSQL. In
+BAML, a syntax error is an extraction failure. When Chunker
 detects TypeScript code that the parser probably takes for a regular expression, it adds a
 `boundary.code_unread` warning.
 

@@ -10,17 +10,27 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Literal
 
+from chunker._internal.chunk_parse import parse_chunk_source
 from chunker._internal.language_pack import REQUIRED_GRAMMARS
 from chunker._internal.sql_setting import SqlSetting
+from chunker._internal.syntax_errors import first_syntax_error
 from chunker._internal.unread_regex import unread_regexes
 from chunker.call_resolution.facts import fact_version
-from chunker.core import _LONE_CR, _chunk_postgres, chunk_file, ensure_regular_file
+from chunker.core import (
+    _LONE_CR,
+    _chunk_postgres,
+    _line_ending_offsets,
+    _lone_cr_parse_copy,
+    _physical_row,
+    chunk_file,
+    ensure_regular_file,
+)
 from chunker.exceptions import (
     IncrementalCachePlacementError,
     NonRegularFileError,
     ParserInitError,
 )
-from chunker.parser import get_language_info
+from chunker.parser import get_language_info, get_parser
 from chunker.symbol_graph import (
     _call_site_id,
     _collected_through_symlink,
@@ -556,12 +566,41 @@ def _diagnostic(
 def _unread_code(
     path: Path, language: str | None, display_path: str
 ) -> list[dict[str, Any]]:
-    """Return a warning for each part of a TypeScript file that may hide code."""
-    if language not in {"typescript", "tsx"}:
+    """Return a warning for each part of a file that may hide code.
+
+    For a file with syntax errors, that is one warning, at the first of them.
+    PostgreSQL files have a report of their own.
+    """
+    if language is None or language == "postgres":
         return []
     # The same bytes as in chunk_file(), so that the location fits the nodes
     source = path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")
-    return [
+    copy = _lone_cr_parse_copy(source, language)
+    root = parse_chunk_source(
+        get_parser(language), source if copy is None else copy, language
+    ).root_node
+    diagnostics = []
+    error = first_syntax_error(root)
+    if error is not None:
+        line_ends = _line_ending_offsets(source)
+        diagnostics.append(
+            _diagnostic(
+                "The file has a syntax error for the parser, so code can be missing",
+                stage="parse",
+                code="boundary.syntax_error",
+                path=display_path,
+                location={
+                    "byte_end": error.end_byte,
+                    "byte_start": error.start_byte,
+                    "end_line": _physical_row(
+                        line_ends, max(error.start_byte, error.end_byte - 1)
+                    ),
+                    "start_line": _physical_row(line_ends, error.start_byte),
+                },
+                severity="warning",
+            )
+        )
+    diagnostics.extend(
         _diagnostic(
             "The parser may have mistaken a division after type arguments for a "
             "regular expression",
@@ -572,8 +611,9 @@ def _unread_code(
             details={"reason": "regex_after_type_arguments"},
             severity="warning",
         )
-        for location in unread_regexes(source, language)
-    ]
+        for location in unread_regexes(source, language, root)
+    )
+    return diagnostics
 
 
 def _timings(include_timings: bool, spans: dict[str, float]) -> dict[str, float | None]:
