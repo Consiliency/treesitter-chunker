@@ -26,6 +26,9 @@ HIDDEN = [
     ("class A { m() { return this.f<T> / b() / (x); } }", "/ b() /"),
     ("const r = `${f<T> / b() / (x)}`;", "/ b() /"),
     ("const r = f<T> / b[/x/] / (x);", "/ b[/x/] /"),
+    # The grammar cannot read these type arguments, also before "*".
+    ('const r = f<import("x").T<U>> / b() / (x);', "/ b() /"),
+    ("const r = f<import('x').T<U> & Y> / b() / (x);", "/ b() /"),
     # Without the first division, the place would be in another regular expression.
     ("const r = f<T> / g<U> / b() / (x);", "/ b() /"),
 ]
@@ -42,6 +45,8 @@ READ = [
     "type A = B<C>; /re/.test(x);",
     "const r = b >= /x/;",
     "const r = a < b > /=x/.exec(s);",
+    "g(a++ < b, c > /x/.exec(s)!.index);",
+    "g(a as number < b, c > /x/.exec(s)!.index);",
     "const r = f<T> / b > /x/.exec(s);",
     "const r = f<T> / b >> /x/.exec(s);",
 ]
@@ -82,6 +87,12 @@ def test_every_place_in_a_file_is_found() -> None:
         4,
         6,
     ]
+
+
+def test_a_place_is_found_next_to_a_syntax_error() -> None:
+    source = b"const r = f<T> / b() / (x);\nconst = ;\n"
+    assert get_parser("typescript").parse(source).root_node.has_error
+    assert len(unread_regexes(source, "typescript")) == 1
 
 
 def test_places_over_the_limit_are_reported_without_a_check() -> None:
@@ -143,7 +154,11 @@ def test_cached_boundary_ir_reports_the_file_too(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("line", "resolution"),
-    [("(f<T>) / b() / (x)", "resolved"), ("f<T> / b() / (x)", "ambiguous")],
+    [
+        ("(f<T>) / b() / (x)", "resolved"),
+        ("f<T> / b() / (x)", "ambiguous"),
+        ("h(x++ < y, z > /x/.exec(s)!.index)", "resolved"),
+    ],
 )
 def test_call_resolution_does_not_trust_the_file(
     tmp_path: Path, line: str, resolution: str

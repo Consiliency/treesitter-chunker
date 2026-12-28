@@ -220,8 +220,9 @@ name with one match still counts as `resolved`, also with
 `resolution_mode="strict"`, and there is no fail-closed export. Consumers must
 reject `ambiguous` and `unresolved` edges themselves. `fail_fast` only stops on
 extraction failures; a file with syntax errors still counts as `parsed`, except in
-BAML, where a syntax error is an extraction failure. A TypeScript file in which the
-parser takes code for a regular expression has a `boundary.code_unread` warning.
+BAML, where a syntax error is an extraction failure. When Chunker
+detects TypeScript code that the parser probably takes for a regular expression, it adds a
+`boundary.code_unread` warning.
 
 ### 2) First-class IR export mode
 

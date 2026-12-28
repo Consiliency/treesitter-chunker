@@ -658,15 +658,17 @@ needs no rebuild when the setting changes.
 
 TypeScript reads `f<T> / b() / (x)` as two divisions. The parser reads the regular
 expression `/ b() /` after a comparison, without an error. So everything between the two
-slashes, such as the call `b()`, is missing from the nodes and edges. Each such place in a
-`.ts` or `.tsx` file has a diagnostic with the code `boundary.code_unread`, the severity
-`warning`, the `location` of the regular expression, and
+slashes, such as the call `b()`, is missing from the nodes and edges. Each detected place
+in a TypeScript or TSX file has a diagnostic with the code `boundary.code_unread`, the
+severity `warning`, the `location` of the regular expression, and
 `regex_after_type_arguments` in `details.reason`. The `status` of the file stays
 `parsed`. With `call_resolution`, the file counts as one that cannot be analyzed, like a
 file with a syntax error.
 
-If a file has more than 20 regular expressions directly after a `>`, those after the
-first 20 are reported without a check, so they can be real regular expressions.
+Chunker checks up to 20 candidates per file: regular expressions after the operator `>`,
+`>>` or `>>>`, except those that start with `/=`. Later candidates are reported without a
+check. The check is a heuristic. It can miss hidden code, and it can report a real regular
+expression, also within the first 20 candidates.
 
 A file without this diagnostic can still have syntax errors, which Boundary IR does not
 report for TypeScript.

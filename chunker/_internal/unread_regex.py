@@ -18,51 +18,53 @@ _LANGUAGES = frozenset({"typescript", "tsx"})
 # cover spaces outside ASCII.
 _CANDIDATE = re.compile(rb"(?<!=)>[\s\x80-\xff]*/")
 _COMMENTS = frozenset({"comment", "html_comment"})
+_OPERATORS = frozenset({">", ">>", ">>>"})
+_IMPORT_TYPE = re.compile(rb"""\bimport\s*\(\s*(?:"[^"\n]*"|'[^'\n]*')\s*\)""")
 # Each check parses the file again. Later candidates count as unread without a check.
 _MAX_CHECKS = 20
 _MAX_REPLACEMENTS = 5
 
 
-def _regexes(root: Any) -> Iterator[Any]:
-    stack = [root]
+def _regexes_after_operator(root: Any) -> Iterator[tuple[Any, int]]:
+    """Yield each regular expression after ``>``, ``>>`` or ``>>>`` with its end."""
+    stack: list[tuple[Any, str | None]] = [(root, None)]
+    operator_end: int | None = None
     while stack:
-        node = stack.pop()
-        if node.type == "regex":
-            yield node
-        else:
-            stack.extend(reversed(node.children))
+        node, parent_type = stack.pop()
+        if node.type in _COMMENTS:
+            continue
+        if node.type != "regex" and node.children:
+            stack.extend((child, node.type) for child in reversed(node.children))
+            continue
+        if node.type == "regex" and operator_end is not None:
+            yield node, operator_end
+        # In <T>/re/, a type assertion, the ">" is not an operator.
+        is_operator = node.type in _OPERATORS and parent_type == "binary_expression"
+        operator_end = node.end_byte if is_operator else None
 
 
-def _previous_token(node: Any) -> Any:
-    """Return the token before a node, without comments."""
-    while node is not None:
-        sibling = node.prev_sibling
-        while sibling is not None and sibling.type in _COMMENTS:
-            sibling = sibling.prev_sibling
-        if sibling is not None:
-            while sibling.children:
-                sibling = sibling.children[-1]
-            return sibling
-        node = node.parent
-    return None
+def _hides_code(
+    parser: Any, source: bytes, regex: Any, end: int, had_error: bool
+) -> bool:
+    """Tell whether TypeScript probably reads a division, not this ``regex``.
 
-
-def _closes_type_arguments(parser: Any, source: bytes, regex: Any, end: int) -> bool:
-    """Tell whether the ``>`` before ``end`` closes type arguments for TypeScript.
-
-    The first ``/`` of the regular expression after it is replaced by ``*``, which has
-    the same precedence and cannot start a regular expression. Then the file is parsed
-    again. In ``f<T> / g<U> / b / (x)``, the first ``/`` now starts a regular expression
-    that contains the ``>``, so it is replaced as well.
+    ``end`` is the end of the ``>`` before it. The first ``/`` is replaced by ``*``,
+    which has the same precedence and cannot start a regular expression. Then the file
+    is parsed again: the ``>`` has to close type arguments, without a new syntax error.
+    In ``f<T> / g<U> / b / (x)``, the first ``/`` now starts a regular expression that
+    contains the ``>``, so it is replaced as well.
     """
-    copy = bytearray(source)
+    # The grammar cannot read type arguments such as import("x").T<U>.
+    copy = bytearray(
+        _IMPORT_TYPE.sub(lambda match: b"i" + b"_" * (len(match[0]) - 1), source)
+    )
     for _ in range(_MAX_REPLACEMENTS):
         copy[regex.start_byte] = ord("*")
         root = parser.parse(bytes(copy)).root_node
         node = root.descendant_for_byte_range(end - 1, end)
         while node is not None and node.type != "regex":
             if node.type == "type_arguments":
-                return True
+                return had_error or not root.has_error
             if node.type == "binary_expression":
                 return False
             node = node.parent
@@ -88,19 +90,13 @@ def unread_regexes(
         root = parser.parse(source).root_node
     spans: list[dict[str, int]] = []
     checks = 0
-    for regex in _regexes(root):
+    for regex, end in _regexes_after_operator(root):
         # TypeScript does not read type arguments before "/=".
         if source.startswith(b"/=", regex.start_byte):
             continue
-        token = _previous_token(regex)
-        if token is None or token.type not in {">", ">>", ">>>"}:
-            continue
-        # In <T>/re/, a type assertion, the ">" is not an operator.
-        if token.parent is None or token.parent.type != "binary_expression":
-            continue
         checks += 1
-        if checks <= _MAX_CHECKS and not _closes_type_arguments(
-            parser, source, regex, token.end_byte
+        if checks <= _MAX_CHECKS and not _hides_code(
+            parser, source, regex, end, root.has_error
         ):
             continue
         spans.append(
