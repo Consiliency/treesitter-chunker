@@ -5,7 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [9.0.0] - 2026-12-28
+
+This major release reads PostgreSQL files, parses more TypeScript and TSX calls, gives
+streamed Scala, Clojure and SQL chunks the regular kinds, and fixes security defects in
+the PostgreSQL exports.
+
+Before upgrading, note these changes:
+
+- **Chunk again:** some TypeScript and TSX files get new chunk IDs and spans. Streamed
+  Scala, Clojure and SQL chunks get new kinds and IDs; so do those of files over 10 MiB
+  in the virtual file system. The `parent_context` values of several language plugins
+  change.
+- **Extract stored graphs again:** in symbol graphs and Boundary IR, more dotted calls and
+  dependencies are now unresolved, because they need evidence for their receiver. Refresh
+  parity digests, module pairs and clustering weights too. The Boundary IR schema versions
+  stay 3.0 for syntax-only output and 3.1 with semantic enrichment.
+- **PostgreSQL exports:** some exporters in `chunker.export` wrote text from the scanned
+  files so that it could run as SQL. If you do not trust the scanned files, write older
+  scripts and `COPY` files again; see **Security**. With `format="copy"`, the data is now
+  in `<name>_chunks.copy`, in the text format of `COPY`. An old `<name>_chunks.csv` stays
+  where it is. `get_copy_data()` returns escaped strings; see **Changed**.
+- **New required dependency:** `treesitter-chunker-typescript-grammar==0.1.0`. Platforms
+  without a wheel for it, such as musl Linux and Windows arm64, need a C compiler.
+- **Exit status:** `tsc repo process` exits with status 1 after a partial failure.
+- **SQL:** `.sql` files without a named language still use the generic `sql` grammar.
+  They are read as PostgreSQL only if you name it or set it in `.chunkerrc`. Finding the
+  language of a `.sql` file now reads `.chunkerrc`, and fails if that file cannot be read
+  or its `[sql]` table is wrong.
+- **Python API:** `process_mixed_file()` of the multi-language processor now has the
+  parameter `primary_language` instead of `_primary_language`.
 
 ### Security
 
@@ -27,7 +56,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as the end of the data. The load then failed, and if the import file and the data were
   joined into one `psql` input, the rest of the source text ran as SQL. Do not load older
   exports that way if you do not trust the scanned files; write them again.
-
 - The lock file also moves PyArrow to 23.0.1, which clears GHSA-rgxp-2hwp-jwgg,
   and filelock to 4.3.0, which clears the advisories that matched 3.20.3. The
   minimum versions in the package metadata do not change, so a `pip` upgrade can
@@ -77,6 +105,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `<name>_chunks.copy` in the text format of `COPY`, no longer to `<name>_chunks.csv`.
   `get_copy_data()` returns the matching command, and rows with escaped strings: a data
   line is `"\t".join(row) + "\n"`.
+- For contributors: `scripts/mypy_gate.py` now fails when a file has more
+  instances of a type error than the baseline accepts. The baseline holds one
+  line per accepted error, and `--update` still only removes lines
+  (treesitter-chunker#594).
+
+### Removed
+
+- Retired the stale Homebrew and conda source templates
+  `homebrew/treesitter-chunker.rb`, `packaging/homebrew/treesitter-chunker.rb`,
+  `treesitter-chunker.rb` and `conda/meta.yaml`. They carried placeholder
+  checksums and outdated versions and have not been a supported way to install
+  since 5.0.0.
+  Install the main package from PyPI; see [docs/packaging.md](docs/packaging.md)
+  for the native package status (treesitter-chunker#679).
 
 ### Fixed
 
@@ -105,7 +147,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ``(tx) => tx<Row[]>`select 1` ``, used to end before the template, also in files
   that parsed without an error. Its chunk ID and span change, and so do its
   Boundary IR span and call edges (treesitter-chunker#1017).
-
 - `list_languages()` and `get_language_info()` now know the required grammars
   (Python, JavaScript, TypeScript and TSX) also when the language pack cannot be
   imported. A language pack that raises an error other than `ImportError` on
@@ -113,22 +154,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   metadata of the required packages, or metadata without a valid version, is now a
   `ParserInitError` instead of another exception or a wrong cache identity
   (treesitter-chunker#1017).
-
 - A type assertion to a qualified generic type, as in `x as a.b.C<D>`, no longer
   loses the type's own name from chunk `dependencies`
   (treesitter-chunker#1017).
-
 - `TypeScriptMetadataExtractor.extract_signature` now reads `method_signature`
   nodes in interfaces, classes and object types. Only interface methods receive
   the `interface_method` modifier. Abstract method signatures remain
   unsupported. Chunk output, chunk IDs and Boundary IR do not change
   (Consiliency/treesitter-chunker#936).
-
 - `GrammarDownloadManager` now requires compiled version and digest proof before
   reusing a cached `.so` artifact, stages builds before replacing the cached
   library, and fails closed on legacy metadata lacking compiled version proof
   (Consiliency/treesitter-chunker#930).
-
 - Parser leases now clear unfinished parses before reuse and disable DOT graph
   tracing on every lease return, including configured, invalidated, mutated
   and exceptional exits. Disabling an active trace closes its descriptor.
@@ -136,43 +173,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The factory discards parsers with changed ranges, language or logging
   callbacks and leases held across `clear_cache()`
   (treesitter-chunker#900, treesitter-chunker#972).
-
 - `tsc boundary --incremental` reports invalid cache placement in one line on
   stderr and exits before writing Boundary IR or cache files
   (treesitter-chunker#916).
-
 - JavaScript and TypeScript plugins emit directly exported declarations once,
   preserving their chunk IDs and spans and deriving parent context from the
   enclosing chunk (treesitter-chunker#931).
-
 - The C, C++, JavaScript, Julia, MATLAB, OCaml, Python, Rust and TypeScript
   plugins now give nested chunks the same `parent_context` wherever the parent
   starts in the file. Before, the parent's name was read at the wrong offset
   unless the parent started at the first byte, so the context could be empty,
   generic or a source fragment. `parent_context` values from these plugins
   change; chunk IDs and spans do not (treesitter-chunker#1002).
-
 - Plugins generated from `templates/language_plugin.py.j2` now read recognized
   parent names at the correct byte offsets when building `parent_context`.
   Previously generated plugins need to be regenerated or updated manually
   (treesitter-chunker#1008).
-
 - The source grammar fetch and build scripts now exit unsuccessfully for an
   unknown language, a failed fetch or build, or a build that produces no
   library (treesitter-chunker#896).
-
 - The source grammar fetch and build scripts now make up to three attempts per
   requested download, waiting 1 and then 2 seconds. They stop early for
   recognised permanent errors. The grammar manager clones into a temporary
   staging directory and moves it into place only after the clone succeeds. It
   attempts to remove the staging directory and logs a warning if it cannot
   (treesitter-chunker#904).
-
 - Python call resolution withholds method targets when reflective access, a
   classmethod or `__new__` receiver, a bound classmethod, or an implicit class
   cell can expose a local class (treesitter-chunker#890). Python scoped caches
   refill once at fact version 49.
-
 - `tsc repo process --output` writes valid JSON with chunk names and structured
   file errors. A partial failure exits with status 1 after writing the results.
   The incremental checkpoint advances only after a successful scan and any
@@ -180,19 +209,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `process_repository(..., on_result=callback)` passes the results to the
   callback before the checkpoint is saved; if the callback raises, the
   checkpoint stays in place (treesitter-chunker#898).
-
 - Parallel chunking reports parser errors for the affected file and preserves
   the rest of the batch. The timeout budget includes submission time, and
   results that become available during timeout cleanup are collected. VFS
   directory chunking returns materialized lists for large files and skips
   malformed files (treesitter-chunker#897).
-
 - `ParallelChunker.chunk_files_parallel` now handles `BrokenProcessPool` raised
   during task submission instead of aborting the batch. Already-accepted futures
   are still collected under the caller's deadline, completed results are
   preserved, and requested paths with no completed result get empty chunk lists
   (Consiliency/treesitter-chunker#948).
-
 - Boundary IR and symbol graphs apply the fixed source exclusions below the
   selected root (treesitter-chunker#899). Incremental Boundary extraction omits
   the configured in-tree cache by path, including dot-prefixed cache
@@ -200,7 +226,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Incremental semantic resolvers receive files and nodes in cold extraction
   order. Existing warm output can change if it included cache files or depended
   on the previous incremental order.
-
 - Python and JS/TS dotted calls and member dependencies now require receiver
   evidence in default symbol graphs and Boundary IR (treesitter-chunker#879).
   Guarded module members and direct Python class methods can resolve. Implicit
@@ -211,7 +236,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Re-extract stored graphs and
   refresh parity digests, module pairs and clustering weights. Compare calls
   by site ID. A changed non-call endpoint can change its edge ID.
-
 - Python `structural` and `imports` call resolution withholds lexical proofs
   from callers with uncertain parsing, including function-local lookups
   (treesitter-chunker#812). Refresh stored Python scoped graphs and Boundary
@@ -239,23 +263,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   collections and refresh stored retrieval records. Spans, content, lines and
   regular output are preserved. See
   [Chunk identity](docs/chunk-identity.md#streaming-kinds-for-scala-clojure-and-sql).
-
-### Changed
-
-- For contributors: `scripts/mypy_gate.py` now fails when a file has more
-  instances of a type error than the baseline accepts. The baseline holds one
-  line per accepted error, and `--update` still only removes lines
-  (treesitter-chunker#594).
-
-### Removed
-
-- Retired the stale Homebrew and conda source templates
-  `homebrew/treesitter-chunker.rb`, `packaging/homebrew/treesitter-chunker.rb`,
-  `treesitter-chunker.rb` and `conda/meta.yaml`. They carried placeholder
-  checksums and outdated versions and have not been a supported way to install
-  since 5.0.0.
-  Install the main package from PyPI; see [docs/packaging.md](docs/packaging.md)
-  for the native package status (treesitter-chunker#679).
 
 ## [8.0.0] - 2026-12-01
 
