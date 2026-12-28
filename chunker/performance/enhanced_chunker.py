@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from chunker._internal.chunk_parse import parse_chunk_source
-from chunker.core import _walk, chunk_file
+from chunker.core import _lone_cr_parse_copy, _walk, chunk_file
 from chunker.parser import get_parser
 from chunker.types import CodeChunk
 
@@ -54,6 +54,10 @@ class EnhancedChunker:
             "Initialized EnhancedChunker with caching and performance optimizations",
         )
 
+    @staticmethod
+    def _source_key(source: bytes, language: str) -> str:
+        return CacheManager.compute_source_hash(language.encode() + b"\0" + source)
+
     def chunk_file(
         self,
         path: str | Path,
@@ -79,7 +83,7 @@ class EnhancedChunker:
         with self._monitor.measure("enhanced_chunk_file"):
             # Read file content
             src = Path(path).read_bytes()
-            source_hash = CacheManager.compute_source_hash(src)
+            source_hash = self._source_key(src, language)
 
             # Check chunk cache first (fastest)
             if not force_reparse:
@@ -129,6 +133,7 @@ class EnhancedChunker:
                     "tree": tree,
                     "source": src,
                     "source_hash": source_hash,
+                    "language": language,
                     "chunks": chunks,
                 }
 
@@ -141,8 +146,8 @@ class EnhancedChunker:
     ) -> list[CodeChunk]:
         """Parse file incrementally if it has changed.
 
-        This method uses Tree-sitter's incremental parsing to efficiently
-        handle file changes.
+        Tree-sitter can reuse syntax from the previous tree. Chunk extraction
+        walks the whole new tree after an edit.
 
         Args:
             path: File path
@@ -160,11 +165,14 @@ class EnhancedChunker:
         with self._monitor.measure("incremental_chunk_file"):
             # Read current file content
             new_source = Path(path).read_bytes()
-            new_hash = CacheManager.compute_source_hash(new_source)
+            new_hash = self._source_key(new_source, language)
 
             # Check if we have previous state
-            if file_path not in self._file_state:
-                # First time parsing this file
+            if (
+                file_path not in self._file_state
+                or self._file_state[file_path]["language"] != language
+            ):
+                # First time parsing this file in this language
                 return self.chunk_file(path, language)
 
             old_state = self._file_state[file_path]
@@ -183,6 +191,11 @@ class EnhancedChunker:
                 # The CRLF workaround edits the LF tree back to physical spans.
                 # Incremental edits require a tree parsed directly from its source.
                 return self.chunk_file(path, language, force_reparse=True)
+            if language == "python" and (
+                _lone_cr_parse_copy(old_source, language) is not None
+                or _lone_cr_parse_copy(new_source, language) is not None
+            ):
+                return self.chunk_file(path, language, force_reparse=True)
             old_tree = old_state["tree"]
 
             with self._monitor.measure("detect_changes"):
@@ -197,32 +210,21 @@ class EnhancedChunker:
 
             # Parse incrementally
             with self._monitor.measure("incremental_parse"):
+                # Edits mutate the input tree. The AST cache retains the original.
                 new_tree = self._incremental_parser.parse_incremental(
-                    old_tree,
+                    old_tree.copy(),
                     new_source,
                     changes,
+                    language=language,
                 )
 
-            # Update chunks incrementally
-            with self._monitor.measure("incremental_chunk_update"):
-                new_chunks = self._incremental_parser.update_chunks(
-                    old_state["chunks"],
-                    old_tree,
-                    new_tree,
-                    changes,
+            with self._monitor.measure("incremental_rechunk"):
+                new_chunks = self._generate_chunks(
+                    new_tree.root_node,
+                    new_source,
+                    language,
+                    file_path,
                 )
-
-            # For areas that need re-chunking, generate new chunks
-            if len(new_chunks) < len(old_state["chunks"]):
-                # Some chunks were removed, need to re-chunk affected areas
-                with self._monitor.measure("incremental_rechunk"):
-                    full_chunks = self._generate_chunks(
-                        new_tree.root_node,
-                        new_source,
-                        language,
-                        file_path,
-                    )
-                    new_chunks = full_chunks
 
             # Update caches
             self._cache.cache_ast(file_path, new_hash, new_tree, language, 0)
@@ -233,6 +235,7 @@ class EnhancedChunker:
                 "tree": new_tree,
                 "source": new_source,
                 "source_hash": new_hash,
+                "language": language,
                 "chunks": new_chunks,
             }
 
@@ -258,7 +261,10 @@ class EnhancedChunker:
 
         # Parse with timing
         op_id = self._monitor.start_operation("parse_file")
-        tree = parse_chunk_source(parser, source, language)
+        parse_copy = _lone_cr_parse_copy(source, language)
+        tree = parse_chunk_source(
+            parser, source if parse_copy is None else parse_copy, language
+        )
         parse_time_ms = self._monitor.end_operation(op_id)
 
         logger.debug("Parsed %s in %.2fms", file_path, parse_time_ms)
