@@ -65,7 +65,7 @@ READ = [
     "g(a < b\n[c], d > /end/.exec(s)!.index);",
     "g(a < b // c\n[c], d > /end/.exec(s)!.index);",
     "g(a < b[+1], c > /end/.exec(s)!.index);",
-    "g(a < b, import.meta.c > /end/i.exec(s)!.index);",
+    "g(a < b, import.meta.c, d > /end/i.exec(s)!.index);",
     "g(a < b.import('c'), d > /end/i.exec(s)!.index);",
     "g(a < b, typeof c?.d > /end/i.source);",
     "g(a++ < b<c, d >> /end/i.exec(s)!.index);",
