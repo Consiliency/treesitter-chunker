@@ -97,6 +97,13 @@ def _facts_in(language: str, source: str) -> dict[str, Any]:
     ],
 )
 def test_the_facts_do_not_depend_on_type_arguments(call: str, head: str) -> None:
+    for operator in ("<any>", "!<any>"):
+        # In TSX, ``<any>`` starts an element.
+        typed = f"{head}async function run(x, a) {{ return {operator}{call}; }}\n"
+        facts = _facts_in("typescript", typed.replace("<T>", ""))
+        for ending in ("<T>", "!", "!<T>"):
+            source = typed.replace("<T>", ending)
+            assert _facts_in("typescript", source) == facts, (operator, ending)
     for operator in OPERATORS:
         typed = f"{head}async function run(x, a) {{ return {operator}{call}; }}\n"
         facts = _facts(typed.replace("<T>", ""))
@@ -147,6 +154,25 @@ def test_a_property_writer_is_found(call: str) -> None:
     assert _facts("class K { m(x) { return x(this, x); } }\n")["script_globals"] == [
         "K"
     ]
+
+
+@pytest.mark.parametrize("mode", ["structural", "imports"])
+@pytest.mark.parametrize("ext", ["ts", "tsx"])
+@pytest.mark.parametrize("name", ["h", "h!", "(window as any).h", "(window as any).h!"])
+def test_a_comparison_does_not_hide_an_update(
+    tmp_path: Path, name: str, ext: str, mode: str
+) -> None:
+    # The grammar reads ``++h < +1 > (x)`` as ``(++h)<+1>(x)``.
+    (tmp_path / f"use.{ext}").write_text(
+        f"function h() {{}}\nfunction run(x) {{ ++{name} < +1 > (x); h(); }}\n"
+    )
+    (tmp_path / f"other.{ext}").write_text("export function h() { return 0; }\n")
+    graph = extract_symbol_graph(tmp_path, call_resolution=mode)
+    assert [
+        (edge["reference"], edge["resolution"])
+        for edge in graph["relationships"]
+        if edge["type"] == "calls"
+    ] == [("h", "ambiguous")]
 
 
 @pytest.mark.parametrize("type_arguments", ["", "<T>", "!", "!<T>"])

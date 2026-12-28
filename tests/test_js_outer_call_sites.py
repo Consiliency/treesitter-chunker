@@ -241,44 +241,103 @@ def test_annex_b_comment_in_script_parentheses(tmp_path, language, ext):
         ("x + a < +1 > (b)", []),
         ("x + a < -1 > (b)", ["a < -1 > (b)"]),
         ("a++ < U > (b)", []),
-        # The operator ! after the callee is not part of it.
-        ("f!(x)", ["f!(x)"]),
-        ("f!!(x)", ["f!!(x)"]),
-        ("f!?.(x)", ["f!?.(x)"]),
-        ("f!`x`", ["f!`x`"]),
-        ("f!<T>(x)", ["f!<T>(x)"]),
-        ("f/* c */!(x)", ["f/* c */!(x)"]),
-        ("this.f!(x)", ["this.f!(x)"]),
-        ("a.b!.c!(x)", ["a.b!.c!(x)"]),
-        ("f()!(x)", ["f()", "f()!(x)"]),
-        ("f!(x)!.g!(h!(y))", ["f!(x)", "f!(x)!.g!(h!(y))", "h!(y)"]),
-        ("await f!(x)", ["f!(x)"]),
-        ("!f!(x)", ["f!(x)"]),
-        ("!a.b!<T>(x)", ["a.b!<T>(x)"]),
-        ("!a!.b(x)", ["a!.b(x)"]),
-        ("!a!.b().c()", ["a!.b()", "a!.b().c()"]),
-        ("x + f!(y)", ["f!(y)"]),
-        ("x + a!.b(y)", ["a!.b(y)"]),
-        ("x || a.b[0]!.c(y)", ["a.b[0]!.c(y)"]),
-        ("x + a!.b<T>(y)", ["a!.b<T>(y)"]),
-        ("x! < f!(y)", ["f!(y)"]),
-        ("typeof -f!(x)", ["f!(x)"]),
-        ("!f!", []),
-        ("(!f)!(x)", []),
-        ("(f!)(x)", []),
-        ("(f)(x)", []),
     ],
 )
 def test_operators_around_the_callee(language, expression, expected):
+    calls = _calls(language, expression)
+    assert [call for _, call in calls] == expected
+    # The callee is the call without its arguments.
+    assert all(call.startswith(reference) for reference, call in calls)
+
+
+def _calls(language, expression):
     source = f"async function run(x) {{ return {expression}; }}"
     (chunk,) = chunk_text(source, language, "a.ts")
     spans = chunk.metadata.get("call_spans", [])
-    assert sorted(source[span["start"] : span["end"]] for span in spans) == expected
     for span in spans:
         reference = span["raw_reference"]
         assert source[span["callee_start"] : span["callee_end"]] == reference
-        # The callee is the call without its arguments.
-        assert source[span["start"] :].startswith(reference)
+    return sorted(
+        ((s["raw_reference"], source[s["start"] : s["end"]]) for s in spans),
+        key=lambda call: call[1],
+    )
+
+
+NON_NULL_CALLS = [
+    ("f!(x)", [("f", "f!(x)")]),
+    ("f!!(x)", [("f", "f!!(x)")]),
+    ("f!?.(x)", [("f", "f!?.(x)")]),
+    ("f!`x`", [("f", "f!`x`")]),
+    ("f!<T>(x)", [("f", "f!<T>(x)")]),
+    ("f/* c */!(x)", [("f", "f/* c */!(x)")]),
+    ("this.f!(x)", [("this.f", "this.f!(x)")]),
+    ("a.b!.c!(x)", [("a.b!.c", "a.b!.c!(x)")]),
+    ("f()!(x)", [("f", "f()"), ("f()", "f()!(x)")]),
+    (
+        "f!(x)!.g!(h!(y))",
+        [("f", "f!(x)"), ("f!(x)!.g", "f!(x)!.g!(h!(y))"), ("h", "h!(y)")],
+    ),
+    ("await f!(x)", [("f", "f!(x)")]),
+    ("!f!(x)", [("f", "f!(x)")]),
+    ("!a.b!<T>(x)", [("a.b", "a.b!<T>(x)")]),
+    ("!a!.b(x)", [("a!.b", "a!.b(x)")]),
+    ("!a!.b().c()", [("a!.b", "a!.b()"), ("a!.b().c", "a!.b().c()")]),
+    ("x + f!(y)", [("f", "f!(y)")]),
+    ("x + a!.b(y)", [("a!.b", "a!.b(y)")]),
+    ("x || a.b[0]!.c(y)", [("a.b[0]!.c", "a.b[0]!.c(y)")]),
+    ("x + a!.b<T>(y)", [("a!.b", "a!.b<T>(y)")]),
+    ("x! < f!(y)", [("f", "f!(y)")]),
+    ("typeof -f!(x)", [("f", "f!(x)")]),
+    ("!f!", []),
+    ("(!f)!(x)", []),
+    ("(f!)(x)", []),
+    ("(f)(x)", []),
+    # TypeScript constructs ``a!.b``, so this is no call of a method.
+    ("new a!.b(x)", [("a", "new a")]),
+    ("new a!.b!(x)", [("a", "new a")]),
+    ("x + new a!.b![0]!.c!<T>(y)", [("a", "new a")]),
+    ("new a(x).b!(y)", [("a", "new a(x)"), ("new a(x).b", "new a(x).b!(y)")]),
+    ("new a!(x).b!(y)", [("a", "new a"), ("new a!(x).b", "new a!(x).b!(y)")]),
+    # Comparisons that the grammar reads as calls.
+    ("a! < +1 > (b)", []),
+    ("x + a! < +1 > (b)", []),
+    ("!a! < typeof f!(x) > (b)", [("f", "f!(x)")]),
+]
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize(("expression", "expected"), NON_NULL_CALLS)
+def test_the_operator_after_the_callee_is_not_part_of_it(
+    language, expression, expected
+):
+    assert _calls(language, expression) == expected
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("<T>f(x)", [("f", "f(x)")]),
+        ("<T>f<U>(x)", [("f", "f<U>(x)")]),
+        ("<T>f!(x)", [("f", "f!(x)")]),
+        ("<T>a.b!<U>(x)", [("a.b", "a.b!<U>(x)")]),
+        ("<T>a!.b(x)", [("a!.b", "a!.b(x)")]),
+        ("<T>f(x)!.g()", [("f", "f(x)"), ("f(x)!.g", "f(x)!.g()")]),
+        ("!<T>/* c */<U>f!(x)", [("f", "f!(x)")]),
+        ("<T>!f!(x)", [("f", "f!(x)")]),
+        ("(<T>f)!(x)", []),
+        ("(<T>f)(x)", []),
+        ("<T>f!", []),
+    ],
+)
+def test_a_type_before_the_callee_is_not_part_of_it(expression, expected):
+    # In TSX, ``<T>`` starts an element.
+    assert _calls("typescript", expression) == expected
+
+
+def test_a_constructed_member_is_no_call_of_a_method():
+    # JavaScript constructs ``(new a()).b``.
+    assert _calls("javascript", "new new a().b(x)") == [("a", "new a()")]
+    assert ("(new a).b", "(new a).b(x)") in _calls("javascript", "(new a).b(x)")
 
 
 @pytest.mark.parametrize("operator", ["", "await "])

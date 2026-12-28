@@ -455,6 +455,8 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         if not call_node.children:
             return None
         func_node = self.called_node(call_node)
+        if self._is_constructor(func_node):
+            return None
         start = self._expression_start(func_node)
         reference = source[start : func_node.end_byte].decode("utf-8")
 
@@ -500,23 +502,39 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         ``((!f)!)(x)``.
         """
         node = call_node.children[0]
-        if node.type == "non_null_expression":
-            return cls._asserted(node)
         type_arguments = call_node.child_by_field_name("type_arguments")
-        if (
-            cls._operand(node) is None
-            or not type_arguments
-            or cls._is_no_type(type_arguments)
-        ):
-            return node
-        return cls._asserted(node)
+        if type_arguments:
+            is_call = not cls._is_no_type(type_arguments)
+        else:
+            is_call = node.type == "non_null_expression"
+        return cls._asserted(node) if is_call else node
+
+    @classmethod
+    def _is_constructor(cls, node: Node) -> bool:
+        """Whether a callee is what ``new`` constructs.
+
+        The grammar reads ``new a!.b(x)`` as ``((new a)!).b(x)``. TypeScript
+        constructs ``a!.b`` and calls no method.
+        """
+        while True:
+            if node.type == "non_null_expression":
+                node = cls._asserted(node)
+            elif node.type in {"member_expression", "subscript_expression"}:
+                node = node.children[0]
+            else:
+                break
+        return (
+            node.type == "new_expression"
+            and node.child_by_field_name("arguments") is None
+        )
 
     @classmethod
     def call_of(cls, node: Node) -> Node | None:
         """Return the call whose callee is ``node``, as TypeScript reads it."""
         outer = node
-        while node.type == "non_null_expression":
-            node = node.children[0]
+        # The scope analysis passes ``<T>f!`` for ``f``.
+        while node.type in {"non_null_expression", "type_assertion"}:
+            node = cls._operand(node) or node.children[0]
         while (parent := outer.parent) is not None:
             if parent.type == "call_expression":
                 return parent if cls.called_node(parent) == node else None
@@ -538,10 +556,14 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
     @staticmethod
     def _operand(node: Node) -> Node | None:
-        """Return the last operand if an operator stands before it."""
+        """Return the last operand if an operator or ``<T>`` stands before it."""
         if node.type == "binary_expression":
             return node.child_by_field_name("right")
-        if node.type in {"await_expression", "unary_expression"} or (
+        if node.type in {
+            "await_expression",
+            "type_assertion",
+            "unary_expression",
+        } or (
             # Not ``a++``.
             node.type == "update_expression"
             and not node.children[0].is_named
