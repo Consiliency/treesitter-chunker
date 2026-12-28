@@ -253,10 +253,19 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
         params_node: Node,
         source: bytes,
     ) -> list[dict[str, Any]]:
-        """Extract parameter information from parameters node."""
+        """Extract parameter information from parameters node.
+
+        A parameter that is only positional or only a keyword has the key ``kind``.
+        """
         parameters = []
+        keyword_only = False
         for child in params_node.children:
-            if child.type in {
+            if child.type == "positional_separator":
+                for param in parameters:
+                    param["kind"] = "positional_only"
+            elif child.type == "keyword_separator":
+                keyword_only = True
+            elif child.type in {
                 "identifier",
                 "typed_parameter",
                 "default_parameter",
@@ -266,6 +275,10 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
             }:
                 param = self._parse_parameter(child, source)
                 if param:
+                    if param["name"].startswith("*"):
+                        keyword_only = True
+                    elif keyword_only:
+                        param["kind"] = "keyword_only"
                     parameters.append(param)
         return parameters
 
@@ -279,10 +292,10 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
         if param_node.type == "identifier":
             param_info["name"] = self._get_node_text(param_node, source)
         elif param_node.type == "typed_parameter":
-            name_node = self._find_child_by_type(param_node, "identifier")
+            # The first child is the name, also in ``*args: int``.
+            name_node = param_node.named_children[0]
             type_node = self._find_child_by_type(param_node, "type")
-            if name_node:
-                param_info["name"] = self._get_node_text(name_node, source)
+            param_info["name"] = self._get_node_text(name_node, source)
             if type_node:
                 param_info["type"] = self._get_node_text(type_node, source)
         elif param_node.type == "default_parameter":

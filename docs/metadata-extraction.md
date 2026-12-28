@@ -37,9 +37,10 @@ A `signature` record has `name`, `parameters`, `return_type`, `decorators` and
 `modifiers`. `parameters` lists what is declared inside the parameter list, in
 source order: as dicts with `name`, `type` and `default` for Python, JavaScript
 and TypeScript, and as source text such as `a int` for the other languages.
-Known limits: in JavaScript and TypeScript, rest parameters (`...args`) and the
-parameter of `x => x` are missing; in TypeScript, default values are missing too, and
-destructured parameters are missing or have a wrong name.
+The name includes `*`, `**` or `...` of a parameter that takes the rest, and the `?` of
+an optional one. A destructured parameter has its source text as the name. In Python, a
+parameter before `/` has `kind` `"positional_only"`, and one after `*` or `*args` has
+`kind` `"keyword_only"`.
 PostgreSQL functions and procedures have only `name`, `parameters` (the types of
 the input arguments) and `return_type`. TypeScript method declarations without a
 body, as in an interface, have no `signature`. A method whose grammar declares a

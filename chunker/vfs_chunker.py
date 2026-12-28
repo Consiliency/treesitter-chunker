@@ -11,7 +11,12 @@ from ._internal.chunk_parse import parse_chunk_source
 from ._internal.gc_tuning import get_memory_optimizer, optimized_gc
 from ._internal.sql_setting import SqlSetting
 from .chunker import chunk_text
-from .core import _chunk_postgres, _lone_cr_parse_copy
+from .core import (
+    _chunk_file_text,
+    _chunk_postgres,
+    _is_r_markdown,
+    _lone_cr_parse_copy,
+)
 from .exceptions import ParsingError
 from .languages import language_config_registry
 from .streaming import StreamingChunker
@@ -92,6 +97,10 @@ class VFSChunker:
         errors = "surrogateescape" if language == "postgres" else "strict"
         content = self.vfs.read_bytes(path).decode("utf-8", errors=errors)
         with optimized_gc("batch"):
+            if _is_r_markdown(path, language):
+                return _chunk_file_text(
+                    content, Path(path), language, path, True, False
+                )
             return chunk_text(content, file_path=path, language=language)
 
     def _chunk_file_streaming(
@@ -127,6 +136,16 @@ class VFSChunker:
                 return
             if chunker.language == "postgres":
                 yield from _chunk_postgres(content, path)
+                return
+            if _is_r_markdown(path, chunker.language):
+                yield from _chunk_file_text(
+                    content.decode("utf-8", errors="replace"),
+                    Path(path),
+                    chunker.language,
+                    path,
+                    False,
+                    False,
+                )
                 return
             if chunker.language == "baml":
                 content.decode("utf-8")

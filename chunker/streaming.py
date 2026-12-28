@@ -29,8 +29,10 @@ from ._internal.chunk_parse import parse_chunk_source
 from ._internal.file_utils import FileMetadata as _CacheFileMetadata
 from .core import (
     _build_retrieval_metadata,
+    _chunk_file_text,
     _chunk_postgres,
     _extract_definition_name,
+    _is_r_markdown,
     _lone_cr_parse_copy,
     _chunk_line_offsets,
     _physical_row,
@@ -89,8 +91,9 @@ class StreamingChunker:
 
     The regular and streaming walkers share declaration selection and Svelte
     template markers. Streaming builds path-based IDs as it visits each node,
-    keeping only the active ancestor chain for parent links. PostgreSQL files are
-    the exception: all their chunks are built before the first one is yielded.
+    keeping only the active ancestor chain for parent links. PostgreSQL and
+    R Markdown files are the exception: all their chunks are built before the
+    first one is yielded.
     """
 
     def __init__(self, language: str):
@@ -249,6 +252,16 @@ class StreamingChunker:
                 mmap_data[:],
                 str(path),
                 include_retrieval_metadata=include_retrieval_metadata,
+            )
+            return
+        if _is_r_markdown(path, self.language):
+            yield from _chunk_file_text(
+                mmap_data[:].decode("utf-8", errors="replace"),
+                path,
+                self.language,
+                str(path),
+                False,
+                include_retrieval_metadata,
             )
             return
         should_chunk, should_ignore = resolve_chunk_predicates(self.language)

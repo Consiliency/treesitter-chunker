@@ -256,8 +256,8 @@ for chunk in chunk_file_streaming("example.py", "python"):
 Streaming yields chunks lazily and memory-maps the source, but still parses a
 whole syntax tree. It does not provide bounded-memory parsing, a read-buffer
 `chunk_size` option, or arbitrary stream input. Turning its result into a list
-retains all chunks in memory. For PostgreSQL files (`postgres`), it copies the
-source into memory and builds all chunks before it yields the first one.
+retains all chunks in memory. For PostgreSQL files (`postgres`) and R Markdown, it
+copies the source into memory and builds all chunks before it yields the first one.
 
 PostgreSQL files give the same chunks in both modes. For other languages,
 streaming uses the core node-selection predicate, but does not repeat:
@@ -266,7 +266,6 @@ streaming uses the core node-selection predicate, but does not repeat:
   assignments;
 - most merged or synthesized chunks, such as Julia comments joined to their
   definition, MATLAB scripts and Vue component definitions;
-- the extraction of R code blocks from R Markdown: it parses the whole file as R;
 - extracted metadata and dependencies, and the symbol IDs derived from them.
   `include_retrieval_metadata=True` adds retrieval metadata in both modes, but
   streaming leaves `signature_text` as `None`, except for PostgreSQL.

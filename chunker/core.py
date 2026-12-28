@@ -282,8 +282,14 @@ def _format_signature_text(signature: object) -> str | None:
         return str(signature)
 
     name = signature.get("name")
-    params = []
+    params: list[str] = []
+    kind = None
     for param in signature.get("parameters", []):
+        previous, kind = kind, param.get("kind") if isinstance(param, dict) else None
+        if previous == "positional_only" != kind:
+            params.append("/")
+        if kind == "keyword_only" and not any(text.startswith("*") for text in params):
+            params.append("*")
         if isinstance(param, dict):
             param_text = param.get("name", "?")
             if param.get("type"):
@@ -293,6 +299,8 @@ def _format_signature_text(signature: object) -> str | None:
         else:
             param_text = str(param)
         params.append(param_text)
+    if kind == "positional_only":
+        params.append("/")
 
     signature_text = f"({', '.join(params)})"
     if name:
@@ -1472,6 +1480,10 @@ def _chunk_file_snapshot(
     return _chunk_file_text(src, path, language, str(path), True, False), metadata
 
 
+def _is_r_markdown(path: str | Path, language: str) -> bool:
+    return language == "r" and Path(path).suffix.lower() in {".rmd", ".rmarkdown"}
+
+
 def _chunk_file_text(
     src: str,
     p: Path,
@@ -1482,7 +1494,7 @@ def _chunk_file_text(
     syntax: _MetadataSyntax | None = None,
 ) -> list[CodeChunk]:
     # Special handling for R Markdown: extract embedded R code blocks
-    if language == "r" and p.suffix.lower() in {".rmd", ".rmarkdown"}:
+    if _is_r_markdown(p, language):
         from .multi_language import (  # local import to avoid cycle
             MultiLanguageProcessorImpl,
         )
