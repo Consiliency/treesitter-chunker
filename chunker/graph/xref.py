@@ -30,14 +30,24 @@ _LANGUAGE_FAMILIES = {
 }
 # JavaScript: const A = class { ... }
 _CLASS_VALUE = re.compile(r"[^=]*=\s*class(?![\w$])")
-_TYPE_ARGUMENTS = re.compile(r"<[^<>]*>")
+# C++ has type arguments in the names Base<int> and Outer<T>::Inner. What can contain
+# another angle bracket goes first: characters, strings, parentheses, << and <=.
+_TYPE_ARGUMENTS = [
+    re.compile(pattern)
+    for pattern in (
+        r"""'(?:\\.|[^'\\])'|"(?:\\.|[^"\\])*\"""",
+        r"\([^()]*\)",
+        r"<[<=]",
+        r"<[^<>]*>",
+    )
+]
 
 
 def _last_name(name: str) -> str:
-    # C++ has type arguments in the names Base<int> and Outer<T>::Inner.
-    count = 1
-    while count:
-        name, count = _TYPE_ARGUMENTS.subn("", name)
+    for pattern in _TYPE_ARGUMENTS:
+        count = 1
+        while count:
+            name, count = pattern.subn("", name)
     return re.split(r"[.:\\]", name)[-1].strip()
 
 

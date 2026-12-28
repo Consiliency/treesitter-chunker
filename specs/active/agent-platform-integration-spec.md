@@ -109,7 +109,7 @@ Back-compat:
     - `DEFINES`: parent → child using `parent_chunk_id`.
     - `IMPORTS`: from `chunk.metadata["imports"]` to matched target chunks.
     - `CALLS`: from `chunk.metadata.get("calls")`, matched by name.
-    - `INHERITS`: from `chunk.metadata.get("inherits")`. Ten languages set this key (see "Base Types" in `docs/metadata-extraction.md`). The edge goes to each type with the same last name in the same language.
+    - `INHERITS`: from `chunk.metadata.get("inherits")`. Ten languages set this key (see "Base Types" in `docs/metadata-extraction.md`). The edge goes to each type with the same last name in the same language; JavaScript and TypeScript count as one.
     - `REFERENCES`: from `chunk.references` and `chunk.dependencies`, matched by name.
 
 ### GraphCut (`chunker/graph/cut.py`)

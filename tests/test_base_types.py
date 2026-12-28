@@ -106,6 +106,30 @@ def _inherits(chunks: list[CodeChunk]) -> list[tuple[str, str]]:
 
 
 @pytest.mark.parametrize(
+    "name",
+    [
+        "B<int>",
+        "B<n::C<D>>",
+        "O<T>::B",
+        "O<P<T>>::B<int>",
+        "B<(1 << 3)>",
+        "B<1 << 3>",
+        "O<(1 > 2)>::B",
+        "B<((1 > 2) || (3 > 2))>",
+        "B<'<'>",
+        "B<'\\'', '>'>",
+        "B<1'000'000>",
+        "B<sizeof(int) <= 4>",
+        "B<void (*)(int)>",
+    ],
+)
+def test_type_arguments_are_not_part_of_the_name(name: str) -> None:
+    source = f"template<> struct {name} {{}};\nstruct A : B<8> {{}};\n"
+    chunks = chunk_text(source, "cpp", "x")
+    assert _inherits(chunks) == [("x struct_specifier:A", f"x struct_specifier:{name}")]
+
+
+@pytest.mark.parametrize(
     ("language", "source", "base", "derived"),
     [
         ("python", "class B: pass\nclass A(m.B): pass", "class", "class"),

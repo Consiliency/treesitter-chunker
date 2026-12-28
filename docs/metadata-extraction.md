@@ -68,9 +68,9 @@ the list. The key is absent without bases.
 `chunker.graph.xref.build_xref()` and the HTTP route `/graph/xref` make an `INHERITS` edge
 to each class, struct, interface or protocol declaration with the same last name (`Mixin` for
 `models.Mixin`) in the same language, where JavaScript and TypeScript count as one. A class in
-`const A = class { ... }` has the name of the constant; if it has no bases, it must not be in
-parentheses. That is a heuristic: it does not follow imports. Kotlin classes get no such
-edges, because their chunks have no name.
+`const A = class { ... }` has the name of the constant. If the class is in parentheses, it
+gets edges only if its own chunk has `inherits`. That is a heuristic: it does not follow
+imports. Kotlin classes get no such edges, because their chunks have no name.
 
 ## Call Span Contract
 
