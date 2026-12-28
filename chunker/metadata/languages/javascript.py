@@ -432,20 +432,11 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         source: bytes,
     ) -> dict[str, Any] | None:
         """Extract information from a JavaScript call expression."""
-        func_node = call_node.children[0] if call_node.children else None
-        if not func_node:
+        if not call_node.children:
             return None
-        start = call_node.start_byte
-        if call_node.child_by_field_name("type_arguments"):
-            # The grammar reads ``await f<T>(x)`` as ``(await f)<T>(x)``, and
-            # ``!f<T>(x)`` as ``(!f)<T>(x)``. TypeScript calls ``f`` first.
-            while func_node.type in {"await_expression", "unary_expression"}:
-                func_node = next(
-                    child
-                    for child in func_node.named_children
-                    if child.type not in {"comment", "html_comment"}
-                )
-                start = func_node.start_byte
+        func_node = self._called_node(call_node)
+        start = self._expression_start(func_node)
+        reference = source[start : func_node.end_byte].decode("utf-8")
 
         # Extract the function name
         name = None
@@ -458,7 +449,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             call_type = "method"
         elif self._is_call_result(func_node):
             # Keep the full callee spelling, including parentheses and comments.
-            name = self._get_node_text(func_node, source)
+            name = reference
         elif func_node.type == "super":
             name = "super"
             call_type = "super"
@@ -474,10 +465,65 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             "start": start,
             "end": call_node.end_byte,
             "type": call_type,
-            "raw_reference": self._get_node_text(func_node, source),
-            "callee_start": func_node.start_byte,
+            "raw_reference": reference,
+            "callee_start": start,
             "callee_end": func_node.end_byte,
         }
+
+    @classmethod
+    def _called_node(cls, call_node: Node) -> Node:
+        """Return the callee of a call as TypeScript reads it.
+
+        The grammar reads ``await f<T>(x)`` as ``(await f)<T>(x)``, and
+        ``a + f<T>(x)`` as ``(a + f)<T>(x)``. TypeScript calls ``f`` first.
+        """
+        node = call_node.children[0]
+        type_arguments = call_node.child_by_field_name("type_arguments")
+        if type_arguments is None or cls._calls_a_function(type_arguments):
+            return node
+        while True:
+            operand = None
+            if node.type == "binary_expression":
+                operand = node.child_by_field_name("right")
+            elif node.type in {"await_expression", "unary_expression"} or (
+                # Not ``a++``.
+                node.type == "update_expression"
+                and not node.children[0].is_named
+            ):
+                operand = next(
+                    child
+                    for child in reversed(node.named_children)
+                    if child.type not in {"comment", "html_comment"}
+                )
+            if operand is None:
+                return node
+            node = operand
+
+    @classmethod
+    def _calls_a_function(cls, node: Node) -> bool:
+        """Whether apparent type arguments contain a call other than an import.
+
+        A type cannot call a function, so ``a < typeof f(x) > (b)`` compares.
+        """
+        if node.type == "call_expression" and node.children[0].type != "import":
+            return True
+        return any(cls._calls_a_function(child) for child in node.named_children)
+
+    @classmethod
+    def _expression_start(cls, node: Node) -> int:
+        """Find where a callee starts, without an operator before its first call."""
+        while node.children:
+            if node.type == "call_expression":
+                node = cls._called_node(node)
+            elif node.type in {
+                "member_expression",
+                "subscript_expression",
+                "non_null_expression",
+            }:
+                node = node.children[0]
+            else:
+                break
+        return node.start_byte
 
     @staticmethod
     def _is_call_result(node: Node) -> bool:

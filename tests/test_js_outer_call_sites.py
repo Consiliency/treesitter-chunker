@@ -203,43 +203,58 @@ def test_annex_b_comment_in_script_parentheses(tmp_path, language, ext):
 @pytest.mark.parametrize(
     ("expression", "expected"),
     [
-        ("await f<T>(x)", ["f"]),
-        ("!f<T>(x)", ["f"]),
-        ("typeof f<T>(x)", ["f"]),
-        ("void f<T>()", ["f"]),
-        ("-f<T>()", ["f"]),
-        ("await /* c */ f<T>(x)", ["f"]),
-        ("await a.b<T>(x)", ["a.b"]),
-        ("!await a.b<T>(x)", ["a.b"]),
-        ("await a.b<T>().c<U>(1)", ["a.b", "c"]),
-        ("await (await g<A>()).h<B>()", ["g", "h"]),
-        ("f(await g<T>())", ["f", "g"]),
-        ("await f<T>`x`", ["f"]),
+        ("await f<T>(x)", ["f<T>(x)"]),
+        ("!f<T>(x)", ["f<T>(x)"]),
+        ("typeof f<T>(x)", ["f<T>(x)"]),
+        ("void f<T>()", ["f<T>()"]),
+        ("-f<T>()", ["f<T>()"]),
+        ("++f<T>().n", ["f<T>()"]),
+        ("--a.b<T>(x).n", ["a.b<T>(x)"]),
+        ("x + f<T>(y)", ["f<T>(y)"]),
+        ("x ** f<T>(y)", ["f<T>(y)"]),
+        ("g() * 2 - !f<T>(h())", ["f<T>(h())", "g()", "h()"]),
+        ("await /* c */ f<T>(x)", ["f<T>(x)"]),
+        ("await a.b<T>(x)", ["a.b<T>(x)"]),
+        ("await a.b<T>().c<U>(1)", ["a.b<T>()", "a.b<T>().c<U>(1)"]),
+        ("await a?.b<T>()?.c(1)", ["a?.b<T>()", "a?.b<T>()?.c(1)"]),
+        ("await a.b<T>()!.c(1)", ["a.b<T>()", "a.b<T>()!.c(1)"]),
+        ("x + a.b<T>().c(1)", ["a.b<T>()", "a.b<T>().c(1)"]),
+        ("await f<T>()()", ["f<T>()", "f<T>()()"]),
+        ("(await f<T>())()", ["(await f<T>())()", "f<T>()"]),
+        ("await (await g<A>()).h<B>()", ["(await g<A>()).h<B>()", "g<A>()"]),
+        ("await f<T>`x`", ["f<T>`x`"]),
+        ("await f<typeof import('m')>(x)", ["f<typeof import('m')>(x)"]),
+        ("await f<typeof g>(x)", ["f<typeof g>(x)"]),
         # Here the operator belongs to the callee.
         ("(await f)<T>(x)", []),
+        # Comparisons that the grammar reads as calls.
+        ("await a < typeof f(x) > (b)", ["f(x)"]),
+        ("x + a < typeof f(x) > (b)", ["f(x)"]),
+        ("a++ < U > (b)", []),
     ],
 )
-def test_prefix_operator_before_a_call_with_type_arguments(
-    language, expression, expected
-):
+def test_operator_before_a_call_with_type_arguments(language, expression, expected):
     source = f"async function run(x) {{ return {expression}; }}"
     (chunk,) = chunk_text(source, language, "a.ts")
-    assert sorted(chunk.metadata.get("calls", [])) == expected
+    spans = chunk.metadata.get("call_spans", [])
+    assert sorted(source[span["start"] : span["end"]] for span in spans) == expected
+    for span in spans:
+        reference = span["raw_reference"]
+        assert source[span["callee_start"] : span["callee_end"]] == reference
+        # The callee is the call without its arguments.
+        assert source[span["start"] :].startswith(reference)
 
 
-def test_prefix_operator_is_outside_the_call_site():
-    source = "async function run(x) { return !(await a.b<T>(x)); }"
+def test_operator_is_not_in_the_name_of_a_callable_result():
+    source = "async function run(é) { return await f<T>()(); }"
     (chunk,) = chunk_text(source, "typescript", "a.ts")
-    (span,) = chunk.metadata["call_spans"]
-    assert source[span["start"] : span["end"]] == "a.b<T>(x)"
-    assert source[span["callee_start"] : span["callee_end"]] == "a.b"
-    assert span["raw_reference"] == "a.b"
+    assert chunk.metadata["calls"] == ["f<T>()", "f"]
 
 
 @pytest.mark.parametrize("mode", ["name", "structural", "imports"])
-def test_prefix_operator_does_not_change_the_edge(tmp_path, mode):
+def test_operator_does_not_change_the_edge(tmp_path, mode):
     resolutions = {}
-    for call in ("await f<T>(x)", "await f(x)", "!f<T>(x)", "!f(x)"):
+    for call in ("await f<T>(x)", "await f(x)", "!f<T>(x)", "x + f<T>(x)", "x + f(x)"):
         root = tmp_path / str(len(resolutions))
         root.mkdir()
         (root / "one.ts").write_text("export function f(x) { return x; }\n")

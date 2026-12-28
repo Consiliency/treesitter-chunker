@@ -787,3 +787,19 @@ def test_end_line_is_the_last_line_of_the_file(path, source, end_line):
 def test_json_numbers_of_python_are_accepted():
     (chunk,) = ConfigProcessor().process("x.json", '{"a": NaN, "b": -Infinity}')
     assert chunk.metadata["keys"] == ["a", "b"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "9" * 5000,
+        "[" * 100_000,
+        "[a]\nx = " + "9" * 5000,
+        "[a]\nx = " + "[" * 5000 + "]" * 5000,
+        '{"a": ' + "9" * 5000 + "}",
+    ],
+    ids=["number", "deep-json", "toml-number", "deep-toml", "json-number"],
+)
+def test_unknown_format_with_extreme_values_is_kept(source):
+    (chunk,) = ConfigProcessor().process("settings", source)
+    assert chunk.content == source

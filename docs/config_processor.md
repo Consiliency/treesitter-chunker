@@ -20,7 +20,7 @@ The ConfigProcessor chunks INI, TOML, YAML and JSON files by their sections, tab
 ### YAML Files (.yaml, .yml)
 - Block mappings split at top-level sections, including quoted and dashed keys. Consecutive root values go into a `yaml_root` chunk. An entry with a `?` starts at the `?`; if its key is a list or mapping, it counts as a root value without a name
 - Top-level lists, flow mappings and scalar documents each go into a `yaml_root` chunk
-- Multiple documents, custom tags, anchors and aliases stay in the text as written. An alias without an anchor before it in the same document is an error
+- Multiple documents, custom tags, anchors and aliases stay in the text as written. An alias without an anchor before it in the same document is an error, and so are more than 1,000 nested collections
 
 ### JSON Files (.json)
 - Scalars, objects with up to 5 top-level keys and arrays with up to 10 items stay one chunk by default
