@@ -654,6 +654,24 @@ it out:
 A cached record is used only for a file that still has the same language, so the cache
 needs no rebuild when the setting changes.
 
+### Files with syntax errors
+
+The parser recovers from syntax errors, so a file that it cannot read cleanly still gives
+nodes and edges, but some can be missing or wrong. Such a file has one diagnostic with the
+code `boundary.syntax_error` and the severity `warning`. Its `location` is the first place
+that the parser could not read, or where it missed something. For some missing parts,
+such as a line end, the parser does not tell the place. The location is then the smallest
+part of the file that it marks, or a later error. The `status` of the file stays `parsed`,
+`metrics.parse_failures` does not count it, and `fail_fast` does not stop.
+
+The code itself can be valid. The grammars do not know every form of a language, and a C
+or C++ file is often only valid after the preprocessor has replaced its macros.
+
+These have no such diagnostic:
+
+- PostgreSQL files, which have `boundary.sql_unread` for each part that was not read.
+- BAML files, where a syntax error is a `boundary.parse_error`.
+
 ### Unread TypeScript code
 
 TypeScript reads `f<T> / b() / (x)` as two divisions. The parser reads the regular
@@ -669,9 +687,6 @@ Chunker checks up to 20 candidates per file: regular expressions after the opera
 `>>` or `>>>`, except those that start with `/=`. Later candidates are reported without a
 check. The check is a heuristic. It can miss hidden code, and it can report a real regular
 expression, also within the first 20 candidates.
-
-A file without this diagnostic can still have syntax errors, which Boundary IR does not
-report for TypeScript.
 
 ### Observability extension
 
