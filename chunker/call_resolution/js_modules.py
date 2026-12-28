@@ -77,6 +77,7 @@ from .js_scope import (
     TRANSPARENT_WRAPPERS,
     call_of,
     called_node,
+    changed_operand,
     operand_children,
     unwrap,
 )
@@ -1077,9 +1078,12 @@ class _ModuleFacts:
             ):
                 return _same(parent.child_by_field_name("left"), current)
             if kind == "update_expression":
-                return True
+                return changed_operand(parent) is not None
             if kind == "unary_expression":
-                return self._operator(parent) == "delete"
+                return (
+                    self._operator(parent) == "delete"
+                    and changed_operand(parent) is not None
+                )
             return False
 
     def _discarded_arrow_listen(self, member: Any) -> bool:

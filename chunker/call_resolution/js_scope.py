@@ -420,6 +420,12 @@ called_node = JavaScriptMetadataExtractor.called_node
 call_of = JavaScriptMetadataExtractor.call_of
 
 
+def changed_operand(node: Any) -> Any:
+    """What ``++``, ``--`` or ``delete`` changes. ``++f<T>().n`` does not change ``f``."""
+    operand = node.child_by_field_name("argument")
+    return None if operand is None or call_of(operand) is not None else operand
+
+
 def _callee(node: Any) -> Any:
     """``node`` without transparent wrappers and comma expressions, at every
     level: ``(0, (1, (Object.assign)))`` -> ``Object.assign``. A comma
@@ -914,8 +920,10 @@ class _Analysis:
             self.ambient_depth -= 1
 
     def _assignment(self, node: Any, var: _Scope, lex: _Scope, depth: int) -> None:
-        field = "argument" if node.type == "update_expression" else "left"
-        target = node.child_by_field_name(field)
+        if node.type == "update_expression":
+            target = changed_operand(node)
+        else:
+            target = node.child_by_field_name("left")
         if target is not None:
             names = write_targets(target)
             if _has_token(node, "using"):
@@ -997,14 +1005,14 @@ class _Analysis:
             elif kind in ("assignment_expression", "augmented_assignment_expression"):
                 self._global_write(node.child_by_field_name("left"))
             elif kind == "update_expression":
-                self._global_write(node.child_by_field_name("argument"))
+                self._global_write(changed_operand(node))
             elif kind == "for_in_statement":
                 if node.child_by_field_name("kind") is None:
                     self._global_write(node.child_by_field_name("left"))
             elif kind == "unary_expression":
                 operator = node.child_by_field_name("operator")
                 if operator is not None and operator.type == "delete":
-                    self._global_write(node.child_by_field_name("argument"))
+                    self._global_write(changed_operand(node))
             stack.extend(node.named_children)
 
     def _refers_to_global(self, ident: Any, name: str) -> bool:

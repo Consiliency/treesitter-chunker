@@ -98,6 +98,29 @@ def test_the_facts_do_not_depend_on_type_arguments(call: str, head: str) -> None
 @pytest.mark.parametrize(
     "call",
     [
+        "h<T>()",
+        "ns.f<T>(x)",
+        "window.f<T>(x)",
+        "exports.f<T>(x)",
+        "process.cwd<T>()",
+        "import.meta.f<T>()",
+        "f<T>()",
+    ],
+)
+@pytest.mark.parametrize("operator", ["++", "--", "delete ", "typeof ++"])
+def test_a_change_of_a_result_does_not_change_the_function(
+    operator: str, call: str
+) -> None:
+    # The path from ``import.meta`` is only used if the file does not change it.
+    head = f'{IMPORTS}import {{ f }} from "./six";\nr("./four");\n'
+    for start in (head, ""):
+        typed = f"{start}function h() {{}}\nfunction run(x) {{ {operator}{call}.n; }}\n"
+        assert _facts(typed) == _facts(typed.replace("<T>", ""))
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
         "Object.assign<T>(this, x)",
         "Object.assign.call<T>(/* c */ null, this, x)",
         "Object.assign.call<T>(/* c */ this, {}, x)",
