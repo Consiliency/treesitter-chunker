@@ -195,12 +195,17 @@ class TestCacheManager:
         assert manager.get_cached_chunks(other, "hash1") == []
 
     @classmethod
-    def test_file_invalidation_keeps_longer_path_with_colon(cls):
+    @pytest.mark.parametrize("source_hash", ["hash1", "sha256:e3b0", "a%3Ab"])
+    def test_file_invalidation_with_colons(cls, source_hash):
         manager = CacheManager()
-        manager.cache_chunks("a.py", "hash1", [])
-        manager.cache_chunks("a.py:backup.py", "hash1", [])
-        assert manager.invalidate_file("a.py") == 1
-        assert manager.get_cached_chunks("a.py:backup.py", "hash1") == []
+        for path in ("a.py", "a.py:backup.py"):
+            manager.cache_ast(path, source_hash, Mock(), "python", 5.0)
+            manager.cache_chunks(path, source_hash, [])
+        assert manager.invalidate_file("a.py") == 2
+        assert manager.get_cached_ast("a.py", source_hash) is None
+        assert manager.get_cached_chunks("a.py", source_hash) is None
+        assert manager.get_cached_ast("a.py:backup.py", source_hash) is not None
+        assert manager.get_cached_chunks("a.py:backup.py", source_hash) == []
 
 
 class TestIncrementalParser:
@@ -264,7 +269,8 @@ class TestIncrementalParser:
         assert IncrementalParser._calculate_point("é\r\nx\n".encode(), offset) == point
 
     @classmethod
-    def test_insertion_at_chunk_start_shifts_bytes(cls):
+    @pytest.mark.parametrize("enhanced", [False, True])
+    def test_insertion_at_chunk_start_shifts_bytes(cls, tmp_path, enhanced):
         old_source = b"def f():\n    pass\n"
         new_source = b"# note\n" + old_source
         incremental = IncrementalParser()
@@ -274,6 +280,12 @@ class TestIncrementalParser:
             old_source.decode(), "python", "a.py", include_retrieval_metadata=True
         )
         assert old_chunks[0].metadata and old_chunks[0].definition_id
+        if enhanced:
+            # These chunks have empty IDs, which must stay empty.
+            path = tmp_path / "a.py"
+            path.write_bytes(old_source)
+            old_chunks = EnhancedChunker().chunk_file(path, "python")
+            assert not old_chunks[0].file_id
         edits = incremental.detect_changes(old_source, new_source)
         new_tree = incremental.parse_incremental(
             old_tree, new_source, edits, language="python"
