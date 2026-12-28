@@ -684,7 +684,7 @@ Clear the deferred dependency advisories of treesitter-chunker#570 from the lock
 - [ ] EC-DEPS-2 — Part b: the lock carries starlette 1.3.1 and fastapi 0.133.0; every part a contract case passes without edits; the two new tests fail when the lock is reverted; the audit includes clean rows for both exact pins (HR-11).
 - [ ] EC-DEPS-3 — Parts c, d and f: the lock carries pyarrow 23.0.1, filelock 4.2.1 with virtualenv 21.14.13, and cryptography 50.0.0 with setuptools 84.1.0, wheel 0.46.2 and pbr 7.0.0; each floor row fails when its lock entry is reverted; the audits report no findings for the upgraded packages; the `black` rows remain and are recorded as deferred (HR-12, HR-13). *Note 2026-12-26:* the lock carries filelock 4.3.0, because newer advisories match 4.2.1 (decision of 2026-12-09 in the part d plan).
 - [ ] EC-DEPS-4 — Part e: pytest is 9.0.3 in the lock and in every workflow pin; the three-OS full tier passes and each changed skip is explained against the exact merge base on matching runners; the BAML source, five build and five installed-wheel jobs pass with the new pin (HR-14, HR-15).
-- [ ] EC-DEPS-5 — Part g: an online npm lock audit including dev dependencies reports zero findings in the extension directory. Both the compiled `out/extension.js` and its source map match the tracked bytes under each lock.
+- [ ] EC-DEPS-5 — Part g: an online npm lock audit including dev dependencies reports zero findings in the extension directory. Both the compiled `out/extension.js` and its source map match the tracked bytes under each lock. *Note 2026-12-28:* the owner retired the extension (treesitter-chunker#1046), so its directory and its test are gone and this criterion needs no further check.
 - [ ] EC-DEPS-6 — For every lock PR: the lock check exits 0 with the uv version CI installs, the diff is limited to the named packages, and no `pyproject.toml` floor changes (D-570-1 default).
 - [ ] EC-DEPS-7 — Every part uses a reference and meets VB-1 to VB-4. The executive closes treesitter-chunker#570 separately with the scan summary and Black deferral only after all seven parts merge or are explicitly declined and the owner records D-570-1. Otherwise record the pending disposition.
 
@@ -1170,7 +1170,6 @@ uv run --locked --with toml --all-extras python scripts/run_platform_core.py --p
 gh release view language-pack-mirror-v1.20.0 --repo Consiliency/treesitter-chunker --json assets,isDraft,tagName
 latest=$(gh api repos/Consiliency/treesitter-chunker/releases/latest --jq .tag_name) &&
   test -n "$latest" && test "$latest" != language-pack-mirror-v1.20.0
-( cd ide/vscode/treesitter-chunker && npm audit --package-lock-only --include=dev --offline=false --audit-level=info )
 
 # One changelog section, and the state of the 26 issues (read-only, once)
 grep -c '^## \[Unreleased\]' CHANGELOG.md

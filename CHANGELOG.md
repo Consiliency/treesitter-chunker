@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The VS Code extension under `ide/vscode/treesitter-chunker`. Its commands to chunk and
+  export did not work with current releases, and it was not part of the Python package.
+  Use the command line instead: `treesitter-chunker chunk FILE --json`
+  (Consiliency/treesitter-chunker#1046).
+
 ### Fixed
 
 - Lua: named functions, such as `function f()`, `local function g()`, `function M.f()`
