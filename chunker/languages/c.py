@@ -34,6 +34,8 @@ _TYPE_LIKE_NAMES = frozenset(
 )
 _POINTERS = frozenset({"pointer_declarator", "reference_declarator"})
 _LITERALS = frozenset({"char_literal", "string_literal", "raw_string_literal"})
+# A function in a template without a body is a `declaration`.
+_FUNCTIONS = frozenset({"function_definition", "declaration"})
 _WORD_END = re.compile(r"\w\Z")
 _WORD_START = re.compile(r"\w")
 _TEMPLATE_HEAD = frozenset({"template_parameter_list", "requires_clause", "comment"})
@@ -108,6 +110,12 @@ def _parameters(declarator: Node) -> list[Node]:
     return [node for node in parameters.named_children if node.type != "comment"]
 
 
+def _call_text(declarator: Node, source: bytes) -> str:
+    """Return `TEST(Suite, name)` for a declarator, without a `noexcept` after it."""
+    parameters = declarator.child_by_field_name("parameters")
+    return _text(source, declarator, end=parameters.end_byte if parameters else -1)
+
+
 def _last_name(node: Node | None) -> Node | None:
     """Return the `f` of `A::B<T>::f`."""
     while node is not None and node.type in _NAME_WRAPPERS | {"template_type"}:
@@ -117,7 +125,7 @@ def _last_name(node: Node | None) -> Node | None:
 
 def _nested_name(outer: Node, declarator: Node, source: bytes) -> str | None:
     """Return the name in `X(name)(int a)`, which looks like a function in a function."""
-    if outer.type != "function_definition":
+    if outer.type not in _FUNCTIONS:
         return None  # A member such as `T (WINAPI *cb)(int);`
     parameters = _parameters(declarator)
     if outer.child_by_field_name("type") is None and len(parameters) == 1:
@@ -126,7 +134,7 @@ def _nested_name(outer: Node, declarator: Node, source: bytes) -> str | None:
         if name is not None:
             return _text(source, name)
     # `int FN(name)(int a) {`: a macro call gives the name.
-    return _text(source, declarator)
+    return _call_text(declarator, source)
 
 
 def _declared_name(
@@ -161,6 +169,20 @@ def _declared_name(
     return None, kind
 
 
+def _enclosing_class(node: Node) -> Node | None:
+    owner = node.parent
+    while owner is not None and (
+        owner.type == "template_declaration" or owner.type.startswith("preproc_")
+    ):
+        owner = owner.parent
+    if owner is None or owner.type not in {
+        "field_declaration_list",
+        "compound_statement",  # `class EXPORT K {` looks like a function `K`.
+    }:
+        return None
+    return owner.parent
+
+
 def _is_constructor(head: Node, owner: Node | None) -> bool:
     """Return if ``head`` names a constructor: `K` in the class `K`, or `K::K`."""
     name: Node | None = head
@@ -170,47 +192,65 @@ def _is_constructor(head: Node, owner: Node | None) -> bool:
             scope = name.child_by_field_name("scope")
             name = name.child_by_field_name("name")
         class_name = _last_name(scope)
-    elif owner is not None and owner.parent is not None:
-        class_name = _last_name(owner.parent.child_by_field_name("name"))
+    elif owner is not None:
+        class_name = _last_name(
+            owner.child_by_field_name("name") or owner.child_by_field_name("declarator")
+        )
     else:
         return False
     name = _last_name(name)
     return bool(name and class_name and name.text == class_name.text)
 
 
+def _template_parameters(node: Node) -> set[bytes]:
+    """Return the names of the type parameters of all templates around a node."""
+    names = set()
+    parent = node.parent
+    while parent is not None:
+        if parent.type == "template_declaration":
+            parameters = parent.child_by_field_name("parameters")
+            names |= {
+                name.text
+                for parameter in (parameters.named_children if parameters else [])
+                for name in parameter.named_children
+                if name.type == "type_identifier" and name.text
+            }
+        parent = parent.parent
+    return names
+
+
 def _untyped_name(node: Node, declarator: Node, source: bytes) -> str | None:
-    """Return the name in `X(...) {`, if it is not simply `X`."""
+    """Return the name in `X(...) {` or `X(...);`, if it is not simply `X`."""
     head = declarator.child_by_field_name("declarator")
     if head is None or head.type not in _TYPE_LIKE_NAMES:
         return None
-    owner = node.parent
-    while owner is not None and (
-        owner.type == "template_declaration" or owner.type.startswith("preproc_")
-    ):
-        owner = owner.parent
-    if owner is not None and owner.type != "field_declaration_list":
-        owner = None
-    if _is_constructor(head, owner):
+    if _is_constructor(head, _enclosing_class(node)):
         return None
+    is_declaration = node.type == "declaration"
+    if is_declaration and any(
+        child.type == "trailing_return_type" for child in declarator.children
+    ):
+        return None  # `W(T) -> W<T>;` tells how to get the type of a `W`.
     parameters = _parameters(declarator)
-    if len(parameters) == 1:
-        inner = parameters[0].child_by_field_name("declarator")
-        name = _last_name(parameters[0].child_by_field_name("type"))
-        if name is not None and inner is not None:
+    # The type of a parameter can be a template parameter, a name cannot.
+    types = _template_parameters(node)
+    names = []
+    for parameter in parameters:
+        name = _last_name(parameter.child_by_field_name("type"))
+        if name is None or name.text in types:
+            continue
+        inner = parameter.child_by_field_name("declarator")
+        if inner is None and name.type == "type_identifier":
+            names.append(name)
+        elif len(parameters) == 1 and inner is not None:
             if inner.type == "abstract_function_declarator":
                 # `T (f(void)) {`: the function `f` returns `T`.
                 return _text(source, name)
-    if owner is not None or head.type != "identifier":
-        return None
-    for parameter in parameters:
-        kind = parameter.child_by_field_name("type")
-        if (
-            kind is not None
-            and kind.type == "type_identifier"
-            and parameter.child_by_field_name("declarator") is None
-        ):
-            return _text(source, declarator)
-    return None
+    if is_declaration:
+        # `T (a);` declares the variable `a`.
+        return _text(source, names[0]) if len(parameters) == len(names) == 1 else None
+    is_macro = head.type == "identifier" and bool(names)
+    return _call_text(declarator, source) if is_macro else None
 
 
 def _macro_call(node: Node, declarator: Node, source: bytes) -> str | None:
@@ -274,7 +314,7 @@ def _template_name(node: Node, source: bytes) -> str | None:
         friend = _last_name(declared)
         if friend is not None and friend.type in _NAME_TYPES:
             return _text(source, friend)
-    if declared.type == "function_definition":
+    if declared.type in _FUNCTIONS:
         function = _function_name(declared, source)
         if function is not None:
             return function
@@ -350,21 +390,27 @@ class CConfig(LanguageConfig):
         depend on the line.
         """
         declarator = node.child_by_field_name("declarator")
-        name: str | None
+        name = None
         if node.type == "function_definition":
-            return _function_name(node, source)
-        if node.type == "field_declaration":
-            return _member_name(node, source)
-        if node.type == "template_declaration":
+            name = _function_name(node, source)
+        elif node.type == "field_declaration":
+            name = _member_name(node, source)
+        elif node.type == "template_declaration":
             name = _template_name(node, source)
-            return f"anon@{name}" if name else None
-        if node.type == "type_definition":
+            name = f"anon@{name}" if name else None
+        elif node.type == "type_definition":
             name, _kind = _declared_name(node, declarator, source)
-            return f"anon@{name}" if name else None
-        if node.type == "namespace_definition" and not node.child_by_field_name("name"):
+            name = f"anon@{name}" if name else None
+        elif node.type == "namespace_definition":
             # All unnamed namespaces of a file are the same namespace.
-            return "anon@"
-        return None
+            name = None if node.child_by_field_name("name") else "anon@"
+        if name:
+            return name
+        # The core has these names too, but with the spaces and comments in them.
+        name_node = node.child_by_field_name("name")
+        if name_node is None and declarator is not None:
+            name_node = declarator.child_by_field_name("name")
+        return _text(source, name_node) if name_node else None
 
 
 # Register the C configuration

@@ -28,6 +28,7 @@ C_NAMES = [
 CPP_NAMES = [
     *[row for row in C_NAMES if "int a;" not in row[0]],
     ("main() { return 0; }", "main"),
+    ("TEST(Suite, name) noexcept { check(); }", "TEST(Suite, name)"),
     ("TEST(Suite,\n     name) { check(); }", "TEST(Suite, name)"),
     ("int& f() { static int x; return x; }", "f"),
     ("auto f() -> int { return 1; }", "f"),
@@ -55,6 +56,8 @@ MEMBERS = [
     ("template<class T> K(F(T)) {}", "K"),
     ("T (f(void)) { return 1; }", "f"),
     ("T (f)() { return 1; }", "f"),
+    ("TEST(Suite, one) {}", "TEST(Suite, one)"),
+    ("TEST(Suite, two) noexcept {}", "TEST(Suite, two)"),
     ("~K() {}", "~K"),
     ("~ /* end */ K() {}", "~K"),
     ("operator const int&() const { return n; }", "operator const int&"),
@@ -158,6 +161,56 @@ def test_function_in_a_nested_class(member):
     assert chunk.qualified_route[1] == "field_declaration:anon@B"
     assert chunk.metadata["qualified_name"] == "A.B.f"
     assert functions(f"\n{source}", "cpp")[1].definition_id == chunk.definition_id
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("U (f)(void);", "f"),
+        ("U (f(void));", "f"),
+        ("n::T (f(U a));", "f"),
+        ("int (f(U a));", "f"),
+        ("U (*f(int))(void);", "f"),
+        ("U (a);", "a"),
+        ("K(U);", "K"),
+        ("K(U(void));", "K"),
+        ("K(U) -> K<U>;", "K"),
+        ("K(A(void)) -> K<int>;", "K"),
+    ],
+)
+@pytest.mark.parametrize(
+    "around", ["{}", "class K {{ {} }};", "class EXPORT K {{ {} }};"]
+)
+def test_template_without_a_body_has_the_declared_name(code, expected, around):
+    source = around.format(f"template<class U> {code}")
+    template, moved = (
+        next(c for c in chunk_text(text, "cpp", "x") if "template" in c.node_type)
+        for text in (source, f"\n{source}")
+    )
+    assert name(template) == f"anon@{expected}"
+    assert moved.definition_id == template.definition_id
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("namespace a::b { void f() {} }", "namespace a::\n  b { void f() {} }"),
+        (
+            "template<> struct X<int, 1> { void f() {} };",
+            "template<> struct X<\n  int /* c */,1 > { void f() {} };",
+        ),
+        ("struct A::B { void f() {} };", "struct A ::\n B { void f() {} };"),
+    ],
+)
+def test_name_around_a_function_does_not_depend_on_the_layout(first, second):
+    assert [c.definition_id for c in chunk_text(first, "cpp", "x")] == [
+        c.definition_id for c in chunk_text(second, "cpp", "x")
+    ]
+
+
+def test_constructors_of_a_class_after_a_macro():
+    source = "template<class T> class EXPORT K { K(T) {} K(Foo) {} K(T, Foo) {} };"
+    assert [name(chunk) for chunk in functions(source, "cpp")] == ["K"] * 4
 
 
 def test_template_class_after_a_macro():
