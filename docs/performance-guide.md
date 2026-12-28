@@ -268,9 +268,17 @@ predicate, but does not repeat:
   assignments;
 - most merged or synthesized chunks, such as Julia comments joined to their
   definition, MATLAB scripts and Vue component definitions;
-- extracted metadata and dependencies, and the symbol IDs derived from them.
-  `include_retrieval_metadata=True` adds retrieval metadata in both modes, but
-  streaming leaves `signature_text` as `None`, except for PostgreSQL.
+- extracted metadata and dependencies.
+
+`include_retrieval_metadata=True` adds retrieval metadata and `symbol_id` in both modes.
+Except for PostgreSQL and R Markdown, streaming then differs in these points:
+
+- `signature_text` is `None`, and `symbol` can be another name than in `chunk_file()`,
+  because streaming does not store signatures.
+- `symbol_id` comes from the name in the signature, as in `chunk_file()`, or else from the
+  name of the definition. It is `None` for chunks without either, where `chunk_file()` can
+  use the name or type of a parent, and for chunks that contain invalid UTF-8 or the
+  character U+FFFD. The template markers of Svelte have one in both modes.
 
 Types, spans and IDs can therefore differ. Byte offsets and IDs also differ
 after bytes that are not valid UTF-8: `chunk_file()` replaces them before

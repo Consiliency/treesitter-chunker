@@ -202,7 +202,7 @@ Represents a semantic chunk of code extracted from a file.
 - `metadata` (dict[str, Any]): Extracted details such as signature, docstring and calls; see [metadata extraction](metadata-extraction.md)
 - `node_id` (str): Same value as `chunk_id` in extracted chunks
 - `file_id` (str): ID derived from the file path
-- `symbol_id` (str | None): ID derived from language, file path and the name in `metadata["signature"]`, or `metadata["symbol"]` with `include_retrieval_metadata=True`; `None` without such a name, for example for a Python class by default; streaming often leaves it `None`
+- `symbol_id` (str | None): ID derived from language, file path and a name. `chunk_file()` uses the name in `metadata["signature"]`, or `metadata["symbol"]` with `include_retrieval_metadata=True`; it is `None` without such a name, for example for a Python class by default. Streaming needs `include_retrieval_metadata=True` for it, except for PostgreSQL. It uses the same name: that in the signature, or else that of the definition. It does not store the signature, so the name can differ from `metadata["symbol"]`. It is `None` for more chunks, see the [performance guide](performance-guide.md)
 - `parent_route` (list[str]): Node types from the outermost enclosing chunk to this one
 - `qualified_route` (list[str]): The same route with names (e.g., `["class_definition:MyClass", "function_definition:add"]`)
 - `definition_id` (str): ID that stays the same when only the body changes; see [chunk identity](chunk-identity.md)

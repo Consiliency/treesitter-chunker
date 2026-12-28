@@ -133,6 +133,97 @@ def test_streaming_matches_chunk_file_per_language(
     )
 
 
+@pytest.mark.parametrize(
+    ("language", "source", "names"),
+    [
+        ("rust", RUST_SOURCE, ["Point", "add", "main"]),
+        ("go", GO_SOURCE, ["Point", "Add", "main"]),
+        ("javascript", JS_SOURCE, ["add", "Calculator", "multiply", "main", "c"]),
+        ("python", "class A:\n    def f(self):\n        pass\n", ["A", "f"]),
+    ],
+)
+def test_streaming_sets_the_symbol_id_of_chunk_file(tmp_path, language, source, names):
+    path = tmp_path / "sample"
+    path.write_text(source, encoding="utf-8")
+
+    regular = {
+        c.node_id: c.symbol_id
+        for c in chunk_file(path, language, include_retrieval_metadata=True)
+    }
+    streamed = list(
+        chunk_file_streaming(path, language, include_retrieval_metadata=True)
+    )
+    named = [c for c in streamed if c.symbol_id]
+
+    assert [c.metadata["symbol"] for c in named] == names
+    assert {c.node_id: c.symbol_id for c in named}.items() <= regular.items()
+    assert not any(c.symbol_id for c in chunk_file_streaming(path, language))
+
+
+def test_streaming_gives_an_unnamed_chunk_no_symbol_id(tmp_path):
+    path = tmp_path / "sample.c"
+    path.write_text("struct A { struct { int x; } y; };\n", encoding="utf-8")
+    outer, inner = chunk_file_streaming(path, "c", include_retrieval_metadata=True)
+    assert outer.symbol_id
+    # This is the name of the parent.
+    assert inner.metadata["symbol"] == "A"
+    assert inner.symbol_id is None
+
+
+@pytest.mark.parametrize(
+    ("language", "source"),
+    [
+        ("javascript", "class A { #run() {} 'x'() {} [k]() {} 1() {} get y() {} }\n"),
+        ("typescript", "class A { #run() {} 'x'() {} [k]() {} 1() {} get y() {} }\n"),
+        ("cpp", "struct A { int *operator()(), x; };\nstruct B { int a, *b, f(); };\n"),
+        (
+            "cpp",
+            "struct A { int *operator+(int), x; };\n"
+            "struct B { int &operator[](int), y; };\n"
+            "struct C { C &operator=(const C &), *other; };\n"
+            "struct D { int *operator new(unsigned long), x; };\n",
+        ),
+        ("bash", "run½() { echo hi; }\n"),
+        # The signature of a function without a name has the name "<anonymous>".
+        ("javascript", "function f() { return [1].map((x) => x); }\n"),
+    ],
+)
+def test_streaming_takes_the_name_from_where_chunk_file_does(
+    tmp_path, language, source
+):
+    path = tmp_path / "sample"
+    path.write_text(source, encoding="utf-8")
+    regular, streamed = (
+        {
+            (c.byte_start, c.byte_end): c.symbol_id
+            for c in read(path, language, include_retrieval_metadata=True)
+        }
+        for read in (chunk_file, chunk_file_streaming)
+    )
+    assert streamed == regular
+    assert all(streamed.values())
+
+
+def test_streaming_gives_a_chunk_with_invalid_utf8_no_symbol_id(tmp_path):
+    path = tmp_path / "sample.py"
+    path.write_bytes(b"def f\xff(): pass\n@d('\xff')\ndef g(): pass\ndef h(): pass\n")
+    streamed = chunk_file_streaming(path, "python", include_retrieval_metadata=True)
+    assert [(c.node_type, bool(c.symbol_id)) for c in streamed] == [
+        ("function_definition", False),
+        ("decorated_definition", False),
+        ("function_definition", False),
+        ("function_definition", True),
+    ]
+
+
+def test_streaming_gives_a_name_like_a_missing_one_no_symbol_id(tmp_path):
+    path = tmp_path / "sample.sh"
+    path.write_text("function anon@1 {\n  echo hi\n}\n", encoding="utf-8")
+    for read in (chunk_file, chunk_file_streaming):
+        (chunk,) = read(path, "bash", include_retrieval_metadata=True)
+        assert chunk.symbol_id is None
+
+
 def test_streaming_unknown_language_raises_explicit_error(tmp_path):
     """An unknown language must raise, not silently yield nothing."""
     fpath = tmp_path / "sample.rs"
