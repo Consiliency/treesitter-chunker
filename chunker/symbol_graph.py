@@ -19,7 +19,7 @@ from .auto import ZeroConfigAPI
 from ._internal.registry import baml_companion_available
 from ._internal.sql_setting import SqlSetting
 from .call_resolution import engine as call_resolution_engine
-from .call_resolution.modules import JS_EXTENSION_LANGUAGES
+from .call_resolution.modules import JS_EXTENSION_LANGUAGES, fold_path
 from .call_resolution.facts import (
     compute_scope_facts,
     unsupported_scope_facts,
@@ -121,7 +121,12 @@ def _unsafe_alias_file(path: Path) -> bool:
 def module_layout(
     path: str | Path, *, exclude_dir: Path | None = None
 ) -> tuple[bool, tuple[str, ...] | None]:
-    """Return the ordinary link flag and a fresh inventory for JS alias lookup."""
+    """Return the ordinary link flag and a fresh inventory for JS alias lookup.
+
+    A missing inventory withholds alias substitution and the exception for
+    ordinary named imports when ``module-system`` is the only cause. The check
+    for extensionless files uses extensionless_siblings().
+    """
     root = Path(path)
     linked = has_directory_symlink(root, exclude_dir=exclude_dir)
     if linked or not root.is_dir() or _within_excluded_dir(root, exclude_dir):
@@ -158,14 +163,17 @@ def module_layout(
 
 
 def extensionless_siblings(
-    root: str | Path, files: Sequence[Path]
+    root: str | Path, files: Sequence[Path], *, exclude_dir: Path | None = None
 ) -> tuple[str, ...] | None:
-    """Snapshot possible exact-file shadows when the alias inventory is unavailable.
+    """List the files without an extension that can shadow a collected JS/TS file.
 
     Only the stem of a collected implementation or the containing directory
     of an index implementation can be selected by an extensionless request.
+    Names are compared like in the alias inventory (NFC, case-folded), because
+    ``SDK`` is ``./sdk`` on a case-insensitive filesystem. Only folders that can
+    hold such a name are listed, so nothing else in the tree has an effect.
     Use native paths from collect_source_files so a lossy display path can
-    invalidate the snapshot. Probe once per base without reading file contents.
+    invalidate the snapshot.
     """
     root = Path(root)
     bases: set[str] = set()
@@ -173,29 +181,52 @@ def extensionless_siblings(
         root = root.parent
     for file_path in files:
         path = file_path.relative_to(root).as_posix()
-        if "\\" in path:
-            # Boundary display paths turn a literal POSIX backslash into "/".
-            return None
         stem, extension = posixpath.splitext(path)
         if extension.lower() not in JS_EXTENSION_LANGUAGES:
             continue
+        if "\\" in path:
+            # Boundary display paths turn a literal POSIX backslash into "/".
+            # So neither its own imports nor imports of it can be placed.
+            return None
         if not posixpath.splitext(stem)[1]:
-            bases.add(stem)
+            bases.add(fold_path(stem))
         directory, _, name = stem.rpartition("/")
         if name == "index" and directory and not posixpath.splitext(directory)[1]:
-            bases.add(directory)
+            bases.add(fold_path(directory))
+    if not bases:
+        return ()
+    parents = {base[:i] for base in bases for i, char in enumerate(base) if char == "/"}
+
+    def scan_error(error: OSError) -> None:
+        raise error
+
     blocked = []
-    for base in sorted(bases):
-        try:
-            if stat.S_ISDIR((root / base).stat().st_mode):
-                continue
-        except (FileNotFoundError, NotADirectoryError):
-            continue
-        except OSError:
-            # An unreadable candidate cannot prove the exact path is absent.
-            pass
-        blocked.append(base)
-    return tuple(blocked)
+    try:
+        for folder, directories, names in root.walk(on_error=scan_error):
+            prefix = folder.relative_to(root)
+            directories[:] = [
+                name
+                for name in directories
+                if name not in {".git", "node_modules"}
+                and fold_path((prefix / name).as_posix()) in parents
+                and not _within_excluded_dir(folder / name, exclude_dir)
+            ]
+            for name in names:
+                path = (prefix / name).as_posix()
+                if fold_path(path) not in bases:
+                    continue
+                try:
+                    if stat.S_ISDIR((folder / name).stat().st_mode):
+                        continue
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                except OSError:
+                    # An unreadable candidate cannot prove the path is absent.
+                    pass
+                blocked.append(path)
+    except OSError:
+        return None
+    return tuple(sorted(blocked))
 
 
 def has_directory_symlink(path: str | Path, *, exclude_dir: Path | None = None) -> bool:
@@ -886,10 +917,12 @@ def assemble_symbol_graph(
     ``language_filter`` is the run's ``language`` argument; the run's file
     set comes from the facts. Supply the complete filename snapshot from module_layout in
     ``variant_paths``, or None if the inventory is incomplete. Assembly does
-    no filesystem access. When variant_paths is None, extensionless_paths
-    supplies a complete snapshot of potential exact-file shadows for these
-    facts (root-relative POSIX paths, e.g. from extensionless_siblings).
-    An empty sequence proves absence; None withholds extensionless proofs.
+    no filesystem access. ``extensionless_paths`` lists the files that can
+    shadow an import without an extension (root-relative POSIX paths, e.g.
+    from extensionless_siblings). An empty sequence proves absence, unless
+    ``variant_paths`` names such a file: the two are combined. Without
+    ``extensionless_paths``, only ``variant_paths`` is used; if both are None,
+    extensionless proofs are withheld.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"
@@ -1207,8 +1240,8 @@ def extract_symbol_graph(
         language_filter=language,
         directory_symlinks=links,
         variant_paths=variants,
-        extensionless_paths=(
-            extensionless_siblings(root, files) if variants is None else None
+        extensionless_paths=extensionless_siblings(
+            root, files, exclude_dir=exclude_dir
         ),
     )
 

@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The check whether a file such as `sdk` or `SDK` shadows the TypeScript or JavaScript
+  import `./sdk` no longer depends on unrelated files. In 9.0.0, the text `rootDirs` in
+  any file, a file over 4 MiB, or a filename with a backslash, also in `dist/` or
+  `.venv/`, could change how the import resolves (Consiliency/treesitter-chunker#1064).
 - Lua: named functions, such as `function f()`, `local function g()`, `function M.f()`
   and `function M:m()`, give chunks and Boundary IR nodes. Before, they were missing
   without an error. A function expression inside a named function now has it as its
