@@ -139,6 +139,49 @@ def test_boundary_ir_reports_the_file(tmp_path: Path) -> None:
     assert ir["metrics"]["parse_failures"] == 0
 
 
+@pytest.mark.parametrize("line_end", ["\n", "\r", "\r\n"])
+@pytest.mark.parametrize("incremental", [False, True])
+def test_the_location_fits_the_nodes(
+    tmp_path: Path, line_end: str, incremental: bool
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    lines = [
+        b"// \xff\xfe",
+        b"function run(x: number) {",
+        b"  return f<T> / b() / (x);",
+        b"}",
+        b"",
+    ]
+    (root / "a.ts").write_bytes(line_end.encode().join(lines))
+
+    ir = extract_boundary_ir(
+        root, incremental=incremental, cache_dir=tmp_path / "cache"
+    )
+
+    (diagnostic,) = ir["diagnostics"]
+    (node,) = ir["nodes"]
+    location = diagnostic["location"]
+    assert (location["start_line"], location["end_line"]) == (3, 3)
+    assert (node["span"]["start_line"], node["span"]["end_line"]) == (2, 4)
+    before = line_end.encode().join(lines[1:3]).index(b"/ b() /")
+    assert location["byte_start"] - node["span"]["byte_start"] == before
+    assert location["byte_end"] - location["byte_start"] == len(b"/ b() /")
+
+
+@pytest.mark.parametrize(
+    ("line", "count"),
+    [(b"f<T\xff> / b() / (x)", 1), (b"f<T> / b() /\xff(x)", 0)],
+)
+def test_invalid_utf8_is_read_as_for_the_nodes(
+    tmp_path: Path, line: bytes, count: int
+) -> None:
+    (tmp_path / "a.ts").write_bytes(
+        b"export function run(x) { return " + line + b"; }\n"
+    )
+    assert len(extract_boundary_ir(tmp_path)["diagnostics"]) == count
+
+
 def test_cached_boundary_ir_reports_the_file_too(tmp_path: Path) -> None:
     root = tmp_path / "project"
     root.mkdir()

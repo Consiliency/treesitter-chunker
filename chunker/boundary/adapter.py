@@ -559,6 +559,8 @@ def _unread_code(
     """Return a warning for each part of a TypeScript file that hides code."""
     if language not in {"typescript", "tsx"}:
         return []
+    # The same bytes as in chunk_file(), so that the location fits the nodes
+    source = path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")
     return [
         _diagnostic(
             "Code was not read: the parser takes a division after type arguments "
@@ -570,7 +572,7 @@ def _unread_code(
             details={"reason": "regex_after_type_arguments"},
             severity="warning",
         )
-        for location in unread_regexes(path.read_bytes(), language)
+        for location in unread_regexes(source, language)
     ]
 
 

@@ -83,11 +83,14 @@ def unread_regexes(
     """
     if language not in _LANGUAGES or _CANDIDATE.search(source) is None:
         return []
+    from chunker.core import _line_ending_offsets, _physical_row
     from chunker.parser import get_parser
 
     parser = get_parser(language)
     if root is None:
         root = parser.parse(source).root_node
+    # The parser does not count a lone CR as a line end.
+    line_ends = _line_ending_offsets(source)
     spans: list[dict[str, int]] = []
     checks = 0
     for regex, end in _regexes_after_operator(root):
@@ -103,8 +106,8 @@ def unread_regexes(
             {
                 "byte_end": regex.end_byte,
                 "byte_start": regex.start_byte,
-                "end_line": regex.end_point[0] + 1,
-                "start_line": regex.start_point[0] + 1,
+                "end_line": _physical_row(line_ends, regex.end_byte - 1),
+                "start_line": _physical_row(line_ends, regex.start_byte),
             }
         )
     return spans
