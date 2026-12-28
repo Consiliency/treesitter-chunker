@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [10.0.0] - 2026-12-29
+
+This major release fixes silent wrong results: missing functions and calls, IDs that
+changed with the line number, and processors that lost text or gave wrong positions.
+
+Before upgrading, note these changes:
+
+- **Chunk again:** C, C++ and Lua files, and the files that you read with
+  `MarkdownProcessor`, `ConfigProcessor` or `LogProcessor`.
+  - Nearly all C and C++ files get new IDs, as functions are now identified by their
+    names. The IDs then stay the same if a function only moves to another line.
+  - Lua files get chunks for named functions, and new IDs for function expressions in them.
+  - The three processors give other chunks, positions and IDs for many files.
+    `MarkdownProcessor` now splits long sections between their paragraphs.
+  - R Markdown files, if you chunked them with streaming or `VFSChunker`.
+- **Extract stored graphs again:** symbol graphs and Boundary IR have more call edges for
+  TypeScript and TSX, complete parameters in signatures, and the new C, C++ and Lua IDs.
+  `build_xref()` gives `INHERITS` edges. The Boundary IR schema versions do not change.
+- **New warnings:** Boundary IR has a `boundary.syntax_error` warning for files that the
+  parser cannot read cleanly, and `boundary.code_unread` for TypeScript code that it hides.
+- **VS Code extension:** it is removed; see **Removed**.
+
 ### Removed
 
 - The VS Code extension under `ide/vscode/treesitter-chunker`. Its commands to chunk and
