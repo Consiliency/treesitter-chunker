@@ -10,7 +10,7 @@ The MarkdownProcessor starts sections at headers and keeps code blocks, tables a
 
 ### Header-Aware Chunking
 - Recognizes ATX headers (`#` through `######`)
-- Merges short neighbouring sections up to `chunk_size` words
+- Merges short neighbouring sections up to `chunk_size` words and splits longer sections at paragraph breaks
 - Treats Setext headers (underlined with `===` or `---`) as plain text
 
 ### Code Block Preservation
@@ -37,7 +37,9 @@ text = Path("README.md").read_text(encoding="utf-8")
 chunks = processor.process(text, "README.md")
 ```
 
-Use `process(content, file_path)`. The inherited `process_file()` and `process_stream()` do not work with this processor: the first chunks the file name instead of the file, the second returns nothing.
+`process(content, file_path)` returns `CodeChunk` objects. `process_file(path)` reads a UTF-8 file and returns `TextChunk` objects. `process_stream(stream, file_path)` joins the input strings and yields `TextChunk` objects.
+
+With overlap off, each nonblank line appears once in source order. The processor skips chunks that contain only whitespace. Byte offsets are UTF-8 offsets with an exclusive end, and line numbers are one-based and inclusive. When overlap adds text, the offsets and line numbers still describe the original span.
 
 ### With Custom Configuration
 ```python
@@ -76,7 +78,7 @@ Details for subsection 2...
 
 Neighbouring sections are merged until `chunk_size` words are reached, whatever their header level. This short example gives a single chunk.
 
-Within a section, only recognized code blocks, tables and front matter cause a split. Lists and blockquotes therefore stay whole, and a long section stays one chunk.
+Within a section, recognized code blocks, tables and front matter are separate chunks. When a text span exceeds `chunk_size`, paragraph breaks provide additional boundaries. A single long paragraph stays whole.
 
 ### Code Block Handling
 A code block becomes its own chunk and is never split:
@@ -96,7 +98,7 @@ def process_data(input_data):
 Additional explanation...
 ````
 
-This works for fences of three backticks that are not indented and have at most a language name. Other fences (`~~~`, four backticks, indented in a list item, or with more text after the language) are not recognized correctly: the block can be split, and an indented fence can also break up the code block that follows it.
+Fences use three or more backticks or tildes and may be indented or have an info string. The closing fence uses the same character and at least as many marks as the opening fence. An unclosed fence runs to the end of the file.
 
 ### Table Preservation
 Tables are treated as atomic units if the separator row has no spaces or colons. Tables with `| --- | --- |` or `|:--|--:|` stay in the text of their section.
@@ -108,13 +110,8 @@ Tables are treated as atomic units if the separator row has no spaces or colons.
 | Data 4   | Data 5   | Data 6   |
 ```
 
-Known limits:
-
-- Leave a blank line after a table and after front matter. A code block or table that follows without one can be missing from the result.
-- End the last table row with a line break. Without it, that row gets its own chunk.
-
 ### Front Matter Support
-YAML front matter is preserved as a separate chunk:
+YAML front matter at the start of the file is preserved as a separate chunk:
 
 ```markdown
 ---
@@ -127,26 +124,26 @@ date: 2024-01-23
 ...
 ```
 
-TOML front matter (`+++`) is not recognized. In a file without front matter, the text between two `---` lines is taken for front matter.
+TOML front matter (`+++`) is not recognized.
 
 ## Configuration Options
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `chunk_size` | int | 50 | Target words per chunk when sections are merged; larger sections are not split |
+| `chunk_size` | int | 50 | Target words per chunk when sections are merged or split at paragraph breaks |
 | `overlap_size` | int | None | Words of the previous chunk to repeat at the start of the next one, followed by `[...]`; also in front of code blocks and tables. Off by default |
 
 The other `ProcessorConfig` fields have no effect here.
 
 ## Best Practices
 
-1. **Headers**: Use `#` headers; they are the only section boundaries.
+1. **Headers**: Use `#` headers for predictable section boundaries.
 
-2. **Code Blocks**: Use fences of three backticks without indentation.
+2. **Code Blocks**: Use a longer outer fence for examples that contain fences.
 
 3. **Table Formatting**: Write the separator row as `|---|---|`, and keep tables reasonably sized as they cannot be split.
 
-4. **Section Size**: Avoid very long sections, as they stay one chunk.
+4. **Paragraph Size**: Break up very long paragraphs to give the processor more places to split.
 
 ## See Also
 

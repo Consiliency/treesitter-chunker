@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `MarkdownProcessor.process_file()` chunks the file contents and preserves CRLF
+  line endings (Consiliency/treesitter-chunker#1040).
+- `process_stream()` returns text chunks for Markdown and configuration files
+  (Consiliency/treesitter-chunker#1040).
+- Markdown keeps indented, nested, tilde and unclosed fenced code blocks intact
+  (Consiliency/treesitter-chunker#1040).
+- Markdown recognizes `---` front matter only at the start of the file
+  (Consiliency/treesitter-chunker#1040).
+- Markdown can split long text spans at paragraph breaks
+  (Consiliency/treesitter-chunker#1040).
+- Markdown reports UTF-8 byte offsets and the inclusive line range of each chunk
+  (Consiliency/treesitter-chunker#1040).
+- Markdown honors `format_specific["overlap_size"]`
+  (Consiliency/treesitter-chunker#1040).
+- Markdown preserves tables and fenced blocks that immediately follow another atomic
+  element (Consiliency/treesitter-chunker#1040).
+- Markdown keeps the final table row with its table when the file ends without a line
+  break (Consiliency/treesitter-chunker#1040).
+- Markdown keeps short nonblank chunks, including standalone thematic breaks
+  (Consiliency/treesitter-chunker#1040).
+
 ## [9.0.0] - 2026-12-28
 
 This major release reads PostgreSQL files, parses more TypeScript and TSX calls, gives

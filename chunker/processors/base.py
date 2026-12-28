@@ -5,7 +5,7 @@ file-type-specific processors must implement.
 """
 
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -80,6 +80,8 @@ class SpecializedProcessor(ABC):
 
     Processors should implement one of these approaches.
     """
+
+    _file_newline: str | None = None
 
     def __init__(self, config: ProcessorConfig | dict[str, Any] | None = None):
         """Initialize processor with configuration.
@@ -189,14 +191,31 @@ class SpecializedProcessor(ABC):
             f"{self.__class__.__name__} must implement either the structured approach (detect_format, parse_structure, chunk_content) or override the process method",
         )
 
+    def _process_text(
+        self, file_path: str, content: str
+    ) -> Sequence[CodeChunk | TextChunk]:
+        return self.process(file_path, content)
+
+    @staticmethod
+    def _as_text_chunk(chunk: CodeChunk | TextChunk) -> TextChunk:
+        if not isinstance(chunk, CodeChunk):
+            return chunk
+        return TextChunk(
+            content=chunk.content,
+            start_line=chunk.start_line,
+            end_line=chunk.end_line,
+            start_byte=chunk.byte_start,
+            end_byte=chunk.byte_end,
+            metadata=chunk.metadata,
+            chunk_type=chunk.node_type,
+        )
+
     def process_file(
         self,
         file_path: str | Path,
         config: dict[str, Any] | None = None,
     ) -> list[TextChunk]:
         """Process a file and return text chunks.
-
-        This method supports the LogProcessor interface.
 
         Args:
             file_path: Path to the file
@@ -205,29 +224,16 @@ class SpecializedProcessor(ABC):
         Returns:
             List of text chunks
         """
-        with Path(file_path).open(encoding="utf-8") as f:
+        with Path(file_path).open(encoding="utf-8", newline=self._file_newline) as f:
             content = f.read()
         if config:
             old_config = self.config.format_specific
             self.config.format_specific.update(config)
         try:
-            chunks = self.process(str(file_path), content)
-            text_chunks = []
-            for chunk in chunks:
-                if isinstance(chunk, CodeChunk):
-                    text_chunk = TextChunk(
-                        content=chunk.content,
-                        start_line=chunk.start_line,
-                        end_line=chunk.end_line,
-                        start_byte=chunk.byte_start,
-                        end_byte=chunk.byte_end,
-                        metadata=chunk.metadata,
-                        chunk_type=chunk.node_type,
-                    )
-                    text_chunks.append(text_chunk)
-                else:
-                    text_chunks.append(chunk)
-            return text_chunks
+            return [
+                self._as_text_chunk(chunk)
+                for chunk in self._process_text(str(file_path), content)
+            ]
         finally:
             if config:
                 self.config.format_specific = old_config
@@ -237,20 +243,19 @@ class SpecializedProcessor(ABC):
         stream: Iterator[str],
         file_path: Path | None = None,
     ) -> Iterator[TextChunk]:
-        """Process content from a stream.
+        """Read the stream and yield its chunks as TextChunk objects.
 
         Args:
             stream: Iterator yielding lines or chunks of text
             file_path: Optional file path for context
 
         Yields:
-            Text chunks as they are processed
+            Text chunks after the stream has been read
         """
         content = "".join(stream)
-        chunks = self.process(str(file_path) if file_path else "", content)
+        chunks = self._process_text(str(file_path) if file_path else "", content)
         for chunk in chunks:
-            if isinstance(chunk, TextChunk):
-                yield chunk
+            yield self._as_text_chunk(chunk)
 
     @staticmethod
     def get_supported_formats() -> list[str]:
