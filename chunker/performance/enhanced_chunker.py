@@ -215,6 +215,7 @@ class EnhancedChunker:
                     old_tree.copy(),
                     new_source,
                     changes,
+                    language=language,
                 )
 
             with self._monitor.measure("incremental_rechunk"):
