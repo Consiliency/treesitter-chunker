@@ -569,9 +569,10 @@ def _unread_code(
     """Return a warning for each part of a file that may hide code.
 
     For a file with syntax errors, that is one warning, at the first of them.
-    PostgreSQL files have a report of their own.
+    PostgreSQL files have a report of their own, and BAML files with syntax errors do
+    not get here.
     """
-    if language is None or language == "postgres":
+    if language is None or language in {"postgres", "baml"}:
         return []
     # The same bytes as in chunk_file(), so that the location fits the nodes
     source = path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")

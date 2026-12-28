@@ -659,8 +659,10 @@ needs no rebuild when the setting changes.
 The parser recovers from syntax errors, so a file that it cannot read cleanly still gives
 nodes and edges, but some can be missing or wrong. Such a file has one diagnostic with the
 code `boundary.syntax_error` and the severity `warning`. Its `location` is the first place
-that the parser could not read, or where it missed something. The `status` of the file
-stays `parsed`, `metrics.parse_failures` does not count it, and `fail_fast` does not stop.
+that the parser could not read, or where it missed something. For some missing parts,
+such as a line end, the parser does not tell the place. The location is then the smallest
+part of the file that it marks, or a later error. The `status` of the file stays `parsed`,
+`metrics.parse_failures` does not count it, and `fail_fast` does not stop.
 
 The code itself can be valid. The grammars do not know every form of a language, and a C
 or C++ file is often only valid after the preprocessor has replaced its macros.

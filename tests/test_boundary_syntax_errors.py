@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -25,13 +26,16 @@ def _warnings(ir: dict[str, Any]) -> list[dict[str, Any]]:
         ("a.js", "function f() { return (1; }\n", ""),
         ("a.ts", "function f(): void {}\nconst = ;\n", "const ="),
         ("a.go", "package a\n\nfunc f() {}\n\nfunc ) {}\n", "func )"),
+        # The tree does not show the place of a missing line end.
+        ("a.py", "def f():\n    return 1; def g(): pass\n", "return 1; def g(): pass"),
+        ("a.c", "#include <stdio.h> int f() { return 1; }\n", "#include <stdio.h>"),
         ("a.c", "int f(void) { return 1; }\nint g( { }\n", "int g( { }"),
     ],
 )
 def test_a_file_with_a_syntax_error_has_one_warning(
     tmp_path: Path, name: str, source: str, place: str
 ) -> None:
-    (tmp_path / name).write_text(source, encoding="utf-8")
+    (tmp_path / name).write_bytes(source.encode())
 
     ir = extract_boundary_ir(tmp_path, fail_fast=True)
 
@@ -90,6 +94,23 @@ def test_the_cached_result_is_the_same(tmp_path: Path) -> None:
     assert _warnings(fixed) == []
 
 
+def test_a_record_from_before_the_warning_is_read_again(tmp_path: Path) -> None:
+    root, cache_dir = tmp_path / "project", tmp_path / "cache"
+    root.mkdir()
+    (root / "bad.py").write_text("def f():\n    pass\n\ndef (:\n", encoding="utf-8")
+    new = extract_boundary_ir(root, incremental=True, cache_dir=cache_dir)
+    (path,) = (p for p in cache_dir.iterdir() if p.name != "index.json")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    del record["record_version"]
+    record["diagnostics"] = record["file_record"]["diagnostics"] = []
+    path.write_text(json.dumps(record), encoding="utf-8")
+
+    again = extract_boundary_ir(root, incremental=True, cache_dir=cache_dir)
+
+    assert len(_warnings(again)) == 1
+    assert dumps_boundary_ir(again) == dumps_boundary_ir(new)
+
+
 @pytest.mark.parametrize(
     ("name", "source", "options", "codes"),
     [
@@ -110,7 +131,9 @@ def test_other_reports_have_no_second_warning(
     assert [d["code"] for d in ir["diagnostics"]] == codes
 
 
-def test_the_samples_of_all_languages_have_no_warning() -> None:
+def test_the_samples_of_other_languages_have_no_warning() -> None:
     ir = extract_boundary_ir(SAMPLES, sql_dialect="generic")
-    assert len(ir["files"]) > 20
-    assert {d["path"] for d in _warnings(ir)} <= {"sample.postgres.sql"}
+    parsed = {file["path"] for file in ir["files"] if file["status"] == "parsed"}
+    assert len(parsed) > 25
+    # The grammar for generic SQL cannot read all of the PostgreSQL sample.
+    assert [d["path"] for d in _warnings(ir)] == ["sample.postgres.sql"]

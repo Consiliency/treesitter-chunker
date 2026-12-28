@@ -113,7 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Boundary IR has a `boundary.syntax_error` warning for each file that the parser cannot
   read cleanly, with the first such place. Before, nothing said that code can be missing.
   The file still counts as `parsed`. PostgreSQL and BAML files have their own reports
-  instead (Consiliency/treesitter-chunker#1049).
+  instead. Older records of the incremental cache are read again
+  (Consiliency/treesitter-chunker#1049).
 - Signatures contain every parameter (Consiliency/treesitter-chunker#1049):
   - Python: `*args: int` and `**kw: str` are no longer missing. `signature_text` keeps `/`
     and `*`, and a parameter that is only positional or only a keyword has `kind`.
