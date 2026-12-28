@@ -220,16 +220,12 @@ class CacheManager(CacheManagerInterface):
         Returns:
             Number of entries invalidated
         """
-        patterns = [
-            f"ast:{file_path}:*",
-            f"chunk:{file_path}:*",
-            f"query:{file_path}:*",
-            f"metadata:{file_path}:*",
-        ]
-        total = 0
-        for pattern in patterns:
-            total += self.invalidate_pattern(pattern)
-        return total
+        # The part after the last colon is the source hash; a path can have colons.
+        hashed = (f"ast:{file_path}", f"chunk:{file_path}")
+        prefixes = (f"query:{file_path}:", f"metadata:{file_path}:")
+        return self._cache.invalidate_matching(
+            lambda key: key.rpartition(":")[0] in hashed or key.startswith(prefixes),
+        )
 
     @staticmethod
     def compute_source_hash(source: bytes) -> str:

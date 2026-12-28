@@ -24,6 +24,7 @@ nothing (6.3). Each near-miss keeps its off-mode edge exactly.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -91,7 +92,7 @@ def _run(
     for item in facts:
         assert valid_scope_facts(item["scope_facts"], item["language"])
     links, variants = module_layout(root)
-    siblings = extensionless_siblings(str(root), files) if variants is None else None
+    siblings = extensionless_siblings(str(root), files)
     graph = assemble_symbol_graph(
         facts,
         total_files=len(facts),
@@ -2171,8 +2172,6 @@ def test_extensionless_case_insensitive_fallback(tmp_path: Path) -> None:
         tmp_path,
         {**OTHERS, "svc.js": SVC, "use.js": USE, "SVC": SVC, "config": "rootDirs"},
     )
-    if not (root / "svc").exists():
-        pytest.skip("requires a case-insensitive filesystem")
     _, _, on, label = _run(root, "use.js", "t")
     assert on["resolution"] == "ambiguous"
     assert label == "none(ambiguous-extension)"
@@ -2247,6 +2246,7 @@ def test_extensionless_unreadable_candidate(
     root = _write(
         tmp_path, {**OTHERS, "use.js": USE, "svc.js": SVC, "config": "rootDirs"}
     )
+    (root / "svc").mkdir()
     original = Path.stat
 
     def stat(path: Path, *, follow_symlinks: bool = True):
@@ -2254,10 +2254,63 @@ def test_extensionless_unreadable_candidate(
             raise PermissionError(path)
         return original(path, follow_symlinks=follow_symlinks)
 
+    # The walk reports what it cannot identify as a directory as a file.
+    monkeypatch.setattr(
+        Path,
+        "walk",
+        lambda path, **_: iter([(path, [], [p.name for p in path.iterdir()])]),
+    )
     monkeypatch.setattr(Path, "stat", stat)
     off, _, on, label = _run(root, "use.js", "t")
     assert on == off
     assert label == "none(ambiguous-extension)"
+
+
+def test_extensionless_unreadable_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _write(tmp_path, {**OTHERS, "a/svc.js": SVC, "b/x.txt": ""})
+    files = collect_source_files(root)
+    original = os.scandir
+    denied = root / "b"
+
+    def scandir(path: Any = ".") -> Any:
+        if os.fspath(path) == str(denied):
+            raise PermissionError(path)
+        return original(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    assert extensionless_siblings(root, files) == ()
+    denied = root / "a"
+    assert extensionless_siblings(root, files) is None
+
+
+def test_extensionless_names_and_folders(tmp_path: Path) -> None:
+    root = _write(
+        tmp_path,
+        (
+            {
+                "src/caf\u00e9.ts": SVC,
+                "src/cafe\u0301": "",
+                "lib/index.js": SVC,
+                "LIB": "",
+                "src/other": "",
+                "src/x.py": "",
+                "src/x": "",
+            }
+            if sys.platform == "linux"
+            else {"src/svc.ts": SVC, "src/SVC": "", "src/other": ""}
+        ),
+    )
+    expected = ("LIB", "src/cafe\u0301") if sys.platform == "linux" else ("src/SVC",)
+    assert extensionless_siblings(root, collect_source_files(root)) == expected
+
+
+def test_extensionless_broken_link_is_no_file(tmp_path: Path) -> None:
+    root = _write(tmp_path, {**OTHERS, "use.js": USE, "svc.js": SVC})
+    _symlink_or_skip(root / "svc", "missing")
+    _, _, on, _ = _run(root, "use.js", "t")
+    assert _resolved_file(on, root) == "svc.js"
 
 
 def test_extensionless_stored_mjs_import(tmp_path: Path) -> None:

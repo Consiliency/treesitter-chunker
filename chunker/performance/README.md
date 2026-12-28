@@ -29,8 +29,7 @@ cache.cache_ast(file_path, source_hash, ast, language, parse_time_ms)
 cached = cache.get_cached_ast(file_path, source_hash)  # dict or None
 cached_ast = cached["ast"] if cached else None
 
-# Invalidate file caches (the path is matched as a glob pattern, so entries
-# for a path that contains [, * or ? may stay or match other files)
+# Invalidate entries for the path as stored, including literal brackets.
 cache.invalidate_file(file_path)
 ```
 
@@ -49,13 +48,16 @@ changes = parser.detect_changes(old_source, new_source)
 # Parse incrementally
 new_tree = parser.parse_incremental(old_tree, new_source, changes)
 
-# Keep the chunks that the changes did not touch
+# Get the old chunks outside the edited byte ranges
 kept_chunks = parser.update_chunks(old_chunks, old_tree, new_tree, changes)
 ```
 
-`update_chunks` drops every chunk that overlaps a change and does not rebuild it: chunk the new source to get those chunks. The line numbers of the kept chunks are not updated, nor is the byte offset of a chunk directly after inserted text.
+`detect_changes` reports edits in the original source's coordinate space.
+`parse_incremental` applies them from the end of the file toward the start.
 
-Known limit: if the source changed in several places, `parse_incremental` can return a wrong tree. Parse the new source from scratch when you need an exact result.
+`update_chunks` returns the old chunks outside the edited byte ranges. It
+adjusts their byte offsets and carries over their line numbers and chunk IDs. Extract
+chunks from the new tree to get all chunks and their current lines and IDs.
 
 ### 3. Memory Pooling
 
@@ -116,7 +118,9 @@ results = processor.process_batch(batch_size=20, parallel=True)
 results = processor.process_directory("/path/to/code", pattern="**/*.py")
 ```
 
-Only Python, JavaScript, C, C++ and Rust files are processed, chosen by file extension; other files are skipped. `.ts` and `.tsx` files are parsed as JavaScript, so declarations that exist only in TypeScript are missing: use `chunker.core.chunk_file(path, "typescript")` for `.ts` files and `chunker.core.chunk_file(path, "tsx")` for `.tsx` files.
+The processor chooses Python, JavaScript, TypeScript, TSX, C, C++ or Rust by file
+extension. It uses the TypeScript grammar for `.ts` and the TSX grammar for
+`.tsx`. It skips files with other extensions.
 
 A processor handles each path once. Call `processor.reset_processed()` to process the same files again.
 
@@ -148,7 +152,13 @@ stats = chunker.get_stats()
 
 Its chunks are not identical to those of `chunker.core.chunk_file`: `metadata`, `file_id`, `symbol_id` and `definition_id` are not filled, and `chunk_id` and `node_id` differ. PostgreSQL files are passed to `chunker.core.chunk_file` and are not cached.
 
-Known limit (treesitter-chunker#1039): `chunk_file_incremental` can return wrong chunks, and it caches them. If an edit touches no existing chunk, such as a function added at the end or a comment at the top, new chunks are missing and positions are out of date. After edits in several places, chunks can be cut off. Call `chunker.chunk_file(path, language, force_reparse=True)` to parse the file from scratch instead. For the standard chunks and positions, use `chunk_file(path, language)` from `chunker.core`.
+On a changed file, `chunk_file_incremental` reuses Tree-sitter syntax when
+possible, then extracts chunks from the whole updated tree. It caches the
+result for both file methods. If either version of the file has CRLF in a
+Dockerfile or a lone CR in Python, it parses from scratch to handle the line
+endings. Python chunk content and byte spans still use the original bytes.
+Use `chunk_file(path, language, force_reparse=True)` to refresh both caches
+from a fresh parse.
 
 ## Performance Benchmarks
 

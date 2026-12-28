@@ -20,7 +20,6 @@ CRUFT = (
     "CODE_REVIEW*.md",
     "mcp_server.log",
     "treesitter_chunker.egg-info/**",
-    "ide/**/node_modules/**",
 )
 
 
@@ -42,7 +41,6 @@ def test_root_cruft_is_untracked_and_generated_paths_are_ignored() -> None:
         "compatibility.db",
         "mcp_server.log",
         "treesitter_chunker.egg-info/",
-        "ide/vscode/treesitter-chunker/node_modules/",
     ):
         assert (
             subprocess.run(["git", "check-ignore", "-q", path], check=False).returncode

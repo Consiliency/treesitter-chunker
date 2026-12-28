@@ -1,6 +1,7 @@
 """Multi-level cache implementation for different data types."""
 
 import fnmatch
+from collections.abc import Callable
 from typing import Any
 
 from .lru import LRUCache
@@ -70,13 +71,16 @@ class MultiLevelCache:
         Returns:
             Number of entries invalidated
         """
+        return self.invalidate_matching(lambda key: fnmatch.fnmatch(key, pattern))
+
+    def invalidate_matching(self, matches: Callable[[str], bool]) -> int:
+        """Invalidate the keys for which ``matches`` is true."""
         count = 0
         for cache in [*list(self.caches.values()), self.default_cache]:
-            keys_to_check = []
             with cache._lock:
                 keys_to_check = list(cache._cache.keys())
             for key in keys_to_check:
-                if fnmatch.fnmatch(key, pattern) and cache.invalidate(key):
+                if matches(key) and cache.invalidate(key):
                     count += 1
         return count
 

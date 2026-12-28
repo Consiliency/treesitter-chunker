@@ -20,7 +20,7 @@ from yaml import events as yaml_events
 
 from chunker.types import CodeChunk
 
-from .base import ProcessorConfig, SpecializedProcessor, TextChunk
+from .base import ProcessorConfig, SpecializedProcessor
 
 __all__ = ["ConfigProcessor", "ProcessorConfig"]
 
@@ -95,6 +95,8 @@ class ConfigProcessor(SpecializedProcessor):
     Supports INI, TOML, YAML, and JSON formats with intelligent
     section-based chunking that preserves configuration structure.
     """
+
+    _file_newline = ""
 
     def can_handle(self, file_path: str, content: str | None = None) -> bool:
         """Check if this processor can handle the file."""
@@ -173,26 +175,11 @@ class ConfigProcessor(SpecializedProcessor):
             or value.strip() in {"-", "---", "..."}
         )
 
-    def process_file(
-        self,
-        file_path: str | Path,
-        config: dict[str, Any] | None = None,
-    ) -> list[TextChunk]:
-        """Read a UTF-8 config file with its original line endings."""
-        with Path(file_path).open(encoding="utf-8", newline="") as file:
-            content = file.read()
-        return [
-            TextChunk(
-                content=chunk.content,
-                start_line=chunk.start_line,
-                end_line=chunk.end_line,
-                start_byte=chunk.byte_start,
-                end_byte=chunk.byte_end,
-                metadata=chunk.metadata,
-                chunk_type=chunk.node_type,
-            )
-            for chunk in self._process_content(content, str(file_path))
-        ]
+    def _process_text(self, file_path: str, content: str) -> list[CodeChunk]:
+        if type(self).process is not ConfigProcessor.process:
+            return self.process(file_path, content)
+        # The arguments are known here, so do not guess their order.
+        return self._process_content(content, file_path)
 
     def _process_content(self, content: str, file_path: str) -> list[CodeChunk]:
         if not content.strip():

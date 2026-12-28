@@ -653,6 +653,8 @@ def resolve_chunk_predicates(
                 "class_definition",
                 "method_definition",
             }
+            if language == "lua":
+                chunk_types.add("function_declaration")
 
         def should_chunk(node_type: str) -> bool:
             return node_type in chunk_types
