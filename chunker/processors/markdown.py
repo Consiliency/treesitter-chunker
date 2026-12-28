@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 # A character of a line; a CR that does not end the line is one too.
 _IN_LINE = r"(?:[^\r\n]|\r(?!\n))"
+# For files with another name: one fence line can also be a reStructuredText title.
+_CLOSED_CODE_BLOCK = re.compile(r"```[a-zA-Z0-9_+-]*\n[\s\S]*?\n```")
 
 
 @dataclass
@@ -98,7 +100,7 @@ class MarkdownProcessor(SpecializedProcessor):
                 pattern.search(content)
                 for pattern in [
                     self.PATTERNS["header"],
-                    self.PATTERNS["code_block"],
+                    _CLOSED_CODE_BLOCK,
                     self.PATTERNS["list_item"],
                 ]
             ),

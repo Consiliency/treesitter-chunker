@@ -755,6 +755,24 @@ def test_markdown_preserves_source(source, chunk_size, expected):
     assert_source_spans(source, chunks)
 
 
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("Subsection\n~~~~~~~~~~\n\nBody\n", False),
+        ("```", False),
+        ("a\n```py\nx\n```\n", True),
+    ],
+)
+def test_markdown_content_detection(content, expected):
+    assert MarkdownProcessor().can_handle("guide.rst", content) is expected
+
+
+def test_written_out_line_breaks_do_not_split():
+    source = r"one two\n\nthree four"
+    chunks = MarkdownProcessor(ProcessorConfig(chunk_size=1)).process(source, "x.md")
+    assert [chunk.content for chunk in chunks] == [source]
+
+
 def test_markdown_long_section_stays_whole():
     source = "one two\n\nthree four\n"
     chunks = MarkdownProcessor(ProcessorConfig(chunk_size=2)).process(
