@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `EnhancedChunker` extracts all chunks after an incremental parse and keeps
+  cached trees valid for earlier revisions (Consiliency/treesitter-chunker#1039).
+- Incremental parsing applies multiple edits in the original coordinate space
+  (Consiliency/treesitter-chunker#1039).
+- Incremental edit points use byte columns and start a new row after each LF
+  (Consiliency/treesitter-chunker#1039).
+- Kept chunks shift their byte spans when text is inserted at their start
+  (Consiliency/treesitter-chunker#1039).
+- `EnhancedChunker` reports physical line numbers for Python files with lone
+  CR line endings (Consiliency/treesitter-chunker#1039).
+- The performance batch processor uses the TypeScript and TSX grammars for
+  `.ts` and `.tsx` files (Consiliency/treesitter-chunker#1039).
+- Performance cache invalidation treats brackets and other glob characters
+  in file paths literally (Consiliency/treesitter-chunker#1039).
+
 ## [9.0.0] - 2026-12-28
 
 This major release reads PostgreSQL files, parses more TypeScript and TSX calls, gives
