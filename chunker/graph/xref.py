@@ -23,6 +23,7 @@ _BASE_TYPES = frozenset(
 )
 # Languages whose types can extend types of each other
 _LANGUAGE_FAMILIES = {
+    "csharp": "c_sharp",
     "jsx": "javascript",
     "tsx": "javascript",
     "typescript": "javascript",
@@ -32,7 +33,8 @@ _CLASS_VALUE = re.compile(r"[^=]*=[\s(]*class\b")
 
 
 def _last_name(name: str) -> str:
-    return re.split(r"[.:\\]", name)[-1]
+    # A specialization in C++ has type arguments in its name.
+    return re.split(r"[.:\\]", name.partition("<")[0])[-1]
 
 
 def _type_name(c: CodeChunk) -> str | None:

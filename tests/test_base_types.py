@@ -171,6 +171,10 @@ def test_the_edges_stay_in_one_language_and_leave_out_the_class_itself() -> None
             ("c.js", "javascript", "class A {}\n"),
             ("d.ts", "typescript", "class D extends A {}\n"),
             ("e.py", "python", "def D(): pass\nclass E(D): pass\n"),
+            ("g.cs", "csharp", "class G {}\n"),
+            ("h.cs", "c_sharp", "class H : G {}\n"),
+            ("i.cpp", "cpp", "template<> class I<n::X> {};\n"),
+            ("j.cpp", "cpp", "class J : I<n::X> {};\n"),
             ("f.js", "javascript", "const D = () => class {};\nclass F extends D {}\n"),
         ]
         for chunk in chunk_text(source, language, path)
@@ -178,5 +182,7 @@ def test_the_edges_stay_in_one_language_and_leave_out_the_class_itself() -> None
     assert _inherits(chunks) == [
         ("a.py class:A", "b.py class:A"),
         ("d.ts class_declaration:D", "c.js class_declaration:A"),
+        ("h.cs class_declaration:H", "g.cs class_declaration:G"),
+        ("j.cpp class_specifier:J", "i.cpp class_specifier:I<n::X>"),
         ("f.js class_declaration:F", "d.ts class_declaration:D"),
     ]
