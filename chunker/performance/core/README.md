@@ -259,7 +259,7 @@ The framework implements comprehensive error handling:
 
 ## Testing
 
-The tests are in `tests/test_performance_framework.py`:
+The tests are in `tests/test_performance_framework.py` and `tests/test_performance_helpers.py`:
 - Unit tests for all classes
 - Integration tests for end-to-end workflows
 - Mock-based testing for system dependencies
