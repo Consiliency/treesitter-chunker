@@ -141,7 +141,8 @@ def _template_parameters(node: Node) -> set[bytes]:
 def _template_parameter(parameter: Node) -> Node | None:
     """Return the `U` of `class U = f`, `class... U` or `Concept U`."""
     if parameter.type == "template_template_parameter_declaration":
-        parameter = parameter.named_children[-1]
+        parts = [n for n in parameter.named_children if n.type != "comment"]
+        parameter = parts[-1]
     if "type_parameter" not in parameter.type:
         return parameter.child_by_field_name("declarator")
     if parameter.child_by_field_name("default_type") is not None:
@@ -251,6 +252,18 @@ def _is_constructor(head: Node, owner: Node | None) -> bool:
     return bool(name and class_name and name.text == class_name.text)
 
 
+def _is_copy_constructor(head: Node, parameter: Node) -> bool:
+    """Return if this is `K(const K&) {` in a class that the parser cannot read."""
+    name = _last_name(parameter.child_by_field_name("type"))
+    declarator = parameter.child_by_field_name("declarator")
+    if name is None or name.text != head.text or declarator is None:
+        return False
+    root = head
+    while root.parent is not None:
+        root = root.parent
+    return root.has_error and "reference_declarator" in declarator.type
+
+
 def _untyped_name(node: Node, declarator: Node, source: bytes) -> str | None:
     """Return the name in `X(...) {` or `X(...);`, if it is not simply `X`."""
     head = declarator.child_by_field_name("declarator")
@@ -275,9 +288,8 @@ def _untyped_name(node: Node, declarator: Node, source: bytes) -> str | None:
             return _text(source, name)
     if is_declaration or head.type != "identifier":
         return None
-    types = [_last_name(p.child_by_field_name("type")) for p in parameters]
-    if any(name is not None and name.text == head.text for name in types):
-        return None  # `K(const K&) {` in a class that the parser cannot read.
+    if parameters and _is_copy_constructor(head, parameters[0]):
+        return None
     # A function has names for its parameters, a macro call has only arguments.
     is_macro = any(_is_argument(parameter, source) for parameter in parameters)
     return _call_text(declarator, source) if is_macro else None
@@ -295,7 +307,8 @@ def _macro_call(node: Node, declarator: Node, source: bytes) -> str | None:
         or declarator.type != "parenthesized_declarator"
     ):
         return None
-    if [child.text for child in declarator.named_children] == [b"void"]:
+    names = [n.text for n in declarator.named_children if n.type != "comment"]
+    if names == [b"void"]:
         return _text(source, type_node)  # `main(void) {`
     return _text(source, type_node, declarator)
 

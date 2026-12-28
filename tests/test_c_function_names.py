@@ -29,8 +29,9 @@ CPP_NAMES = [
     *[row for row in C_NAMES if "int a;" not in row[0]],
     ("main() { return 0; }", "main"),
     ("main(void) { return 0; }", "main"),
-    ("K(const K &) {}", "K"),
-    ("K(K<T> &&, int) {}", "K"),
+    ("main(/* a */ void /* b */) { return 0; }", "main"),
+    ("TEST(TEST, one) { check(); }", "TEST(TEST, one)"),
+    ("TEST(TEST &, one) { check(); }", "TEST(TEST&, one)"),
     ("TEST(int) { check(); }", "TEST(int)"),
     ("TEST(int *) { check(); }", "TEST(int*)"),
     ("TEST(Suite, name) noexcept { check(); }", "TEST(Suite, name)"),
@@ -224,6 +225,7 @@ def test_name_around_a_function_does_not_depend_on_the_layout(first, second):
         ("template<f x> int (f(void)) {}", "f"),
         ("template<Concept U> U (f(U)) {}", "f"),
         ("template<template<class> class U = f> int (f(void)) {}", "f"),
+        ("template<template<class> class U /* c */> TEST(U(void)) {}", "TEST(U(void))"),
         ("template<class... U> void (f(U...)) {}", "f"),
         ("template<class U> TEST(U) {}", "TEST(U)"),
         ("template<class U> FN(U)(int a) {}", "FN(U)"),
@@ -245,6 +247,13 @@ def test_macro_calls_in_a_template_class_keep_their_arguments():
 def test_constructors_of_a_class_after_a_macro():
     source = "template<class T> class EXPORT K { K(T) {} K(Foo) {} K(T, Foo) {} };"
     assert [name(chunk) for chunk in functions(source, "cpp")] == ["K"] * 4
+
+
+@pytest.mark.parametrize("first", ["const K &", "K &&", "K<T> &&x"])
+def test_copy_constructor_in_a_class_that_the_parser_cannot_read(first):
+    source = f"class EXPORT K final : A(B) {{ K({first}, int) {{}} }}; class {{"
+    assert "K" in [name(chunk) for chunk in functions(source, "cpp")]
+    assert not [c for c in functions(source, "cpp") if name(c).startswith("K(")]
 
 
 def test_template_class_after_a_macro():
