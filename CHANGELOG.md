@@ -75,6 +75,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (Consiliency/treesitter-chunker#1040).
 - **Chunk again:** the IDs of config chunks change where their text or start changes, as in
   most YAML files and split JSON files (Consiliency/treesitter-chunker#1040).
+- `LogProcessor` no longer loses or repeats lines (Consiliency/treesitter-chunker#1040):
+  - The lines around an error group stay, in chunks of their own. Before, they were
+    dropped. The metadata describes the entries of the chunk.
+  - With `chunk_by="level"`, only entries that follow each other are grouped, so the
+    chunks keep the order of the file.
+  - Timestamps such as `2024-01-01 12:00:00`, also with an offset, are read, so time
+    windows split such logs. A text that only looks like a timestamp, such as
+    `JOB 42 12:00:00 done`, is no longer an error.
+- The chunks of `LogProcessor` have the right line and byte positions and keep the line
+  ends of the file. `can_process()` accepts a string (Consiliency/treesitter-chunker#1040).
 
 ## [9.0.0] - 2026-12-28
 
