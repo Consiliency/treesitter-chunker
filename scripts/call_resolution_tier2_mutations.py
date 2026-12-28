@@ -251,8 +251,8 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "alias-walk-error-inventory",
         "chunker/symbol_graph.py",
-        "root.walk(on_error=scan_error)",
-        "root.walk()",
+        "    variants: list[str] = []\n    try:\n        for folder, directories, files in root.walk(on_error=scan_error):",
+        "    variants: list[str] = []\n    try:\n        for folder, directories, files in root.walk():",
     ),
     (
         "alias-ambient-module",
@@ -808,7 +808,7 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "case-fold",
         MOD,
-        "        if any(path != candidate for path in index.folded.get(_fold(candidate), ())):",
+        "        if any(\n            path != candidate for path in index.folded.get(fold_path(candidate), ())\n        ):",
         "        if False:",
     ),
     (
