@@ -833,7 +833,7 @@ def test_written_out_line_breaks_do_not_split():
                 ["a b c d e\n\n", f"{line}\n\n- f g h i"],
                 id=f"stays-with-the-text-after-it-{line!r}",
             )
-            for line in ["Example:", "**Example**", "__Example__", "**Example:**"]
+            for line in ["Example:", "**Example**", "***Example***", "__Example:__"]
         ),
         *(
             pytest.param(
@@ -841,7 +841,24 @@ def test_written_out_line_breaks_do_not_split():
                 [f"a b c d e\n\n{line}\n\n"],
                 id=f"stays-with-the-text-before-it-{line!r}",
             )
-            for line in ["Example:", "---", "___", "</details>", "</div>\n</div>"]
+            for line in [
+                "Example:",
+                "**Example**",
+                "Title\n---",
+                "---",
+                "___",
+                "</details>",
+                "</div>\n</div>",
+            ]
+        ),
+        *(
+            pytest.param(
+                f"a b c d e\n\n{line}{end}",
+                [f"a b c d e\n\n{line}{end}"],
+                id=f"stays-with-the-text-before-it-{line + end!r}",
+            )
+            for line in ["Example:", "**Example**", "---"]
+            for end in ["", "\n", "\n\n  ", "\r\n\r\n\t\r\n "]
         ),
         pytest.param(
             "- a b c\n\n- d e f\n\n  g h\n\n      i\n- j\n\nk l",
@@ -849,9 +866,19 @@ def test_written_out_line_breaks_do_not_split():
             id="list-with-blank-lines",
         ),
         pytest.param(
+            "- a b c d\n\n-\n  e f g\n\n1.\n\nh i j k l",
+            ["- a b c d\n\n-\n  e f g\n\n1.\n\n", "h i j k l"],
+            id="list-with-empty-first-lines",
+        ),
+        pytest.param(
             "- a\n  ```\n  x\n  ```\n\n  b c d e\n\n- f g\n\nh i",
             ["- a\n", "  ```\n  x\n  ```", "\n\n  b c d e\n\n- f g\n\n", "h i"],
             id="list-with-code",
+        ),
+        pytest.param(
+            "- a\n  ```\n  x\n  ```\n  b c d e f\n\n- g h\n\ni j",
+            ["- a\n", "  ```\n  x\n  ```", "\n  b c d e f\n\n- g h\n\n", "i j"],
+            id="list-goes-on-directly-after-code",
         ),
         pytest.param(
             "a b c d e\n\n    f g\n\n    h i\n\nj",
@@ -859,8 +886,8 @@ def test_written_out_line_breaks_do_not_split():
             id="indented-code",
         ),
         pytest.param(
-            "a b c d\n\ne\n\n# T\nf g\n\n# U\nh i j k\n\nl m n",
-            ["a b c d\n\ne\n\n", "# T\nf g\n\n", "# U\nh i j k\n\n", "l m n"],
+            "a b c d e\n\nf\n\n# T\ng h",
+            ["a b c d e\n\n", "f\n\n", "# T\ng h"],
             id="next-section-starts-a-new-chunk",
         ),
     ],
@@ -885,6 +912,15 @@ def test_markdown_part_of_a_section_names_its_header():
         ("##", "section_h2", "U"),
     ]
     assert chunks[1].metadata["header_level"] == 1
+
+
+@pytest.mark.parametrize("blank", ["\n", "\n\n", "\n\n \n"])
+def test_markdown_header_after_a_code_block(blank):
+    source = f"# Old\n\n~~~\nx\n~~~{blank}## New\ntext"
+    chunk = MarkdownProcessor().process(source, "x.md")[-1]
+    assert chunk.content == f"{blank}## New\ntext"
+    assert chunk.node_type == "section_h2"
+    assert (chunk.metadata["header"], chunk.metadata["header_level"]) == ("New", 2)
 
 
 def test_markdown_paragraph_spans():

@@ -84,8 +84,8 @@ Within a section, only recognized code blocks, tables and front matter cause a s
 A long text is split at blank lines. Each part has as many paragraphs as fit into `chunk_size` words, and the metadata `header` and `header_level` name the section of each part. Not split are:
 
 - a paragraph or list, also if the list has blank lines in it. Such a part can be longer than `chunk_size`.
-- a header (also an underlined one), a line that ends with a colon, or a line in bold from the text after it. If such a line is the last one, it stays with the text before it.
-- a horizontal rule, or closing HTML tags, from the text before them.
+- a header, a line that ends with a colon, or a line in bold from the text after it. The same goes for an underlined header, which does not start a section. If a line with a colon, a line in bold or an underlined header is the last text of its section, or the last text before a code block or table, it stays with the text before it.
+- a horizontal rule or closing HTML tags from the text before them, if there are blank lines on both sides.
 - indented code from the text before it.
 
 The processor does not know other HTML blocks, so it can split a long one at a blank line.
@@ -140,7 +140,7 @@ The first line must be `---` (a byte order mark may come before it), and the fro
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `chunk_size` | int | 50 | Target words per chunk when sections are merged; larger sections are not split |
+| `chunk_size` | int | 50 | Target words per chunk when short sections are merged and long ones are split between paragraphs |
 | `overlap_size` | int | None | Words of the previous chunk to repeat at the start of the next one, followed by `[...]`; also in front of code blocks and tables. Off by default |
 
 `overlap_size` can also be given in `format_specific`, for example `format_specific={"overlap_size": 20}`; it is used if the `overlap_size` field is `None` or 0. The other `ProcessorConfig` fields have no effect here.
@@ -153,7 +153,7 @@ The first line must be `---` (a byte order mark may come before it), and the fro
 
 3. **Table Formatting**: Write the separator row as `|---|---|`, and keep tables reasonably sized as they cannot be split.
 
-4. **Section Size**: Avoid very long sections, as they stay one chunk.
+4. **Paragraph Size**: Put blank lines into long texts, as a paragraph or list is not split.
 
 ## See Also
 

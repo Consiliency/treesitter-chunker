@@ -29,12 +29,12 @@ _IN_LINE = r"(?:[^\r\n]|\r(?!\n))"
 _CLOSED_CODE_BLOCK = re.compile(r"```[a-zA-Z0-9_+-]*\n[\s\S]*?\n```")
 _BLANK_LINES = re.compile(r"\r?\n(?:[ \t]*\r?\n)+")
 _INDENT = re.compile(r"[ \t]*")
-_LIST_LINE = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]", re.MULTILINE)
+_LIST_LINE = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])(?=\s|\Z)", re.MULTILINE)
 _HEADING_LINE = re.compile(r"#{1,6}(?:[ \t].*)?\Z", re.DOTALL)
 _HEADING_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*\Z")
 # `Example:` or `**Example**`
 _LEAD_IN = re.compile(
-    r".*[:\uff1a][\s*_]*\Z|[ \t]*(\*\*|__)(?:(?!\1).)+\1\s*\Z", re.DOTALL
+    r".*[:\uff1a][\s*_]*\Z|[ \t]*(\*{2,3}|_{2,3})(?:(?!\1).)+\1\s*\Z", re.DOTALL
 )
 # A block such as `---` or `</details>`, which means nothing without the text before it.
 _NO_TEXT = re.compile(r"(?:</[A-Za-z][A-Za-z0-9-]*\s*>|[\W_])*\Z")
@@ -313,11 +313,8 @@ class MarkdownProcessor(SpecializedProcessor):
         """
         cuts = [start]
         in_list = True  # The text after a code block can go on with a list.
-        blanks = [
-            match.span()
-            for match in _BLANK_LINES.finditer(content, start, end)
-            if match.end() < end
-        ]
+        text_end = start + len(content[start:end].rstrip())
+        blanks = [m.span() for m in _BLANK_LINES.finditer(content, start, text_end)]
         blocks = [start, *(after for _, after in blanks)]
         ends = [*(before for before, _ in blanks), end]
         for i in range(1, len(blocks)):
@@ -326,7 +323,7 @@ class MarkdownProcessor(SpecializedProcessor):
             if not block.strip():
                 continue
             in_list = bool(_LIST_LINE.search(block)) or (
-                in_list and block.startswith((" ", "\t"))
+                in_list and block.lstrip("\r\n").startswith((" ", "\t"))
             )
             indent = _INDENT.match(following)
             columns = self._columns(indent.group()) if indent else 0
@@ -378,7 +375,12 @@ class MarkdownProcessor(SpecializedProcessor):
                 groups.append((None, [(start, end, boundary_type)]))
                 is_open = False
             elif is_open and size + words <= self.config.chunk_size:
-                groups[-1][1].append((start, end, boundary_type))
+                segments = groups[-1][1]
+                if size:
+                    segments.append((start, end, boundary_type))
+                else:
+                    # Only blank lines so far, which can be from the section before.
+                    groups[-1] = (header, [(segments[0][0], end, boundary_type)])
                 size += words
             elif words <= self.config.chunk_size:
                 groups.append((header, [(start, end, boundary_type)]))
@@ -390,38 +392,46 @@ class MarkdownProcessor(SpecializedProcessor):
                     for part_start, part_end in self._split_section(content, start, end)
                 )
                 is_open = False
-        chunks = [
-            self._create_chunk_from_segments(segments, content, file_path, header)
-            for header, segments in groups
-        ]
-        return [chunk for chunk in chunks if chunk and chunk.content.strip()]
+        chunks = []
+        position = line = byte = 0
+        for header, segments in groups:
+            start = segments[0][0]
+            line += content.count("\n", position, start)
+            byte += len(content[position:start].encode("utf-8"))
+            position = start
+            chunk = self._create_chunk_from_segments(
+                segments, content, file_path, header, line + 1, byte
+            )
+            if chunk.content.strip():
+                chunks.append(chunk)
+        return chunks
 
     def _create_chunk_from_segments(
         self,
         segments: list[tuple[int, int, str]],
         content: str,
         file_path: str,
-        header: MarkdownElement | None = None,
-    ) -> CodeChunk | None:
+        header: MarkdownElement | None,
+        start_line: int,
+        byte_start: int,
+    ) -> CodeChunk:
         """Create a chunk from segment list.
 
         Args:
             segments: List of (start, end, type) tuples
             content: Original content
             file_path: Source file path
-            header: Header of the section in which the first segment is
+            header: Header of the section in which the first text is
+            start_line: Line of the first segment
+            byte_start: Offset of the first segment in UTF-8 bytes
 
         Returns:
-            CodeChunk or None if segments are empty
+            CodeChunk with the text of the segments
         """
-        if not segments:
-            return None
         start = segments[0][0]
         end = segments[-1][1]
         chunk_content = content[start:end]
-        start_line = content.count("\n", 0, start) + 1
-        end_line = content.count("\n", 0, end - 1) + 1
-        byte_start = len(content[:start].encode("utf-8"))
+        end_line = start_line + content.count("\n", start, end - 1)
         byte_end = byte_start + len(chunk_content.encode("utf-8"))
         segment_types = [seg[2] for seg in segments]
         chunk_type = self._determine_chunk_type(segment_types)
