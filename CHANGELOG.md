@@ -100,7 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     missing. In TypeScript, neither are destructured parameters, `this`, default values
     and return types such as `x is T`.
 - Streaming and `VFSChunker` read the R code blocks of R Markdown files, like
-  `chunk_file()`. Before, they gave no chunks (Consiliency/treesitter-chunker#1049).
+  `chunk_file()`. Before, they could give no chunks, or chunks from outside the code blocks
+  (Consiliency/treesitter-chunker#1049).
 
 ## [9.0.0] - 2026-12-28
 

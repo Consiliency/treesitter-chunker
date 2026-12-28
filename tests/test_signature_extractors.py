@@ -618,3 +618,11 @@ def test_signatures_have_every_parameter(language, source, text, parameters):
         (item["name"], item["type"], item["default"], item.get("kind"))
         for item in chunk.metadata["signature"]["parameters"]
     ] == parameters
+
+
+@pytest.mark.parametrize("language", ["javascript", "typescript", "tsx"])
+def test_signature_after_a_syntax_error_has_only_real_parameters(language):
+    source = "function f(a,,b) {}"
+    assert get_parser(language).parse(source.encode()).root_node.has_error
+    (chunk,) = chunk_text(source, language, include_retrieval_metadata=True)
+    assert chunk.metadata["signature_text"] == "f(a, b)"

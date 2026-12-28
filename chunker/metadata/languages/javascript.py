@@ -235,11 +235,13 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         source: bytes,
     ) -> list[dict[str, Any]]:
         """Extract parameter information from formal_parameters node."""
-        return [
+        # ``ERROR`` and a missing name come from the recovery after a syntax error.
+        parameters = (
             self._parse_parameter(child, source)
             for child in params_node.named_children
-            if child.type not in {"comment", "html_comment"}
-        ]
+            if child.type not in {"comment", "html_comment", "ERROR"}
+        )
+        return [parameter for parameter in parameters if parameter["name"]]
 
     def _parse_parameter(self, param_node: Node, source: bytes) -> dict[str, Any]:
         """Parse a single parameter node."""

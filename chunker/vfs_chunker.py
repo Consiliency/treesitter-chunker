@@ -129,6 +129,8 @@ class VFSChunker:
         Because ``_walk_streaming`` slices ``content[node.start_byte:node.end_byte]``
         for every chunk's text, the yielded ``byte_start``/``byte_end`` are
         file-relative and slice straight back to the source with no duplicates.
+        R Markdown is an exception: its code blocks are parsed one by one, and
+        offsets count from the start of the block, after invalid UTF-8 is replaced.
         """
         with optimized_gc("streaming"):
             content = self.vfs.read_bytes(path)

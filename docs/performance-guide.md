@@ -272,7 +272,9 @@ streaming uses the core node-selection predicate, but does not repeat:
 
 Types, spans and IDs can therefore differ. Byte offsets and IDs also differ
 after bytes that are not valid UTF-8: `chunk_file()` replaces them before
-parsing, and streaming keeps the offsets of the file. Treat the two outputs as
+parsing, and streaming keeps the offsets of the file. R Markdown is an
+exception: both replace such bytes, and count offsets from the start of the
+code block. Treat the two outputs as
 different extraction modes and compare real fixtures before switching. Do not
 mix them in one index assuming equivalence. The cache keeps the modes apart; if
 you call `ASTCache` yourself, pass `extraction="streaming"` when you store and
