@@ -20,6 +20,12 @@ _CANDIDATE = re.compile(rb"(?<!=)>[\s\x80-\xff]*/")
 _LONE_CR = re.compile(rb"\r(?!\n)")
 _COMMENTS = frozenset({"comment", "html_comment"})
 _OPERATORS = frozenset({">", ">>", ">>>"})
+_OPERATIONS = frozenset(
+    {"await_expression", "binary_expression", "unary_expression", "update_expression"}
+)
+_WITHOUT_TYPE_ARGUMENTS = frozenset(
+    {"++", "--", "as_expression", "satisfies_expression"}
+)
 _IMPORT_TYPE = re.compile(rb"""\bimport\s*\(\s*(?:"[^"\n]*"|'[^'\n]*')\s*\)""")
 # Each check parses the file again. Later candidates count as unread without a check.
 _MAX_CHECKS = 20
@@ -44,14 +50,27 @@ def _regexes_after_operator(root: Any) -> Iterator[tuple[Any, int]]:
         operator_end = node.end_byte if is_operator else None
 
 
-def _hides_code(
-    parser: Any, source: bytes, regex: Any, end: int, had_error: bool
-) -> bool:
+def _reads_type_arguments(type_arguments: Any) -> bool:
+    """Tell whether TypeScript reads type arguments after what is before these.
+
+    The grammar also reads them after ``a++`` and ``a as number``.
+    """
+    node = type_arguments.prev_sibling
+    while node is not None and node.type in _COMMENTS:
+        node = node.prev_sibling
+    if node is None:
+        return True
+    while node.type in _OPERATIONS:
+        node = node.children[-1]
+    return node.type not in _WITHOUT_TYPE_ARGUMENTS
+
+
+def _hides_code(parser: Any, source: bytes, regex: Any, end: int) -> bool:
     """Tell whether TypeScript probably reads a division, not this ``regex``.
 
     ``end`` is the end of the ``>`` before it. The first ``/`` is replaced by ``*``,
     which has the same precedence and cannot start a regular expression. Then the file
-    is parsed again: the ``>`` has to close type arguments, without a new syntax error.
+    is parsed again: the ``>`` has to close type arguments.
     In ``f<T> / g<U> / b / (x)``, the first ``/`` now starts a regular expression that
     contains the ``>``, so it is replaced as well.
     """
@@ -67,14 +86,17 @@ def _hides_code(
         copy[regex.start_byte] = ord("*")
         root = parser.parse(bytes(copy)).root_node
         node = root.descendant_for_byte_range(end - 1, end)
+        closes = False
         while node is not None and node.type != "regex":
             if node.type == "type_arguments":
-                return had_error or not root.has_error
-            if node.type == "binary_expression":
+                closes = _reads_type_arguments(node)
+                if not closes:
+                    return False
+            elif node.type == "binary_expression" and not closes:
                 return False
             node = node.parent
         if node is None:
-            return False
+            return closes
         regex = node
     return True
 
@@ -103,9 +125,7 @@ def unread_regexes(
         if source.startswith(b"/=", regex.start_byte):
             continue
         checks += 1
-        if checks <= _MAX_CHECKS and not _hides_code(
-            parser, source, regex, end, root.has_error
-        ):
+        if checks <= _MAX_CHECKS and not _hides_code(parser, source, regex, end):
             continue
         spans.append(
             {

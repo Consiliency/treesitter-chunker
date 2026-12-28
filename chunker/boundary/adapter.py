@@ -556,15 +556,15 @@ def _diagnostic(
 def _unread_code(
     path: Path, language: str | None, display_path: str
 ) -> list[dict[str, Any]]:
-    """Return a warning for each part of a TypeScript file that hides code."""
+    """Return a warning for each part of a TypeScript file that may hide code."""
     if language not in {"typescript", "tsx"}:
         return []
     # The same bytes as in chunk_file(), so that the location fits the nodes
     source = path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")
     return [
         _diagnostic(
-            "Code was not read: the parser takes a division after type arguments "
-            "for a regular expression",
+            "The parser may have mistaken a division after type arguments for a "
+            "regular expression",
             stage="parse",
             code="boundary.code_unread",
             path=display_path,

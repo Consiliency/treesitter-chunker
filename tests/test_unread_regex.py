@@ -1,4 +1,4 @@
-"""TypeScript code that the grammar hides in a regular expression (#1063)."""
+"""TypeScript code that the grammar hides in a regular expression (Consiliency/treesitter-chunker#1063)."""
 
 from __future__ import annotations
 
@@ -47,6 +47,12 @@ READ = [
     "const r = a < b > /=x/.exec(s);",
     "g(a++ < b, c > /x/.exec(s)!.index);",
     "g(a as number < b, c > /x/.exec(s)!.index);",
+    "g(a++ < b, c > /end/i.exec(s)!.index);",
+    "g(a++ /* c */ < b, c > /end/i.exec(s)!.index);",
+    "g(a as number < b, c > /end/i.exec(s)!.index);",
+    "g(a satisfies number[] < b, c > /end/i.exec(s)!.index);",
+    "g(x + a-- < b, c > /end/i.exec(s)!.index);",
+    "g(a++ < b<c, d >> /end/i.exec(s)!.index);",
     "const r = f<T> / b > /x/.exec(s);",
     "const r = f<T> / b >> /x/.exec(s);",
 ]
@@ -100,6 +106,12 @@ def test_a_place_is_found_next_to_a_syntax_error() -> None:
     source = b"const r = f<T> / b() / (x);\nconst = ;\n"
     assert get_parser("typescript").parse(source).root_node.has_error
     assert len(unread_regexes(source, "typescript")) == 1
+
+
+def test_a_comparison_next_to_a_syntax_error_is_not_reported() -> None:
+    source = b'export type * from "./one";\ng(a++ < b, c > /end/.exec(s)!.index);\n'
+    assert get_parser("typescript").parse(source).root_node.has_error
+    assert unread_regexes(source, "typescript") == []
 
 
 def test_places_over_the_limit_are_reported_without_a_check() -> None:
@@ -208,6 +220,7 @@ def test_cached_boundary_ir_reports_the_file_too(tmp_path: Path) -> None:
         ("(f<T>) / b() / (x)", "resolved"),
         ("f<T> / b() / (x)", "ambiguous"),
         ("h(x++ < y, z > /x/.exec(s)!.index)", "resolved"),
+        ("h(x++ < y, z > /end/i.exec(s)!.index)", "resolved"),
     ],
 )
 def test_call_resolution_does_not_trust_the_file(
