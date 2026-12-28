@@ -184,6 +184,14 @@ def test_streaming_gives_other_names_no_different_symbol_id(tmp_path, language, 
     ]
 
 
+def test_streaming_gives_a_name_like_a_missing_one_no_symbol_id(tmp_path):
+    path = tmp_path / "sample.sh"
+    path.write_text("function anon@1 {\n  echo hi\n}\n", encoding="utf-8")
+    for read in (chunk_file, chunk_file_streaming):
+        (chunk,) = read(path, "bash", include_retrieval_metadata=True)
+        assert chunk.symbol_id is None
+
+
 def test_streaming_unknown_language_raises_explicit_error(tmp_path):
     """An unknown language must raise, not silently yield nothing."""
     fpath = tmp_path / "sample.rs"
