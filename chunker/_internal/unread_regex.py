@@ -40,8 +40,9 @@ def _regexes_after_operator(root: Any) -> Iterator[tuple[Any, int]]:
         node, parent_type = stack.pop()
         if node.type in _COMMENTS:
             continue
-        if node.type != "regex" and node.children:
-            stack.extend((child, node.type) for child in reversed(node.children))
+        children = node.children
+        if node.type != "regex" and children:
+            stack.extend((child, node.type) for child in reversed(children))
             continue
         if node.type == "regex" and operator_end is not None:
             yield node, operator_end
@@ -127,7 +128,7 @@ def _hides_code(parser: Any, source: bytes, regex: Any, end: int) -> bool:
 def unread_regexes(
     source: bytes, language: str | None, root: Any = None
 ) -> list[dict[str, int]]:
-    """Return the spans of regular expressions that TypeScript reads as code.
+    """Return the spans of regular expressions that TypeScript probably reads as code.
 
     ``root`` is the syntax tree of ``source``, if the caller has it.
     """
