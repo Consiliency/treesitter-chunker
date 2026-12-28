@@ -105,6 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   were missing without an error, and a following call, such as `.c()` in
   `await a.b<T>().c()`, began at the operator. The outer call of `(await f<T>())()` is no
   longer recorded, as for `(await f())()` (Consiliency/treesitter-chunker#1037).
+  With `call_resolution`, such a call is now checked as a call, not as a value that is
+  read (Consiliency/treesitter-chunker#1068).
 - Boundary IR warns about TypeScript code that the parser hides. TypeScript reads
   `f<T> / b() / (x)` as two divisions, but the parser reads the regular expression
   `/ b() /`, so the call `b()` is missing. The file now has a `boundary.code_unread`

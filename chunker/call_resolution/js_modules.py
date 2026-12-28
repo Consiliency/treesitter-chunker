@@ -73,7 +73,14 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
-from .js_scope import TRANSPARENT_WRAPPERS, operand_children, unwrap
+from .js_scope import (
+    TRANSPARENT_WRAPPERS,
+    call_of,
+    called_node,
+    changed_operand,
+    operand_children,
+    unwrap,
+)
 from .js_strings import (
     cook_template,
     decode_js_string_sloppy,
@@ -767,7 +774,7 @@ class _ModuleFacts:
         return scope is None or scope is self.analysis.program
 
     def _loader_call(self, node: Any, handled: set[int]) -> None:
-        function = unwrap(node.child_by_field_name("function"))
+        function = unwrap(called_node(node))
         if function is None:
             return
         if self._module_mock(node, function):
@@ -857,8 +864,7 @@ class _ModuleFacts:
             if not (
                 member.type == "member_expression"
                 and _same(member.child_by_field_name("object"), node)
-                and _parent_type(member) == "call_expression"
-                and _same(member.parent.child_by_field_name("function"), member)
+                and call_of(member) is not None
             ):
                 self.unsafe_alias_emit = True
         if text in _MODULE_SYSTEM_TOKEN_NAMES:
@@ -993,7 +999,7 @@ class _ModuleFacts:
     def _inert_process_operand(self, node: Any) -> bool:
         outer = _climb_wrappers(node)
         parent = outer.parent
-        if parent is None:
+        if parent is None or call_of(outer) is not None:
             return False
         if parent.type == "unary_expression":
             return self._operator(parent) == "typeof"
@@ -1071,6 +1077,10 @@ class _ModuleFacts:
                 "for_in_statement",
             ):
                 return _same(parent.child_by_field_name("left"), current)
+            if kind in ("update_expression", "unary_expression") and (
+                changed_operand(parent) is None
+            ):
+                return False
             if kind == "update_expression":
                 return True
             if kind == "unary_expression":
@@ -1227,10 +1237,9 @@ class _ModuleFacts:
             parent = outer.parent
             if parent is None:
                 return False
-            if parent.type == "call_expression" and _same(
-                parent.child_by_field_name("function"), outer
-            ):
-                arguments = parent
+            call = call_of(outer)
+            if call is not None:
+                literal = self._single_literal(call)
             elif (
                 parent.type == "member_expression"
                 and _same(parent.child_by_field_name("object"), outer)
@@ -1238,25 +1247,12 @@ class _ModuleFacts:
                 == "resolve"
                 and parent.child_by_field_name("property").type == "property_identifier"
             ):
-                wrapped_member = _climb_wrappers(parent)
-                arguments = wrapped_member.parent
-                if (
-                    arguments is None
-                    or arguments.type != "call_expression"
-                    or not _same(
-                        arguments.child_by_field_name("function"), wrapped_member
-                    )
-                ):
-                    return False
-                arguments = (
-                    None if self._single_literal(arguments) is None else arguments
-                )
-                if arguments is None:
+                call = call_of(_climb_wrappers(parent))
+                if call is None or self._single_literal(call) is None:
                     return False
                 continue
             else:
                 return False
-            literal = self._single_literal(arguments)
             if literal is None or literal in _MODULE_SYSTEM_SPECIFIERS:
                 return False
             self._mark_node_builtin_load(literal)
@@ -1356,7 +1352,7 @@ class _ModuleFacts:
         value is compared, never handed on (a closed allow-list)."""
         outer = _climb_wrappers(node)
         parent = outer.parent
-        if parent is None:
+        if parent is None or call_of(outer) is not None:
             return False
         operator = parent.child_by_field_name("operator")
         text = _text(operator, self.source) if operator is not None else ""
@@ -1377,14 +1373,8 @@ class _ModuleFacts:
         if not _same(member.child_by_field_name("object"), outer) or prop is None:
             return False
         name = _text(prop, self.source)
-        wrapped = _climb_wrappers(member)
-        parent = wrapped.parent
         if name == "resolve":
-            return (
-                parent is not None
-                and parent.type == "call_expression"
-                and _same(parent.child_by_field_name("function"), wrapped)
-            )
+            return call_of(_climb_wrappers(member)) is not None
         return name == "main" and self._inert_operand(member)
 
     def _module_exports(self, node: Any) -> bool:
@@ -1489,7 +1479,7 @@ class _ModuleFacts:
         if parent is None:
             return None
         field = _field_of(parent, wrapped)
-        if parent.type == "call_expression" and field == "function":
+        if call_of(wrapped) is not None:
             # The callee's ``this`` is the namespace (also ``(ns.f)()``).
             return ("call", name)
         if parent.type == "unary_expression":
