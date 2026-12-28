@@ -37,14 +37,20 @@ OPERATORS = [
 
 
 def _facts(source: str) -> dict[str, Any]:
+    facts = _facts_in("typescript", source)
+    assert _facts_in("tsx", source) == facts
+    return facts
+
+
+def _facts_in(language: str, source: str) -> dict[str, Any]:
     data = source.encode()
-    root = get_parser("typescript").parse(data).root_node
+    root = get_parser(language).parse(data).root_node
     assert not root.has_error
-    calls = JavaScriptMetadataExtractor("typescript").extract_calls(root, data)
+    calls = JavaScriptMetadataExtractor(language).extract_calls(root, data)
     facts = analyze(
         root,
         data,
-        "typescript",
+        language,
         [
             {
                 "callee_byte_start": call["callee_start"],

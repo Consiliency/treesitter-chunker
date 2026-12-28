@@ -1077,13 +1077,14 @@ class _ModuleFacts:
                 "for_in_statement",
             ):
                 return _same(parent.child_by_field_name("left"), current)
+            if kind in ("update_expression", "unary_expression") and (
+                changed_operand(parent) is None
+            ):
+                return False
             if kind == "update_expression":
-                return changed_operand(parent) is not None
+                return True
             if kind == "unary_expression":
-                return (
-                    self._operator(parent) == "delete"
-                    and changed_operand(parent) is not None
-                )
+                return self._operator(parent) == "delete"
             return False
 
     def _discarded_arrow_listen(self, member: Any) -> bool:
