@@ -18,6 +18,9 @@ C_NAMES = [
     ("int (*f(int k))(int) { return 0; }", "f"),
     ("int f(a) int a; { return a; }", "f"),
     ("int f(void) __attribute__((cold)) { return 0; }", "f"),
+    ("T (f)(int a) { return a; }", "f"),
+    ("T (f(void)) { return 1; }", "f"),
+    ("T (*f(int k))(int) { return 0; }", "f"),
     # The head of the definition is a macro call.
     ("TEST(name) { check(); }", "TEST(name)"),
     ("int FN(name)(int a) { return a; }", "FN(name)"),
@@ -29,17 +32,36 @@ CPP_NAMES = [
     ("int& f() { static int x; return x; }", "f"),
     ("auto f() -> int { return 1; }", "f"),
     ("bool operator==(const A& a, const A& b) { return true; }", "operator=="),
-    ('long operator"" _km(long x) { return x; }', 'operator"" _km'),
+    ('long operator"" _km(long x) { return x; }', 'operator""_km'),
+    ("T (f)() { return {}; }", "f"),
+    ("n::T (f(void)) { return {}; }", "f"),
+    ("W<int> (A::f(int a)) { return {}; }", "f"),
+    ("n::A::A(F(void)) {}", "A"),
+    ("template<class T> W<T>::W(F(void)) {}", "W"),
+    ("static T (A::f)(int a, B) { return {}; }", "f"),
+    ("bool operator /* equal */ ==(A, A) { return true; }", "operator=="),
     ("A::A() : x(1) {}", "A"),
     ("A::~A() {}", "~A"),
     ("int *A::f() { return 0; }", "f"),
     ("A& n::A::operator=(const A& a) { return *this; }", "operator="),
     ("A::operator bool() const { return true; }", "operator bool"),
-    ("A::operator const char *() const { return 0; }", "operator const char *"),
+    ("A::operator const char *() const { return 0; }", "operator const char*"),
+    ("A::operator int&() const { return x; }", "operator int&"),
+    ("A::operator int && () { return x; }", "operator int&&"),
 ]
 MEMBERS = [
     ("K(Foo) {}", "K"),
+    ("K(F(void)) {}", "K"),
+    ("template<class T> K(F(T)) {}", "K"),
+    ("T (f(void)) { return 1; }", "f"),
+    ("T (f)() { return 1; }", "f"),
     ("~K() {}", "~K"),
+    ("~ /* end */ K() {}", "~K"),
+    ("operator const int&() const { return n; }", "operator const int&"),
+    ("void *operator new [] (size_t n) { return 0; }", "operator new[]"),
+    ("void operator()(int) {}", "operator()"),
+    ("int (a), f();", "f"),
+    ("void (*f[4])(int);", "f"),
     ("operator int() { return 1; }", "operator int"),
     ("K& operator+(int) { return *this; }", "operator+"),
     ("K& operator=(const K&);", "operator="),
@@ -104,8 +126,9 @@ def test_function_in_a_chunk_without_a_symbol(source, outer, qualified_name):
     assert moved.definition_id == chunk.definition_id
 
 
-def test_function_in_a_nested_class():
-    source = "class A {\n  class B { int f() { return 1; } };\n};"
+@pytest.mark.parametrize("member", ["", "(b)", "b[2]"])
+def test_function_in_a_nested_class(member):
+    source = f"class A {{\n  class B {{ int f() {{ return 1; }} }} {member};\n}};"
     _nested, chunk = functions(source, "cpp")
     assert chunk.qualified_route[1] == "field_declaration:anon@B"
     assert chunk.metadata["qualified_name"] == "A.B.f"
@@ -119,20 +142,35 @@ def test_template_declarations_have_different_ids():
         "template<class T> void f(T);\n"
         "template<class T> struct S;\n"
         "template<class T> concept C = true;\n"
+        "class K {\n"
+        "  template<class T> friend class F;\n"
+        "  template<class T> friend class n::G /* note */;\n"
+        "  template<class T> friend void h(T);\n"
+        "};\n"
     )
-    chunks = [
-        chunk
-        for chunk in chunk_text(source, "cpp", "x", include_retrieval_metadata=True)
-        if chunk.node_type == "template_declaration"
-    ]
+    chunks, moved = (
+        [
+            chunk
+            for chunk in chunk_text(text, "cpp", "x", include_retrieval_metadata=True)
+            if chunk.node_type == "template_declaration"
+        ]
+        for text in (source, f"\n{source}")
+    )
+    ids = [chunk.definition_id for chunk in chunks]
+    assert len(set(ids)) == 8
+    assert [chunk.definition_id for chunk in moved] == ids
     assert [name(c) for c in chunks] == [
         "anon@A",
         "anon@pi",
         "anon@f",
         "anon@S",
         "anon@C",
+        "anon@F",
+        "anon@G",
+        "anon@h",
     ]
-    assert all(c.metadata["qualified_name"] is None for c in chunks)
+    names = [chunk.metadata["qualified_name"] for chunk in chunks]
+    assert names == [None] * 5 + ["K"] * 3
 
 
 def test_overloads_share_the_definition_id_only():
@@ -156,7 +194,13 @@ def test_data_members_and_unnamed_types_keep_their_routes():
 
 
 @pytest.mark.parametrize(
-    ("language", "rows"), [("c", C_NAMES), ("cpp", CPP_NAMES), ("cpp", CONTAINERS)]
+    ("language", "rows"),
+    [
+        ("c", C_NAMES),
+        ("cpp", CPP_NAMES),
+        ("cpp", CONTAINERS),
+        ("cpp", [("class K {",), *MEMBERS, ("};",)]),
+    ],
 )
 def test_streaming_gives_the_same_names(tmp_path, language, rows):
     source = "\n".join(row[0] for row in rows)

@@ -89,8 +89,8 @@ not upgrade the result to Tier-1. The same precedence is frozen in
   For anonymous definitions the `qualified_route` element falls back to a
   line-brittle `"<kind>:anon@<start_line>"` form (in `chunker/core.py` and
   `chunker/streaming.py`), so inserting a line above an anonymous definition
-  changes its `definition_id`. C and C++ templates, typedefs and unnamed namespaces have
-  no line there; see [C and C++](chunk-identity.md#c-and-c). It is not unique: definitions with the same route,
+  changes its `definition_id`. C and C++ templates, typedefs, unnamed namespaces and members
+  that only declare a class have no line there; see [C and C++](chunk-identity.md#c-and-c). It is not unique: definitions with the same route,
   such as overloads or two arrow functions on one line, share it.
 - `node_id = sha1(file_path + "|" + language + "|" + qualified_route + "|" + byte_start + "|" + text_hash16(content))`.
   Sensitive to content and position. `byte_start` keeps siblings with the same

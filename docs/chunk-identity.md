@@ -49,9 +49,10 @@ and C++ files again when you upgrade.
 `anon@` means that the chunk is no symbol of its own: `W.f` stays the
 `qualified_name` of the method `f` in the class template `W`. Overloads, and
 functions of one name in different `#if` branches or classes (`A::f` and `B::f`),
-can share a `definition_id`; their `chunk_id` differs. Array members, unnamed
-structs, unions and enums, and functions that the grammar cannot read still have
-their line.
+can share a `definition_id`; their `chunk_id` differs. The spaces
+and comments in the code do not change a name: `operator ==` is `operator==`. Members
+that are arrays of data, unnamed structs, unions and enums, and functions that the
+grammar cannot read still have their line.
 
 ## PostgreSQL
 
