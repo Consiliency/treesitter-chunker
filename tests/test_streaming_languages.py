@@ -176,6 +176,13 @@ def test_streaming_gives_an_unnamed_chunk_no_symbol_id(tmp_path):
         ("javascript", "class A { #run() {} 'x'() {} [k]() {} 1() {} get y() {} }\n"),
         ("typescript", "class A { #run() {} 'x'() {} [k]() {} 1() {} get y() {} }\n"),
         ("cpp", "struct A { int *operator()(), x; };\nstruct B { int a, *b, f(); };\n"),
+        (
+            "cpp",
+            "struct A { int *operator+(int), x; };\n"
+            "struct B { int &operator[](int), y; };\n"
+            "struct C { C &operator=(const C &), *other; };\n"
+            "struct D { int *operator new(unsigned long), x; };\n",
+        ),
         ("bash", "run½() { echo hi; }\n"),
         # The signature of a function without a name has the name "<anonymous>".
         ("javascript", "function f() { return [1].map((x) => x); }\n"),
