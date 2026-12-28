@@ -45,7 +45,7 @@ What actually happened
 **Environment**
 - OS: [e.g., Ubuntu 22.04, macOS 14.0, Windows 11]
 - Python Version: [e.g., 3.14.10]
-- Tree-sitter Chunker Version: [e.g., 8.0.0]
+- Tree-sitter Chunker Version: [e.g., 9.0.0]
 - Installation Method: [e.g., pip, uv, development]
 
 **Additional Information**

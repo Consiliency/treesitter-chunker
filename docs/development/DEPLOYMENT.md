@@ -15,16 +15,15 @@ platform details.
 ```bash
 python -m venv .venv
 # On Windows, use .venv\Scripts\python.exe instead.
-.venv/bin/python -m pip install --only-binary=:all: "treesitter-chunker==8.0.0"
+.venv/bin/python -m pip install --only-binary=:all: "treesitter-chunker==9.0.0"
 .venv/bin/python -m pip check
 .venv/bin/python -c "from importlib.metadata import version; print(version('treesitter-chunker'))"
 .venv/bin/treesitter-chunker --help
 ```
 
-The Python and JavaScript grammars are installed with the package; releases after
-8.0.0 also include TypeScript and TSX. Most other languages come from the grammar
-pack, which may download native parsers on first use. Prefetch the ones you need
-while online, under the account that will run the application:
+The Python, JavaScript, TypeScript and TSX grammars are installed with the package.
+Most other languages come from the grammar pack, which may download native parsers on
+first use. Prefetch the ones you need while online, under the account that will run the application:
 
 ```bash
 .venv/bin/python -c "import tree_sitter_language_pack as p; p.prefetch(['rust', 'go'])"
@@ -85,16 +84,16 @@ Python image with compatible wheels:
 
 ```dockerfile
 FROM python:3.14-slim
-RUN pip install --no-cache-dir --only-binary=:all: treesitter-chunker==8.0.0
-# Python and JavaScript need no prefetch. List the other languages you use.
+RUN pip install --no-cache-dir --only-binary=:all: treesitter-chunker==9.0.0
+# Python, JavaScript, TypeScript and TSX need no prefetch. List the other languages you use.
 RUN python -c "import tree_sitter_language_pack as p; p.prefetch(['rust', 'go'])"
 WORKDIR /workspace
 ENTRYPOINT ["treesitter-chunker"]
 ```
 
 ```bash
-docker build -t chunker-cli:8.0.0 -f Dockerfile.cli .
-docker run --rm -v "$(pwd):/workspace:ro" chunker-cli:8.0.0 chunk /workspace/example.py --lang python --json
+docker build -t chunker-cli:9.0.0 -f Dockerfile.cli .
+docker run --rm -v "$(pwd):/workspace:ro" chunker-cli:9.0.0 chunk /workspace/example.py --lang python --json
 ```
 
 Save the recipe as `Dockerfile.cli`. This is an example for your deployment,
