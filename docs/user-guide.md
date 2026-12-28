@@ -788,7 +788,7 @@ for chunk in chunk_file_streaming("example.py", "python"):
 
 Streaming yields chunks lazily but still parses a complete syntax tree. It
 cannot promise files larger than available memory will fit. For `postgres`
-files, all chunks are built before the first one is yielded. See
+and R Markdown files, all chunks are built before the first one is yielded. See
 [performance](performance-guide.md) for extraction parity and measurement.
 
 ## Export Formats

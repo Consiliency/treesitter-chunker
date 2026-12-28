@@ -246,10 +246,17 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
     @classmethod
     def _has_name(cls, param_node: Node) -> bool:
+        """Whether a parameter has a name, which can be missing after an error."""
         node = cls._parameter_name(param_node)
-        while node.type == "rest_pattern" and node.named_children:
-            node = node.named_children[-1]
-        return node.end_byte > node.start_byte
+        while node.type == "rest_pattern":
+            # ``...: T`` has an ``ERROR`` before its type.
+            for child in node.named_children:
+                if child.type not in {"comment", "html_comment"}:
+                    node = child
+                    break
+            else:
+                return False
+        return node.type != "ERROR" and node.end_byte > node.start_byte
 
     @staticmethod
     def _parameter_name(param_node: Node) -> Node:

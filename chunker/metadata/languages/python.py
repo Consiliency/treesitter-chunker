@@ -288,6 +288,8 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
         source: bytes,
     ) -> dict[str, Any] | None:
         """Parse a single parameter node."""
+        if self._is_nameless_splat(param_node):
+            return None
         param_info = {"name": None, "type": None, "default": None}
         if param_node.type == "identifier":
             param_info["name"] = self._get_node_text(param_node, source)
@@ -333,6 +335,19 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
                 source,
             ).strip("*")
         return param_info if param_info["name"] else None
+
+    @staticmethod
+    def _is_nameless_splat(node: Node) -> bool:
+        """Whether a syntax error leaves ``*`` or ``**`` without a name."""
+        if node.type == "typed_parameter":
+            node = node.named_children[0]
+        if node.type not in {"list_splat_pattern", "dictionary_splat_pattern"}:
+            return False
+        for child in node.named_children:
+            if child.type != "comment":
+                # ``*: int`` has an ``ERROR`` before its type.
+                return child.type == "ERROR" or child.end_byte == child.start_byte
+        return True
 
     def _has_async_modifier(self, node: Node, source: bytes) -> bool:
         """Check if function has async modifier."""

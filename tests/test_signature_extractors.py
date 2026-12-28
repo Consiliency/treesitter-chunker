@@ -631,12 +631,21 @@ def test_signatures_have_every_parameter(language, source, text, parameters):
         *[(name, "function f(a, b, ...: T[]) {}") for name in ("typescript", "tsx")],
         ("javascript", "function f(a, b, ...) {}"),
         ("typescript", "function f(a, b, public ...) {}"),
+        ("typescript", "function f(a, b, ...: T) {}"),
+        ("tsx", "function f(a, b, ...: [T, U]) {}"),
     ],
 )
 def test_signature_after_a_syntax_error_has_only_real_parameters(language, source):
     assert get_parser(language).parse(source.encode()).root_node.has_error
     (chunk,) = chunk_text(source, language, include_retrieval_metadata=True)
     assert chunk.metadata["signature_text"] == "f(a, b)"
+
+
+@pytest.mark.parametrize("splat", ["*: T", "**: T", "*: *T"])
+def test_python_splat_without_a_name_is_no_parameter(splat):
+    source = f"def f(a, {splat}): pass"
+    (chunk,) = chunk_text(source, "python", include_retrieval_metadata=True)
+    assert chunk.metadata["signature_text"] == "f(a)"
 
 
 def test_arrow_without_a_parameter_name_has_no_parameter():
