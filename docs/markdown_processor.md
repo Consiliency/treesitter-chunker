@@ -78,7 +78,7 @@ Details for subsection 2...
 
 Neighbouring sections are merged until `chunk_size` words are reached, whatever their header level. This short example gives a single chunk.
 
-Within a section, only recognized code blocks, tables and front matter cause a split. Lists and blockquotes therefore stay whole, and a long section stays one chunk.
+Within a section, only recognized code blocks, tables and front matter cause a split. Lists and blockquotes do not start a chunk. A code block in a list becomes its own chunk, with the list marker on its first line. A long section without such elements stays one chunk.
 
 ### Code Block Handling
 A code block becomes its own chunk and is never split:
@@ -133,7 +133,7 @@ The first line must be `---` (a byte order mark may come before it), and the fro
 | `chunk_size` | int | 50 | Target words per chunk when sections are merged; larger sections are not split |
 | `overlap_size` | int | None | Words of the previous chunk to repeat at the start of the next one, followed by `[...]`; also in front of code blocks and tables. Off by default |
 
-`overlap_size` can also be given in `format_specific`, for example `format_specific={"overlap_size": 20}`; the `overlap_size` field wins if both are set. The other `ProcessorConfig` fields have no effect here.
+`overlap_size` can also be given in `format_specific`, for example `format_specific={"overlap_size": 20}`; it is used if the `overlap_size` field is `None` or 0. The other `ProcessorConfig` fields have no effect here.
 
 ## Best Practices
 

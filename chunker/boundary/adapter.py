@@ -1158,7 +1158,9 @@ def _assemble_boundary_ir(
         language_filter=language,
         directory_symlinks=links,
         variant_paths=variants,
-        extensionless_paths=extensionless_siblings(root, files),
+        extensionless_paths=extensionless_siblings(
+            root, files, exclude_dir=exclude_dir
+        ),
     )
     _add_duration(timing_spans, "graph_assembly_ms", started_at)
     diagnostics.extend(

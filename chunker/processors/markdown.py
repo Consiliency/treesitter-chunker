@@ -61,7 +61,7 @@ class MarkdownProcessor(SpecializedProcessor):
             re.MULTILINE,
         ),
         "table": re.compile(
-            r"^\|([^\r\n]+)\|\r?\n\|(?:-+\|)+(?:\r?\n|\Z)"
+            rf"^\|{_IN_LINE}*\|[ \t]*\r?\n\|(?:-+\|)+[ \t]*(?:\r?\n|\Z)"
             rf"(?:\|{_IN_LINE}*\|[ \t]*(?:\r?\n|\Z))*",
             re.MULTILINE,
         ),

@@ -744,6 +744,35 @@ def assert_source_spans(source, chunks):
             [("table", "|a|\n|---|\n||\n|b|  \n|c|\n"), ("documentation", "end")],
             id="table-rows-empty-or-with-trailing-spaces",
         ),
+        *(
+            pytest.param(
+                f"{header}\n|c|\nend",
+                50,
+                [("table", f"{header}\n|c|\n"), ("documentation", "end")],
+                id=f"table-header-{header!r}",
+            )
+            for header in ["|a\rb|\n|---|", "|a|  \n|---|", "||\n|---|", "|a|\n|---|\t"]
+        ),
+        pytest.param(
+            "|a|\n|---|\n|b|\n---\n|x|\n|---|\n|y|\n",
+            50,
+            [
+                ("table", "|a|\n|---|\n|b|\n"),
+                ("documentation", "---\n"),
+                ("table", "|x|\n|---|\n|y|\n"),
+            ],
+            id="short-rule-between-tables",
+        ),
+        pytest.param(
+            "- a\n- ~~~\n  x\n  ~~~\n- b\n",
+            50,
+            [
+                ("documentation", "- a\n"),
+                ("code_block", "- ~~~\n  x\n  ~~~"),
+                ("documentation", "\n- b\n"),
+            ],
+            id="fence-inside-a-list",
+        ),
     ],
 )
 def test_markdown_preserves_source(source, chunk_size, expected):
