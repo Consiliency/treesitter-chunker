@@ -257,12 +257,12 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
 
         A parameter that is only positional or only a keyword has the key ``kind``.
         """
-        parameters = []
+        parameters: list[dict[str, Any]] = []
         keyword_only = False
         for child in params_node.children:
             if child.type == "positional_separator":
-                for param in parameters:
-                    param["kind"] = "positional_only"
+                for preceding in parameters:
+                    preceding["kind"] = "positional_only"
             elif child.type == "keyword_separator":
                 keyword_only = True
             elif child.type in {
@@ -293,9 +293,10 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
             param_info["name"] = self._get_node_text(param_node, source)
         elif param_node.type == "typed_parameter":
             # The first child is the name, also in ``*args: int``.
-            name_node = param_node.named_children[0]
+            param_info["name"] = self._get_node_text(
+                param_node.named_children[0], source
+            )
             type_node = self._find_child_by_type(param_node, "type")
-            param_info["name"] = self._get_node_text(name_node, source)
             if type_node:
                 param_info["type"] = self._get_node_text(type_node, source)
         elif param_node.type == "default_parameter":
