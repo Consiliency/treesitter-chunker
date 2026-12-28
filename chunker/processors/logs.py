@@ -35,7 +35,7 @@ LOG_PATTERNS = {
         r'^(?P<ip>\S+)\s+\S+\s+\S+\s+\[(?P<timestamp>[^\]]+)\]\s+"(?P<request>[^"]+)"\s+(?P<status>\d+)\s+(?P<size>\S+)(?:\s+"(?P<referer>[^"]+)"\s+"(?P<agent>[^"]+)")?',
     ),
     "iso_timestamp": re.compile(
-        r"^(?P<timestamp>\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:[,\.]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)\s*(?:\[(?P<level>\w+)\])?\s*(?P<message>.*?)$",
+        r"^(?P<timestamp>\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:[,\.]\d+)?(?:Z|[+-]\d{2}:?\d{2}|[+-](?:[01]\d|2[0-3])(?![\w.:-]))?)\s*(?:\[(?P<level>\w+)\])?\s*(?P<message>.*?)$",
     ),
     "generic_timestamp": re.compile(
         r"^(?P<timestamp>(?:\d{4}[-/]\d{2}[-/]\d{2}|\w{3}\s+\d{1,2})\s+\d{2}:\d{2}:\d{2}(?:[,\.]\d+)?)\s+",
@@ -208,6 +208,8 @@ class LogProcessor(SpecializedProcessor):
         _file_path: Path | None = None,
     ) -> Iterator[TextChunk]:
         """Process log content from a stream."""
+        self._buffer.clear()
+        self._window_start = None
         byte_offset = 0
         for line_number, line in enumerate(stream, 1):
             entry = self._parse_line(line.rstrip("\r\n"), line_number, byte_offset)
@@ -220,7 +222,11 @@ class LogProcessor(SpecializedProcessor):
             self._buffer.append(entry)
             chunk = self._check_emit_chunk()
             if chunk:
+                # Another stream can run, or this one can end, before the next line.
+                buffer, window_start = self._buffer, self._window_start
+                self._buffer, self._window_start = deque(), None
                 yield chunk
+                self._buffer, self._window_start = buffer, window_start
         if self._buffer:
             chunk = self._create_chunk_from_buffer()
             if chunk:
@@ -326,7 +332,7 @@ class LogProcessor(SpecializedProcessor):
 
     @staticmethod
     def _parse_timestamp(timestamp_str: str, format_name: str) -> datetime | None:
-        """Parse timestamp string based on format."""
+        """Parse a timestamp, or return ``None`` if it is not valid."""
         try:
             if format_name == "syslog":
                 current_year = datetime.now().year
@@ -364,9 +370,10 @@ class LogProcessor(SpecializedProcessor):
                     if dt.tzinfo is None:
                         dt = dt.replace(tzinfo=UTC)
                     return dt
-                except (ImportError, IndexError, KeyError):
+                except (IndexError, KeyError):
                     pass
-        except (ImportError, IndexError, KeyError):
+        except (ValueError, OverflowError, IndexError, KeyError):
+            # The text only looks like a timestamp, such as ``JOB 42 12:00:00``.
             pass
         return None
 
