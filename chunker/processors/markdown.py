@@ -29,15 +29,17 @@ _IN_LINE = r"(?:[^\r\n]|\r(?!\n))"
 _CLOSED_CODE_BLOCK = re.compile(r"```[a-zA-Z0-9_+-]*\n[\s\S]*?\n```")
 _BLANK_LINES = re.compile(r"\r?\n(?:[ \t]*\r?\n)+")
 _INDENT = re.compile(r"[ \t]*")
-_LIST_LINE = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])(?=\s|\Z)", re.MULTILINE)
-_HEADING_LINE = re.compile(r"#{1,6}(?:[ \t].*)?\Z", re.DOTALL)
+_LIST_LINE = re.compile(
+    r"(?P<indent> {0,3})(?P<marker>[-*+]|\d{1,9}[.)])(?:(?P<space>[ \t]+)(?=\S)|\s*\Z)"
+)
+_HEADING_LINE = re.compile(r"#{1,6}(?:\s.*)?\Z", re.DOTALL)
 _HEADING_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*\Z")
 # `Example:` or `**Example**`
 _LEAD_IN = re.compile(
     r".*[:\uff1a][\s*_]*\Z|[ \t]*(\*{2,3}|_{2,3})(?:(?!\1).)+\1\s*\Z", re.DOTALL
 )
-# A block such as `---` or `</details>`, which means nothing without the text before it.
-_NO_TEXT = re.compile(r"(?:</[A-Za-z][A-Za-z0-9-]*\s*>|[\W_])*\Z")
+_RULE = re.compile(r"([-*_])(?:[ \t]*\1){2,}")
+_CLOSING_TAGS = re.compile(r"(?:</[A-Za-z][A-Za-z0-9-]*\s*>\s*)+")
 
 
 def _introduces(block: str) -> bool:
@@ -46,6 +48,61 @@ def _introduces(block: str) -> bool:
     if _HEADING_LINE.match(last) or _LEAD_IN.match(last):
         return True
     return bool(before and before[-1].strip() and _HEADING_UNDERLINE.match(last))
+
+
+def _is_closing(block: str) -> bool:
+    """Return if a block has only lines such as `---` or `</details>`."""
+    lines = [line.strip() for line in block.split("\n")]
+    return all(_RULE.fullmatch(s) or _CLOSING_TAGS.fullmatch(s) for s in lines if s)
+
+
+def _columns(indent: str) -> int:
+    return len(indent.removeprefix("\ufeff").expandtabs(4))
+
+
+def _indent(line: str) -> int:
+    match = _INDENT.match(line)
+    return _columns(match.group()) if match else 0
+
+
+def _list_column(text: str, column: int) -> int:
+    """Return the column that a paragraph after ``text`` needs to be in its list.
+
+    It is 0 if ``text`` does not end in a list. ``column`` is the one before it.
+    """
+    is_first = True
+    for line in text.split("\n"):
+        if not line.strip():
+            is_first = True
+            continue
+        indent = _indent(line)
+        in_item = column and indent >= column
+        is_rule = _RULE.fullmatch(line.strip())
+        item = None if is_rule else _LIST_LINE.match(line)
+        if item and not (is_first or column):
+            # Only such an item can follow a line of a paragraph.
+            starts_list = item["space"] and item["marker"] in {
+                "-",
+                "*",
+                "+",
+                "1.",
+                "1)",
+            }
+            item = item if starts_list else None
+        if item and not in_item:
+            column = len(item["indent"] + item["marker"]) + 1
+            if item["space"]:
+                text_column = _columns(item.group())
+                column = text_column if text_column < column + 4 else column
+        elif not in_item and (is_first or is_rule):
+            column = 0
+        # A line after `---`, an underlined heading or indented code is a first one too.
+        is_first = bool(
+            is_rule
+            or (is_first and not column and indent >= 4)
+            or (not is_first and _HEADING_UNDERLINE.match(line))
+        )
+    return column
 
 
 @dataclass
@@ -159,10 +216,6 @@ class MarkdownProcessor(SpecializedProcessor):
             chunks = self._apply_overlap(chunks, overlap_size)
         return chunks
 
-    @staticmethod
-    def _columns(indent: str) -> int:
-        return len(indent.removeprefix("\ufeff").expandtabs(4))
-
     def extract_structure(self, content: str) -> dict[str, Any]:
         """Extract structural information from Markdown.
 
@@ -219,7 +272,7 @@ class MarkdownProcessor(SpecializedProcessor):
         for opening in fences:
             fence = opening.group("fence")
             # A deeper line belongs to the code (up to three columns are free).
-            max_indent = self._columns(opening.group("indent")) + 3
+            max_indent = _columns(opening.group("indent")) + 3
             end = len(content)
             for closing in fences:
                 closer = closing.group("fence")
@@ -227,7 +280,7 @@ class MarkdownProcessor(SpecializedProcessor):
                     closer[0] == fence[0]
                     and len(closer) >= len(fence)
                     and not closing.group("list")
-                    and self._columns(closing.group("indent")) <= max_indent
+                    and _columns(closing.group("indent")) <= max_indent
                     and not closing.group("info").strip(" \t")
                 ):
                     end = closing.end("info")
@@ -302,17 +355,17 @@ class MarkdownProcessor(SpecializedProcessor):
         return boundaries
 
     def _split_section(
-        self, content: str, start: int, end: int
+        self, content: str, start: int, end: int, column: int
     ) -> list[tuple[int, int]]:
         """Split text at its paragraphs into parts of up to ``chunk_size`` words.
 
         The blank lines after a paragraph belong to its part. A heading, or a line
         such as ``Example:``, stays with the text after it. A list stays whole, also
         with blank lines in it. Such a part can be longer than ``chunk_size``. A line
-        such as ``Example:`` at the end stays with the text before it.
+        such as ``Example:`` at the end stays with the text before it. ``column`` is
+        that of a list which can go on in the text, as after a code block in it.
         """
         cuts = [start]
-        in_list = True  # The text after a code block can go on with a list.
         text_end = start + len(content[start:end].rstrip())
         blanks = [m.span() for m in _BLANK_LINES.finditer(content, start, text_end)]
         blocks = [start, *(after for _, after in blanks)]
@@ -322,17 +375,15 @@ class MarkdownProcessor(SpecializedProcessor):
             following = content[blocks[i] : ends[i]]
             if not block.strip():
                 continue
-            in_list = bool(_LIST_LINE.search(block)) or (
-                in_list and block.lstrip("\r\n").startswith((" ", "\t"))
-            )
-            indent = _INDENT.match(following)
-            columns = self._columns(indent.group()) if indent else 0
+            column = _list_column(block, column)
+            indent = _indent(following)
+            first_line = following.partition("\n")[0]
             if not (
                 _introduces(block)
-                or _NO_TEXT.match(following)
+                or _is_closing(following)
                 or (i == len(blocks) - 1 and _introduces(following.rstrip()))
-                or columns >= 4
-                or (in_list and (columns or _LIST_LINE.match(following)))
+                or indent >= 4
+                or (column and (indent >= column or _LIST_LINE.match(first_line)))
             ):
                 cuts.append(blocks[i])
         parts: list[tuple[int, int]] = []
@@ -368,13 +419,16 @@ class MarkdownProcessor(SpecializedProcessor):
         groups: list[tuple[MarkdownElement | None, list[tuple[int, int, str]]]] = []
         size = 0
         is_open = False
+        column = 0
         for start, end, boundary_type in boundaries:
             header = headers.get(start, header)
             words = len(content[start:end].split())
             if boundary_type in self.ATOMIC_ELEMENTS:
                 groups.append((None, [(start, end, boundary_type)]))
                 is_open = False
-            elif is_open and size + words <= self.config.chunk_size:
+                column = _list_column(content[start:end].partition("\n")[0], column)
+                continue
+            if is_open and size + words <= self.config.chunk_size:
                 segments = groups[-1][1]
                 if size:
                     segments.append((start, end, boundary_type))
@@ -389,9 +443,12 @@ class MarkdownProcessor(SpecializedProcessor):
             else:
                 groups.extend(
                     (header, [(part_start, part_end, boundary_type)])
-                    for part_start, part_end in self._split_section(content, start, end)
+                    for part_start, part_end in self._split_section(
+                        content, start, end, column
+                    )
                 )
                 is_open = False
+            column = _list_column(content[start:end], column)
         chunks = []
         position = line = byte = 0
         for header, segments in groups:

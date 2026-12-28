@@ -881,6 +881,43 @@ def test_written_out_line_breaks_do_not_split():
             id="list-goes-on-directly-after-code",
         ),
         pytest.param(
+            "- a\n  ```\n  - x\n  ```\n\n b c d e f\n\n g",
+            ["- a\n", "  ```\n  - x\n  ```", "\n\n b c d e f\n\n", " g"],
+            id="paragraphs-after-a-list-with-code",
+        ),
+        *(
+            pytest.param(
+                f"{first}\n\n{second}", [f"{first}\n\n", second], id=repr(first)
+            )
+            for first, second in [
+                (" a b c d e", " f"),
+                ("- a b c d", " e f"),
+                ("1. a b c d", "  e f"),
+                ("a b c\n1999. d e", "  f"),
+                ("a b\n* * *\nc d e", "- f"),
+                ("a b c d e", "🚲 🚗"),
+                ("a b c d e", "* * *\nf"),
+            ]
+        ),
+        *(
+            pytest.param(
+                f"{first}\n\n{second}", [f"{first}\n\n{second}"], id=repr(first)
+            )
+            for first, second in [
+                ("- a b c d", "  e f"),
+                ("10) a b c d", "    e f"),
+                ("-     a b c d", "  e f"),
+                ("-\ta b c d", "\te f"),
+                ("a b c d\n1. e", "2. f"),
+                ("---\n10. a b c d e", "11. f"),
+                ("a\n---\n10. b c d e", "11. f"),
+                ("    a\n10. b c d e", "11. f"),
+                ("#\u00a0a", "b c d e f"),
+                ("a b c d e", "* * *"),
+                ("a b c d e", "</p> </div>\n---"),
+            ]
+        ),
+        pytest.param(
             "a b c d e\n\n    f g\n\n    h i\n\nj",
             ["a b c d e\n\n    f g\n\n    h i\n\n", "j"],
             id="indented-code",

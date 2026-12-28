@@ -86,7 +86,7 @@ A long text is split at blank lines. Each part has as many paragraphs as fit int
 - a paragraph or list, also if the list has blank lines in it. Such a part can be longer than `chunk_size`.
 - a header, a line that ends with a colon, or a line in bold from the text after it. The same goes for an underlined header, which does not start a section. If a line with a colon, a line in bold or an underlined header is the last text of its section, or the last text before a code block or table, it stays with the text before it.
 - a horizontal rule or closing HTML tags from the text before them, if there are blank lines on both sides.
-- indented code from the text before it.
+- indented code from the text before it. That is each paragraph with an indent of four or more columns.
 
 The processor does not know other HTML blocks, so it can split a long one at a blank line.
 
