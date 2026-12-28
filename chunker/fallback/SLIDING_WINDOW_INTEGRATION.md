@@ -7,7 +7,7 @@ The Sliding Window Fallback system provides a unified framework for processing t
 **The built-in processors add no structure today** (treesitter-chunker#1041). Without a custom processor and with the default configuration, files are split into blocks of 50 lines:
 
 - `markdown_processor` and `log_processor` are registered, but split by lines
-- `config_processor` is registered, but its result can't be converted, so the line-based fallback takes over. If it finds no chunks, as in a YAML file with a list at the top level, the result is empty. Its errors reach the caller, such as `JSONDecodeError` for invalid JSON, or `ImportError` for a TOML file if the `toml` package is not installed
+- `config_processor` is registered, but its result can't be converted, so the line-based fallback takes over. Its errors reach the caller, such as `JSONDecodeError` for invalid JSON
 - No sliding window processor is registered
 
 For structured chunks, call a processor from `chunker.processors` or a chunker from [README.md](README.md) directly. For overlapping windows, use [`OverlappingFallbackChunker`](../fallback_overlap/README.md).
