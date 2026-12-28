@@ -180,6 +180,7 @@ Streaming differs from `process()`:
 - `group_errors` has no effect, and `session_id`, `log_level`, `has_errors` and `error_count` are not set.
 - `max_chunk_lines` works only with `'chunk_by': 'lines'`.
 - With `'chunk_by': 'level'`, or when the timestamps can't be read in time mode, the whole log ends up in one chunk.
+- Each chunk keeps its last line ending. `process()` leaves out the line ending between two chunks.
 
 Pass the original line endings to keep byte offsets aligned with the file.
 When a streamed item has no line ending and another item follows, offsets
