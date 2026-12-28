@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Removed
+
+- The VS Code extension under `ide/vscode/treesitter-chunker`. Its commands to chunk and
+  export did not work with current releases, and it was not part of the Python package.
+  Use the command line instead: `treesitter-chunker chunk FILE --json`
+  (Consiliency/treesitter-chunker#1046).
+
 ## [9.0.0] - 2026-12-28
 
 This major release reads PostgreSQL files, parses more TypeScript and TSX calls, gives
