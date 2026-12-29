@@ -52,7 +52,7 @@ PINNED_LANGUAGE_PACK = (resolve_pack_pin(), "tree-sitter-language-pack")
 PINNED_OFFICIAL_GRAMMARS = (
     ("tree-sitter-python", "0.25.0"),
     ("tree-sitter-javascript", "0.25.0"),
-    ("treesitter-chunker-typescript-grammar", "0.1.0"),
+    ("treesitter-chunker-typescript-grammar", "0.2.0"),
 )
 
 FILE_KEYS = (

@@ -1243,7 +1243,7 @@ Requires-Python: {_WHEEL_REQUIRES_PYTHON}
                         (
                             "typescript_grammar_dependency",
                             "treesitter-chunker-typescript-grammar",
-                            "==0.1.0",
+                            "==0.2.0",
                         ),
                     ):
                         matches = [

@@ -263,6 +263,29 @@ def _calls(language, expression):
     )
 
 
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize(
+    ("expression", "name", "reference"),
+    [
+        ("new f!(x)", "new f", "f"),
+        ("new a.b!(x)", "new a.b", "a.b"),
+        ("new a!.b(x)", "new a.b", "a!.b"),
+    ],
+)
+def test_non_null_constructor_call_metadata(language, expression, name, reference):
+    source = f"function run() {{ {expression}; }}"
+    (chunk,) = chunk_text(source, language, "a.ts")
+    (site,) = chunk.metadata["call_spans"]
+    assert chunk.metadata["calls"] == [name]
+    assert (site["type"], site["name"], site["raw_reference"]) == (
+        "constructor",
+        name,
+        reference,
+    )
+    assert source[site["start"] : site["end"]] == expression
+    assert source[site["callee_start"] : site["callee_end"]] == reference
+
+
 NON_NULL_CALLS = [
     ("f!(x)", [("f", "f!(x)")]),
     ("f!!(x)", [("f", "f!!(x)")]),
@@ -293,27 +316,27 @@ NON_NULL_CALLS = [
     ("(f!)(x)", []),
     ("(f)(x)", []),
     # TypeScript constructs ``a!.b``, so this is no call of a method.
-    ("new a!.b(x)", [("a", "new a")]),
-    ("new a!.b!(x)", [("a", "new a")]),
-    ("x + new a!.b![0]!.c!<T>(y)", [("a", "new a")]),
+    ("new a!.b(x)", [("a!.b", "new a!.b(x)")]),
+    ("new a!.b!(x)", [("a!.b", "new a!.b!(x)")]),
+    ("x + new a!.b![0]!.c!<T>(y)", [("a!.b![0]!.c", "new a!.b![0]!.c!<T>(y)")]),
     ("new a(x).b!(y)", [("a", "new a(x)"), ("new a(x).b", "new a(x).b!(y)")]),
-    ("new a!(x).b!(y)", [("a", "new a"), ("new a!(x).b", "new a!(x).b!(y)")]),
+    ("new a!(x).b!(y)", [("a", "new a!(x)"), ("new a!(x).b", "new a!(x).b!(y)")]),
     # But a template belongs to the callee, so ``new`` constructs its result.
-    ("new a!.b`x`", [("a!.b", "a!.b`x`"), ("a", "new a")]),
-    ("new a!.b`x`(y)", [("a!.b", "a!.b`x`"), ("a", "new a")]),
-    ("new a!`x`.c!(y)", [("a", "a!`x`"), ("a", "new a")]),
-    ("new a!`x`!.c`y`", [("a", "a!`x`"), ("a!`x`!.c", "a!`x`!.c`y`"), ("a", "new a")]),
-    ("(new a!`x`)(y)", [("a", "a!`x`"), ("a", "new a")]),
-    ("new a!(x).b`y`", [("a", "new a"), ("new a!(x).b", "new a!(x).b`y`")]),
+    ("new a!.b`x`", [("a!.b", "a!.b`x`")]),
+    ("new a!.b`x`(y)", [("a!.b", "a!.b`x`")]),
+    ("new a!`x`.c!(y)", [("a", "a!`x`"), ("a!`x`.c", "new a!`x`.c!(y)")]),
+    ("new a!`x`!.c`y`", [("a", "a!`x`"), ("a!`x`!.c", "a!`x`!.c`y`")]),
+    ("(new a!`x`)(y)", [("a", "a!`x`")]),
+    ("new a!(x).b`y`", [("a", "new a!(x)"), ("new a!(x).b", "new a!(x).b`y`")]),
     # Arguments belong to the last ``new`` that has none yet.
-    ("new new a!().b!()", [("a", "new a")]),
-    ("new a!()()", [("a", "new a")]),
-    ("(new a!())()", [("a", "new a")]),
-    ("new new a!.b()`x`", [("a", "new a"), ("new a!.b", "new new a!.b()")]),
-    ("new new a!().b!`x`", [("a", "new a"), ("new a!().b", "new a!().b!`x`")]),
+    ("new new a!().b!()", [("a", "new a!()"), ("new a!().b", "new new a!().b!()")]),
+    ("new a!()()", [("a", "new a!()")]),
+    ("(new a!())()", [("a", "new a!()")]),
+    ("new new a!.b()`x`", [("a!.b", "new a!.b()")]),
+    ("new new a!().b!`x`", [("a", "new a!()"), ("new a!().b", "new a!().b!`x`")]),
     (
         "new new a!()().b!()",
-        [("a", "new a"), ("new new a!()().b", "new new a!()().b!()")],
+        [("a", "new a!()"), ("new a!()().b", "new new a!()().b!()")],
     ),
     # Comparisons that the grammar reads as calls.
     ("a! < +1 > (b)", []),

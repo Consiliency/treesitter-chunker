@@ -63,10 +63,11 @@ def test_reviewed_grammars_classify_every_named_kind() -> None:
 
 # ``node_kind_count`` of each reviewed grammar at its review (#689 panel B5).
 # A grammar bump changes it and forces a re-review of the allow-list.
+# TypeScript 0.2.0 adds internal rules and aliases existing named kinds.
 REVIEWED_NODE_KIND_COUNTS = {
     "javascript": 265,
-    "typescript": 391,
-    "tsx": 408,
+    "typescript": 403,
+    "tsx": 422,
     "python": 274,
 }
 

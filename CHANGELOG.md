@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The TypeScript grammar companion keeps non-null assertions inside constructors
   such as `new f!(x)` and `new a!.b(x)`. Each parses as one `new_expression`
   with the asserted constructor (Consiliency/treesitter-chunker#1077).
+- **Chunk again:** with TypeScript grammar 0.2.0, affected TypeScript and TSX
+  files can yield declarations and calls that were missed before. Constructor
+  calls with non-null assertions have corrected references and byte spans
+  (Consiliency/treesitter-chunker#1092, Consiliency/treesitter-chunker#1077).
 - **Chunk again:** PostgreSQL reads more `ANY`, `ALL` and `SOME` subqueries,
   `MERGE` branches without a condition, and comparisons with `= NOT`.
   Affected files can have new statement chunks and more Boundary IR edges in

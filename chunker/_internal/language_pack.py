@@ -43,13 +43,13 @@ REQUIRED_GRAMMARS = {
     ),
     "typescript": RequiredGrammar(
         "treesitter-chunker-typescript-grammar",
-        "0.1.0",
+        "0.2.0",
         "treesitter_chunker_typescript_grammar",
         "language_typescript",
     ),
     "tsx": RequiredGrammar(
         "treesitter-chunker-typescript-grammar",
-        "0.1.0",
+        "0.2.0",
         "treesitter_chunker_typescript_grammar",
         "language_tsx",
     ),

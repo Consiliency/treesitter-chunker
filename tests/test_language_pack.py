@@ -11,8 +11,8 @@ from tree_sitter import Parser
 REQUIRED_PINS = {
     "python": ("tree-sitter-python", "0.25.0"),
     "javascript": ("tree-sitter-javascript", "0.25.0"),
-    "typescript": ("treesitter-chunker-typescript-grammar", "0.1.0"),
-    "tsx": ("treesitter-chunker-typescript-grammar", "0.1.0"),
+    "typescript": ("treesitter-chunker-typescript-grammar", "0.2.0"),
+    "tsx": ("treesitter-chunker-typescript-grammar", "0.2.0"),
 }
 
 _UNICODE_492_CASES = [

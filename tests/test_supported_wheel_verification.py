@@ -37,7 +37,7 @@ PARSER_PINS = {
     "tree-sitter-javascript": ("javascript_grammar_dependency", "==0.25.0"),
     "treesitter-chunker-typescript-grammar": (
         "typescript_grammar_dependency",
-        "==0.1.0",
+        "==0.2.0",
     ),
 }
 

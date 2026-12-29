@@ -114,8 +114,8 @@ def _hides_code(parser: Any, source: bytes, regex: Any, end: int) -> bool:
     In ``f<T> / g<U> / b / (x)``, the first ``/`` now starts a regular expression that
     contains the ``>``, so it is replaced as well.
     """
-    # The grammar cannot read type arguments such as import("x").T<U>, and it does not
-    # end a line at a lone CR.
+    # An import type such as import("x").T<U> can still read as a comparison
+    # before an operator. A lone CR is also not a line break to the grammar.
     copy = bytearray(
         _IMPORT_TYPE.sub(
             lambda match: b"i" + b"_" * (len(match[0]) - 1),

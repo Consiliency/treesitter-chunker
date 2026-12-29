@@ -24,7 +24,7 @@ An older checkout may still have a 3.12 `.venv`; `uv sync` recreates it for
 
 The lock pairs Tree-sitter 0.26 with language-pack 1.20, the official
 `tree-sitter-python==0.25.0` and `tree-sitter-javascript==0.25.0` wheels, and
-our own `treesitter-chunker-typescript-grammar==0.1.0`. Those wheels are the
+our own `treesitter-chunker-typescript-grammar==0.2.0`. Those wheels are the
 only default providers for Python, JavaScript, TypeScript and TSX. BAML comes from
 the `baml` extra, and the pack provides the other languages. Prefetch other
 languages needed by your work while online; the default parser path does not

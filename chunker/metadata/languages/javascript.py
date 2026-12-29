@@ -413,13 +413,10 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
         # Also handle new expressions (constructor calls)
         elif node.type == "new_expression":
-            constructor = self._find_child_by_type(node, "identifier")
-            if not constructor:
-                # Try member expression for new Foo.Bar()
-                constructor = self._find_child_by_type(node, "member_expression")
-
-            if constructor:
-                name = self._extract_member_name(constructor, source)
+            constructor = node.child_by_field_name("constructor")
+            if constructor is not None:
+                constructor = self._without_non_null(constructor)
+                name = self._extract_member_name(constructor, source, constructor=True)
                 if name:
                     calls.append(
                         {
@@ -646,9 +643,9 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         """Find where a callee starts, and whether ``new`` constructs it.
 
         An operator before the first call is not part of the callee. Arguments belong
-        to the last ``new`` that has none yet. So ``new a!.b(x)``, which the grammar
-        reads as ``((new a)!).b(x)``, constructs ``a!.b`` and calls no method. But a
-        template belongs to the callee: ``new a!.b`x`(y)`` calls ``a!.b`` with it.
+        to the last ``new`` that has none yet. An older grammar can read
+        ``new a!.b(x)`` as ``((new a)!).b(x)``. TypeScript constructs ``a!.b``.
+        A template belongs to the callee: ``new a!.b`x`(y)`` calls ``a!.b`` with it.
         """
         starts = list(outer_new)
         arguments = 0
@@ -696,7 +693,15 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         # ``(await f<T>())`` is the result of ``await``, not of the call.
         return not parenthesized or start == node.start_byte
 
-    def _extract_member_name(self, member_node: Node, source: bytes) -> str | None:
+    @staticmethod
+    def _without_non_null(node: Node) -> Node:
+        while node.type == "non_null_expression":
+            node = node.children[0]
+        return node
+
+    def _extract_member_name(
+        self, member_node: Node, source: bytes, *, constructor: bool = False
+    ) -> str | None:
         """Extract the full name from a member expression."""
         if member_node.type == "identifier":
             return self._get_node_text(member_node, source)
@@ -722,6 +727,8 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
             # Move to the object part
             current = current.children[0] if current.children else None
+            if constructor and current is not None:
+                current = self._without_non_null(current)
 
         # Get the base object
         if current and current.type == "identifier":

@@ -102,7 +102,7 @@ for published versions.
 
 The main package requires the exact official `tree-sitter-python==0.25.0` and
 `tree-sitter-javascript==0.25.0` distributions for default Python and JavaScript
-parsing, and its own `treesitter-chunker-typescript-grammar==0.1.0` for
+parsing, and its own `treesitter-chunker-typescript-grammar==0.2.0` for
 TypeScript and TSX. The official `cp310-abi3` wheels cover the supported CPython
 3.14 on Linux glibc/musl x86_64 and aarch64, macOS x86_64/arm64, and Windows
 x86_64/arm64. The TypeScript package has `cp314-abi3` wheels for Linux glibc

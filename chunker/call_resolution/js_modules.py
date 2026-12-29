@@ -230,6 +230,7 @@ _TYPE_CONTEXTS = frozenset(
     {
         "type_annotation",
         "type_arguments",
+        "type_parameters",
         "type_query",
         "nested_type_identifier",
         "generic_type",
@@ -477,7 +478,7 @@ class _ModuleFacts:
                 self.taints.add(specifier)
             return
         self.imports.add(specifier)
-        if specifier in _MODULE_SYSTEM_SPECIFIERS:
+        if not type_only and specifier in _MODULE_SYSTEM_SPECIFIERS:
             self.shutoff.add(CAUSE_MODULE_SYSTEM)
         for child in statement.named_children:
             if child.type == "namespace_export":
@@ -1519,6 +1520,7 @@ class _ModuleFacts:
 
 def _in_type_position(node: Any) -> bool:
     """Whether ``node`` sits in type space (erased at emit)."""
+    child = node
     current = node.parent
     while current is not None and current.type not in (
         "expression_statement",
@@ -1527,6 +1529,11 @@ def _in_type_position(node: Any) -> bool:
     ):
         if current.type in _TYPE_CONTEXTS:
             return True
+        if current.type in {"as_expression", "satisfies_expression"}:
+            operands = operand_children(current)
+            if len(operands) == 2 and _same(child, operands[1]):
+                return True
+        child = current
         current = current.parent
     return False
 

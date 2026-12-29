@@ -1997,7 +1997,18 @@ def _mentions(node: Any, name: str, source: bytes) -> bool:
     return False
 
 
-def _callee_head(node: Any) -> Any:
+def _constructor_callee(node: Any) -> bool:
+    while node.parent is not None and node.parent.type == "non_null_expression":
+        node = node.parent
+    parent = node.parent
+    return (
+        parent is not None
+        and parent.type == "new_expression"
+        and _same(parent.child_by_field_name("constructor"), node)
+    )
+
+
+def _callee_head(node: Any, *, constructor: bool = False) -> Any:
     """The identifier a callee looks up: itself, or a member chain's head."""
     head = node
     while head is not None and head.type in (
@@ -2005,6 +2016,8 @@ def _callee_head(node: Any) -> Any:
         "subscript_expression",
     ):
         head = head.child_by_field_name("object")
+        if constructor and head is not None and head.type == "non_null_expression":
+            head = unwrap(head)
     return head if head is not None and head.type == "identifier" else None
 
 
@@ -2107,13 +2120,14 @@ def analyze(
             # No node matches the callee span: leave the entry out, which
             # the engine reports as no-binding-fact (5.4).
             continue
-        head = _callee_head(node)
+        constructor = _constructor_callee(node)
+        head = _callee_head(node, constructor=constructor)
         outcome = (
             analysis.lookup(head, bare_call=node.type == "identifier")
             if head is not None
             else _none("unbound")
         )
-        member = _namespace_member(node, head, source)
+        member = _namespace_member(node, head, source, constructor=constructor)
         if member is not None and outcome.get("outcome") == "import":
             # ``ns.f()`` (Tier 2, section 9.1): the property a two-segment
             # member callee names, read from the tree.
@@ -2134,7 +2148,9 @@ def analyze(
     }
 
 
-def _namespace_member(node: Any, head: Any, source: bytes) -> str | None:
+def _namespace_member(
+    node: Any, head: Any, source: bytes, *, constructor: bool = False
+) -> str | None:
     """The property of a callee spelled exactly ``head.name``, else ``None``.
 
     Parentheses, computed keys, private names, optional chains and longer
@@ -2143,6 +2159,8 @@ def _namespace_member(node: Any, head: Any, source: bytes) -> str | None:
     if node.type != "member_expression" or head is None:
         return None
     obj = node.child_by_field_name("object")
+    if constructor and obj is not None and obj.type == "non_null_expression":
+        obj = unwrap(obj)
     prop = node.child_by_field_name("property")
     if (
         not _same(obj, head)

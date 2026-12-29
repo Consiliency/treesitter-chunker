@@ -1128,6 +1128,7 @@ def assemble_symbol_graph(
                     reference,
                     fact["callee_byte_start"],
                     fact["callee_byte_end"],
+                    constructor=fact["call_kind"] == "constructor",
                 )[0]
                 if file
                 else []

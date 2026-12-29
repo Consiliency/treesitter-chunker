@@ -120,7 +120,7 @@ entry is also keyed by an extraction identity
   `tree-sitter-language-pack` versions;
 - the selected grammar's ABI version, node-kind count, symbol name and
   provenance, such as `official:tree-sitter-python@0.25.0` or
-  `official:treesitter-chunker-typescript-grammar@0.1.0`;
+  `official:treesitter-chunker-typescript-grammar@0.2.0`;
 - a fingerprint of the effective language configuration and the metadata
   extractor and analyzer classes. Configuration *state* is fingerprinted by
   value, including state changed at runtime: chunk and ignore types, rules and

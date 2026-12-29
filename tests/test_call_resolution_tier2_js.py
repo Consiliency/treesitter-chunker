@@ -555,6 +555,26 @@ NEAR_MISSES: dict[str, tuple[dict[str, str], tuple[str, str], str, str | None]] 
         "type-only",
         None,
     ),
+    "reexport-type-only-star": (
+        {
+            "svc.ts": SVC,
+            "index.ts": "export type * from './svc';\n",
+            "use.ts": USE.replace("./svc", "./index"),
+        },
+        ("use.ts", "t"),
+        "export-not-found",
+        None,
+    ),
+    "reexport-type-only-namespace": (
+        {
+            "svc.ts": SVC,
+            "index.ts": "export type * as t from './svc';\n",
+            "use.ts": USE.replace("./svc", "./index"),
+        },
+        ("use.ts", "t"),
+        "type-only",
+        None,
+    ),
     "reexport-missing-module": (
         {
             "svc.ts": SVC,
@@ -2694,6 +2714,11 @@ FOLD3_SAFE = {
         "console.log(builtinModules);\n"
     ),
     "type-only-module-import": "import type { Module } from 'module';\nexport let m: Module;\n",
+    "type-only-module-star": "export type * from 'node:module';\n",
+    "type-only-module-namespace": "export type * as Types from 'node:module';\n",
+    "import-type-array-in-cast": "export const x = [] as import('node:module').Module[];\n",
+    "import-type-array-in-satisfies": "export const x = [] satisfies import('node:module').Module[];\n",
+    "import-type-array-in-default": "export function f<T = import('node:module').Module[]>() {}\n",
     "create-require-literal-calls": (
         "import { createRequire } from 'node:module';\n"
         "const r = createRequire(import.meta.url);\n"
@@ -2759,6 +2784,10 @@ FOLD3_UNSAFE = {
     ),
     "module-reexport": (
         "export { builtinModules } from 'node:module';\n",
+        "module-system",
+    ),
+    "dynamic-module-import-in-cast": (
+        "export const x = import('node:module') as Promise<unknown>;\n",
         "module-system",
     ),
     "module-import-attributes": (

@@ -67,6 +67,42 @@ def _facts_in(language: str, source: str) -> dict[str, Any]:
     return facts
 
 
+@pytest.mark.parametrize(
+    ("asserted", "plain", "expected"),
+    [
+        ("new window!.Function('return 1')", "new window.Function('return 1')", True),
+        ("new Function!('return 1')", "new Function('return 1')", True),
+        ("new ns!.f!(x)", "new ns.f(x)", False),
+    ],
+)
+def test_non_null_constructor_scope_facts(asserted: str, plain: str, expected: bool):
+    asserted_facts = _facts(IMPORTS + asserted)
+    assert asserted_facts == _facts(IMPORTS + plain)
+    assert ("evaluator" in asserted_facts["module_bindings"]["shutoff"]) == expected
+
+
+@pytest.mark.parametrize("suffix", ["ts", "tsx"])
+def test_non_null_namespace_constructor_resolves(tmp_path: Path, suffix: str):
+    (tmp_path / f"one.{suffix}").write_text(
+        "export function Make() {}\n", encoding="utf-8"
+    )
+    (tmp_path / f"use.{suffix}").write_text(
+        'import * as ns from "./one";\n'
+        "export function run() { new ns.Make(); new ns!.Make!(); }\n",
+        encoding="utf-8",
+    )
+    graph = extract_symbol_graph(tmp_path, call_resolution="imports")
+    calls = [edge for edge in graph["relationships"] if edge["type"] == "calls"]
+    assert [
+        (edge["reference"], edge["call_kind"], edge["resolution"]) for edge in calls
+    ] == [
+        ("ns.Make", "constructor", "resolved"),
+        ("ns!.Make", "constructor", "resolved"),
+    ]
+    assert calls[0]["to"] == calls[1]["to"]
+    assert graph["symbol_lookup"][calls[0]["to"]]["name"] == "Make"
+
+
 @pytest.mark.parametrize("head", [IMPORTS, ""], ids=["module", "script"])
 @pytest.mark.parametrize(
     "call",

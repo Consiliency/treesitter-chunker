@@ -32,9 +32,9 @@ remains necessary until a reviewed language-pack migration includes BAML.
 
 The census below loads every grammar from the language pack. Chunker itself does
 not use the pack's `typescript` and `tsx` grammars: it loads both from the
-required `treesitter-chunker-typescript-grammar==0.1.0`
-(treesitter-chunker#1017). The extraction result for `typescript` comes from that
-package.
+required `treesitter-chunker-typescript-grammar==0.2.0`
+(Consiliency/treesitter-chunker#1092). The extraction result for `typescript`
+below was measured with version 0.1.0.
 
 ## PostgreSQL
 
