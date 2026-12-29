@@ -30,7 +30,7 @@ runner = CliRunner()
 
 
 @pytest.mark.parametrize("command", ["chunk", "batch"])
-@pytest.mark.parametrize("companion_version", [None, "0.2.0"])
+@pytest.mark.parametrize("companion_version", [None, "0.3.0"])
 def test_implicit_cli_baml_requires_supported_companion(
     tmp_path, monkeypatch, command, companion_version
 ):

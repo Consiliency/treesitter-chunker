@@ -24,9 +24,10 @@ text; RepoProcessor and automatic symbol/Boundary scans skip `.baml`. With the
 extra, those scans parse BAML structurally, without extending the
 twelve-language golden contract or the pack census.
 
-The companion uses BoundaryML's pinned official grammar plus a one-rule
-temporary overlay for BAML 0.20.1 backtick prompts. The companion distribution
-remains necessary until a reviewed language-pack migration includes BAML.
+The published 0.1.0 companion overlays backtick prompts onto BoundaryML's
+official grammar. A locally built 0.2.0 companion also reads function
+companions, assignment-style clients, and legacy unquoted model names and
+HTTP(S) endpoints in options.
 
 ## TypeScript and TSX
 
