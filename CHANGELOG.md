@@ -5,7 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [10.0.0] - 2026-12-29
+
+This major release fixes silent wrong results: missing functions and calls, IDs that
+changed with the line number, and processors that lost text or gave wrong positions.
+
+Before upgrading, note these changes:
+
+- **Chunk again:** C, C++ and Lua files, and the files that you read with
+  `MarkdownProcessor`, `ConfigProcessor` or `LogProcessor`.
+  - Nearly all C and C++ files get new IDs, as functions are now identified by their
+    names. A named function keeps its `definition_id` when only its line changes and its
+    qualified route stays the same. Its `chunk_id` and `node_id` change when its byte
+    offset changes.
+  - Lua files get chunks for named functions, and new IDs for function expressions in them.
+  - The three processors give different chunks and positions for many files. Markdown and
+    configuration `CodeChunk` IDs also change where the text or start offset changes.
+    `MarkdownProcessor` now splits long sections between their paragraphs.
+  - R Markdown files, if you chunked them with streaming or `VFSChunker`. Lines and byte
+    offsets now count from the start of each code block, as with `chunk_file()`.
+- **Extract stored graphs again:** symbol graphs and Boundary IR have more call edges for
+  TypeScript and TSX, complete parameters in signatures, and the new C, C++ and Lua IDs.
+  `build_xref()` gives `INHERITS` edges. The Boundary IR schema versions do not change.
+- **New warnings:** Boundary IR has a `boundary.syntax_error` warning for files that the
+  parser cannot read cleanly, and `boundary.code_unread` for TypeScript and TSX code that
+  it hides.
+- **VS Code extension:** it is removed; see **Removed**.
 
 ### Removed
 
@@ -39,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read again with a different `language` (Consiliency/treesitter-chunker#1039).
 - `EnhancedChunker` gives correct line numbers for Python files in which a lone CR ends
   the lines (Consiliency/treesitter-chunker#1039).
+- `IncrementalParserImpl` in `chunker.performance` gives the right tree after several edits
+  in one step. Before, some nodes could be wrong. `update_chunks()` also moves a chunk that
+  starts where text was inserted, and keeps all fields of the chunks that it moves
+  (Consiliency/treesitter-chunker#1039).
 - The batch processor in `chunker.performance` reads `.ts` and `.tsx` files with the
   TypeScript and TSX grammars. Before, it used JavaScript and missed declarations such as
   interfaces (Consiliency/treesitter-chunker#1039).

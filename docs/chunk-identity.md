@@ -25,7 +25,7 @@ a `definition_id` within a file, such as Java overloads, are matched by
 maps use `chunk_id`/`node_id` (the same namespace). Boundary symbol indexes
 also prefer the emitted `definition_id` contract when it is available.
 
-In versions after 9.0.0, Lua gives a `function_declaration` chunk for each named
+From 10.0.0, Lua gives a `function_declaration` chunk for each named
 function, local functions and names such as `M.f` and `M:m` included. Function
 expressions (`function_definition`) inside a named function now have it as their
 parent, so their routes and IDs change. Other Lua chunks keep their IDs. Chunk Lua
@@ -33,7 +33,7 @@ files again when you upgrade.
 
 ## C and C++
 
-In versions after 9.0.0, C and C++ functions have their name in `qualified_route`.
+From 10.0.0, C and C++ functions have their name in `qualified_route`.
 Before, most of them had their line, so their `definition_id` changed with it. Chunk C
 and C++ files again when you upgrade.
 

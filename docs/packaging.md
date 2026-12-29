@@ -66,7 +66,7 @@ names, so users get a new one only after a change of that line and of the lock.
 ### Native package status
 
 The owner approved **PyPI-only v5 distribution on 2026-09-11**. Debian, RPM and
-Homebrew distribution remains suspended for 9.0.0. `.github/workflows/packages.yml` has no tag
+Homebrew distribution remains suspended for 10.0.0. `.github/workflows/packages.yml` has no tag
 trigger, build, artifact upload or release job. Manual dispatch fails with an
 explicit suspension notice. The Debian and RPM recipes under `packaging/` remain
 available for repair. The three Homebrew formulas and the conda recipe were
@@ -186,7 +186,7 @@ current parser stack.
 ## Public wheel structural verification
 
 `chunker.build.BuildSystem.verify_build` and `BuildSystemImpl.verify_build`
-check the `treesitter-chunker` 9.0.0 source profile: Python >=3.14, the paired
+check the `treesitter-chunker` 10.0.0 source profile: Python >=3.14, the paired
 Tree-sitter runtime/language-pack ranges, and the exact Python, JavaScript and
 TypeScript grammar dependencies. The embedded required-minimum inventory
 lists all Python modules and resource files, including `py.typed` and the Boundary
@@ -256,7 +256,7 @@ See `docs/development/RELEASE_CHECKLIST.md` for the maintainer checklist.
 Local package building is still useful for validation and troubleshooting.
 
 ```bash
-TARGET_VERSION=9.0.0  # Use the version in pyproject.toml
+TARGET_VERSION=10.0.0  # Use the version in pyproject.toml
 OUTDIR="dist/phase9-release-check-${TARGET_VERSION}"
 uv run --locked --all-extras --python 3.14 python -m build --outdir "$OUTDIR"
 uv run --locked --all-extras --python 3.14 python -m twine check "$OUTDIR"/*
