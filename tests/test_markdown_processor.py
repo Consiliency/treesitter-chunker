@@ -1128,7 +1128,7 @@ def test_config_subclass_keeps_its_process_method(tmp_path):
 
 def test_process_file_settings_apply_to_one_call(tmp_path):
     path = tmp_path / "x.md"
-    path.write_text("one two\n# Next\nfour", encoding="utf-8")
+    path.write_text("one two\n# Next\nfour", encoding="utf-8", newline="\n")
     processor = MarkdownProcessor(ProcessorConfig(chunk_size=2))
     contents = [
         [chunk.content for chunk in processor.process_file(path, options)]
