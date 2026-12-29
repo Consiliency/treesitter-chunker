@@ -675,3 +675,20 @@ def test_what_follows_type_arguments_decides_whether_they_are_some(
 )
 def test_a_constructed_property_can_be_named_new(language, expression, reference):
     assert _calls(language, expression) == [(reference, expression)]
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("new a as T\n`t`", [("a", "new a")]),
+        ("new a.b satisfies T\n`t`", [("a.b", "new a.b")]),
+        ("x = new a! as T<U>\n`t`", [("a", "new a!")]),
+        ("new a as T as U\n`t`", [("a", "new a")]),
+        ("new a as T\n`t`.d()", [("`t`.d", "`t`.d()"), ("a", "new a")]),
+    ],
+)
+def test_a_template_on_the_line_after_a_cast_keeps_the_constructor(
+    language, expression, expected
+):
+    assert _calls(language, expression) == expected

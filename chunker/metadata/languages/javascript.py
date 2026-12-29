@@ -107,7 +107,8 @@ def type_break(
 ) -> Node | None:
     """Return the token before ``end`` that TypeScript reads as no part of ``types``.
 
-    The grammar ignores that a type ends at a line terminator before ``[`` and ``<``.
+    The grammar ignores that a type ends at a line terminator before ``[`` and ``<``,
+    and before ``extends`` and ``is``.
     It reads ``a && b`` as an intersection. A computed name can contain any expression.
     In an object type, the next member can start there. Only ``members`` looks at it.
     """
@@ -133,6 +134,8 @@ def type_break(
         if previous is not None and parent is not None:
             if (
                 (node.type == "[" and parent.type in {"array_type", "lookup_type"})
+                or (node.type == "extends" and parent.type == "conditional_type")
+                or (node.type == "is" and parent.type == "type_predicate")
                 or (
                     node.type == "<"
                     and parent.type == "type_arguments"
@@ -749,13 +752,16 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                 node.child_by_field_name("arguments") is not None
                 and (callee := node.child_by_field_name("constructor")) is not None
                 and (
-                    boundaries := self._callee_boundaries(
-                        callee, source, constructed=True
+                    position := (
+                        callee.start_byte
+                        if self._constructor_in_error(node) is not None
+                        else self._first_boundary(callee, source)
                     )
                 )
+                is not None
             ):
                 # ``new a + b!(x)`` calls ``b``.
-                call_info = self._call_after_boundary(node, source, boundaries[0][3])
+                call_info = self._call_after_boundary(node, source, position)
                 if call_info:
                     if call_info["type"] == "constructor":
                         claimed.add(call_info["start"])
@@ -810,7 +816,10 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         boundaries = self._callee_boundaries(constructor, source, constructed=True)
         end = node.end_byte
         pending = False
-        if boundaries:
+        if (constructed := self._constructor_in_error(node)) is not None:
+            constructor = constructed
+            end = constructor.end_byte
+        elif boundaries:
             constructor, end, inside_new, _ = boundaries[-1]
             if inside_new:
                 return None, False
@@ -851,6 +860,28 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             "callee_start": constructor.start_byte,
             "callee_end": constructor.end_byte,
         }, pending
+
+    @classmethod
+    def _first_boundary(cls, callee: Node, source: bytes) -> int | None:
+        """Return where the rest of a constructor's callee starts, if it ends early."""
+        boundaries = cls._callee_boundaries(callee, source, constructed=True)
+        return boundaries[0][3] if boundaries else None
+
+    @classmethod
+    def _constructor_in_error(cls, node: Node) -> Node | None:
+        """Return ``a`` of ``new a as T`` if a template starts the next line.
+
+        The grammar has the cast in an error there, and constructs the template.
+        """
+        error = next((c for c in node.children[1:] if c.type != "comment"), None)
+        if error is None or error.type != "ERROR" or error.named_child_count != 1:
+            return None
+        cast = error.named_children[0]
+        if cast.type not in {"as_expression", "satisfies_expression"}:
+            return None
+        while cast.type in {"as_expression", "satisfies_expression"}:
+            cast = cast.children[0]
+        return cast
 
     @classmethod
     def _constructs_new(cls, constructor: Node) -> bool:

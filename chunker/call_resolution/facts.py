@@ -1,7 +1,7 @@
 """Private per-file evidence for qualified resolution and opt-in bare calls.
 
 All modes reuse the metadata parse tree and record scoped qualifier and
-dependency observations. Cache keys include the family version (JS 34,
+dependency observations. Cache keys include the family version (JS 35,
 Python 49), with a separate mode input for scoped bare-call analysis.
 
 ``reads``

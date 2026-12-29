@@ -140,10 +140,24 @@ def test_non_null_namespace_constructor_resolves(tmp_path: Path, suffix: str):
         ('a /*\n*/as T[import("node:module").T]', "module-system"),
         ('type Z = A/*\n*/ [import("node:module").T[0]]', "module-system"),
         ('type /*\n*/Z = A [import("node:vm").T[0]]', "evaluator"),
+        ('a as B<A>[A\n extends import("node:vm").T ? B : C]', "evaluator"),
+        ('a as T[(a: any) => a\n is import("node:vm").T]', "evaluator"),
+        ('interface\n I extends B<import("node:vm").T> {}', "evaluator"),
         ('new a!<T>!(jest).mock("./one")', "unresolvable-writer"),
         ('new a + b<T>!(vi).mock("./one")', "unresolvable-writer"),
         ('new a!<T>!(require)("./one")', "unresolvable-writer"),
+        ('new a!<T>!(jest.mock)("./one")', "unresolvable-writer"),
+        ('new a + b<T>!(window.setTimeout)("s")', "unresolvable-writer"),
+        ("new a!<T>!(ns.f)(b)", "unresolvable-writer"),
+        ('new a!<T>!(0, eval)("s")', "unresolvable-writer"),
         ('a as T\n<U>(window).setTimeout("s")', "unresolvable-writer"),
+        ('a as T\n(jest as any).mock("./one")', "unresolvable-writer"),
+        ('a as T\n(jest.mock)("./one")', "unresolvable-writer"),
+        ('a as T\n(window as any).setTimeout("s")', "unresolvable-writer"),
+        ('a as T\n(window.setTimeout)("s")', "unresolvable-writer"),
+        ('a as T\n(setTimeout)("s")', "unresolvable-writer"),
+        ('a as T\n(window as any).eval("s")', "unresolvable-writer"),
+        ("a as T\n(window as any)[b](a)", "unresolvable-writer"),
         ('f<import("node:module").T\n[0]>', "module-system"),
         ('const g = f<import("node:module").T\n[0]>', "module-system"),
         (
@@ -508,3 +522,41 @@ def test_a_call_after_a_constructor_keeps_its_guard(before, after, call):
     alone = guards(call)
     assert alone
     assert alone <= guards(f"{before}{call}{after}")
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "(field as HTMLInputElement).value = b.email",
+        "(field as HTMLInputElement).focus()",
+        '(document.getElementById("a") as HTMLInputElement).value = b.email',
+        "(document.body).append(b)",
+        "(this as any).total = 1",
+        "(this as any)[b] = 1",
+        "(window as any).total = 1",
+        "(window as any).setTimeout(() => b(), 5)",
+        "(window as any).setTimeout(b, 5)",
+        "(field as any).setTimeout('s')",
+        "(jest as any).fn()",
+        "(field.mock)('./one')",
+        "(console as any).log(b)",
+    ],
+)
+def test_an_ordinary_statement_after_a_cast_keeps_links(tmp_path, language, statement):
+    """The grammar reads ``(field)`` after ``a as T`` on the line before as arguments."""
+    suffix = "tsx" if language == "tsx" else "ts"
+    (tmp_path / "one.ts").write_text("export function f() {}", encoding="utf-8")
+    source = (
+        'import * as ns from "./one";\n'
+        'const field = document.getElementById("email")!;\n'
+        f"export function run(a, b) {{ const p = a as T\n{statement}\n ns.f(); }}"
+    )
+    (tmp_path / f"use.{suffix}").write_text(source, encoding="utf-8")
+    graph = extract_symbol_graph(tmp_path, call_resolution="imports")
+    (ns_call,) = [
+        edge
+        for edge in graph["relationships"]
+        if edge["type"] == "calls" and edge["reference"] == "ns.f"
+    ]
+    assert ns_call["resolution"] == "resolved"

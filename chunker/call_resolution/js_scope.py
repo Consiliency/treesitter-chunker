@@ -1460,6 +1460,37 @@ class _Analysis:
             self.evaluator = True
         self.global_wildcard = True
 
+    def runs_text(self, receiver: Any, member: Any, call: Any) -> bool:
+        """Whether the member of ``receiver``, or without a member the global
+        ``receiver`` itself, may run source text as code in ``call``."""
+        key: str | None
+        if member is None:
+            key = name = _text(receiver, self.source)
+            if not self._refers_to_global(receiver, name):
+                return False
+        else:
+            key = self._member_key(member)
+            if not self._is_global_object(receiver, receiver=key is not None):
+                return False
+        if key in _STRING_TIMERS:
+            named = operand_children(
+                call.child_by_field_name("arguments") if call is not None else None
+            )
+            first = unwrap(named[0]) if named else None
+            if first is None or first.type in _FUNCTION_ARGUMENTS:
+                return False
+            # As in :meth:`_timer_use`: a name the file binds is not source text.
+            return (
+                first.type != "identifier"
+                or self._binding_scope(first, _text(first, self.source)) is None
+            )
+        return (
+            key is None
+            or key == _UNREADABLE_KEY
+            or key in _CODE_EVALUATORS
+            or (member is not None and key in _GLOBAL_OBJECT_PROPERTIES)
+        )
+
     def _literal_key(self, node: Any) -> str | None:
         """The text of a plain string literal key, or ``None``."""
         node = unwrap(node)

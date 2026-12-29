@@ -82,6 +82,7 @@ from chunker.metadata.languages.javascript import (
 
 from .js_scope import (
     TRANSPARENT_WRAPPERS,
+    _callee,
     call_of,
     called_node,
     changed_operand,
@@ -617,9 +618,9 @@ class _ModuleFacts:
                 self._name(node, handled)
             elif is_call(node):
                 self._loader_call(node, handled)
-                self._misread_operand(called_node(node))
+                self._misread_operand(called_node(node), node)
             elif kind in {"member_expression", "subscript_expression"}:
-                self._misread_operand(node.child_by_field_name("object"))
+                self._misread_operand(node.child_by_field_name("object"), node)
             elif kind == "with_statement":
                 # Lookups in this body can reach properties on the with object
                 # before consulting lexical bindings.
@@ -837,25 +838,61 @@ class _ModuleFacts:
         # ``require`` parameter loads modules too.
         self.taints.add(specifier)
 
-    def _misread_operand(self, call: Any) -> None:
+    def _misread_operand(self, call: Any, use: Any) -> None:
         """``new a<T>!(jest).mock("./one")`` compares, and then ``jest`` mocks.
 
-        The grammar has ``(jest)`` as arguments. A name that the file does not
-        bind itself can be such a framework or the global object.
+        The grammar has ``(jest)`` as arguments, also in ``(jest.mock)("./one")``.
+        ``use`` calls the operand or reads a member of it. After a comparison, any
+        name there that is not local to a function can be such a framework, the
+        global object or a namespace. After a cast, ``(field).value = 1`` on the
+        next line is an ordinary statement, so only a use that needs it counts.
         """
         call = unwrap(call)
         if call is None or call.type not in {"call_expression", "new_expression"}:
             return
-        operands = operand_children(call.child_by_field_name("arguments"))
-        operand = unwrap(operands[-1]) if operands else None
+        arguments = call.child_by_field_name("arguments")
+        if arguments is None or call.has_error or not has_no_callee(call, self.source):
+            return
         if (
-            operand is not None
-            and not call.has_error
-            and operand.type == "identifier"
-            and self._free_or_top(operand, _text(operand, self.source))
-            and has_no_callee(call, self.source)
+            self._operand_after_cast(arguments, use)
+            if call.child_by_field_name("type_arguments") is None
+            and call.children[0].type in {"as_expression", "satisfies_expression"}
+            else any(
+                node.type == "this"
+                or (
+                    node.type == "identifier"
+                    and self._free_or_top(node, _text(node, self.source))
+                )
+                for node in _walk(arguments)
+            )
         ):
             self.shutoff.add(CAUSE_UNRESOLVABLE_WRITER)
+
+    def _operand_after_cast(self, arguments: Any, use: Any) -> bool:
+        """Whether ``(operand)`` with its ``use`` replaces a module or runs text."""
+        operands = operand_children(arguments)
+        target = _callee(operands[-1]) if operands else None
+        if target is None:
+            return False
+        member, call = target, use
+        if use.type in {"member_expression", "subscript_expression"}:
+            member, call = use, call_of(_climb_wrappers(use))
+        elif target.type == "identifier":
+            return self.analysis.runs_text(target, None, call)
+        if member.type not in {"member_expression", "subscript_expression"}:
+            return False
+        receiver = target if member is use else member.child_by_field_name("object")
+        receiver = _callee(receiver)
+        if receiver is None:
+            return False
+        if receiver.type == "identifier" and call is not None:
+            framework = self._framework(receiver)
+            key = self.analysis._member_key(member)
+            if framework is not None and (
+                key is None or key in MODULE_MOCKS[framework]
+            ):
+                return True
+        return self.analysis.runs_text(receiver, member, call)
 
     def _module_mock(self, call: Any, function: Any) -> bool:
         """P5-3: ``jest.mock('<x>')`` and the rest of :data:`MODULE_MOCKS`,
@@ -1626,10 +1663,9 @@ def _follows_a_type(node: Any, source: bytes) -> bool:
                         return True
         elif current.type in _TYPE_CONTEXTS:
             outer = current
+        if current.type in {"interface_declaration", "type_alias_declaration"}:
             name = current.child_by_field_name("name")
-            if current.type == "type_alias_declaration" and has_js_line_terminator(
-                source[previous_end(name) : name.start_byte]
-            ):
+            if has_js_line_terminator(source[previous_end(name) : name.start_byte]):
                 return True
         current = parent
     return outer is not None and (
