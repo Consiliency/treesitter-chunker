@@ -1,5 +1,6 @@
 """JavaScript/TypeScript-specific metadata extraction."""
 
+import re
 from typing import Any
 
 from tree_sitter import Node
@@ -15,39 +16,92 @@ def has_js_line_terminator(source: bytes) -> bool:
     )
 
 
-def type_argument_hazards(types: Node, source: bytes) -> tuple[bool, bool]:
-    """Find split indexed types and logical operators in an apparent type list."""
-    split = logical = False
+# Whitespace and comments.
+_JS_TRIVIA = re.compile(
+    rb"(?:\s|\xc2\xa0|\xe1\x9a\x80|\xe2\x80[\x80-\x8a\xa8\xa9\xaf]|\xe2\x81\x9f"
+    rb"|\xe3\x80\x80|\xef\xbb\xbf"
+    rb"|//(?:(?!\xe2\x80[\xa8\xa9])[^\r\n])*+|/\*.*?\*/)*+",
+    re.DOTALL,
+)
+# ``canFollowTypeArgumentsInExpression`` in TypeScript 5.9: what follows ``>`` on
+# any line, and what follows it on the same line. An operator or a token that
+# starts no expression can follow. Everything else makes ``<`` a comparison.
+_AFTER_TYPES = re.compile(rb"[(`]|<[<=]|[+-]=|\Z")
+_NOT_AFTER_TYPES = re.compile(rb"[<>]|\+(?!\+)|-(?!-)")
+_AFTER_TYPES_ON_THE_LINE = re.compile(
+    rb"[*/%&|^=?,;:)\]}]|!=|\.(?![0-9])"
+    rb"|(?:as|break|case|catch|const|continue|debugger|default|do|else|enum|export"
+    rb"|extends|finally|for|if|in|instanceof|return|satisfies|switch|throw|try|var"
+    rb"|while|with)(?![\w$\\\x80-\xff])"
+)
+
+
+# What stands before the callee in ``!f(x)``.
+_PREFIX_OPERATOR = re.compile(
+    rb"[!~+-]|(?:await|delete|typeof|void)(?![\w$\\\x80-\xff])"
+)
+
+
+def after_js_trivia(source: bytes, position: int) -> int:
+    """The start of the next token."""
+    trivia = _JS_TRIVIA.match(source, position)
+    return position if trivia is None else trivia.end()
+
+
+def _can_follow_type_arguments(source: bytes, end: int) -> bool:
+    if source[end : end + 1] in {b">", b"="}:
+        # One operator, such as ``>>`` or ``>=``.
+        return False
+    token = after_js_trivia(source, end)
+    if _AFTER_TYPES.match(source, token):
+        return True
+    if _NOT_AFTER_TYPES.match(source, token):
+        return False
+    return (
+        has_js_line_terminator(source[end:token])
+        or _AFTER_TYPES_ON_THE_LINE.match(source, token) is not None
+    )
+
+
+def are_type_arguments(types: Node, source: bytes) -> bool:
+    """Whether TypeScript reads apparent type arguments of an expression as such.
+
+    If not, ``a<b>(c)`` compares. The grammar ignores what follows ``>``, and that
+    a type ends at a line terminator before ``[`` and ``<``. It reads ``a && b`` as an
+    intersection. A computed name can contain any expression.
+    """
+    if not _can_follow_type_arguments(source, types.end_byte):
+        return False
     previous = None
     pending = [types]
     while pending:
         node = pending.pop()
         if node.is_extra:
             continue
-        if node.child_count and node.type not in {"string", "template_string"}:
+        if node.child_count and node.type not in {
+            "computed_property_name",
+            "string",
+            "template_string",
+        }:
             pending.extend(reversed(node.children))
             continue
-        if previous is not None:
+        parent = node.parent
+        if previous is not None and parent is not None:
             if (
-                node.type == "["
-                and node.parent is not None
-                and node.parent.type
-                in {
-                    "array_type",
-                    "lookup_type",
-                }
-            ):
-                split |= has_js_line_terminator(
-                    source[previous.end_byte : node.start_byte]
-                )
-            logical |= (
+                (node.type == "[" and parent.type in {"array_type", "lookup_type"})
+                or (node.type == "<" and parent.type == "type_arguments")
+            ) and has_js_line_terminator(source[previous.end_byte : node.start_byte]):
+                return False
+            if (
                 node.type in {"&", "|"}
                 and previous.type == node.type
                 and previous.end_byte == node.start_byte
-            )
-        logical |= node.type in {"&&", "||"}
+            ):
+                return False
+        if node.type in {"&&", "||"}:
+            return False
         previous = node
-    return split, logical
+    return True
 
 
 _PLAIN_TYPE_NODES = frozenset(
@@ -83,6 +137,28 @@ _PLAIN_TYPE_NODES = frozenset(
         "string",
         "string_fragment",
         "escape_sequence",
+        "object_type",
+        "property_signature",
+        "method_signature",
+        "call_signature",
+        "construct_signature",
+        "function_type",
+        "constructor_type",
+        "formal_parameters",
+        "required_parameter",
+        "optional_parameter",
+        "conditional_type",
+        "infer_type",
+        "index_signature",
+        "mapped_type_clause",
+        "type_predicate",
+        "type_predicate_annotation",
+        "type_parameters",
+        "type_parameter",
+        "constraint",
+        "default_type",
+        "template_literal_type",
+        "template_type",
     }
 )
 _PLAIN_TYPE_TOKENS = frozenset(
@@ -122,27 +198,45 @@ _PLAIN_TYPE_TOKENS = frozenset(
         "true",
         "false",
         "-",
+        "{",
+        "}",
+        ";",
+        "=>",
+        "new",
+        "extends",
+        "infer",
+        "abstract",
+        "unique symbol",
+        "get",
+        "set",
+        "in",
+        "is",
+        "as",
+        "=",
+        "`",
+        "${",
     }
 )
 
 
 def plain_type_arguments(types: Node, source: bytes) -> bool:
-    """Require plain type syntax throughout the expression's type arguments."""
-    if types.has_error or any(type_argument_hazards(types, source)):
+    """Whether an expression's type arguments are certainly types, all of them."""
+    if types.has_error or not are_type_arguments(types, source):
         return False
     pending = [types]
     while pending:
         node = pending.pop()
         if node.is_extra:
             continue
-        if node.type == "type_arguments" and node != types:
-            # TypeScript can also read a nested opening angle after a line
-            # terminator as a comparison, as in `f<Box\n<import("m").T>>()`.
-            end = previous_end(node)
-            if end is not None and has_js_line_terminator(
-                source[end : node.start_byte]
-            ):
-                return False
+        if (
+            node.type == "="
+            and node.parent is not None
+            and node.parent.type != "default_type"
+        ):
+            return False
+        if node.type == "computed_property_name":
+            # An import in it runs, and its context is not the type.
+            continue
         if node.type == "call_expression":
             function = node.child_by_field_name("function")
             arguments = node.child_by_field_name("arguments")
@@ -159,10 +253,7 @@ def plain_type_arguments(types: Node, source: bytes) -> bool:
             if values != ["string"]:
                 return False
             continue
-        if node.type in {"required_parameter", "optional_parameter"}:
-            if node.parent is None or node.parent.type != "tuple_type":
-                return False
-        elif node.type == "unary_expression":
+        if node.type == "unary_expression":
             if node.parent is None or node.parent.type != "literal_type":
                 return False
             if [child.type for child in node.children if not child.is_extra] != [
@@ -606,6 +697,19 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                 calls.append(call_info)
                 if is_pending:
                     pending.append(call_info)
+            if (
+                node.child_by_field_name("arguments") is not None
+                and (callee := node.child_by_field_name("constructor")) is not None
+                and (
+                    boundaries := self._callee_boundaries(
+                        callee, source, constructed=True
+                    )
+                )
+            ):
+                # ``new a + b!(x)`` calls ``b``.
+                call_info = self._call_after_boundary(node, source, boundaries[0][3])
+                if call_info:
+                    calls.append(call_info)
 
         # Also handle tagged template literals (e.g., styled.div`...`)
         elif node.type == "tagged_template_expression":
@@ -653,21 +757,14 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         if constructor is None:
             return None, False
         types = node.child_by_field_name("type_arguments")
-        if (
-            constructor.type == "call_expression"
-            and (inner := constructor.child_by_field_name("type_arguments")) is not None
-            and any(type_argument_hazards(inner, source))
-        ):
-            # ``new a<T || b>`x``` compares, so there is no template call.
-            constructor, types = constructor.children[0], inner
-        split = self._callee_bang_boundary(constructor, source)
+        boundaries = self._callee_boundaries(constructor, source, constructed=True)
         end = node.end_byte
         pending = False
-        if split is not None:
-            constructor, end, inside_new = split
+        if boundaries:
+            constructor, end, inside_new, _ = boundaries[-1]
             if inside_new:
                 return None, False
-        elif types is not None and any(type_argument_hazards(types, source)):
+        elif types is not None and not are_type_arguments(types, source):
             end = constructor.end_byte
         elif node.child_by_field_name("arguments") is not None:
             start = self._callee_start(node, outer_new)[1]
@@ -688,7 +785,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                 pending = True
         constructor = self._without_non_null(constructor)
         name = self._extract_member_name(constructor, source, constructor=True)
-        if not name or name == "new":
+        if not name or (constructor.type == "identifier" and name == "new"):
             return None, False
         return {
             "name": f"new {name}",
@@ -716,18 +813,15 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         """Extract information from a JavaScript call expression."""
         if not call_node.children:
             return None
-        if (
-            call_node.type == "call_expression"
-            and (types := call_node.child_by_field_name("type_arguments")) is not None
-            and any(type_argument_hazards(types, source))
-        ):
-            return None
         if call_node.type == "call_expression":
-            split = self._callee_bang_boundary(call_node.children[0], source)
-            if split is not None and (
-                outer_new or split[2] or split[0].type == "new_expression"
-            ):
+            types = call_node.child_by_field_name("type_arguments")
+            if types is not None and not are_type_arguments(types, source):
                 return None
+            boundaries = self._callee_boundaries(
+                call_node.children[0], source, constructed=bool(outer_new)
+            )
+            if boundaries:
+                return self._call_after_boundary(call_node, source, boundaries[0][3])
         start, constructor_start = self._callee_start(call_node, outer_new)
         if constructor_start is not None and call_node.type != "new_expression":
             return None
@@ -774,6 +868,53 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             "callee_end": func_node.end_byte,
         }
 
+    def _call_after_boundary(
+        self, call_node: Node, source: bytes, position: int
+    ) -> dict[str, Any] | None:
+        """Return the call in ``(x).b()`` or ``b(x)`` after the end of a callee."""
+        callee = call_node.child_by_field_name("constructor") or call_node.children[0]
+        while (
+            inner := (
+                callee.children[0]
+                if callee.type == "non_null_expression"
+                else self._operand(callee)
+            )
+        ) is not None:
+            callee = inner
+        name = self._extract_member_name(callee, source)
+        if not name:
+            return None
+        call_type = "function" if callee.type == "identifier" else "method"
+        start = after_js_trivia(source, position)
+        while True:
+            if (prefix := _PREFIX_OPERATOR.match(source, start)) is not None:
+                start = prefix.end()
+            elif source[start : start + 1] == b"<":
+                # A type assertion, ``a<T><U>(x).b()``.
+                angle = call_node.descendant_for_byte_range(start, start + 1)
+                types = None if angle is None else angle.parent
+                if types is None or types.type != "type_arguments":
+                    return None
+                start = types.end_byte
+            else:
+                break
+            start = after_js_trivia(source, start)
+        first = callee if call_type == "function" else callee.children[0]
+        if start >= first.end_byte:
+            return None
+        start = max(start, callee.start_byte)
+        return {
+            "name": name,
+            "start": start,
+            "end": call_node.end_byte,
+            "type": (
+                "tagged_template" if self._is_template_call(call_node) else call_type
+            ),
+            "raw_reference": source[start : callee.end_byte].decode("utf-8"),
+            "callee_start": start,
+            "callee_end": callee.end_byte,
+        }
+
     # What can follow a callee: a call, a member, or ``!``.
     _CHAIN = frozenset(
         {
@@ -783,6 +924,8 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             "subscript_expression",
         }
     )
+
+    _INFIX = frozenset({"as_expression", "binary_expression", "satisfies_expression"})
 
     @classmethod
     def called_node(cls, call_node: Node) -> Node:
@@ -980,62 +1123,85 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         """Follow postfix syntax that the grammar attached outside a pending `new`."""
         end = node.end_byte
         while (parent := node.parent) is not None:
-            if parent.type == "new_expression":
+            constructed = parent.type == "new_expression"
+            if constructed:
                 if node != parent.child_by_field_name("constructor"):
                     break
-                if parent.child_by_field_name("arguments") is not None:
-                    return None
-                if (types := parent.child_by_field_name("type_arguments")) is not None:
-                    end = types.end_byte
             elif parent.type not in cls._CHAIN or node != parent.children[0]:
                 break
-            elif parent.type == "non_null_expression":
-                if (cut := cls.bang_boundary(parent, source)) is not None:
-                    return cut
-                end = parent.end_byte
-            elif parent.type == "call_expression":
+            if (cut := cls._boundary(parent, source)) is not None:
+                return cut[0]
+            if parent.type == "call_expression" or (
+                constructed and parent.child_by_field_name("arguments") is not None
+            ):
                 return None
+            if constructed:
+                if (types := parent.child_by_field_name("type_arguments")) is not None:
+                    end = types.end_byte
+            elif parent.type == "non_null_expression":
+                end = parent.end_byte
             node = parent
         return end
 
     @classmethod
-    def _callee_bang_boundary(
-        cls, node: Node, source: bytes
-    ) -> tuple[Node, int, bool] | None:
-        """Find the first bang that cannot continue the callee expression."""
-        split = None
+    def _callee_boundaries(
+        cls, node: Node, source: bytes, *, constructed: bool
+    ) -> list[tuple[Node, int, bool, int]]:
+        """Find the operands in a callee that the next token does not continue.
+
+        Returns for each the operand, its end, whether a ``new`` inside the callee
+        is about it, and where the rest starts. The last one is the first in the
+        source. The grammar puts ``!`` around ``a + b`` in ``new a + b!``, but
+        ``new`` is only about ``a``.
+        """
+        found: list[tuple[Node, int, bool, int]] = []
         inside_new = False
-        while node.type in cls._CHAIN or node.type == "new_expression":
+        while node.children:
+            operand = node.children[0]
             if node.type == "new_expression":
-                inside_new = True
                 constructor = node.child_by_field_name("constructor")
                 if constructor is None:
                     break
-                node = constructor
+                inside_new = constructed = True
+                operand = constructor
+            elif node.type in cls._INFIX and constructed:
+                last = node.children[-1]
+                while last.type in cls._INFIX:
+                    last = last.children[-1]
+                found.append((operand, operand.end_byte, inside_new, last.start_byte))
+                node = operand
                 continue
-            if (
-                node.type == "non_null_expression"
-                and (cut := cls.bang_boundary(node, source)) is not None
+            elif node.type not in cls._CHAIN and (
+                node.type != "instantiation_expression"
             ):
-                split = (node.children[0], cut, inside_new)
-            node = node.children[0]
-        return split
+                break
+            if (cut := cls._boundary(node, source)) is not None:
+                found.append((operand, cut[0], inside_new, cut[1]))
+            node = operand
+        return found
 
     @staticmethod
-    def bang_boundary(assertion: Node, source: bytes) -> int | None:
-        operand = assertion.children[0]
-        bang = assertion.children[-1]
-        if bang.type != "!" or bang.is_missing:
+    def _boundary(node: Node, source: bytes) -> tuple[int, int] | None:
+        """Where the operand of ``node`` ends if the rest of ``node`` is not about it.
+
+        A line terminator before ``!`` ends it, and so does ``<`` in a comparison.
+        The second number is where the rest starts.
+        """
+        if node.type == "non_null_expression":
+            end = node.children[0].end_byte
+            bang = node.children[-1]
+            if (
+                bang.type == "!"
+                and not bang.is_missing
+                and has_js_line_terminator(source[end : bang.start_byte])
+            ):
+                return end, bang.start_byte
             return None
-        if has_js_line_terminator(source[operand.end_byte : bang.start_byte]):
-            return operand.end_byte
-        if (
-            operand.type in {"new_expression", "instantiation_expression"}
-            and (types := operand.child_by_field_name("type_arguments")) is not None
-            and operand.child_by_field_name("arguments") is None
-        ):
-            return previous_end(types)
-        return None
+        types = node.child_by_field_name("type_arguments")
+        if types is None or are_type_arguments(types, source):
+            return None
+        before = previous_end(types)
+        return None if before is None else (before, types.end_byte)
 
     def _extract_member_name(
         self, member_node: Node, source: bytes, *, constructor: bool = False

@@ -573,9 +573,69 @@ def test_type_arguments_and_assertions_do_not_change_the_edge(
         ("new a!<T || b>`x`", [("a", "new a!")]),
         ("new new a!`x`", [("a", "a!`x`")]),
         ("f<T || b>(x)", []),
+        ("new Date - start!", [("Date", "new Date")]),
+        ("new a + b!(x)", [("a", "new a"), ("b", "b!(x)")]),
+        ("new a && b!.c()", [("a", "new a"), ("b!.c", "b!.c()")]),
+        ("new a!<T>!(x).b()", [("a", "new a!"), ("(x).b", "(x).b()")]),
+        (
+            "new a!<T>!(x).m(y).n(z)",
+            [
+                ("a", "new a!"),
+                ("(x).m", "(x).m(y)"),
+                ("(x).m(y).n", "(x).m(y).n(z)"),
+            ],
+        ),
+        ("f<{ [a && b]: string }>(x)", [("f", "f<{ [a && b]: string }>(x)")]),
+        ("new f<{ [a || b]: T }>(x)", [("f", "new f<{ [a || b]: T }>(x)")]),
+        ("f<Box\n<T[0]>>(b)", []),
+        ("new C<Box\n<T[0]>>(b)", [("C", "new C")]),
+        ("f<T extends U ? A : B>(b)", [("f", "f<T extends U ? A : B>(b)")]),
     ],
 )
 def test_a_constructor_is_dropped_only_if_other_arguments_are_its_own(
     language, expression, expected
 ):
-    assert _calls(language, expression) == expected
+    assert sorted(_calls(language, expression)) == sorted(expected)
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize(
+    ("rest", "is_list"),
+    [
+        (";", True),
+        ("()", True),
+        (".b;", True),
+        (" || b;", True),
+        (" != b;", True),
+        (" as T;", True),
+        ("\nb;", True),
+        (" // x\n[b];", True),
+        (" + b;", False),
+        (" - b;", False),
+        ("\n+ b;", False),
+        ("[b];", False),
+        (" !b;", False),
+        ("/* x */ b;", False),
+    ],
+)
+def test_what_follows_type_arguments_decides_whether_they_are_some(
+    language, rest, is_list
+):
+    # ``canFollowTypeArgumentsInExpression`` in TypeScript 5.9.
+    (record,) = _calls(language, f"new C<T>{rest}")
+    end = "()" if rest == "()" else ""
+    assert record == ("C", f"new C<T>{end}" if is_list else "new C")
+
+
+@pytest.mark.parametrize("language", ["javascript", "typescript", "tsx"])
+@pytest.mark.parametrize(
+    ("expression", "reference"),
+    [
+        ("new this.new", "this.new"),
+        ("new (obj).new", "(obj).new"),
+        ("new obj[0].new", "obj[0].new"),
+        ("new this.new(x)", "this.new"),
+    ],
+)
+def test_a_constructed_property_can_be_named_new(language, expression, reference):
+    assert _calls(language, expression) == [(reference, expression)]

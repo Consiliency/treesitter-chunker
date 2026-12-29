@@ -73,11 +73,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
-from chunker.metadata.languages.javascript import (
-    JavaScriptMetadataExtractor,
-    plain_type_arguments,
-    previous_end,
-)
+from chunker.metadata.languages.javascript import plain_type_arguments
 
 from .js_scope import (
     TRANSPARENT_WRAPPERS,
@@ -1562,22 +1558,11 @@ def _expression_type_arguments(node: Any) -> Any:
 def _in_type_position(node: Any, source: bytes | None = None) -> bool:
     """Whether ``node`` sits in type space (erased at emit)."""
     if source is not None and (types := _expression_type_arguments(node)) is not None:
-        owner = types.parent
-        if owner.type == "call_expression":
-            if called_node(owner).type not in {"identifier", "member_expression"}:
-                return False
-        elif owner.type == "instantiation_expression" and _parent_type(owner) not in {
-            "expression_statement",
-            "variable_declarator",
-            "return_statement",
-            "parenthesized_expression",
-        }:
-            return False
-        if _parent_type(owner) == "non_null_expression" and (
-            JavaScriptMetadataExtractor.bang_boundary(owner.parent, source)
-            == previous_end(types)
+        if (
+            types.parent.type == "call_expression"
+            and called_node(types.parent).type == "update_expression"
         ):
-            # ``new C<T>!(x)`` compares: ``new C < T > !(x)``.
+            # ``a++ <T>(b)`` compares.
             return False
         return plain_type_arguments(types, source)
 
