@@ -16,29 +16,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- TypeScript grammar 0.2.0 reads arrays and other types built from `import("x").T`,
-  type-only star re-exports, and bare ampersands in TSX text and attributes.
-  It keeps line breaks in comments from turning a comparison into generic
-  import type arguments (Consiliency/treesitter-chunker#1092).
-- The TypeScript grammar companion keeps non-null assertions inside constructors
-  such as `new f!(x)` and `new a!.b(x)`. Each parses as one `new_expression`
-  with the asserted constructor (Consiliency/treesitter-chunker#1077).
-- **Chunk again:** with TypeScript grammar 0.2.0, affected TypeScript and TSX
-  files can yield declarations and calls that were missed before. Constructor
-  calls with non-null assertions have corrected references and byte spans
-  (Consiliency/treesitter-chunker#1092, Consiliency/treesitter-chunker#1077).
+- **Chunk again:** TypeScript and TSX use grammar 0.2.0. Affected files can
+  gain declarations and calls when they use arrays or other types built from
+  `import("x").T`, type-only star re-exports, or bare ampersands in TSX text
+  and attributes. Line breaks in comments keep comparisons from being read
+  as calls with import type arguments. Calls such as `new a!.b(x)` now report
+  the full constructor reference and byte span in call lists and Boundary IR
+  edges (Consiliency/treesitter-chunker#1092, Consiliency/treesitter-chunker#1077).
 - **Chunk again:** PostgreSQL reads more `ANY`, `ALL` and `SOME` subqueries,
   `MERGE` branches without a condition, and comparisons with `= NOT`.
   Affected files can have new statement chunks and more Boundary IR edges in
   routine bodies (Consiliency/treesitter-chunker#1093).
-- BAML grammar companion 0.2.0 reads `Fn@parse(...)` and `Fn@spec(...)` calls,
-  assignment-style clients, unquoted model names with numeric dot segments or
-  colon tags, and unquoted HTTP(S) URLs with any scheme casing. It preserves
-  identifiers named `type` and comments adjacent to unquoted options, and
-  recognizes named call arguments consistently. Generic calls such as
-  `Id<int>(1)` now produce a call with type arguments where 0.1.0 could
-  produce comparisons
-  (Consiliency/treesitter-chunker#1023).
+- **Chunk again:** the BAML extra uses grammar 0.2.0. Files that previously
+  gave text or a parse error can now yield chunks when they use
+  `Fn@parse(...)` or `Fn@spec(...)`, assignment-style clients, unquoted model
+  names with numeric dot segments or colon tags, or unquoted HTTP(S) URLs.
+  The grammar keeps identifiers named `type` and comments next to unquoted
+  values, handles named arguments consistently, and reads `Id<int>(1)` as a
+  call (Consiliency/treesitter-chunker#1023).
 
 ## [10.0.0] - 2026-12-29
 

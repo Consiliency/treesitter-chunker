@@ -85,3 +85,29 @@ def test_492_non_overridden_language_key_ignores_python_source(monkeypatch):
         fail_fast=False,
     )
     assert payload["grammar_version"] == ("tree-sitter-go:pack=1.20.0:runtime=0.26.0")
+
+
+def test_boundary_cache_key_includes_baml_companion_version(monkeypatch):
+    versions = {
+        "tree-sitter": "0.26.1",
+        "tree-sitter-language-pack": "1.20.0",
+        "treesitter-chunker-baml-grammar": "0.1.0",
+    }
+    monkeypatch.setattr(adapter, "version", versions.__getitem__)
+    params = {
+        "display_path": "main.baml",
+        "content_hash": "sha1:content",
+        "language": "baml",
+        "resolution_mode": "strict",
+        "fail_fast": False,
+    }
+    old = adapter._cache_key_payload(**params)
+    versions["treesitter-chunker-baml-grammar"] = "0.2.0"
+    new = adapter._cache_key_payload(**params)
+    assert new["grammar_version"] == (
+        "tree-sitter-baml:source=official:treesitter-chunker-baml-grammar@0.2.0:"
+        "pack=1.20.0:runtime=0.26.1"
+    )
+    assert adapter._build_boundary_cache_key(old) != adapter._build_boundary_cache_key(
+        new
+    )

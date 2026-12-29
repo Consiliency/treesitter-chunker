@@ -2,13 +2,13 @@
 
 Honest, machine-verified per-language coverage across the **entire** [tree-sitter-language-pack](https://github.com/xberg-io/tree-sitter-language-pack). `scripts/regenerate_language_coverage.py` generates this page and [language-coverage.json](language-coverage.json). The smoke-tier gate (`tests/test_language_smoke.py`) checks the JSON against a live run, not this page. The BAML and PostgreSQL sections are written by hand; the script overwrites the whole page, so restore them after a run.
 
-Measured with `tree_sitter >=0.26,<0.27` + `tree-sitter-language-pack ==1.20.0`, the locked pack version. The package accepts `tree-sitter-language-pack >=1.20,<1.21`; the results are checked for 1.20.0 only. Extraction for `python`, `javascript`, `typescript` and `tsx` uses the separate `tree-sitter-python ==0.25.0`, `tree-sitter-javascript ==0.25.0` and `treesitter-chunker-typescript-grammar ==0.1.0` grammars. (The 8.0.0 release on PyPI still takes `typescript` and `tsx` from the language pack.)
+Measured with `tree_sitter >=0.26,<0.27` and the locked `tree-sitter-language-pack ==1.20.0`. The package accepts `tree-sitter-language-pack >=1.20,<1.21`. Extraction for `python`, `javascript`, `typescript` and `tsx` uses the separate `tree-sitter-python ==0.25.0`, `tree-sitter-javascript ==0.25.0` and `treesitter-chunker-typescript-grammar ==0.2.0` grammars.
 
 ## Optional BAML grammar
 
 BAML is outside this 371-language pack census and the 12-language Boundary IR
 golden contract. Install `treesitter-chunker[baml]` to add the pinned
-`treesitter-chunker-baml-grammar==0.1.0` companion. It chunks named class,
+`treesitter-chunker-baml-grammar==0.2.0` companion. It chunks named class,
 enum, interface, implementation, function, client, generator, retry policy,
 template string, type alias, test, and testset declarations. Nested function
 chunks intentionally overlap their parent declaration and carry a distinct
@@ -24,18 +24,15 @@ text; RepoProcessor and automatic symbol/Boundary scans skip `.baml`. With the
 extra, those scans parse BAML structurally, without extending the
 twelve-language golden contract or the pack census.
 
-The published 0.1.0 companion overlays backtick prompts onto BoundaryML's
-official grammar. A locally built 0.2.0 companion also reads function
-companions, assignment-style clients, and legacy unquoted model names and
-HTTP(S) endpoints in options.
+The companion reads backtick prompts, function companions, assignment-style
+clients, and legacy unquoted model names and HTTP(S) endpoints in options.
 
 ## TypeScript and TSX
 
 The census below loads every grammar from the language pack. Chunker itself does
 not use the pack's `typescript` and `tsx` grammars: it loads both from the
 required `treesitter-chunker-typescript-grammar==0.2.0`
-(Consiliency/treesitter-chunker#1092). The extraction result for `typescript`
-below was measured with version 0.1.0.
+(Consiliency/treesitter-chunker#1092).
 
 ## PostgreSQL
 

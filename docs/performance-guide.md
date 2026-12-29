@@ -145,7 +145,8 @@ nothing is read or written, every request is extracted, and `cache_chunks()` ret
   cache entry. A language with a required grammar package always has provenance:
   the wheel and its version, or the SHA-256 of a custom library. Pack
   grammars, the BAML companion and other grammars loaded in place from the
-  installed wheel bypass cache reads and writes.
+  installed wheel bypass reads and writes in the chunk cache. Boundary IR's
+  separate incremental cache uses the installed BAML companion version in its key.
 - **Unfingerprintable configuration.** This covers a configuration or extractor
   class defined outside the `chunker` package, and configuration state without
   a stable value: a function, an object whose attributes cannot be read, state

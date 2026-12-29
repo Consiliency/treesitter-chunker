@@ -27,7 +27,7 @@ from chunker._internal.package_supplier import (
 )
 from chunker._internal.trusted_artifacts import copy_trusted_artifacts
 from chunker.exceptions import (
-    BAML_COMPANION_VERSIONS,
+    BAML_COMPANION_VERSION,
     BamlExtraRequiredError,
     LanguageNotFoundError,
     LibraryLoadError,
@@ -70,7 +70,7 @@ def baml_companion_version() -> str | None:
 
 def baml_companion_available() -> bool:
     """Check the reviewed optional distribution without loading its parser."""
-    return baml_companion_version() in BAML_COMPANION_VERSIONS and (
+    return baml_companion_version() == BAML_COMPANION_VERSION and (
         importlib.util.find_spec("treesitter_chunker_baml_grammar") is not None
     )
 
@@ -89,16 +89,15 @@ class LanguageMetadata:
 
 def _baml_metadata() -> LanguageMetadata:
     companion_version = baml_companion_version()
-    has_scanner = companion_version == "0.2.0"
     return LanguageMetadata(
         name="baml",
         version=companion_version or "unknown",
-        has_scanner=has_scanner,
+        has_scanner=True,
         symbol_name="tree_sitter_baml",
         capabilities={
             "compatible": None,
             "language_version": "unknown",
-            "external_scanner": has_scanner,
+            "external_scanner": True,
             "companion_version": companion_version,
         },
     )

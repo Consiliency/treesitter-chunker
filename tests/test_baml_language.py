@@ -83,8 +83,6 @@ def test_companion_fixtures_chunk_with_source_exact_spans(name):
     ],
 )
 def test_updated_companion_syntax_is_chunked_across_routes(name, routes, tmp_path):
-    if version("treesitter-chunker-baml-grammar") == "0.1.0":
-        pytest.skip("New syntax requires the BAML grammar companion 0.2.0")
     path = FIXTURES / name
     source = path.read_bytes()
     chunks = chunk_file(path, "baml", extract_metadata=False)
@@ -205,7 +203,7 @@ def test_canonical_baml_detection_with_actual_registry(tmp_path):
     )
 
 
-@pytest.mark.parametrize("companion_version", [None, "0.3.0"])
+@pytest.mark.parametrize("companion_version", [None, "0.1.0", "0.3.0"])
 def test_automatic_baml_scans_require_supported_companion(
     tmp_path, monkeypatch, companion_version
 ):
@@ -432,15 +430,15 @@ def test_universal_registry_never_downloads_baml(monkeypatch, tmp_path):
         registry.get_parser("baml")
 
 
-def test_wrong_companion_version_fails_without_pack_fallback(monkeypatch, tmp_path):
+@pytest.mark.parametrize("installed_version", ["0.1.0", "0.3.0"])
+def test_wrong_companion_version_fails_without_pack_fallback(
+    monkeypatch, tmp_path, installed_version
+):
     monkeypatch.setattr(
-        "chunker._internal.registry.baml_companion_available", lambda: False
+        "chunker._internal.registry.baml_companion_version", lambda: installed_version
     )
     monkeypatch.setattr(
-        "chunker._internal.registry.baml_companion_version", lambda: "0.3.0"
-    )
-    monkeypatch.setattr(
-        "chunker._internal.factory.baml_companion_version", lambda: "0.3.0"
+        "chunker._internal.factory.baml_companion_version", lambda: installed_version
     )
     registry = LanguageRegistry(tmp_path / "missing.so")
     monkeypatch.setattr(
@@ -448,7 +446,10 @@ def test_wrong_companion_version_fails_without_pack_fallback(monkeypatch, tmp_pa
         "_try_load_from_language_pack",
         lambda name: pytest.fail("pack grammar used"),
     )
-    message = r"0\.1\.0 or 0\.2\.0 required; installed 0\.3\.0"
+    message = (
+        rf"0\.2\.0 required; installed {installed_version.replace('.', '[.]')}"
+        r".*pip install treesitter-chunker\[baml\]"
+    )
     with pytest.raises(BamlExtraRequiredError, match=message):
         registry.get_language("baml")
     with pytest.raises(BamlExtraRequiredError, match=message):
@@ -471,17 +472,13 @@ def test_zero_config_does_not_hide_companion_load_failure(monkeypatch, tmp_path)
         api.chunk_text(source.read_text(encoding="utf-8"), "baml")
 
 
-@pytest.mark.parametrize("companion_version", ["0.1.0", "0.2.0"])
-def test_companion_parser_metadata(monkeypatch, companion_version):
-    monkeypatch.setattr(
-        "chunker._internal.registry.baml_companion_version", lambda: companion_version
-    )
+def test_companion_parser_metadata():
     registry = LanguageRegistry(Path("missing.so"))
     assert registry.has_language("baml")
     assert "baml" in registry.list_languages()
     metadata = registry.get_metadata("baml")
     assert metadata.version == "15"
-    assert metadata.capabilities["companion_version"] == companion_version
-    assert metadata.has_scanner == (companion_version == "0.2.0")
+    assert metadata.capabilities["companion_version"] == "0.2.0"
+    assert metadata.has_scanner
     assert metadata.capabilities["external_scanner"] == metadata.has_scanner
     assert chunk_text("function good() -> string { prompt: `hi` }", "baml")

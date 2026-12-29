@@ -123,13 +123,11 @@ pip install 'treesitter-chunker[baml]'
 treesitter-chunker chunk example.baml --json
 ```
 
-The extra pins `treesitter-chunker-baml-grammar==0.1.0`. It uses BoundaryML's
-official grammar with a temporary overlay for BAML 0.20.1 backtick prompts.
-Published 0.1.0 has `cp311-abi3` wheels for Linux glibc x86_64/aarch64, macOS
-x86_64/arm64, and Windows x86_64. Chunker also accepts a locally built 0.2.0
-companion, which reads function companions, assignment-style clients, and more
-unquoted options. Its source builds `cp312-abi3` wheels, tested on Python 3.12
-and 3.14. Source installs require a C compiler.
+The extra pins `treesitter-chunker-baml-grammar==0.2.0`. It reads backtick
+prompts, function companions, assignment-style clients, and legacy unquoted
+model names and HTTP(S) URLs. PyPI provides `cp312-abi3` wheels for Linux glibc
+x86_64/aarch64, macOS x86_64/arm64, and Windows x86_64. Source installs
+require a C compiler.
 
 Without the extra, `chunk` and `batch` give installation guidance and status 1
 for BAML inputs. `boundary` skips `.baml` files with status 0, or with
