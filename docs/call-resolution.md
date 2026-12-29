@@ -144,7 +144,9 @@ bind an export to a wildcard declaration such as `declare module "*.js"`
 even when its resolver finds a physical JS file. A string-named module
 declaration, or a TypeScript input without complete facts, therefore
 withholds substitution across the run. This includes files that the run does
-not collect, such as a `.mts` file or a `.d.ts` file in `dist/`.
+not collect, such as a `.mts` file or a `.d.ts` file in `dist/` under default
+collection. Boundary IR can opt into collecting the latter with
+`include_dirs=("dist",)` or `--include-dir dist`.
 
 An import without an extension, such as `./sdk`, has its own check: for namespace
 imports in all modes, and for named and default imports in `imports` mode. A file

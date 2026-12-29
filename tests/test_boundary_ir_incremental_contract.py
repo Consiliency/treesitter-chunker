@@ -126,21 +126,32 @@ def test_links_inside_the_cache_stay_excluded_by_location(tmp_path: Path):
     assert has_directory_symlink(tmp_path, exclude_dir=exclude_dir)
 
 
+@pytest.mark.parametrize("include_dirs", [(), ("build",)])
 def test_in_tree_cache_remains_excluded_during_parser_fallback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, include_dirs: tuple[str, ...]
 ):
     (tmp_path / "app.py").write_text("def app():\n    pass\n", encoding="utf-8")
-    cold = dumps_boundary_ir(extract_boundary_ir(tmp_path))
-    cache_dir = tmp_path / "cache"
-    extract_boundary_ir(tmp_path, incremental=True, cache_dir=cache_dir)
+    build = tmp_path / "build"
+    build.mkdir()
+    (build / "helper.py").write_text("def helper(): pass\n", encoding="utf-8")
+    cold = dumps_boundary_ir(extract_boundary_ir(tmp_path, include_dirs=include_dirs))
+    cache_dir = (build if include_dirs else tmp_path) / "cache"
+    extract_boundary_ir(
+        tmp_path, incremental=True, cache_dir=cache_dir, include_dirs=include_dirs
+    )
+    (cache_dir / "ignored.py").write_text("def ignored(): pass\n", encoding="utf-8")
 
     def reject_cache_key(**kwargs):
         raise ParserInitError("python", "test fallback")
 
     monkeypatch.setattr(adapter, "_cache_key_payload", reject_cache_key)
-    fallback = extract_boundary_ir(tmp_path, incremental=True, cache_dir=cache_dir)
+    fallback = extract_boundary_ir(
+        tmp_path, incremental=True, cache_dir=cache_dir, include_dirs=include_dirs
+    )
 
-    assert [file["path"] for file in fallback["files"]] == ["app.py"]
+    assert {file["path"] for file in fallback["files"]} == (
+        {"app.py", "build/helper.py"} if include_dirs else {"app.py"}
+    )
     assert dumps_boundary_ir(fallback) == cold
 
 

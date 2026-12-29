@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Boundary IR can scan directories named `archive`, `build` and `dist` with
+  `include_dirs` in Python or repeatable `--include-dir` flags on the CLI. The
+  scan includes them in call resolution and records the selection in its output
+  (Consiliency/treesitter-chunker#1094).
+
 ## [10.0.0] - 2026-12-29
 
 This major release fixes silent wrong results: missing functions and calls, IDs that
