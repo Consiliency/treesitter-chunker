@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The sliding window fallback now returns structured Markdown, log and config
+  chunks. Removing a built-in processor restores line-based chunking, and new
+  chains respect disabled processors (Consiliency/treesitter-chunker#1041).
 - TypeScript grammar 0.2.0 reads arrays and other types built from `import("x").T`,
   type-only star re-exports, and bare ampersands in TSX text and attributes.
   It keeps line breaks in comments from turning a comparison into generic

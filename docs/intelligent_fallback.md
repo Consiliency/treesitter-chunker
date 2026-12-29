@@ -276,8 +276,9 @@ chunks = fallback.chunk_text(corrupted, "broken.py")
 
 ## Text Files
 
-Markdown, log and config files get the decision `specialized_processor`, but today
-they are chunked in blocks of 50 lines, like other text (treesitter-chunker#1041):
+For Markdown, log and config files, the `specialized_processor` decision uses
+the corresponding built-in processor. Markdown chunks keep heading metadata,
+log chunks group entries, and configuration chunks keep their sections.
 
 ```python
 chunks = fallback.chunk_text(markdown, "README.md")
@@ -285,10 +286,8 @@ chunks = fallback.chunk_text(logs, "app.log")
 chunks = fallback.chunk_text(config, "config.yaml")
 ```
 
-Config files still go through the `ConfigProcessor` first. A format error, such as
-invalid JSON, can therefore raise an error.
-
-For chunks that follow the structure of the file, call `MarkdownProcessor`,
+A format error such as invalid JSON can still raise an exception. To use a
+particular processor without file type detection, call `MarkdownProcessor`,
 `LogProcessor` or `ConfigProcessor` from `chunker.processors` directly.
 
 ## Best Practices

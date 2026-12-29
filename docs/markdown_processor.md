@@ -59,7 +59,8 @@ chunks = processor.process(text, "documentation.md")
 ```
 
 ### Integration with Main Chunker
-`IntelligentFallbackChunker` does not use the MarkdownProcessor today: it splits Markdown files into blocks of 50 lines, although the chunk metadata names `markdown_processor` (treesitter-chunker#1041). Call the MarkdownProcessor directly, as above, to get chunks by structure.
+When `IntelligentFallbackChunker` selects `markdown_processor`, it returns the
+`MarkdownProcessor` chunks, including heading metadata and segment boundaries.
 
 ## Chunking Strategy
 

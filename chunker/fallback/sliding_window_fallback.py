@@ -16,6 +16,7 @@ from typing import Any
 
 from chunker.chunker_config import ChunkerConfig
 from chunker.interfaces.fallback import FallbackConfig
+from chunker.processors.base import TextChunk
 from chunker.processors.config import ConfigProcessor
 from chunker.processors.logs import LogProcessor
 from chunker.processors.markdown import MarkdownProcessor
@@ -155,11 +156,11 @@ class ProcessorRegistry:
         """
         if name not in self._processors:
             return None
-        if name in self._processor_cache:
-            return self._processor_cache[name]
         processor_info = self._processors[name]
         if not processor_info.enabled:
             return None
+        if name in self._processor_cache:
+            return self._processor_cache[name]
         try:
             processor = processor_info.processor_class(processor_info.config)
             self._processor_cache[name] = processor
@@ -376,7 +377,9 @@ class SlidingWindowFallback(FallbackChunker):
         file_types: set[FileType],
         extensions: set[str],
     ) -> None:
-        """Load processor from strategies directory."""
+        """Use a strategy only when no specialized processor owns the name."""
+        if name in self.registry._processors:
+            return
         try:
             strategy_map = {
                 "markdown_processor": "markdown",
@@ -448,7 +451,7 @@ class SlidingWindowFallback(FallbackChunker):
                 chunks = self.processor.process(content, str(file_path))
                 code_chunks = []
                 for chunk in chunks:
-                    if hasattr(chunk, "content"):
+                    if isinstance(chunk, TextChunk):
                         code_chunk = CodeChunk(
                             language=chunk.chunk_type,
                             file_path=file_path,
