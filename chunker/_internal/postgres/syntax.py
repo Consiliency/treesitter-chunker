@@ -96,34 +96,54 @@ def parse_tree(
         del parser.logger
 
 
-def parse_sql(
-    parser: Parser, code: bytes, *, stop_at_error: bool = False
-) -> Node | None:
+def parse_sql(parser: Parser, code: bytes) -> Node:
     """Return a tree in the original coordinates, including any unrepaired errors."""
-    original = parse_tree(parser, code, stop_at_error=stop_at_error)
-    if original is not None and not original.root_node.has_error:
-        return original.root_node
-    if _CANDIDATE.search(code) and (repairs := list(_repairs(code))):
-        # An apparent repair can be in another construct, such as WHEN matched
-        # THEN inside a CASE. Keep it only if the parser used it as intended.
-        for _ in range(2):
-            expanded, markers, insertions = _insert(code, repairs)
-            tree = parse_tree(parser, expanded, stop_at_error=stop_at_error)
-            if tree is None:
-                break
-            root = tree.root_node
-            kept = [
-                repair
-                for repair, start in zip(repairs, markers, strict=True)
-                if _recognized(root, start, repair.kind)
-            ]
-            if len(kept) == len(repairs):
-                _restore_offsets(tree, expanded, insertions)
-                return tree.root_node
-            if not kept:
-                break
-            repairs = kept
-    return original.root_node if original is not None else None
+    original = parser.parse(code).root_node
+    return (repair_sql(parser, code) or original) if original.has_error else original
+
+
+def repair_sql(parser: Parser, code: bytes, *, body: bool = False) -> Node | None:
+    """Try the guarded repairs after the caller has tried the original spelling."""
+    partial = None
+    if _CANDIDATE.search(code):
+        repairs = list(_repairs(code))
+        root = _parse_repairs(parser, code, repairs, stop_at_error=body)
+        if root is not None:
+            partial = root
+            if not root.has_error:
+                return root
+        if body:
+            # v10.0.0 also read some array expressions that start with a subquery
+            # by blanking the quantifier. Keep that form available in bodies.
+            fallback = list(_repairs(code, blank_quantifiers=True))
+            if fallback != repairs:
+                root = _parse_repairs(parser, code, fallback, stop_at_error=True)
+                if root is not None and not root.has_error:
+                    return root
+    return partial
+
+
+def _parse_repairs(
+    parser: Parser, code: bytes, repairs: list[_Repair], *, stop_at_error: bool
+) -> Node | None:
+    # An apparent repair can be in another construct, such as WHEN matched
+    # THEN inside a CASE. Keep it only if the parser used it as intended.
+    while repairs:
+        expanded, markers, insertions = _insert(code, repairs)
+        tree = parse_tree(parser, expanded, stop_at_error=stop_at_error)
+        if tree is None:
+            break
+        root = tree.root_node
+        kept = [
+            repair
+            for repair, start in zip(repairs, markers, strict=True)
+            if _recognized(root, start, repair.kind)
+        ]
+        if len(kept) == len(repairs):
+            _restore_offsets(tree, expanded, insertions)
+            return tree.root_node
+        repairs = kept
+    return None
 
 
 def _tokens(code: bytes) -> Iterator[_Token]:
@@ -154,7 +174,7 @@ def _tokens(code: bytes) -> Iterator[_Token]:
         yield _Token(kind, word, start, position)
 
 
-def _repairs(code: bytes) -> Iterator[_Repair]:
+def _repairs(code: bytes, *, blank_quantifiers: bool = False) -> Iterator[_Repair]:
     tokens = [*_tokens(code), _Token("end", b";", len(code), len(code))]
     words = [token.word for token in tokens]
     parens: dict[int, int] | None = None
@@ -181,7 +201,7 @@ def _repairs(code: bytes) -> Iterator[_Repair]:
                 if close is None:
                     continue
                 previous = tokens[i - 1]
-                if words[close + 1] in _QUERY_SUFFIXES and (
+                if (blank_quantifiers or words[close + 1] in _QUERY_SUFFIXES) and (
                     previous.kind == "operator"
                     or previous.word in {b"like", b"ilike", b")"}
                 ):
@@ -198,7 +218,7 @@ def _repairs(code: bytes) -> Iterator[_Repair]:
                     # This spelling takes the grammar's quantified-subquery production,
                     # where a bare math operator can take its function-call production.
                     yield _Repair(
-                        "quantifier", previous.start, b"OPERATOR(", previous.end, b")"
+                        "quantifier", previous.start, b" OPERATOR(", previous.end, b")"
                     )
         elif word == b"not" and i and words[i - 1] == b"=":
             end = i + 1
@@ -266,7 +286,7 @@ def _recognized(root: Node, start: int, kind: str) -> bool:
             and quantifier is not None
             and quantifier.type == "sub_type"
             and query is not None
-            and query.type == "select_with_parens"
+            and query.type in {"select_with_parens", "a_expr"}
             and not query.has_error
         )
     if kind == "query_operand":
@@ -274,7 +294,7 @@ def _recognized(root: Node, start: int, kind: str) -> bool:
     operand = parent.parent
     comparison = operand.parent if operand else None
     inner = leaf.next_sibling
-    negate = inner.child(0) if inner else None
+    negate = inner.child(0) if inner and inner.child_count else None
     return (
         leaf.type == "("
         and parent.type == "c_expr"
@@ -292,7 +312,7 @@ def _recognized(root: Node, start: int, kind: str) -> bool:
 
 def _is_query_operand(query: Node) -> bool:
     """Check that the query is the first part of a binary operator's right operand."""
-    if query.type != "select_with_parens" or query.has_error:
+    if query.type not in {"select_with_parens", "c_expr"} or query.has_error:
         return False
     term: Node | None = query
     while term is not None and term.start_byte == query.start_byte:
@@ -341,7 +361,7 @@ def _insert(
     for position, text, index in sorted(edits):
         start = position + added
         if index >= 0:
-            markers[index] = start
+            markers[index] = start + len(text) - len(text.lstrip())
         pieces.extend((code[previous:position], text))
         added += len(text)
         if text:

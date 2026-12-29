@@ -602,7 +602,9 @@ Some uses are never an edge, also not with `true`:
 - objects that a statement does not name, as in `DROP SCHEMA s CASCADE`
 
 **Not read in full.** A file was read in full only if its `status` is `parsed` and its
-`diagnostics` is empty. A file that cannot be opened has the status `error`, an empty
+`diagnostics` is empty. The grammar accepts some SQL that PostgreSQL rejects, such as
+`a = b = c`, so a missing diagnostic does not mean that the SQL is valid.
+A file that cannot be opened has the status `error`, an empty
 `content_hash` and a `boundary.parse_error`. In a file that was read, each part that was
 not read has a diagnostic with the code `boundary.sql_unread`, the severity `warning`,
 and one of these in `details.reason`:

@@ -31,7 +31,7 @@ from chunker._internal.postgres.structure import (
     _options,
     read_structure,
 )
-from chunker._internal.postgres.syntax import parse_sql, parse_tree
+from chunker._internal.postgres.syntax import parse_tree, repair_sql
 from chunker.parser import acquire_parser
 
 if TYPE_CHECKING:
@@ -215,6 +215,13 @@ _CALLED_BY_NAME = {"kw_overlay": "overlay_list", "kw_substring": "substr_list"}
 # The grammar takes ``= ANY (array)`` for a call, and ``SELECT (a)`` in it too. A real
 # function with one of these names needs quotes.
 _NOT_FUNCTIONS = frozenset({b"any", b"all", b"some", b"select", b"values", b"with"})
+# Preserve the body reader's older spelling, including its exceptions for
+# qualified names and GRANT ALL (column).
+_ARRAY_QUERY = re.compile(
+    rb"(\.\s*+\w++|\b(?:grant|revoke|for)\s++all\b)|(?<![\w$\x80-\xff])(?:any|all|some)"
+    rb"(?=\s*+\([\s(]*+(?:select|table|values|with)\b)",
+    re.IGNORECASE,
+)
 # An any_name after one of these is a relation, and after the last two a column.
 _COLUMN_WORDS = frozenset({"kw_column", "kw_by"})
 _RELATION_WORDS = _COLUMN_WORDS | {
@@ -497,10 +504,29 @@ class _Reader:
         With `one`, it must be one statement. Return whether a form does.
         """
 
-        for form in forms:
-            root = parse_sql(
-                self.sql_parser, form.before + sql + form.after, stop_at_error=True
-            )
+        def blank(match: re.Match[bytes]) -> bytes:
+            return match.group(1) or b" " * len(match.group())
+
+        def candidates() -> Iterator[tuple[_Form, Node]]:
+            # Keep the order used by v10.0.0 so a body that already parsed also
+            # keeps the same tree for extracting references.
+            for code in dict.fromkeys((_ARRAY_QUERY.sub(blank, sql), sql)):
+                for form in forms:
+                    tree = parse_tree(
+                        self.sql_parser,
+                        form.before + code + form.after,
+                        stop_at_error=True,
+                    )
+                    if tree is not None:
+                        yield form, tree.root_node
+            for form in forms:
+                root = repair_sql(
+                    self.sql_parser, form.before + sql + form.after, body=True
+                )
+                if root is not None:
+                    yield form, root
+
+        for form, root in candidates():
             if root and not root.has_error and (not one or _statement_count(root) == 1):
                 self.walk(root, text, start - len(form.before), form)
                 return True
