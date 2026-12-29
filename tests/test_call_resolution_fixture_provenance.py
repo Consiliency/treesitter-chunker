@@ -180,14 +180,22 @@ def test_no_fixture_file_is_git_ignored() -> None:
         assert any(name.startswith(f"{prefix}/{directory}/") for name in names)
     assert f"{prefix}/off_mode_baseline/MANIFEST.sha256" in names
     # Git on macOS and Windows ignores the case of the rules by default.
-    result = subprocess.run(
-        ["git", "-c", "core.ignorecase=true", "check-ignore", "--no-index", "--stdin"],
-        input="\n".join(names) + "\n",
-        capture_output=True,
-        check=False,
-        cwd=ROOT,
-        text=True,
-        timeout=60,
-    )
-    # Exit code 1 means no path is ignored.
-    assert result.returncode == 1, result.stdout + result.stderr
+    for ignorecase in ("false", "true"):
+        result = subprocess.run(
+            [
+                "git",
+                "-c",
+                f"core.ignorecase={ignorecase}",
+                "check-ignore",
+                "--no-index",
+                "--stdin",
+            ],
+            input="\n".join(names) + "\n",
+            capture_output=True,
+            check=False,
+            cwd=ROOT,
+            text=True,
+            timeout=60,
+        )
+        # Exit code 1 means no path is ignored.
+        assert result.returncode == 1, result.stdout + result.stderr
