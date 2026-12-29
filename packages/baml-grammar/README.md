@@ -17,27 +17,53 @@ or colon tags (such as `llama3.2:3b` and `provider/model:preview`) and HTTP(S)
 URLs with any scheme casing. A tagged model name starts with a letter or
 underscore and has a letter, digit or underscore immediately after the colon.
 Option values with `@` or model names that begin with digits need quotes.
+Line and block comments can start immediately after an unquoted value. Quote
+URLs that contain a comment opener after the scheme.
 
 An external scanner reads the companion's `@` with optional horizontal space
-while preserving other tokens' exact byte spans. Like upstream, the grammar
-treats intervening comments as extras, so a block comment after a line break
-can hide that break before `@`. Use BoundaryML's compiler for language validation.
+while preserving other tokens' exact byte spans. It recognizes `type` in a
+local type binding only when a binding name and `=` or `extends` follow.
+Like upstream, the grammar treats intervening comments as extras, so a block
+comment after a line break can hide that break before `@`. Use BoundaryML's
+compiler for language validation.
+
+As in 0.1.0, a line break does not end a statement: a next line that starts
+with `(`, `[` or `-` is read as part of the statement before it. After a generic
+function value such as `let g = Id<int>`, this happens with other statements
+too. End the first statement with a semicolon to avoid this.
 
 ### Tree changes since 0.1.0
 
+These are the main changes for upgrading consumers. Programs the BoundaryML
+compiler rejects can produce additional differences.
+
 - `spawn_expression` now exposes `modifier` in place of `options` and can have a
   task `name`. A call can have multiple spawn modifiers.
-- A `null` in a type or pattern is wrapped in `literal_type`. An older
-  `expr.as<T>` is a `specialized_expression` on a member expression. The new
-  upcast syntax is `expr.upcast<T>()`.
+- A `null` in a type or pattern is wrapped in `literal_type`. A union involving
+  a literal can be nested under a type pattern. The old `expr.as<T>` upcast
+  syntax is treated as ordinary member or generic expression syntax. The
+  compiler's current upcast syntax is `expr.upcast<T>()`.
 - The grammar adds tuple nodes, `raw_quoted_string`, function specialization
   and companion expressions, and `let_type_declaration`. Ordinary bindings
-  named `type` keep their existing tree. A pattern or type that is the name
-  `const` can have an anonymous `const` token under its identifier, and
-  `let const T = a` is one binding instead of two statements.
+  named `type` keep their existing tree. The contextual name `const` can
+  expose an anonymous token under its identifier in expressions, patterns,
+  types, parameter names, and named arguments. This can also happen with
+  argument names `true` and `false`. `let const T = a` is one binding in the
+  newer tree. A generic call with a type named `const` can now have a
+  `call_expression` tree where the earlier grammar chose comparisons.
+  A match arm written as `let const =>` now raises a parse error because
+  BoundaryML reserves `const` as a binding name.
 - A call argument written as `name = value` consistently uses `named_argument`
   with `name` and `value` fields. Earlier trees could give the first such
   argument an `assignment_expression` with `left` and `right` fields.
+- A generic call such as `Id<int>(1)` uses `call_expression` with a
+  `type_arguments` field. Earlier trees could read this as two comparisons.
+  Explicit type arguments and a following argument list bind to the immediate
+  operand, as in `-Id<int>(1)` and `total + Id<int>(1)`.
+  Type arguments directly after a `catch` block are not read as a call. Put the
+  `catch` expression in parentheses.
+- Comparisons in a row, as in `a > b < c`, group from left to right. Earlier
+  trees grouped some of them from the right.
 
 ```python
 from tree_sitter import Language, Parser
@@ -70,9 +96,9 @@ python scripts/check_baml_grammar.py --regenerate --cli node_modules/tree-sitter
 
 The unmodified 0.2.0 pin accepts backtick `prompt:` values, including
 interpolation. Tree-sitter CLI 0.25.10 generates an ABI-15 parser without a
-conflict or warning. The 76 upstream corpus cases pass with two expected trees
-updated locally for the named argument correction. The generated `src/parser.c`
-includes `scanner.c` so it can be compiled on its own.
+conflict or warning. The 76 upstream corpus cases pass with three expected trees
+updated locally: two for named arguments and one for a generic call. The
+generated `src/parser.c` includes `scanner.c` so it can be compiled on its own.
 `pin.json` records SHA-256 values for the upstream source, overlay, scanner,
 generator executable, and generated output.
 
