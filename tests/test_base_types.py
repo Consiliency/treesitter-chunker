@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from chunker import chunk_text
@@ -126,7 +128,9 @@ def _inherits(chunks: list[CodeChunk]) -> list[tuple[str, str]]:
 def test_type_arguments_are_not_part_of_the_name(name: str) -> None:
     source = f"template<> struct {name} {{}};\nstruct A : B<8> {{}};\n"
     chunks = chunk_text(source, "cpp", "x")
-    assert _inherits(chunks) == [("x struct_specifier:A", f"x struct_specifier:{name}")]
+    # In the route, a space is left only after a comma and between two words.
+    base = re.sub(r"(?<!,) ", "", name)
+    assert _inherits(chunks) == [("x struct_specifier:A", f"x struct_specifier:{base}")]
 
 
 @pytest.mark.parametrize(
