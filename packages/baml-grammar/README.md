@@ -27,6 +27,11 @@ Like upstream, the grammar treats intervening comments as extras, so a block
 comment after a line break can hide that break before `@`. Use BoundaryML's
 compiler for language validation.
 
+As in 0.1.0, a line break does not end a statement: a next line that starts
+with `(`, `[` or `-` is read as part of the statement before it. After a generic
+function value such as `let g = Id<int>`, this happens with other statements
+too. End the first statement with a semicolon to avoid this.
+
 ### Tree changes since 0.1.0
 
 These are the main changes for upgrading consumers. Programs the BoundaryML
