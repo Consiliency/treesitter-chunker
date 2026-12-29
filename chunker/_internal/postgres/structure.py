@@ -14,6 +14,7 @@ from bisect import bisect_left
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from chunker._internal.postgres.syntax import parse_sql
 from chunker.parser import acquire_parser
 
 if TYPE_CHECKING:
@@ -214,7 +215,8 @@ def read_structure(prepared: PreparedSql) -> PgStructure:
         ParserError: If its parser cannot be created
     """
     with acquire_parser("postgres") as parser:
-        root = parser.parse(prepared.text).root_node
+        root = parse_sql(parser, prepared.text)
+    assert root is not None
 
     symbols: list[PgSymbol] = []
     bodies: list[PgBody] = []

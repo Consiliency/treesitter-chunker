@@ -125,16 +125,35 @@ def test_skipped_metadata_rejects_arbitrary_types(
     assert any(list(error.path) == ["files", 0, field] for error in errors)
 
 
-def test_actual_syntax_and_semantic_versions_match_schema() -> None:
-    syntax = extract_boundary_ir(fixture_path("python"), "python", canonical=True)
+@pytest.mark.parametrize("include_dirs", [(), ("archive", "build")])
+def test_actual_syntax_and_semantic_versions_match_schema(
+    include_dirs: tuple[str, ...],
+) -> None:
+    syntax = extract_boundary_ir(
+        fixture_path("python"), "python", canonical=True, include_dirs=include_dirs
+    )
     semantic = extract_boundary_ir(
-        fixture_path("python"), "python", canonical=True, semantic_resolvers=()
+        fixture_path("python"),
+        "python",
+        canonical=True,
+        semantic_resolvers=(),
+        include_dirs=include_dirs,
     )
     assert syntax["nodes"] and semantic["nodes"]
     assert syntax["schema_version"] == "3.0"
     assert semantic["schema_version"] == "3.1"
     _validator().validate(syntax)
     _validator().validate(semantic)
+
+
+@pytest.mark.parametrize("names", [[], ["other"], ["build", "build"], "build"])
+def test_schema_rejects_malformed_include_dirs_metadata(names: object) -> None:
+    ir = extract_boundary_ir(fixture_path("python"), include_dirs=("build",))
+    ir["run"]["options"]["include_dirs"] = names
+    errors = _validator().iter_errors(ir)
+    assert any(
+        list(error.path)[:3] == ["run", "options", "include_dirs"] for error in errors
+    )
 
 
 @pytest.mark.parametrize("field", ["call_site_id", "reference", "location", "file"])

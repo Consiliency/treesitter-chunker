@@ -7,8 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Boundary IR can scan directories named `archive`, `build` and `dist` with
+  `include_dirs` in Python or repeatable `--include-dir` flags on the CLI. The
+  scan includes them in call resolution and records the selection in its output
+  (Consiliency/treesitter-chunker#1094).
+
 ### Fixed
 
+- **Chunk again:** PostgreSQL reads more `ANY`, `ALL` and `SOME` subqueries,
+  `MERGE` branches without a condition, and comparisons with `= NOT`.
+  Affected files can have new statement chunks and more Boundary IR edges in
+  routine bodies (Consiliency/treesitter-chunker#1093).
 - BAML grammar companion 0.2.0 reads `Fn@parse(...)` and `Fn@spec(...)` calls,
   assignment-style clients, and legacy unquoted model names and HTTP(S) URLs
   in options (Consiliency/treesitter-chunker#1023).

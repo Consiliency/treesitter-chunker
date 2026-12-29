@@ -105,7 +105,8 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "skipped-component",
         PYM,
-        '        if component in SKIPPED_DIRECTORIES:\n            return "unknown-variant"\n',
+        "        if component in SKIPPED_DIRECTORIES and component not in run.include_dirs:\n"
+        '            return "unknown-variant"\n',
         "",
     ),
     (

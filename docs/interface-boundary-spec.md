@@ -68,10 +68,20 @@ These keys match the live `TOP_LEVEL_KEYS` constant in
 
 File records use status `parsed`, `skipped`, or `error`. An unmapped file given as
 the input path is `skipped`; its unknown `language` and `parser` values are null. For
-a directory, unmapped files and files below an excluded directory (such as `build/`,
-`dist/`, `archive/` or `node_modules/`) have no file record. Parsed and error
-records require a string `language`, and a supplied `parser` must be a string.
-Null metadata is allowed only for skipped files. Node languages remain strings.
+a directory, unmapped files and files below an excluded directory have no file
+record. Parsed and error records require a string `language`, and a supplied
+`parser` must be a string. Null metadata is allowed only for skipped files.
+Node languages remain strings.
+
+The directory name filter applies below the selected root. Boundary IR skips
+`archive`, `build` and `dist` by default. Pass `include_dirs=("build", "dist")`
+to the Python API or repeat `--include-dir` on the CLI to scan directories with
+those exact names. Other names and paths are invalid. Exclusions for directories
+such as `.git` and `node_modules` still apply, even inside an included directory.
+Included files use their normal root-relative paths and IDs, and the Python
+and JS/TS call resolvers use the same selection. The optional
+`run.options.include_dirs` array records the sorted, distinct requested names.
+Incremental cache keys include this array when present.
 
 ## Identity Precedence
 
@@ -382,15 +392,17 @@ escapes spelled in test code. A test-named file that production code
 imports, directly or transitively, counts as production. Every test file counts as
 production when a directory symlink lies under the root, or when production
 code uses a specifier that cannot be located (a `#` package import, an
-absolute path, a `file:` or `data:` URL, a path through a skipped directory
-such as `build/` or `node_modules/`, `import.meta.glob`, or `createRequire`
-with a base other than the file itself). A `createRequire` base counts as the
+absolute path, a `file:` or `data:` URL, a path through a directory that the scan
+skips, `import.meta.glob`, or `createRequire` with a base other than the file
+itself). A `createRequire` base counts as the
 file itself only when it is an unwritten `import.meta.url`/`filename`, or an
 unbound and unwritten `__filename` that no file of the run can redefine as a
-global. Skipped directories are matched case-insensitively, ignoring a
-trailing dot or space, and a path segment that is an 8.3 short name or contains
-`:` cannot be located, and URL schemes after stripping surrounding whitespace
-and control characters. `jest.mock`/`vi.mock` of a relative path
+global. A specifier using the exact spelling of an included directory can
+resolve normally. The resolver otherwise treats possible skipped directories
+case-insensitively and ignores a trailing dot or space. A path segment in the
+8.3 short-name form or containing `:` also makes a target unlocatable. The
+resolver strips surrounding whitespace and control characters when checking
+URL schemes. `jest.mock`/`vi.mock` of a relative path
 (also `doMock`, `jest.setMock` and `jest.unstable_mockModule`) counts as a write
 to that module, scoped like any other: from test code it affects only test callers.
 A JavaScript or TypeScript file the parser cannot read cleanly (including any
@@ -601,7 +613,7 @@ and one of these in `details.reason`:
 | `unsupported_language` | A body in a language other than `sql` and `plpgsql`, or in an unknown one |
 | `grammar_missing` | A PL/pgSQL body, because the package `treesitter-chunker-plpgsql-grammar` is not installed. `message` has the command that installs it, `pip install 'treesitter-chunker[postgres]'` |
 | `body_missing` | A function, procedure or `DO` block without a body |
-| `body_syntax_error`, `embedded_sql_error` | A body, or SQL in a PL/pgSQL body, that the grammar cannot read, or with a `psql` variable. The grammar cannot read a `MERGE` that has a branch without `AND`, such as `WHEN MATCHED THEN`. In an `sql` body, the whole body is then a `body_syntax_error`. In a `plpgsql` body, only that statement is an `embedded_sql_error`. Outside a body, it is a `syntax_error` |
+| `body_syntax_error`, `embedded_sql_error` | A body, or SQL in a PL/pgSQL body, that the grammar cannot read, or with a `psql` variable. In an `sql` body, a syntax error gives one `body_syntax_error` for the whole body. In a `plpgsql` body, SQL that the reader cannot parse gives an `embedded_sql_error` for that piece |
 | `inexact_offsets` | A body in a string with escapes |
 | `too_large` | Code in strings that lie in each other more than eight times |
 | `schema_elements` | The rest of a `CREATE SCHEMA` in which a `CREATE` has a node of its own. Without such a `CREATE`, the whole statement is one `statement` node and has no `schema_elements` |

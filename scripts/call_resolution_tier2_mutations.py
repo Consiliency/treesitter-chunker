@@ -801,7 +801,7 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "skipped-directory",
         MOD,
-        '        if any(_skipped(part) for part in candidate.split("/")):\n'
+        '        if any(_skipped(part, index.include_dirs) for part in candidate.split("/")):\n'
         '            return None, "unknown-variant"\n',
         "",
     ),
@@ -1270,7 +1270,8 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "p5-14-skipped-directory",
         MOD,
-        '        if any(_skipped(part) for part in base.split("/")):\n            # P5-14',
+        '        if any(_skipped(part, index.include_dirs) for part in base.split("/")):\n'
+        "            # P5-14",
         "        if False:\n            # P5-14",
     ),
     (

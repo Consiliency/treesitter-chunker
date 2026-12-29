@@ -174,6 +174,7 @@ class ModuleIndex:
     # module-system exception. Only alias substitution adds emit vetoes.
     disk_paths: Mapping[str, frozenset[str]] | None = None
     alias_blocked: frozenset[str] | None = None
+    include_dirs: tuple[str, ...] = ()
 
     @classmethod
     def build(
@@ -182,6 +183,8 @@ class ModuleIndex:
         language_filter: str | None,
         run_paths: Sequence[str] = (),
         symlinks: Sequence[str] | set[str] = (),
+        *,
+        include_dirs: tuple[str, ...] = (),
     ) -> ModuleIndex:
         folded: dict[str, set[str]] = {}
         names: dict[str, set[str]] = {}
@@ -196,6 +199,7 @@ class ModuleIndex:
             run_paths=frozenset(run_paths) | frozenset(paths),
             names={key: frozenset(value) for key, value in names.items()},
             symlinks=frozenset(symlinks),
+            include_dirs=include_dirs,
         )
 
     def suffixed_sibling(self, candidates: Sequence[str]) -> bool:
@@ -342,8 +346,8 @@ def lenient_targets(
         )
         if base == ".." or base.startswith(("../", "/")):
             return None
-        if any(_skipped(part) for part in base.split("/")):
-            # P5-14: the path crosses a directory the run never collects (or
+        if any(_skipped(part, index.include_dirs) for part in base.split("/")):
+            # P5-14: the path crosses a directory the run does not collect (or
             # scans for links), so a symlink there may reach any file.
             return None
         bases = [] if directory_only else [base]
@@ -364,12 +368,16 @@ def lenient_targets(
     return tuple(found)
 
 
-def _skipped(part: str) -> bool:
+def _skipped(part: str, include_dirs: tuple[str, ...]) -> bool:
     """P5-21/P5-32: a path segment that may name a skipped directory: after
     case folding (and upper-casing, for case mappings that fold apart) and
     after Win32 strips a trailing dot or space; any segment with ``:`` (an
     NTFS stream such as ``build::$INDEX_ALLOCATION``); and any 8.3 short
     name (``BUILD~1``), which may alias any directory."""
+    # Collection matches exact names. Keep vetoing any alternate spelling
+    # that could select a directory the run did not see.
+    if part in include_dirs:
+        return False
     base = part.rstrip(". ")
     return (
         base.casefold() in SKIPPED_DIRECTORIES
@@ -432,7 +440,7 @@ def resolve_specifier(
     for candidate in candidates:
         if not index.collected(candidate):
             return None, "unknown-variant"
-        if any(_skipped(part) for part in candidate.split("/")):
+        if any(_skipped(part, index.include_dirs) for part in candidate.split("/")):
             return None, "unknown-variant"
         if any(
             path != candidate for path in index.folded.get(fold_path(candidate), ())
@@ -614,6 +622,8 @@ def build_module_run(
     directory_symlinks: bool | None = None,
     disk_paths: Sequence[str] | None = None,
     extensionless_paths: Sequence[str] | None = None,
+    *,
+    include_dirs: tuple[str, ...] = (),
 ) -> ModuleRun:
     """Index the run's JS/TS files, the tainted modules and the run-wide
     causes (E5-1, E5-3, E5-4), scoped by the caller (O-2)."""
@@ -698,7 +708,9 @@ def build_module_run(
         else:
             taints.append((path, specifier))
     run_paths = sorted(str(item.get("path") or "") for item in facts)
-    index = ModuleIndex.build(sorted(files), language_filter, run_paths, symlinks)
+    index = ModuleIndex.build(
+        sorted(files), language_filter, run_paths, symlinks, include_dirs=include_dirs
+    )
     if directory_symlinks is not False:
         # P5-2: a directory symlink under the root (or not knowing) means a
         # production import may reach a test file through a path the run
