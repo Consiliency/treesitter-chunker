@@ -1,6 +1,8 @@
 """Tests for the refactored parser module."""
 
 import os
+import subprocess
+import sys
 import tempfile
 from unittest.mock import patch
 
@@ -25,6 +27,25 @@ from tests.test_language_pack import (
     _assert_unicode_492_tree,
     _isolate_default_492,
 )
+
+
+def test_parser_point_reads_beyond_small_integer_range():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from chunker import get_parser\n"
+            "root = get_parser('python').parse(b'\\n' * 300 + b' ' * 300 + b'x').root_node\n"
+            "point = root.named_children[0].start_point\n"
+            "for _ in range(1_000):\n"
+            "    assert point.row == 300\n"
+            "    assert point.column == 300\n",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize(

@@ -650,7 +650,11 @@ def test_python_splat_without_a_name_is_no_parameter(splat):
 
 
 def test_arrow_without_a_parameter_name_has_no_parameter():
-    source = "function g() { return [=? => 1] }"
+    source = "function g() { return [=/* */ => 1] }"
     chunks = chunk_text(source, "javascript")
+    assert [chunk.node_type for chunk in chunks] == [
+        "function_declaration",
+        "arrow_function",
+    ]
     signatures = [chunk.metadata["signature"] for chunk in chunks]
     assert [signature["parameters"] for signature in signatures] == [[], []]

@@ -26,9 +26,8 @@ HIDDEN = [
     ("class A { m() { return this.f<T> / b() / (x); } }", "/ b() /"),
     ("const r = `${f<T> / b() / (x)}`;", "/ b() /"),
     ("const r = f<T> / b[/x/] / (x);", "/ b[/x/] /"),
-    # The grammar cannot read these type arguments, also before "*".
+    # The grammar can still misread these type arguments before an operator.
     ('const r = f<import("x").T<U>> / b() / (x);', "/ b() /"),
-    ("const r = f<import('x').T<U> & Y> / b() / (x);", "/ b() /"),
     ("const r = f<T & U | V> / b() / (x);", "/ b() /"),
     ("const r = f<'&&'> / b() / (x);", "/ b() /"),
     ("const r = f<typeof import('x').y> / b() / (x);", "/ b() /"),
@@ -93,6 +92,20 @@ def test_other_code_is_not_reported(language: str, code: str) -> None:
     assert unread_regexes(code.encode(), language) == []
 
 
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+def test_a_generic_import_type_in_an_intersection_leaves_the_division_visible(
+    language: str,
+) -> None:
+    source = b'const r = f<import("x").T<U> & Y> / b() / (x);'
+    root = get_parser(language).parse(source).root_node
+    assert not root.has_error
+    value = root.named_children[0].named_children[0].child_by_field_name("value")
+    division = value.child_by_field_name("left")
+    assert division.child_by_field_name("operator").type == "/"
+    assert division.child_by_field_name("right").type == "call_expression"
+    assert unread_regexes(source, language, root) == []
+
+
 @pytest.mark.parametrize("code", ["r = <any>/x/.exec(s);", "r = a > <any>/x/;"])
 def test_a_type_assertion_is_not_reported(code: str) -> None:
     assert unread_regexes(code.encode(), "typescript") == []
@@ -125,7 +138,7 @@ def test_a_place_is_found_next_to_a_syntax_error() -> None:
 
 
 def test_a_comparison_next_to_a_syntax_error_is_not_reported() -> None:
-    source = b'export type * from "./one";\ng(a++ < b, c > /end/.exec(s)!.index);\n'
+    source = b"export type *;\ng(a++ < b, c > /end/.exec(s)!.index);\n"
     assert get_parser("typescript").parse(source).root_node.has_error
     assert unread_regexes(source, "typescript") == []
 

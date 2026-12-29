@@ -120,7 +120,7 @@ entry is also keyed by an extraction identity
   `tree-sitter-language-pack` versions;
 - the selected grammar's ABI version, node-kind count, symbol name and
   provenance, such as `official:tree-sitter-python@0.25.0` or
-  `official:treesitter-chunker-typescript-grammar@0.1.0`;
+  `official:treesitter-chunker-typescript-grammar@0.2.0`;
 - a fingerprint of the effective language configuration and the metadata
   extractor and analyzer classes. Configuration *state* is fingerprinted by
   value, including state changed at runtime: chunk and ignore types, rules and
@@ -145,7 +145,8 @@ nothing is read or written, every request is extracted, and `cache_chunks()` ret
   cache entry. A language with a required grammar package always has provenance:
   the wheel and its version, or the SHA-256 of a custom library. Pack
   grammars, the BAML companion and other grammars loaded in place from the
-  installed wheel bypass cache reads and writes.
+  installed wheel bypass reads and writes in the chunk cache. Boundary IR's
+  separate incremental cache uses the installed BAML companion version in its key.
 - **Unfingerprintable configuration.** This covers a configuration or extractor
   class defined outside the `chunker` package, and configuration state without
   a stable value: a function, an object whose attributes cannot be read, state
@@ -208,6 +209,13 @@ fingerprint, tool/schema versions and extraction options. Malformed records
 are recomputed. Without `--include-timings`, output for an unchanged snapshot
 remains canonical and identical between cold and warm runs. Cache statistics
 are excluded from stdout JSON.
+
+The Python `DefaultChunkCache` stores chunks in `.chunker_cache` by default.
+Reuse requires matching versions of Chunker, Tree-sitter, the language pack,
+and the grammar packages, including the optional BAML and PL/pgSQL companions.
+An entry without that version information is a cache miss. Backups exported by
+this cache record the same versions. An older backup without those versions
+requires rebuilding its entries from source.
 
 ## Parallel Processing
 

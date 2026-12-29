@@ -482,7 +482,13 @@ def _python_proof(
 
 
 def qualified_proof(
-    context: RunContext, file: FileContext, reference: str, start: int, end: int
+    context: RunContext,
+    file: FileContext,
+    reference: str,
+    start: int,
+    end: int,
+    *,
+    constructor: bool = False,
 ) -> tuple[list[str], Mapping[str, Any] | None]:
     """Receiver proof and private diagnostic for an exact member occurrence."""
     key = f"{start}:{end}"
@@ -490,6 +496,10 @@ def qualified_proof(
     if not file.supported or raw is None:
         return [], None
     if language_family(file.language) == "js":
+        if constructor and file.language in {"typescript", "tsx"}:
+            # The binding fact still has to prove the namespace and member.
+            receiver, dot, name = reference.partition(".")
+            reference = receiver.rstrip("!") + dot + name
         member = namespace_member(reference)
         if (
             not member

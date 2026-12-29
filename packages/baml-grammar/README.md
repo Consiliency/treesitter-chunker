@@ -74,14 +74,11 @@ tree = parser.parse(b"function greet() -> string { prompt: `Hello` }")
 assert not tree.root_node.has_error
 ```
 
-Published 0.1.0 requires Python >=3.11 and has `cp311-abi3` wheels for Linux glibc
-x86_64/aarch64, macOS x86_64/arm64, and Windows x86_64. Other platforms use the
-source distribution, which needs a C compiler at installation time. The `baml`
-extra pins this version.
-
-The 0.2.0 source requires Python >=3.12. The wheel workflow builds `cp312-abi3`
-wheels for the same five targets, tests each one during the Python 3.12 build,
-and installs and tests it outside the checkout on Python 3.14.
+The `baml` extra pins 0.2.0. It requires Python >=3.12 and ships
+`cp312-abi3` wheels for Linux glibc x86_64/aarch64, macOS x86_64/arm64, and
+Windows x86_64. The wheel workflow tests each wheel during the Python 3.12
+build and installs and tests it outside the checkout on Python 3.14. Other
+platforms use the source distribution, which needs a C compiler.
 
 ```bash
 # Offline: check the recorded hashes and reverse the overlay with Git

@@ -25,13 +25,15 @@ from chunker.grammar.registry import UniversalLanguageRegistry
 from chunker.parallel import chunk_files_parallel
 from chunker.streaming import chunk_file_streaming
 
-PIN = "treesitter-chunker-typescript-grammar==0.1.0"
+PIN = "treesitter-chunker-typescript-grammar==0.2.0"
 MODULE = "treesitter_chunker_typescript_grammar"
 DIALECTS = [("typescript", "ts"), ("tsx", "tsx")]
 # Each statement, and the function it calls.
 FORMS = {
     "import-type": ('f<typeof import("x")>()', "f"),
     "import-type-with-argument": ('f<typeof import("x")>("y")', "f"),
+    "import-type-array": ('f<import("x").T[]>("y")', "f"),
+    "generic-import-type": ('f<import("x").T<U>>("y")', "f"),
     "template-array-type": ("tx<Row[]>`select 1`", "tx"),
     "template-plain-type": ("tx<Row>`select 1`", "tx"),
 }
@@ -103,6 +105,22 @@ def test_issue_forms_are_calls_in_boundary_ir(tmp_path, language, suffix, form):
     ]
 
 
+def test_tsx_with_bare_ampersands_keeps_calls_in_boundary_ir(tmp_path):
+    path = tmp_path / "view.tsx"
+    path.write_text(
+        'export function view() { return <b title="?q=a&view=b">A & B {load()}</b>; }',
+        encoding="utf-8",
+    )
+
+    ir = extract_boundary_ir(tmp_path, "tsx")
+
+    assert [item["status"] for item in ir["files"]] == ["parsed"]
+    assert ir["diagnostics"] == []
+    assert [edge["target"] for edge in ir["edges"] if edge["type"] == "calls"] == [
+        "load"
+    ]
+
+
 @pytest.mark.parametrize("language", ["typescript", "tsx"])
 def test_forms_that_parsed_without_an_error_but_were_misread(language):
     arrow = "(tx) => tx<Row[]>`select 1`"
@@ -149,7 +167,7 @@ def test_grammar_identity_separates_cached_chunks(
         return replace(
             metadata,
             capabilities=metadata.capabilities
-            | {"grammar_source": source.replace("0.1.0", "0.0.9")},
+            | {"grammar_source": source.replace("0.2.0", "0.1.0")},
         )
 
     with monkeypatch.context() as patch:

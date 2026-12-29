@@ -8,6 +8,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+BAML_COMPANION_VERSION = "0.2.0"
+
+
 class ChunkerError(Exception):
     """Base exception for all chunker errors."""
 
@@ -34,7 +37,10 @@ class BamlExtraRequiredError(LanguageError):
         if installed_version is None:
             message = "BAML grammar unavailable; install with pip install treesitter-chunker[baml]"
         else:
-            message = f"BAML grammar companion 0.1.0 required; installed {installed_version}. Install with pip install treesitter-chunker[baml]"
+            message = (
+                f"BAML grammar companion {BAML_COMPANION_VERSION} required; installed {installed_version}. "
+                "Install with pip install treesitter-chunker[baml]"
+            )
         super().__init__(message)
         self._installed_version = installed_version
 

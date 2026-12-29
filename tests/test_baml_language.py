@@ -60,6 +60,48 @@ def test_companion_fixtures_chunk_with_source_exact_spans(name):
     )
 
 
+@pytest.mark.parametrize(
+    ("name", "routes"),
+    [
+        (
+            "client-assignments.baml",
+            [
+                "client_declaration:Primary",
+                "client_declaration:Secondary",
+                "client_declaration:Configured",
+            ],
+        ),
+        (
+            "companions.baml",
+            [
+                "function_declaration:Label",
+                "function_declaration:Check",
+                "function_declaration:MakeAdder",
+            ],
+        ),
+        ("legacy-config.baml", ["client_declaration:Example"]),
+    ],
+)
+def test_updated_companion_syntax_is_chunked_across_routes(name, routes, tmp_path):
+    path = FIXTURES / name
+    source = path.read_bytes()
+    chunks = chunk_file(path, "baml", extract_metadata=False)
+    assert [chunk.qualified_route[-1] for chunk in chunks] == routes
+    assert all(
+        source[chunk.byte_start : chunk.byte_end].decode("utf-8") == chunk.content
+        for chunk in chunks
+    )
+    streamed = list(chunk_file_streaming(path, "baml"))
+    assert [chunk.node_id for chunk in streamed] == [chunk.node_id for chunk in chunks]
+    boundary = extract_boundary_ir(path, cache_dir=tmp_path / "boundary-cache")
+    assert boundary["files"][0]["status"] == "parsed"
+    assert not boundary["diagnostics"]
+    assert {
+        (node["span"]["byte_start"], node["span"]["byte_end"])
+        for node in boundary["nodes"]
+    } == {(chunk.byte_start, chunk.byte_end) for chunk in chunks}
+
+
 def test_declarations_and_routes():
     path = FIXTURES / "declarations.baml"
     source = path.read_bytes()
@@ -161,7 +203,7 @@ def test_canonical_baml_detection_with_actual_registry(tmp_path):
     )
 
 
-@pytest.mark.parametrize("companion_version", [None, "0.2.0"])
+@pytest.mark.parametrize("companion_version", [None, "0.1.0", "0.3.0"])
 def test_automatic_baml_scans_require_supported_companion(
     tmp_path, monkeypatch, companion_version
 ):
@@ -388,15 +430,15 @@ def test_universal_registry_never_downloads_baml(monkeypatch, tmp_path):
         registry.get_parser("baml")
 
 
-def test_wrong_companion_version_fails_without_pack_fallback(monkeypatch, tmp_path):
+@pytest.mark.parametrize("installed_version", ["0.1.0", "0.3.0"])
+def test_wrong_companion_version_fails_without_pack_fallback(
+    monkeypatch, tmp_path, installed_version
+):
     monkeypatch.setattr(
-        "chunker._internal.registry.baml_companion_available", lambda: False
+        "chunker._internal.registry.baml_companion_version", lambda: installed_version
     )
     monkeypatch.setattr(
-        "chunker._internal.registry.baml_companion_version", lambda: "0.2.0"
-    )
-    monkeypatch.setattr(
-        "chunker._internal.factory.baml_companion_version", lambda: "0.2.0"
+        "chunker._internal.factory.baml_companion_version", lambda: installed_version
     )
     registry = LanguageRegistry(tmp_path / "missing.so")
     monkeypatch.setattr(
@@ -404,9 +446,13 @@ def test_wrong_companion_version_fails_without_pack_fallback(monkeypatch, tmp_pa
         "_try_load_from_language_pack",
         lambda name: pytest.fail("pack grammar used"),
     )
-    with pytest.raises(BamlExtraRequiredError, match="0.1.0 required; installed 0.2.0"):
+    message = (
+        rf"0\.2\.0 required; installed {installed_version.replace('.', '[.]')}"
+        r".*pip install treesitter-chunker\[baml\]"
+    )
+    with pytest.raises(BamlExtraRequiredError, match=message):
         registry.get_language("baml")
-    with pytest.raises(BamlExtraRequiredError, match="0.1.0 required; installed 0.2.0"):
+    with pytest.raises(BamlExtraRequiredError, match=message):
         get_parser("baml")
 
 
@@ -432,5 +478,7 @@ def test_companion_parser_metadata():
     assert "baml" in registry.list_languages()
     metadata = registry.get_metadata("baml")
     assert metadata.version == "15"
-    assert metadata.capabilities["companion_version"] == "0.1.0"
+    assert metadata.capabilities["companion_version"] == "0.2.0"
+    assert metadata.has_scanner
+    assert metadata.capabilities["external_scanner"] == metadata.has_scanner
     assert chunk_text("function good() -> string { prompt: `hi` }", "baml")

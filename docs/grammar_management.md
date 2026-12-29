@@ -581,7 +581,7 @@ Status: ✅ healthy
    - Grammar source repository is available
 
 🔧 Compatibility:
-   Tree-sitter version: 0.26.0
+   Tree-sitter version: 0.26.1
    System architecture: x86_64
    OS platform: Linux
    Compilation date: unknown
@@ -737,7 +737,7 @@ Status: ⚠️ missing
    - Clone the grammar repository to grammars/ directory
 
 🔧 Compatibility:
-   Tree-sitter version: 0.26.0
+   Tree-sitter version: 0.26.1
    System architecture: x86_64
    OS platform: Linux
    Compilation date: unknown

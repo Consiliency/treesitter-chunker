@@ -30,7 +30,7 @@ runner = CliRunner()
 
 
 @pytest.mark.parametrize("command", ["chunk", "batch"])
-@pytest.mark.parametrize("companion_version", [None, "0.2.0"])
+@pytest.mark.parametrize("companion_version", [None, "0.1.0", "0.3.0"])
 def test_implicit_cli_baml_requires_supported_companion(
     tmp_path, monkeypatch, command, companion_version
 ):
@@ -55,6 +55,8 @@ def test_implicit_cli_baml_requires_supported_companion(
     assert result.exit_code == 1, result.output
     assert json.loads(result.stdout) == []
     assert "treesitter-chunker[baml]" in result.stderr
+    if companion_version is not None:
+        assert f"0.2.0 required; installed {companion_version}" in result.stderr
 
 
 @pytest.mark.parametrize("command", ["chunk", "batch"])

@@ -9,7 +9,7 @@ treesitter-chunker --help
 ```
 
 Use the same interpreter/environment for installation and execution. The
-current stack requires Python 3.14 or newer and pins Tree-sitter 0.26 and
+current stack requires Python 3.14 or newer and pins Tree-sitter 0.26.1 and
 language-pack 1.20. On Python 3.11 to 3.13, pip can only select version 6.0.0 or
 older. In a source checkout, restore the locked environment with
 `uv sync --locked --all-extras`; do not install py-tree-sitter from Git to work

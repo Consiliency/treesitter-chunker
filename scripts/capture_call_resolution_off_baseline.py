@@ -237,6 +237,15 @@ def compare_cache_keys(recorded: dict[str, Any], current: dict[str, Any]) -> lis
     for path in sorted(set(old) & set(new)):
         old_payload = old[path]["key_payload"]
         new_payload = new[path]["key_payload"]
+        version_fields = VOLATILE_PAYLOAD_FIELDS
+        # The review-base cache can carry stale JS/TS call facts even under
+        # the same 0.2.0 grammar, so accept this intentional key migration.
+        if (
+            old_payload.get("language") in {"javascript", "typescript", "tsx"}
+            and old_payload.get("call_resolution_version") == "34"
+            and new_payload.get("call_resolution_version") == "35"
+        ):
+            version_fields = (*version_fields, "call_resolution_version")
         if set(old_payload) != set(new_payload):
             added = sorted(set(new_payload) - set(old_payload))
             removed = sorted(set(old_payload) - set(new_payload))
@@ -244,7 +253,7 @@ def compare_cache_keys(recorded: dict[str, Any], current: dict[str, Any]) -> lis
                 f"{path}: payload fields differ (added {added}, removed {removed})"
             )
         for field in sorted(set(old_payload) & set(new_payload)):
-            if field in VOLATILE_PAYLOAD_FIELDS:
+            if field in version_fields:
                 continue
             if old_payload[field] != new_payload[field]:
                 problems.append(f"{path}: payload field {field} differs")
@@ -253,8 +262,7 @@ def compare_cache_keys(recorded: dict[str, Any], current: dict[str, Any]) -> lis
         if build_boundary_cache_key(new_payload) != new[path]["cache_key"]:
             problems.append(f"{path}: current key does not derive from its payload")
         versions_same = all(
-            old_payload.get(field) == new_payload.get(field)
-            for field in VOLATILE_PAYLOAD_FIELDS
+            old_payload.get(field) == new_payload.get(field) for field in version_fields
         )
         if versions_same and old[path]["cache_key"] != new[path]["cache_key"]:
             problems.append(f"{path}: cache key differs at unchanged versions")

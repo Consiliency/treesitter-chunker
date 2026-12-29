@@ -418,6 +418,8 @@ def unwrap(node: Any) -> Any:
 # of a call, and the call of a callee, as TypeScript reads them.
 called_node = JavaScriptMetadataExtractor.called_node
 call_of = JavaScriptMetadataExtractor.call_of
+is_call = JavaScriptMetadataExtractor.is_call
+has_no_callee = JavaScriptMetadataExtractor.has_no_callee
 
 
 def changed_operand(node: Any) -> Any:
@@ -502,6 +504,7 @@ class _Analysis:
             "augmented_assignment_expression": self._assignment,
             "update_expression": self._assignment,
             "call_expression": self._call,
+            "new_expression": self._call,
         }
         program = self._scope(_PROGRAM, root, root, "scope")
         self.program = program
@@ -936,7 +939,7 @@ class _Analysis:
         self._statements(node, var, lex, depth + 1)
 
     def _call(self, node: Any, var: _Scope, lex: _Scope, depth: int) -> None:
-        function = unwrap(called_node(node))
+        function = unwrap(called_node(node)) if is_call(node) else None
         if (
             function is not None
             and function.type == "identifier"
@@ -987,7 +990,7 @@ class _Analysis:
                     self._global_object_use(node)
             elif kind in _MEMBER_ACCESS:
                 self._member_use(node)
-            elif kind == "call_expression":
+            elif is_call(node):
                 self._property_writer_call(node)
             elif kind == "pair_pattern":
                 if self._member_key_name(node.child_by_field_name("key")) in (
@@ -1456,6 +1459,45 @@ class _Analysis:
         else:
             self.evaluator = True
         self.global_wildcard = True
+
+    def runs_text(self, receiver: Any, member: Any, call: Any) -> bool:
+        """Whether the member of ``receiver``, or without a member the global
+        ``receiver`` itself, may run source text as code in ``call``."""
+        key: str | None
+        if member is None:
+            key = name = _text(receiver, self.source)
+            if not self._refers_to_global(receiver, name):
+                return False
+        else:
+            key = self._member_key(member)
+            if not self._is_global_object(receiver, receiver=True):
+                return False
+            while key in _GLOBAL_OBJECT_PROPERTIES:
+                # ``(window).self.eval("s")``: the next member decides.
+                current, member = self._use_site(member)
+                if (
+                    member is None
+                    or member.type not in _MEMBER_ACCESS
+                    or not _same(member.child_by_field_name("object"), current)
+                ):
+                    return False
+                key = self._member_key(member)
+                call = call_of(self._use_site(member)[0])
+            if key is None and not self._is_global_object(receiver):
+                return False
+        if key in _STRING_TIMERS:
+            named = operand_children(
+                call.child_by_field_name("arguments") if call is not None else None
+            )
+            first = unwrap(named[0]) if named else None
+            if first is None or first.type in _FUNCTION_ARGUMENTS:
+                return False
+            # As in :meth:`_timer_use`: a name the file binds is not source text.
+            return (
+                first.type != "identifier"
+                or self._binding_scope(first, _text(first, self.source)) is None
+            )
+        return key is None or key == _UNREADABLE_KEY or key in _CODE_EVALUATORS
 
     def _literal_key(self, node: Any) -> str | None:
         """The text of a plain string literal key, or ``None``."""
@@ -1997,7 +2039,18 @@ def _mentions(node: Any, name: str, source: bytes) -> bool:
     return False
 
 
-def _callee_head(node: Any) -> Any:
+def _constructor_callee(node: Any) -> bool:
+    while node.parent is not None and node.parent.type == "non_null_expression":
+        node = node.parent
+    parent = node.parent
+    return (
+        parent is not None
+        and parent.type == "new_expression"
+        and _same(parent.child_by_field_name("constructor"), node)
+    )
+
+
+def _callee_head(node: Any, *, constructor: bool = False) -> Any:
     """The identifier a callee looks up: itself, or a member chain's head."""
     head = node
     while head is not None and head.type in (
@@ -2005,6 +2058,8 @@ def _callee_head(node: Any) -> Any:
         "subscript_expression",
     ):
         head = head.child_by_field_name("object")
+        if constructor and head is not None and head.type == "non_null_expression":
+            head = JavaScriptMetadataExtractor._without_non_null(head)
     return head if head is not None and head.type == "identifier" else None
 
 
@@ -2107,13 +2162,14 @@ def analyze(
             # No node matches the callee span: leave the entry out, which
             # the engine reports as no-binding-fact (5.4).
             continue
-        head = _callee_head(node)
+        constructor = _constructor_callee(node)
+        head = _callee_head(node, constructor=constructor)
         outcome = (
             analysis.lookup(head, bare_call=node.type == "identifier")
             if head is not None
             else _none("unbound")
         )
-        member = _namespace_member(node, head, source)
+        member = _namespace_member(node, head, source, constructor=constructor)
         if member is not None and outcome.get("outcome") == "import":
             # ``ns.f()`` (Tier 2, section 9.1): the property a two-segment
             # member callee names, read from the tree.
@@ -2134,7 +2190,9 @@ def analyze(
     }
 
 
-def _namespace_member(node: Any, head: Any, source: bytes) -> str | None:
+def _namespace_member(
+    node: Any, head: Any, source: bytes, *, constructor: bool = False
+) -> str | None:
     """The property of a callee spelled exactly ``head.name``, else ``None``.
 
     Parentheses, computed keys, private names, optional chains and longer
@@ -2143,6 +2201,8 @@ def _namespace_member(node: Any, head: Any, source: bytes) -> str | None:
     if node.type != "member_expression" or head is None:
         return None
     obj = node.child_by_field_name("object")
+    if constructor and obj is not None and obj.type == "non_null_expression":
+        obj = JavaScriptMetadataExtractor._without_non_null(obj)
     prop = node.child_by_field_name("property")
     if (
         not _same(obj, head)

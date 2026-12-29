@@ -6,9 +6,9 @@ Consiliency/treesitter-chunker#1092 and Consiliency/treesitter-chunker#1077.
 It is separate from the universal
 `treesitter-chunker` wheel because it is a native extension.
 
-Versions of `treesitter-chunker` after 8.0.0 require this package and load both
-dialects from it, so you need no separate installation. To use the grammars
-directly, run `pip install treesitter-chunker-typescript-grammar`.
+`treesitter-chunker` pins the companion to 0.2.0 and loads both dialects from
+it. To use the grammars directly, run
+`pip install treesitter-chunker-typescript-grammar==0.2.0`.
 
 ```python
 from tree_sitter import Language, Parser

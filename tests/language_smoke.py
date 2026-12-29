@@ -36,7 +36,7 @@ EXTRACTION tier (best-effort, for the languages we can author a valid sample for
     honestly *not* extraction-tested rather than guessed EMPTY.
 
 The pack is held at 1.20.x with an exact 1.20.0 coverage oracle. It retains the
-tree_sitter 0.26 runtime. ``assert_grammar_runtime_pins`` (imported from the
+tree_sitter 0.26.1 runtime. ``assert_grammar_runtime_pins`` (imported from the
 boundary conformance harness) fails closed if either drifts off-range.
 """
 

@@ -260,7 +260,7 @@ def test_coverage_matches_committed_oracle() -> None:
     # Normalize the volatile pins block exactly as the regenerate script does, so
     # a patch bump inside the pinned range does not fail the gate.
     live["pins"] = {
-        "tree_sitter": ">=0.26,<0.27",
+        "tree_sitter": ">=0.26.1,<0.27",
         "tree_sitter_language_pack": "==1.20.0",
     }
 

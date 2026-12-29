@@ -253,14 +253,38 @@ def test_operators_around_the_callee(language, expression, expected):
 def _calls(language, expression):
     source = f"async function run(x) {{ return {expression}; }}"
     (chunk,) = chunk_text(source, language, "a.ts")
+    data = source.encode()
     spans = chunk.metadata.get("call_spans", [])
     for span in spans:
         reference = span["raw_reference"]
-        assert source[span["callee_start"] : span["callee_end"]] == reference
+        assert data[span["callee_start"] : span["callee_end"]].decode() == reference
     return sorted(
-        ((s["raw_reference"], source[s["start"] : s["end"]]) for s in spans),
+        ((s["raw_reference"], data[s["start"] : s["end"]].decode()) for s in spans),
         key=lambda call: call[1],
     )
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize(
+    ("expression", "name", "reference"),
+    [
+        ("new f!(x)", "new f", "f"),
+        ("new a.b!(x)", "new a.b", "a.b"),
+        ("new a!.b(x)", "new a.b", "a!.b"),
+    ],
+)
+def test_non_null_constructor_call_metadata(language, expression, name, reference):
+    source = f"function run() {{ {expression}; }}"
+    (chunk,) = chunk_text(source, language, "a.ts")
+    (site,) = chunk.metadata["call_spans"]
+    assert chunk.metadata["calls"] == [name]
+    assert (site["type"], site["name"], site["raw_reference"]) == (
+        "constructor",
+        name,
+        reference,
+    )
+    assert source[site["start"] : site["end"]] == expression
+    assert source[site["callee_start"] : site["callee_end"]] == reference
 
 
 NON_NULL_CALLS = [
@@ -293,27 +317,43 @@ NON_NULL_CALLS = [
     ("(f!)(x)", []),
     ("(f)(x)", []),
     # TypeScript constructs ``a!.b``, so this is no call of a method.
-    ("new a!.b(x)", [("a", "new a")]),
-    ("new a!.b!(x)", [("a", "new a")]),
-    ("x + new a!.b![0]!.c!<T>(y)", [("a", "new a")]),
+    ("new a!.b(x)", [("a!.b", "new a!.b(x)")]),
+    ("new a!.b!(x)", [("a!.b", "new a!.b!(x)")]),
+    ("x + new a!.b![0]!.c!<T>(y)", [("a!.b![0]!.c", "new a!.b![0]!.c!<T>(y)")]),
     ("new a(x).b!(y)", [("a", "new a(x)"), ("new a(x).b", "new a(x).b!(y)")]),
-    ("new a!(x).b!(y)", [("a", "new a"), ("new a!(x).b", "new a!(x).b!(y)")]),
+    ("new a!(x).b!(y)", [("a", "new a!(x)"), ("new a!(x).b", "new a!(x).b!(y)")]),
     # But a template belongs to the callee, so ``new`` constructs its result.
-    ("new a!.b`x`", [("a!.b", "a!.b`x`"), ("a", "new a")]),
-    ("new a!.b`x`(y)", [("a!.b", "a!.b`x`"), ("a", "new a")]),
-    ("new a!`x`.c!(y)", [("a", "a!`x`"), ("a", "new a")]),
-    ("new a!`x`!.c`y`", [("a", "a!`x`"), ("a!`x`!.c", "a!`x`!.c`y`"), ("a", "new a")]),
-    ("(new a!`x`)(y)", [("a", "a!`x`"), ("a", "new a")]),
-    ("new a!(x).b`y`", [("a", "new a"), ("new a!(x).b", "new a!(x).b`y`")]),
+    ("new a!.b`x`", [("a!.b", "a!.b`x`")]),
+    ("new a!.b`x`(y)", [("a!.b", "a!.b`x`")]),
+    ("new a!`x`.c!(y)", [("a", "a!`x`"), ("a!`x`.c", "new a!`x`.c!(y)")]),
+    ("new a!`x`!.c`y`", [("a", "a!`x`"), ("a!`x`!.c", "a!`x`!.c`y`")]),
+    ("(new a!`x`)(y)", [("a", "a!`x`")]),
+    ("new a!(x).b`y`", [("a", "new a!(x)"), ("new a!(x).b", "new a!(x).b`y`")]),
     # Arguments belong to the last ``new`` that has none yet.
-    ("new new a!().b!()", [("a", "new a")]),
-    ("new a!()()", [("a", "new a")]),
-    ("(new a!())()", [("a", "new a")]),
-    ("new new a!.b()`x`", [("a", "new a"), ("new a!.b", "new new a!.b()")]),
-    ("new new a!().b!`x`", [("a", "new a"), ("new a!().b", "new a!().b!`x`")]),
+    ("new new a!().b!()", [("a", "new a!()"), ("new a!().b", "new new a!().b!()")]),
+    ("new a!()()", [("a", "new a!()")]),
+    ("(new a!())()", [("a", "new a!()")]),
+    ("new new a!.b()`x`", [("a!.b", "new a!.b()")]),
+    ("new new a!().b!`x`", [("a", "new a!()"), ("new a!().b", "new a!().b!`x`")]),
     (
         "new new a!()().b!()",
-        [("a", "new a"), ("new new a!()().b", "new new a!()().b!()")],
+        [("a", "new a!()"), ("new new a!()().b", "new new a!()().b!()")],
+    ),
+    (
+        "new new new a()().b()",
+        [("a", "new a()"), ("new new a()().b", "new new new a()().b()")],
+    ),
+    (
+        "new new new a!().b!()",
+        [("a", "new a!()"), ("new a!().b", "new new a!().b!()")],
+    ),
+    (
+        "new new new a!()().b!`tag`",
+        [("a", "new a!()"), ("new new a!()().b", "new new a!()().b!`tag`")],
+    ),
+    (
+        "new new a!()()().b!()",
+        [("a", "new a!()"), ("new new a!()()().b", "new new a!()()().b!()")],
     ),
     # Comparisons that the grammar reads as calls.
     ("a! < +1 > (b)", []),
@@ -328,6 +368,110 @@ def test_the_operator_after_the_callee_is_not_part_of_it(
     language, expression, expected
 ):
     assert _calls(language, expression) == expected
+
+
+@pytest.mark.parametrize(("language", "ext"), LANGUAGES[1:])
+@pytest.mark.parametrize("depth", [1, 2, 3])
+@pytest.mark.parametrize("assertion", ["", "!"])
+@pytest.mark.parametrize(
+    ("suffix", "kind"), [("()", "method"), ("`tag`", "tagged_template")]
+)
+def test_member_after_all_constructor_arguments(
+    tmp_path, language, ext, depth, assertion, suffix, kind
+):
+    receiver = "new " * depth + f"a{assertion}.make{assertion}" + "()" * depth
+    reference = receiver + ".b"
+    expression = reference + assertion + suffix
+    path = tmp_path / f"caller.{ext}"
+    source = f"function run() {{ {expression}; }}"
+    path.write_text(source, encoding="utf-8")
+    start = source.index(expression)
+    end = start + len(expression)
+    (chunk,) = chunk_file(path, language)
+    (site,) = [
+        c
+        for c in chunk.metadata["call_spans"]
+        if c["start"] == start and c["end"] == end
+    ]
+    assert (site["raw_reference"], site["type"]) == (reference, kind)
+    (edge,) = [
+        e
+        for e in extract_symbol_graph(path, language)["relationships"]
+        if e["type"] == "calls" and e["location"]["byte_end"] == end
+    ]
+    assert (edge["reference"], edge["call_kind"]) == (reference, kind)
+    (edge,) = [
+        e
+        for e in extract_boundary_ir(path, language)["edges"]
+        if e["type"] == "calls" and e["location"]["byte_end"] == end
+    ]
+    assert (edge["reference"], edge["location"]["byte_start"]) == (reference, start)
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize("terminator", ["\n", "\r", "\r\n", "\u2028", "\u2029"])
+@pytest.mark.parametrize("comment", [False, True])
+def test_constructor_bang_after_line_terminator(language, terminator, comment):
+    trivia = f"/*{terminator}*/" if comment else terminator
+    for callee in ("a", "a.b"):
+        assert _calls(language, f"new {callee}{trivia}!(x)") == [
+            (callee, f"new {callee}")
+        ]
+    reference = f"a!{trivia}.b"
+    assert _calls(language, f"new {reference}(x)") == [
+        (reference, f"new {reference}(x)")
+    ]
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize("expression", ["f<T>!(x)", "f\n!(x)"])
+def test_bang_after_plain_callee_does_not_start_a_call(language, expression):
+    assert _calls(language, expression) == []
+
+
+@pytest.mark.parametrize(("language", "ext"), LANGUAGES[1:])
+@pytest.mark.parametrize(
+    ("expression", "reference", "text", "offset"),
+    [
+        ("new new ns.ok/*\n*/!(x)", "ns.ok", "new ns.ok", 4),
+        ("new a<T>/*\n*/!(x)", "a", "new a<T>", 0),
+        ("new new a/*\n*/!!(x)", "a", "new a", 4),
+        ("new a!<T>!`tag`", "a", "new a!", 0),
+        ("new a!<T>!(x)", "a", "new a!", 0),
+        ("new a<T>!(x)", "a", "new a", 0),
+        ("new a<T>\n!(x)", "a", "new a<T>", 0),
+        ("new C<T\n[0]>(b)", "C", "new C", 0),
+        ('new C<import("node:module").T[0] && x>(b)', "C", "new C", 0),
+        ('new C<import("node:module").T[0] || x>(b)', "C", "new C", 0),
+    ],
+)
+def test_only_arguments_that_continue_a_constructor_are_recorded(
+    tmp_path, language, ext, expression, reference, text, offset
+):
+    source = f"function run() {{ {expression}; }}"
+    start = source.index(expression) + offset
+    end = start + len(text)
+    assert source[start:end] == text
+    path = tmp_path / f"use.{ext}"
+    path.write_text(source, encoding="utf-8")
+    (chunk,) = chunk_file(path, language)
+    (record,) = chunk.metadata["call_spans"]
+    assert (
+        record["type"],
+        record["raw_reference"],
+        record["start"],
+        record["end"],
+    ) == ("constructor", reference, start, end)
+    graph = extract_symbol_graph(path, language)
+    (edge,) = [edge for edge in graph["relationships"] if edge["type"] == "calls"]
+    assert (edge["call_kind"], edge["reference"]) == ("constructor", reference)
+    boundary = extract_boundary_ir(path, language)
+    (edge,) = [edge for edge in boundary["edges"] if edge["type"] == "calls"]
+    assert (
+        edge["reference"],
+        edge["location"]["byte_start"],
+        edge["location"]["byte_end"],
+    ) == (reference, start, end)
 
 
 @pytest.mark.parametrize(
@@ -415,3 +559,164 @@ def test_type_arguments_and_assertions_do_not_change_the_edge(
     assert edges[0] == edges[1] == edges[2]
     resolutions = [resolution for resolution, _, _ in edges[1]]
     assert resolutions == ["resolved" if mode == "imports" else "ambiguous"] * 2
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        # The grammar puts ``!`` and both argument lists outside the ``new``.
+        ("new a!(x)?.(y)", [("a", "new a")]),
+        ("new a<T>[0](x)", [("a", "new a")]),
+        ("new a<T><U>(x)", [("a", "new a")]),
+        ("new new a<T>[0](x)", [("a", "new a")]),
+        ("new a!<T || b>`x`", [("a", "new a!")]),
+        ("new new a!`x`", [("a", "a!`x`")]),
+        ("f<T || b>(x)", []),
+        ("new Date - start!", [("Date", "new Date")]),
+        ("new a + b!(x)", [("a", "new a"), ("b", "b!(x)")]),
+        ("new a && b!.c()", [("a", "new a"), ("b!.c", "b!.c()")]),
+        (
+            "new a + b<T>!(x).c()",
+            [("a", "new a"), ("(x).c", "(x).c()")],
+        ),
+        ("new a!<T>!(x).b()", [("a", "new a!"), ("(x).b", "(x).b()")]),
+        (
+            "new a!<T>!(x).m(y).n(z)",
+            [
+                ("a", "new a!"),
+                ("(x).m", "(x).m(y)"),
+                ("(x).m(y).n", "(x).m(y).n(z)"),
+            ],
+        ),
+        ("f<{ [a && b]: string }>(x)", [("f", "f<{ [a && b]: string }>(x)")]),
+        ("new f<{ [a || b]: T }>(x)", [("f", "new f<{ [a || b]: T }>(x)")]),
+        ("f<Box\n<T[0]>>(b)", []),
+        ("new C<Box\n<T[0]>>(b)", [("C", "new C")]),
+        ("f<T extends U ? A : B>(b)", [("f", "f<T extends U ? A : B>(b)")]),
+        # An operator before the callee, also with types after the method.
+        (
+            "await new a!<T>!(x).b<T>()",
+            [("a", "new a!"), ("(x).b", "(x).b<T>()")],
+        ),
+        ("-new a!<T>!(x).b<T>()", [("a", "new a!"), ("(x).b", "(x).b<T>()")]),
+        # Nothing takes type arguments after a cast or ``++``.
+        ("a as any < T[0] > (b).d()", [("(b).d", "(b).d()")]),
+        ("a satisfies number < T > (b).d()", [("(b).d", "(b).d()")]),
+        ("a++ < T > (b).d()", [("(b).d", "(b).d()")]),
+        ("a as T\n<U[0]>(b).d()", [("(b).d", "(b).d()")]),
+        ("a satisfies T\n<U>`x`.d()", [("`x`.d", "`x`.d()")]),
+        (
+            "a as T\n<U>(b).d().e()",
+            [("(b).d", "(b).d()"), ("(b).d().e", "(b).d().e()")],
+        ),
+        ("a as T\n[0](b).d()", [("[0](b).d", "[0](b).d()")]),
+        ("(a as any)<T>(b)", []),
+        # Both constructors have their arguments before ``.d``.
+        ("new new A()()!.d", [("A", "new A()")]),
+        (
+            "new new a()<T>\n[b]!.d()",
+            [
+                ("a", "new a()"),
+                ("new a()<T>\n[b]!.d", "new new a()<T>\n[b]!.d()"),
+            ],
+        ),
+        ("a++<T>\n[b]!.d()", [("[b]!.d", "[b]!.d()")]),
+        (
+            "new new a() + new b!.d!()",
+            [("a", "new a()"), ("b!.d", "new b!.d!()")],
+        ),
+    ],
+)
+def test_a_constructor_is_dropped_only_if_other_arguments_are_its_own(
+    language, expression, expected
+):
+    assert sorted(_calls(language, expression)) == sorted(expected)
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize(
+    ("rest", "is_list"),
+    [
+        (";", True),
+        ("()", True),
+        (".b;", True),
+        (" || b;", True),
+        (" != b;", True),
+        (" as T;", True),
+        ("\nb;", True),
+        (" // x\n[b];", True),
+        (" + b;", False),
+        (" - b;", False),
+        ("\n+ b;", False),
+        ("[b];", False),
+        (" !b;", False),
+        ("/* x */ b;", False),
+    ],
+)
+def test_what_follows_type_arguments_decides_whether_they_are_some(
+    language, rest, is_list
+):
+    # ``canFollowTypeArgumentsInExpression`` in TypeScript 5.9.
+    (record,) = _calls(language, f"new C<T>{rest}")
+    end = "()" if rest == "()" else ""
+    assert record == ("C", f"new C<T>{end}" if is_list else "new C")
+
+
+@pytest.mark.parametrize("language", ["javascript", "typescript", "tsx"])
+@pytest.mark.parametrize(
+    ("expression", "reference"),
+    [
+        ("new this.new", "this.new"),
+        ("new (obj).new", "(obj).new"),
+        ("new obj[0].new", "obj[0].new"),
+        ("new this.new(x)", "this.new"),
+    ],
+)
+def test_a_constructed_property_can_be_named_new(language, expression, reference):
+    assert _calls(language, expression) == [(reference, expression)]
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("new a as T\n`t`", [("a", "new a")]),
+        ("new a.b satisfies T\n`t`", [("a.b", "new a.b")]),
+        ("x = new a! as T<U>\n`t`", [("a", "new a!")]),
+        ("new a as T as U\n`t`", [("a", "new a")]),
+        ("new a as T\n`t`.d()", [("`t`.d", "`t`.d()"), ("a", "new a")]),
+    ],
+)
+def test_the_line_after_a_cast_keeps_the_constructor(language, expression, expected):
+    assert _calls(language, expression) == expected
+
+
+@pytest.mark.parametrize("cast", ["as T", "as A | B", "satisfies T"])
+@pytest.mark.parametrize("before", ["const p =", "p.q =", "return", "f();"])
+@pytest.mark.parametrize(
+    "after",
+    [
+        "[b, c] = [c, b]",
+        "[b[0], b[1]] = [b[1], b[0]]",
+        "[await b]",
+        "<any>window.b = 1",
+        "`t`.length",
+    ],
+)
+def test_a_statement_on_the_line_after_a_cast_keeps_the_constructor(
+    before, cast, after
+):
+    source = f"async function run() {{\n  {before} new a.b {cast}\n  {after}\n}}"
+    (function,) = [
+        chunk
+        for chunk in chunk_text(source, "typescript", "a.ts")
+        if chunk.node_type == "function_declaration"
+    ]
+    (span,) = [
+        span
+        for span in function.metadata["call_spans"]
+        if span["type"] == "constructor"
+    ]
+    assert span["raw_reference"] == "a.b"
+    assert source[span["start"] : span["end"]] == "new a.b"

@@ -442,7 +442,7 @@ print(parser.parse(source).root_node)
 ```
 
 Ranges require both byte offsets and corresponding points in the original
-source. This example selects a complete function. On pinned Tree-sitter 0.26,
+source. This example selects a complete function. On pinned Tree-sitter 0.26.1,
 explicit `timeout_ms` values (including zero) raise `ParserConfigError`;
 omit the option. Non-`None` `logger` values also raise that error. Configure
 Python application logging separately; this parser supplies no parse deadline.

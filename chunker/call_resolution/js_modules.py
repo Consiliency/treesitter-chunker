@@ -73,11 +73,20 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
+from chunker.metadata.languages.javascript import (
+    has_js_line_terminator,
+    plain_type_arguments,
+    previous_end,
+    type_break,
+)
+
 from .js_scope import (
     TRANSPARENT_WRAPPERS,
     call_of,
     called_node,
     changed_operand,
+    has_no_callee,
+    is_call,
     operand_children,
     unwrap,
 )
@@ -225,16 +234,33 @@ _EVALUATOR_SPECIFIERS = frozenset(
 INERT_MODULE_EXPORTS = frozenset({"builtinModules", "isBuiltin"})
 _COMMONJS_NAMES = frozenset({"exports", "module"})
 _EQUALITY = frozenset({"===", "!==", "==", "!="})
-# Ancestors that put an identifier in type space, where it reads nothing.
+# Type slots from the TypeScript node types. Nested type productions reach
+# one of these slots unless a value expression intervenes.
 _TYPE_CONTEXTS = frozenset(
     {
         "type_annotation",
-        "type_arguments",
-        "type_query",
-        "nested_type_identifier",
-        "generic_type",
+        "adding_type_annotation",
+        "omitting_type_annotation",
+        "opting_type_annotation",
+        "type_predicate_annotation",
+        "asserts_annotation",
         "type_alias_declaration",
-        "interface_declaration",
+        "constraint",
+        "default_type",
+        "implements_clause",
+        "extends_type_clause",
+        "mapped_type_clause",
+    }
+)
+_TYPE_VALUE_ISLANDS = frozenset(
+    {
+        "arguments",
+        "computed_property_name",
+        "decorator",
+        "template_substitution",
+        "statement_block",
+        "expression_statement",
+        "program",
     }
 )
 # Read positions for ``ns.name`` (a closed allow-list): ``(parent kind,
@@ -477,7 +503,7 @@ class _ModuleFacts:
                 self.taints.add(specifier)
             return
         self.imports.add(specifier)
-        if specifier in _MODULE_SYSTEM_SPECIFIERS:
+        if not type_only and specifier in _MODULE_SYSTEM_SPECIFIERS:
             self.shutoff.add(CAUSE_MODULE_SYSTEM)
         for child in statement.named_children:
             if child.type == "namespace_export":
@@ -589,23 +615,25 @@ class _ModuleFacts:
                 self.has_decorator = True
             elif kind in _MODULE_SYSTEM_NAME_TOKENS:
                 self._name(node, handled)
-            elif kind == "call_expression":
+            elif is_call(node):
                 self._loader_call(node, handled)
+                self._misread_operand(called_node(node), node)
+            elif kind in {"member_expression", "subscript_expression"}:
+                self._misread_operand(node.child_by_field_name("object"), node)
             elif kind == "with_statement":
                 # Lookups in this body can reach properties on the with object
                 # before consulting lexical bindings.
                 self.shutoff.add(CAUSE_DYNAMIC_SCOPE)
             elif kind == "import_require_clause":
+                if _has_token(node.parent, "type"):
+                    continue
                 source_node = node.child_by_field_name("source")
                 specifier = _literal_value(source_node, self.source)
                 if specifier is None:
                     self.unreadable_dependency = True
                 if specifier is not None and specifier not in _MODULE_SYSTEM_SPECIFIERS:
-                    if not _has_token(node.parent, "type"):
-                        # ``import p = require('process')`` is never exempt:
-                        # ``--module preserve`` emits a free ``require`` call,
-                        # a global lookup in an ES module (R-699-7).
-                        self._mark_node_builtin_load(specifier)
+                    # ``--module preserve`` emits a free ``require`` call.
+                    self._mark_node_builtin_load(specifier)
                     self.taints.add(specifier)
                 else:
                     self.shutoff.add(CAUSE_MODULE_SYSTEM)
@@ -784,7 +812,7 @@ class _ModuleFacts:
         )
         if not is_require and function.type != "import":
             return
-        if function.type == "import" and _in_type_position(node):
+        if function.type == "import" and _in_type_position(node, self.source):
             # ``typeof import('./x')`` is erased at emit.
             return
         if is_require:
@@ -809,6 +837,60 @@ class _ModuleFacts:
         # ``require`` parameter loads modules too.
         self.taints.add(specifier)
 
+    def _misread_operand(self, call: Any, use: Any) -> None:
+        """``new a<T>!(jest).mock("./one")`` compares, and then ``jest`` mocks.
+
+        The grammar has ``(jest)`` as arguments, also in ``(jest.mock)("./one")``.
+        ``use`` calls the operand or reads a member of it. After a comparison, any
+        name there that is not local to a function can be such a framework, the
+        global object or a namespace. After a cast, ``(field).value = 1`` on the
+        next line is an ordinary statement, as if a semicolon stood between them.
+        """
+        call = unwrap(call)
+        if call is None or call.type not in {"call_expression", "new_expression"}:
+            return
+        arguments = call.child_by_field_name("arguments")
+        if arguments is None or call.has_error or not has_no_callee(call, self.source):
+            return
+        if call.child_by_field_name("type_arguments") is None and call.children[
+            0
+        ].type in {"as_expression", "satisfies_expression"}:
+            self._statement_after_cast(arguments, use)
+        elif any(
+            node.type == "this"
+            or (
+                node.type == "identifier"
+                and self._free_or_top(node, _text(node, self.source))
+            )
+            for node in _walk(arguments)
+        ):
+            self.shutoff.add(CAUSE_UNRESOLVABLE_WRITER)
+
+    def _statement_after_cast(self, arguments: Any, use: Any) -> None:
+        """Read the mocks, timers and evaluators of ``(operand)`` and its ``use``."""
+        operands = operand_children(arguments)
+        target = unwrap(operands[0]) if len(operands) == 1 else None
+        if target is None:
+            return
+        member, receiver, call = None, target, use
+        if use.type in {"member_expression", "subscript_expression"}:
+            member, call = use, call_of(_climb_wrappers(use))
+        elif target.type in {"member_expression", "subscript_expression"}:
+            member, receiver = target, unwrap(target.child_by_field_name("object"))
+        elif target.type != "identifier":
+            return
+        if receiver is None:
+            return
+        if (
+            call is not None
+            and member is not None
+            and member.type == "member_expression"
+            and self._mocks(receiver, member)
+        ):
+            self._mock(call)
+        elif self.analysis.runs_text(receiver, member, call):
+            self.shutoff.add(CAUSE_UNRESOLVABLE_WRITER)
+
     def _module_mock(self, call: Any, function: Any) -> bool:
         """P5-3: ``jest.mock('<x>')`` and the rest of :data:`MODULE_MOCKS`,
         with ``jest``/``vi`` free or imported from ``@jest/globals``/
@@ -818,13 +900,22 @@ class _ModuleFacts:
         specifier names a package outside the run."""
         if function.type != "member_expression":
             return False
-        obj = unwrap(function.child_by_field_name("object"))
-        prop = function.child_by_field_name("property")
+        if not self._mocks(unwrap(function.child_by_field_name("object")), function):
+            return False
+        self._mock(call)
+        return True
+
+    def _mocks(self, obj: Any, member: Any) -> bool:
+        """Whether ``member`` of ``obj`` is a function that replaces a module."""
+        prop = member.child_by_field_name("property")
         if obj is None or obj.type != "identifier" or prop is None:
             return False
         framework = self._framework(obj)
         if framework is None or _text(prop, self.source) not in MODULE_MOCKS[framework]:
             return False
+        return True
+
+    def _mock(self, call: Any) -> None:
         arguments = call.child_by_field_name("arguments")
         named = operand_children(arguments)
         specifier = _literal_value(named[0], self.source) if named else None
@@ -832,7 +923,6 @@ class _ModuleFacts:
             self.shutoff.add(CAUSE_UNRESOLVABLE_WRITER)
         else:
             self.taints.add(specifier)
-        return True
 
     def _framework(self, node: Any) -> str | None:
         """``jest`` or ``vi`` when ``node`` names the framework object."""
@@ -855,6 +945,10 @@ class _ModuleFacts:
     def _name(self, node: Any, handled: set[int]) -> None:
         from .js_scope import _declaration_name
 
+        if _parent_type(node) == "export_specifier" and _has_token(
+            node.parent.parent.parent, "type"
+        ):
+            return
         text = _text(node, self.source)
         if text in ("Object", "Reflect"):
             # CommonJS emit calls intrinsic methods with the exports object.
@@ -1460,7 +1554,7 @@ class _ModuleFacts:
         in type space; ``None`` for anything else."""
         if node.type != "identifier":
             return None
-        if _in_type_position(node):
+        if _in_type_position(node, self.source):
             return ("type", "")
         outer = _climb_wrappers(node)
         member = outer.parent
@@ -1517,16 +1611,101 @@ class _ModuleFacts:
         }
 
 
-def _in_type_position(node: Any) -> bool:
-    """Whether ``node`` sits in type space (erased at emit)."""
+def _is_value_slot(node: Any) -> bool:
+    """Whether a type can end at ``node``. The names in an object type cannot run."""
+    return node.type in _TYPE_VALUE_ISLANDS and not (
+        node.type == "computed_property_name"
+        and _parent_type(node) in {"method_signature", "property_signature"}
+    )
+
+
+def _expression_type_arguments(node: Any) -> Any:
+    """Find the outer expression type list without crossing into a value slot."""
+    outer = None
     current = node.parent
-    while current is not None and current.type not in (
-        "expression_statement",
-        "program",
-        "statement_block",
-    ):
-        if current.type in _TYPE_CONTEXTS:
+    while current is not None and not _is_value_slot(current):
+        if current.type == "type_arguments":
+            owner = current.parent
+            if owner.type in {"call_expression", "new_expression"} or (
+                owner.type == "instantiation_expression"
+                and _parent_type(owner) != "type_query"
+            ):
+                outer = current
+        current = current.parent
+    return outer
+
+
+def _in_type_position(node: Any, source: bytes | None = None) -> bool:
+    """Whether ``node`` sits in type space (erased at emit)."""
+    if source is None:
+        return _in_type_syntax(node)
+    if (types := _expression_type_arguments(node)) is not None:
+        return plain_type_arguments(types, source)
+    return _in_type_syntax(node) and not _follows_a_type(node, source)
+
+
+def _follows_a_type(node: Any, source: bytes) -> bool:
+    """Whether a line terminator ends the type before ``node``.
+
+    ``a as T`` and then ``[0] | import("m")`` on the next line run the import. And
+    ``as`` on the next line is a name, as ``type`` before a line terminator is.
+    """
+    outer = None
+    current = node
+    while current is not None and not _is_value_slot(current):
+        parent = current.parent
+        if parent is not None and parent.type in {
+            "as_expression",
+            "satisfies_expression",
+        }:
+            if _same(current, operand_children(parent)[-1]):
+                outer = current
+                keyword = parent.type.removesuffix("_expression")
+                for token in parent.children:
+                    if token.type == keyword and has_js_line_terminator(
+                        source[previous_end(token) : token.start_byte]
+                    ):
+                        return True
+        elif current.type in _TYPE_CONTEXTS:
+            outer = current
+        if current.type in {"interface_declaration", "type_alias_declaration"}:
+            name = current.child_by_field_name("name")
+            if has_js_line_terminator(source[previous_end(name) : name.start_byte]):
+                return True
+        current = parent
+    return outer is not None and (
+        type_break(outer, source, node.start_byte) is not None
+    )
+
+
+def _in_type_syntax(node: Any) -> bool:
+    """Whether the grammar has ``node`` in a type."""
+    child = node
+    current = node.parent
+    while current is not None and not _is_value_slot(current):
+        if current.type == "type_arguments":
+            owner = current.parent
+            if owner.type not in {"generic_type", "instantiation_expression"}:
+                return True
+        if current.type in _TYPE_CONTEXTS or current.type == "computed_property_name":
             return True
+        if current.type == "type_predicate":
+            return _same(child, current.child_by_field_name("type"))
+        if current.type == "function_type":
+            return _same(child, current.child_by_field_name("return_type"))
+        if current.type == "index_signature":
+            return _same(child, current.child_by_field_name("index_type"))
+        if current.type == "ambient_declaration":
+            return _has_token(current, ".")
+        if current.type in {"as_expression", "satisfies_expression"}:
+            operands = operand_children(current)
+            if len(operands) == 2 and _same(child, operands[1]):
+                return True
+        if current.type in {"required_parameter", "optional_parameter"} and _same(
+            child, current.child_by_field_name("value")
+        ):
+            return False
+        child = current
         current = current.parent
     return False
 

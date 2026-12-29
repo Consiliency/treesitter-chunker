@@ -12,24 +12,24 @@ metadata.
 
 ## Current Release Model
 
+The main package requires `tree_sitter>=0.26.1,<0.27`. The lock uses 0.26.1.
+
 The optional BAML grammar is a separate native distribution at
-`treesitter-chunker-baml-grammar==0.1.0`. Its
+`treesitter-chunker-baml-grammar==0.2.0`. Its
 `.github/workflows/baml-grammar-wheels.yml` release uses the
 `baml-grammar-pypi` trusted publishing environment and a
-`baml-grammar-v*` tag. It publishes `cp311-abi3` wheels for Linux glibc
-x86_64/aarch64, macOS x86_64/arm64, and Windows x86_64, tested on Python
-3.11–3.13, plus an sdist. Other platforms require a compiler for the sdist.
-The 0.2.0 companion source requires >=3.12 and builds `cp312-abi3` wheels. Its
-workflow tests each native target during the 3.12 build and installs the wheel
-outside checkout on 3.14. The main package's optional dependency still pins
-published 0.1.0.
+`baml-grammar-v*` tag. It publishes `cp312-abi3` wheels for Linux glibc
+x86_64/aarch64, macOS x86_64/arm64, and Windows x86_64, plus an sdist. The
+package has its own, lower Python minimum, which its README names. The workflow
+tests each wheel on that version during the build and installs it outside the
+checkout on Python 3.14. Other platforms require a compiler for the sdist.
 The main `treesitter-chunker` wheel stays `py3-none-any`; the BAML native
 artifact is installed only by the `baml` extra. Both packages must be installed
 before offline BAML parsing, which then needs no network or compiler.
 
 The TypeScript and TSX grammars have a second companion source at
 `packages/typescript-grammar`, `treesitter-chunker-typescript-grammar`
-(treesitter-chunker#1017). Version 0.1.0 is on PyPI and needs Python >=3.14.
+(treesitter-chunker#1017). Version 0.2.0 is on PyPI and needs Python >=3.14.
 `treesitter-chunker` requires exactly this version and loads both dialects from
 it. Its `.github/workflows/typescript-grammar-wheels.yml` builds and tests
 `cp314-abi3` wheels for the same five native targets and an sdist. A
@@ -102,7 +102,7 @@ for published versions.
 
 The main package requires the exact official `tree-sitter-python==0.25.0` and
 `tree-sitter-javascript==0.25.0` distributions for default Python and JavaScript
-parsing, and its own `treesitter-chunker-typescript-grammar==0.1.0` for
+parsing, and its own `treesitter-chunker-typescript-grammar==0.2.0` for
 TypeScript and TSX. The official `cp310-abi3` wheels cover the supported CPython
 3.14 on Linux glibc/musl x86_64 and aarch64, macOS x86_64/arm64, and Windows
 x86_64/arm64. The TypeScript package has `cp314-abi3` wheels for Linux glibc

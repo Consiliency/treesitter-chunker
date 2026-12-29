@@ -644,6 +644,11 @@ def _grammar_version(language: str | None) -> str | None:
     source = ""
     if language in REQUIRED_GRAMMARS:
         source = f"source={get_language_info(language).capabilities['grammar_source']}:"
+    elif language == "baml":
+        source = (
+            "source=official:treesitter-chunker-baml-grammar@"
+            f"{_distribution_version('treesitter-chunker-baml-grammar')}:"
+        )
     elif language == "postgres":
         from chunker._internal.postgres.report import postgres_grammar_versions
 
