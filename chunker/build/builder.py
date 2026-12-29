@@ -56,6 +56,7 @@ _REQUIRED_WHEEL_PAYLOAD = frozenset(
         "chunker/_internal/postgres/prepare.py",
         "chunker/_internal/postgres/report.py",
         "chunker/_internal/postgres/structure.py",
+        "chunker/_internal/postgres/syntax.py",
         "chunker/_internal/postgres_literal.py",
         "chunker/_internal/prewarm_cache.py",
         "chunker/_internal/prewarm_transport.py",

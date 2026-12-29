@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scan includes them in call resolution and records the selection in its output
   (Consiliency/treesitter-chunker#1094).
 
+### Fixed
+
+- **Chunk again:** PostgreSQL reads more `ANY`, `ALL` and `SOME` subqueries,
+  `MERGE` branches without a condition, and comparisons with `= NOT`.
+  Affected files can have new statement chunks and more Boundary IR edges in
+  routine bodies (Consiliency/treesitter-chunker#1093).
+
 ## [10.0.0] - 2026-12-29
 
 This major release fixes silent wrong results: missing functions and calls, IDs that

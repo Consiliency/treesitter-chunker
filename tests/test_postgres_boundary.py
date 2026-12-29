@@ -107,6 +107,209 @@ def _function(body: str = "SELECT 1 FROM t", after: str = "", args: str = "") ->
     )
 
 
+@pytest.mark.parametrize(
+    ("statement", "edges"),
+    [
+        (
+            'MERGE INTO "café".ledger AS l USING '
+            "(SELECT load(entry) AS entry FROM queue) AS q ON l.id = q.entry\r\n"
+            "WHEN MATCHED/**/THEN UPDATE SET amount = tally(q.entry)\r\n"
+            "WHEN NOT MATCHED BY SOURCE AND expired(l.id) THEN DELETE\r\n"
+            "WHEN NOT MATCHED BY TARGET THEN INSERT VALUES (seed(q.entry))\r\n"
+            "RETURNING summarize(l.id)",
+            [
+                'writes "café".ledger',
+                "calls load",
+                "reads queue",
+                "calls tally",
+                "calls expired",
+                "calls seed",
+                "calls summarize",
+            ],
+        ),
+        (
+            "SELECT a.id=ANY/* match */(SELECT tidy(id) FROM pending), "
+            "a.id <> ALL (WITH old AS (TABLE archived) TABLE old), "
+            "a.id >= SOME (VALUES (minimum())), "
+            "a.id = ANY (SELECT fetch_id() FROM retries)::int FROM active AS a",
+            [
+                "calls tidy",
+                "reads pending",
+                "reads archived",
+                "calls minimum",
+                "calls fetch_id",
+                "reads retries",
+                "reads active",
+            ],
+        ),
+        (
+            "SELECT check_result((SELECT NOT draft.ready OR "
+            "live.ready=NOT draft.ready AND "
+            "(SELECT count(*) FROM revisions AS r WHERE "
+            "(r.a, r.b) = (live.a, live.b)) > 1 FROM pages AS live) IS TRUE)",
+            ["calls check_result", "calls count", "reads revisions", "reads pages"],
+        ),
+        ("SELECT 1 FROM t WHERE id=ANY(SELECT x FROM u)", ["reads t", "reads u"]),
+        ("SELECT 1 FROM t WHERE id=ANY (SELECT x FROM u)", ["reads t", "reads u"]),
+        ("SELECT 1 FROM t WHERE id= ANY (SELECT x FROM u)", ["reads t", "reads u"]),
+        ("SELECT 1 FROM t WHERE t.id=ANY (SELECT x FROM u)", ["reads t", "reads u"]),
+        ("SELECT 1 FROM t WHERE id>=ANY(SELECT x FROM u)", ["reads t", "reads u"]),
+    ],
+    ids=[
+        "merge",
+        "quantified-subqueries",
+        "row-comparison",
+        "where-compact",
+        "where-space-after-keyword",
+        "where-space-after-operator",
+        "where-qualified-column",
+        "where-greater-equal",
+    ],
+)
+@pytest.mark.parametrize("in_body", [False, pytest.param(True, marks=needs_plpgsql)])
+def test_recovered_sql_keeps_statement_and_reference_spans(
+    tmp_path: Path, statement: str, edges: list[str], in_body: bool
+) -> None:
+    if in_body:
+        if statement.startswith("SELECT "):
+            statement = "PERFORM " + statement.removeprefix("SELECT ")
+        statement = f"DO $$ BEGIN {statement}; END $$"
+    sql = "SELECT 'é';\r\n" + statement + ";\r\nSELECT 2;"
+    ir = _one(tmp_path, sql)
+    assert _unread(ir, sql) == []
+    assert _is_read(ir) == [False, in_body, False]
+    assert _edges(ir) == (edges if in_body else [])
+    for edge in ir["edges"]:
+        location = edge["location"]
+        assert (
+            sql.encode()[location["byte_start"] : location["byte_end"]].decode()
+            == edge["reference"]
+        )
+    for node, chunk, expected in zip(
+        _nodes(ir),
+        postgres_chunks(sql.encode()),
+        ["SELECT 'é'", statement, "SELECT 2"],
+        strict=True,
+    ):
+        assert chunk.content == expected
+        assert node["span"]["byte_start"] == chunk.byte_start
+        assert node["span"]["byte_end"] == chunk.byte_end
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "MERGE INTO t USING u ON true WHEN MATCHED THEN INSERT VALUES (1)",
+        "MERGE INTO t USING u ON true WHEN NOT MATCHED THEN DELETE",
+        "SELECT a ANY (SELECT b FROM u)",
+        "SELECT a = ANY (SELECT FROM)",
+        "SELECT a = NOT b.ready AND OR c",
+        "SELECT a = NOT SELECT AND c",
+    ],
+)
+@pytest.mark.parametrize("in_body", [False, pytest.param(True, marks=needs_plpgsql)])
+def test_recovery_keeps_syntax_errors(
+    tmp_path: Path, statement: str, in_body: bool
+) -> None:
+    if in_body:
+        if statement.startswith("SELECT "):
+            statement = "PERFORM " + statement.removeprefix("SELECT ")
+        statement = f"DO $$ BEGIN {statement}; PERFORM still_read(); END $$"
+    sql = statement + ";"
+    ir = _one(tmp_path, sql)
+    reason = "embedded_sql_error" if in_body else "syntax_error"
+    assert reason in {kind for kind, _ in _unread(ir, sql)}
+    assert _edges(ir) == (["calls still_read"] if in_body else [])
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT = ANY (SELECT b FROM u);",
+        "SELECT a BETWEEN b = ANY (SELECT c FROM u) AND d;",
+        "SELECT a BETWEEN b = ANY (SELECT c FROM u) + 2 AND d;",
+    ],
+)
+def test_file_repair_requires_a_binary_quantified_predicate(
+    tmp_path: Path, sql: str
+) -> None:
+    assert {reason for reason, _ in _unread(_one(tmp_path, sql), sql)} == {
+        "syntax_error"
+    }
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "SET x = NOT y",
+        "ALTER SYSTEM SET x = NOT y",
+        "EXPLAIN (ANALYZE = NOT x) SELECT 1",
+    ],
+)
+@pytest.mark.parametrize("in_body", [False, pytest.param(True, marks=needs_plpgsql)])
+def test_not_in_a_statement_option_has_a_syntax_diagnostic(
+    tmp_path: Path, statement: str, in_body: bool
+) -> None:
+    sql = (
+        f"DO $$ BEGIN {statement}; PERFORM after_option(); END $$;"
+        if in_body
+        else statement + ";"
+    )
+    assert isinstance(postgres_chunks(sql.encode()), list)
+    expected = "embedded_sql_error" if in_body else "syntax_error"
+    assert {
+        item["reason"] for item in report.postgres_report(sql.encode())["unread"]
+    } == {expected}
+    ir = _one(tmp_path, sql)
+    assert {reason for reason, _ in _unread(ir, sql)} == {expected}
+    assert _edges(ir) == (["calls after_option"] if in_body else [])
+
+
+@pytest.mark.parametrize(
+    ("statement", "known_spelling"),
+    [
+        (
+            "SELECT x=ANY(SELECT amount FROM)",
+            "SELECT x OPERATOR(=) ANY(SELECT amount FROM)",
+        ),
+        (
+            "MERGE INTO t USING u ON true WHEN MATCHED/**/THEN UPDATE SET",
+            "MERGE INTO t USING u ON true WHEN MATCHED AND true THEN UPDATE SET",
+        ),
+        (
+            "SELECT a=NOT b AND (",
+            "SELECT a=(NOT b) AND (",
+        ),
+    ],
+)
+@pytest.mark.parametrize("in_body", [False, True])
+def test_repair_keeps_errors_in_the_known_spelling(
+    tmp_path: Path, statement: str, known_spelling: str, in_body: bool
+) -> None:
+    for code in (statement, known_spelling):
+        sql = _function(code) if in_body else code + ";"
+        expected = "body_syntax_error" if in_body else "syntax_error"
+        assert expected in {reason for reason, _ in _unread(_one(tmp_path, sql), sql)}
+
+
+@needs_plpgsql
+def test_recovery_leaves_merge_like_names_and_literal_text_alone(
+    tmp_path: Path,
+) -> None:
+    sql = """DO $body$
+    BEGIN
+      MERGE INTO t USING u ON CASE WHEN matched THEN ready ELSE false END
+      WHEN MATCHED THEN UPDATE SET value =
+        publish(E'when matched then', $content$= ANY (SELECT missing())$content$,
+                "when matched then", "x = not x");
+    END;
+    $body$;
+    """
+    ir = _one(tmp_path, sql)
+    assert _unread(ir, sql) == []
+    assert _edges(ir) == ["writes t", "reads u", "calls publish"]
+
+
 # Records
 
 SHOP = """\\set ON_ERROR_STOP on
@@ -942,21 +1145,23 @@ def test_the_cache_follows_the_plpgsql_package(
 def test_a_record_of_an_older_reader_is_not_used(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The version of the package is the same, but its edges had no named_only."""
-    files = {"a.sql": _function()}
+    """The grammar versions are the same, but earlier records missed these edges."""
+    files = {
+        "a.sql": _function("MERGE INTO t USING u ON true WHEN MATCHED THEN DELETE")
+    }
     make_key, make_report = adapter._cache_key_payload, report.postgres_report
 
     def old_key(**options: Any) -> dict[str, Any]:
         key = make_key(**options)
         name = adapter._build_boundary_cache_key(key)
-        assert key.pop("postgres_record_version") == 2
+        assert key["postgres_record_version"] == 3
+        key["postgres_record_version"] = 2
         assert adapter._build_boundary_cache_key(key) != name
         return key
 
     def old_report(*args: Any, **options: Any) -> Any:
         found = make_report(*args, **options)
-        for reference in found["references"]:
-            del reference["sql"]["named_only"]
+        found["references"] = []
         return found
 
     source = tmp_path / "src"
@@ -968,9 +1173,9 @@ def test_a_record_of_an_older_reader_is_not_used(
         ir = extract_boundary_ir(
             source, "postgres", incremental=True, cache_dir=tmp_path / "cache"
         )
-        assert "named_only" not in ir["edges"][0]["metadata"]["sql"]
+        assert ir["edges"] == []
     # This compares a run that finds that cache with a plain one.
-    assert _named_only(_extract(tmp_path, files)) == ["reads t"]
+    assert _edges(_extract(tmp_path, files)) == ["writes t", "reads u"]
 
 
 def test_other_languages_keep_their_cache_keys() -> None:

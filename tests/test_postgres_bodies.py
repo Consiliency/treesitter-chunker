@@ -85,6 +85,114 @@ def _plpgsql(body: str) -> str:
     return f"SELECT 'é';\nDO $body${body}$body$;"
 
 
+@pytest.mark.parametrize("execute", [False, pytest.param(True, marks=needs_plpgsql)])
+@pytest.mark.parametrize(
+    ("statement", "references"),
+    [
+        ("SELECT x=ANY(SELECT f() FROM t)", ["call f", "read t"]),
+        (
+            "SELECT x != ANY ((SELECT array_agg(y) FROM t)::int[])::int",
+            ["call array_agg", "read t"],
+        ),
+        (
+            "SELECT x=ANY(SELECT f() FROM t)->'flag', y=ANY(ARRAY(SELECT g() FROM u))",
+            ["call f", "read t", "call g", "read u"],
+        ),
+        (
+            "SELECT x/**/=/**/ALL/**/(SELECT f() FROM t), "
+            "y!=SOME((SELECT array_agg(z) FROM u)||ARRAY[1])::int, "
+            "z=ANY(coalesce((SELECT h() FROM v), ARRAY[2]))",
+            ["call f", "read t", "call array_agg", "read u", "call h", "read v"],
+        ),
+        (
+            "MERGE INTO t USING u ON CASE WHEN matched THEN ready ELSE false END "
+            "WHEN MATCHED/**/THEN UPDATE SET flag = "
+            "u.flag=NOT t.flag AND t.key=ANY(SELECT key_for() FROM keys)",
+            ["write t", "read u", "call key_for", "read keys"],
+        ),
+    ],
+    ids=["compact", "array-cast", "array-fallback", "mixed", "merge-and-not"],
+)
+def test_quantified_queries_keep_their_body_references(
+    execute: bool, statement: str, references: list[str]
+) -> None:
+    source = (
+        _plpgsql(f"BEGIN EXECUTE $query${statement}$query$; END")
+        if execute
+        else _sql(statement)
+    )
+    assert _uses(source) == references
+
+
+@pytest.mark.parametrize(
+    "predicate",
+    [
+        "id=ANY(SELECT x FROM u)",
+        "id=ANY (SELECT x FROM u)",
+        "id= ANY (SELECT x FROM u)",
+        "t.id=ANY (SELECT x FROM u)",
+        "id>=ANY(SELECT x FROM u)",
+    ],
+)
+@pytest.mark.parametrize("plpgsql", [False, pytest.param(True, marks=needs_plpgsql)])
+def test_compact_quantified_predicates_in_functions(
+    predicate: str, plpgsql: bool
+) -> None:
+    if plpgsql:
+        source = (
+            "CREATE FUNCTION reader() RETURNS void LANGUAGE plpgsql AS "
+            f"$$ BEGIN PERFORM 1 FROM t WHERE {predicate}; END $$;"
+        )
+    else:
+        source = _sql(f"SELECT 1 FROM t WHERE {predicate}")
+    assert _uses(source) == ["read t", "read u"]
+
+
+@needs_plpgsql
+def test_compact_quantified_predicate_in_execute() -> None:
+    command = "SELECT f(x) FROM t WHERE id=ANY(SELECT y FROM u)"
+    assert _uses(_plpgsql(f"BEGIN EXECUTE '{command}'; END")) == [
+        "call f",
+        "read t",
+        "read u",
+    ]
+
+
+def test_compact_quantified_predicate_in_sql_return() -> None:
+    source = (
+        "CREATE FUNCTION f() RETURNS bool LANGUAGE sql RETURN id=ANY (SELECT x FROM u);"
+    )
+    assert _uses(source) == ["read u"]
+
+
+@pytest.mark.parametrize(
+    "predicate",
+    [
+        "x -> ANY(SELECT f(x) FROM t)",
+        "x | ANY(SELECT f(x) FROM t)",
+        "x = ANY(SELECT f(x) FROM t) -> 'k'",
+        "x = ANY(SELECT f(x) FROM t) | 1",
+        "x %+ ANY(SELECT f(x) FROM t)",
+        "x %- ANY(SELECT f(x) FROM t)",
+        "x ~ ANY(SELECT f(x) FROM t)",
+        "x OPERATOR(=) ANY(SELECT f(x) FROM t) -> 'k'",
+    ],
+)
+def test_legacy_quantifier_spelling_keeps_custom_operator_references(
+    predicate: str,
+) -> None:
+    assert _uses(_sql(f"SELECT {predicate}")) == ["call f", "read t"]
+
+
+@pytest.mark.parametrize("operator", ["LIKE", "~", "OPERATOR(=)"])
+def test_legacy_quantifier_spelling_keeps_array_expression_references(
+    operator: str,
+) -> None:
+    assert _uses(
+        _sql(f"SELECT x {operator} ANY ((SELECT array_agg(y) FROM t)::text[])::bool")
+    ) == ["call array_agg", "read t"]
+
+
 # SQL
 
 CALLS_BY_NAME = "call SUBSTRING, call overlay, call f"
@@ -479,18 +587,24 @@ def test_a_name_that_is_not_used_is_marked(
     assert ", ".join(_uses(wrap(body))) == expected
 
 
-@pytest.mark.parametrize("branch", ["MATCHED", "NOT MATCHED BY SOURCE"])
-def test_a_merge_needs_a_condition_in_each_branch(branch: str) -> None:
-    """A limit of the grammar, which the specification states."""
-    merge = f"MERGE INTO t USING u ON true WHEN {branch} THEN DELETE"
-    assert [reason for reason, _ in _unread(_sql(merge))] == ["body_syntax_error"]
-    with_condition = merge.replace(" THEN", " AND true THEN")
-    assert _uses(_sql(with_condition)) == ["write t", "read u"]
+@pytest.mark.parametrize(
+    "branch",
+    [
+        "MATCHED THEN DELETE",
+        "NOT MATCHED BY SOURCE THEN DELETE",
+        "NOT MATCHED THEN INSERT VALUES (1)",
+        "NOT MATCHED BY TARGET THEN INSERT DEFAULT VALUES",
+        "MATCHED THEN DO NOTHING",
+    ],
+)
+def test_a_merge_branch_without_a_condition(branch: str) -> None:
+    merge = f"MERGE INTO t USING u ON true WHEN {branch}"
+    assert _uses(_sql(merge)) == ["write t", "read u"]
 
 
 @needs_plpgsql
 def test_a_merge_that_is_not_read_does_not_hide_the_rest() -> None:
-    merge = "MERGE INTO t USING u ON true WHEN MATCHED THEN DELETE"
+    merge = "MERGE INTO t USING u ON true WHEN MATCHED THEN INSERT VALUES (1)"
     source = _plpgsql(f"BEGIN {merge}; PERFORM f(1); END")
     assert _unread(source) == [("embedded_sql_error", merge)]
     assert _listed(source, _read(source)) == ["call f"]

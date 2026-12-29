@@ -754,7 +754,8 @@ def _cache_key_payload(
     if language == "postgres":
         # Raise this when the same file gives other records. 1: named_only on edges.
         # 2: the message of grammar_missing says how to install the grammar.
-        payload["postgres_record_version"] = 2
+        # 3: read more MERGE branches, quantified subqueries and comparisons.
+        payload["postgres_record_version"] = 3
     if call_resolution != "name":
         payload["call_resolution"] = call_resolution
     if include_dirs:
