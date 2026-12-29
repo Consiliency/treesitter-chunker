@@ -419,6 +419,7 @@ def unwrap(node: Any) -> Any:
 called_node = JavaScriptMetadataExtractor.called_node
 call_of = JavaScriptMetadataExtractor.call_of
 is_call = JavaScriptMetadataExtractor.is_call
+has_no_callee = JavaScriptMetadataExtractor.has_no_callee
 
 
 def changed_operand(node: Any) -> Any:

@@ -99,14 +99,17 @@ def are_type_arguments(types: Node, source: bytes) -> bool:
         and JavaScriptMetadataExtractor.called_node(owner).type in _TAKES_NO_TYPES
     ):
         return False
-    return is_one_type(types, source, types.end_byte)
+    return type_break(types, source, types.end_byte, members=True) is None
 
 
-def is_one_type(types: Node, source: bytes, end: int) -> bool:
-    """Whether TypeScript reads ``types`` as a type at least up to ``end``.
+def type_break(
+    types: Node, source: bytes, end: int, *, members: bool = False
+) -> Node | None:
+    """Return the token before ``end`` that TypeScript reads as no part of ``types``.
 
     The grammar ignores that a type ends at a line terminator before ``[`` and ``<``.
     It reads ``a && b`` as an intersection. A computed name can contain any expression.
+    In an object type, the next member can start there. Only ``members`` looks at it.
     """
     previous = None
     pending = [types]
@@ -116,6 +119,9 @@ def is_one_type(types: Node, source: bytes, end: int) -> bool:
             continue
         if node.start_byte >= end:
             break
+        if node.type in {"interface_body", "object_type"} and not members:
+            previous = node
+            continue
         if node.child_count and node.type not in {
             "computed_property_name",
             "string",
@@ -133,17 +139,17 @@ def is_one_type(types: Node, source: bytes, end: int) -> bool:
                     and not _is_in_heritage(parent)
                 )
             ) and has_js_line_terminator(source[previous.end_byte : node.start_byte]):
-                return False
+                return node
             if (
                 node.type in {"&", "|"}
                 and previous.type == node.type
                 and previous.end_byte == node.start_byte
             ):
-                return False
+                return node
         if node.type in {"&&", "||"}:
-            return False
+            return node
         previous = node
-    return True
+    return None
 
 
 _PLAIN_TYPE_NODES = frozenset(
@@ -277,7 +283,7 @@ def plain_type_arguments(types: Node, source: bytes) -> bool:
         ):
             return False
         if node.type == "computed_property_name":
-            # An import in it runs, and its context is not the type.
+            # It goes away with the type, whatever is in it.
             continue
         if node.type == "call_expression":
             function = node.child_by_field_name("function")
@@ -954,20 +960,9 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         if not name:
             return None
         call_type = "function" if callee.type == "identifier" else "method"
-        start = after_js_trivia(source, position)
-        while True:
-            if (prefix := _PREFIX_OPERATOR.match(source, start)) is not None:
-                start = prefix.end()
-            elif source[start : start + 1] == b"<":
-                # A type assertion, ``a<T><U>(x).b()``.
-                angle = call_node.descendant_for_byte_range(start, start + 1)
-                types = None if angle is None else angle.parent
-                if types is None or types.type != "type_arguments":
-                    return None
-                start = types.end_byte
-            else:
-                break
-            start = after_js_trivia(source, start)
+        start = self._operand_start(call_node, source, position)
+        if start is None:
+            return None
         first = callee if call_type == "function" else callee.children[0]
         if start >= first.end_byte:
             return None
@@ -983,6 +978,43 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             "callee_start": start,
             "callee_end": callee.end_byte,
         }
+
+    @staticmethod
+    def _operand_start(call_node: Node, source: bytes, position: int) -> int | None:
+        """Skip the operators and type assertions before an operand."""
+        start = after_js_trivia(source, position)
+        while True:
+            if (prefix := _PREFIX_OPERATOR.match(source, start)) is not None:
+                start = prefix.end()
+            elif source[start : start + 1] == b"<":
+                # A type assertion, ``a<T><U>(x).b()``.
+                angle = call_node.descendant_for_byte_range(start, start + 1)
+                types = None if angle is None else angle.parent
+                if types is None or types.type != "type_arguments":
+                    return None
+                start = types.end_byte
+            else:
+                return start
+            start = after_js_trivia(source, start)
+
+    @classmethod
+    def has_no_callee(cls, node: Node, source: bytes) -> bool:
+        """Whether apparent arguments are an operand, as in ``a as T < b > (c)``."""
+        arguments = node.child_by_field_name("arguments")
+        if arguments is None or node.type not in {"call_expression", "new_expression"}:
+            return False
+        if (cut := cls._boundary(node, source)) is not None:
+            position = cut[1]
+        else:
+            callee = node.child_by_field_name("constructor") or node.children[0]
+            boundaries = cls._callee_boundaries(
+                callee, source, constructed=node.type == "new_expression"
+            )
+            if not boundaries:
+                return False
+            position = boundaries[0][3]
+        start = cls._operand_start(node, source, position)
+        return start is not None and start >= arguments.start_byte
 
     # What can follow a callee: a call, a member, or ``!``.
     _CHAIN = frozenset(
@@ -1309,6 +1341,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         """Where the operand of ``node`` ends if the rest of ``node`` is not about it.
 
         A line terminator before ``!`` ends it, and so does ``<`` in a comparison.
+        A cast takes no arguments.
         The second number is where the rest starts.
         """
         if node.type == "non_null_expression":
@@ -1322,6 +1355,21 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                 return end, bang.start_byte
             return None
         types = node.child_by_field_name("type_arguments")
+        if types is None and node.type == "call_expression":
+            cast, rest = node.children[0], node.children[1]
+            if cast.type == "non_null_expression" and cast.children[-1].is_missing:
+                # The grammar needs a ``!`` before a template here.
+                cast = cast.children[0]
+            if cast.type not in {"as_expression", "satisfies_expression"}:
+                return None
+            last = type_break(cast.children[-1], source, cast.end_byte)
+            if last is None:
+                return cast.end_byte, rest.start_byte
+            end = previous_end(last) or last.start_byte
+            if last.type == "<" and last.parent is not None:
+                end = previous_end(last.parent) or last.start_byte
+                return end, last.parent.end_byte
+            return end, last.start_byte
         if types is None or are_type_arguments(types, source):
             return None
         before = previous_end(types)

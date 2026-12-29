@@ -604,6 +604,13 @@ def test_type_arguments_and_assertions_do_not_change_the_edge(
         ("a as any < T[0] > (b).d()", [("(b).d", "(b).d()")]),
         ("a satisfies number < T > (b).d()", [("(b).d", "(b).d()")]),
         ("a++ < T > (b).d()", [("(b).d", "(b).d()")]),
+        ("a as T\n<U[0]>(b).d()", [("(b).d", "(b).d()")]),
+        ("a satisfies T\n<U>`x`.d()", [("`x`.d", "`x`.d()")]),
+        (
+            "a as T\n<U>(b).d().e()",
+            [("(b).d", "(b).d()"), ("(b).d().e", "(b).d().e()")],
+        ),
+        ("a as T\n[0](b).d()", [("[0](b).d", "[0](b).d()")]),
         ("(a as any)<T>(b)", []),
         # Both constructors have their arguments before ``.d``.
         ("new new A()()!.d", [("A", "new A()")]),

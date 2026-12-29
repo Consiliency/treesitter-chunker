@@ -75,9 +75,9 @@ from typing import TYPE_CHECKING, Any
 
 from chunker.metadata.languages.javascript import (
     has_js_line_terminator,
-    is_one_type,
     plain_type_arguments,
     previous_end,
+    type_break,
 )
 
 from .js_scope import (
@@ -85,6 +85,7 @@ from .js_scope import (
     call_of,
     called_node,
     changed_operand,
+    has_no_callee,
     is_call,
     operand_children,
     unwrap,
@@ -616,6 +617,9 @@ class _ModuleFacts:
                 self._name(node, handled)
             elif is_call(node):
                 self._loader_call(node, handled)
+                self._misread_operand(called_node(node))
+            elif kind in {"member_expression", "subscript_expression"}:
+                self._misread_operand(node.child_by_field_name("object"))
             elif kind == "with_statement":
                 # Lookups in this body can reach properties on the with object
                 # before consulting lexical bindings.
@@ -832,6 +836,26 @@ class _ModuleFacts:
         # A literal ``require`` taints whatever binds the name: an AMD
         # ``require`` parameter loads modules too.
         self.taints.add(specifier)
+
+    def _misread_operand(self, call: Any) -> None:
+        """``new a<T>!(jest).mock("./one")`` compares, and then ``jest`` mocks.
+
+        The grammar has ``(jest)`` as arguments. A name that the file does not
+        bind itself can be such a framework or the global object.
+        """
+        call = unwrap(call)
+        if call is None or call.type not in {"call_expression", "new_expression"}:
+            return
+        operands = operand_children(call.child_by_field_name("arguments"))
+        operand = unwrap(operands[-1]) if operands else None
+        if (
+            operand is not None
+            and not call.has_error
+            and operand.type == "identifier"
+            and self._free_or_top(operand, _text(operand, self.source))
+            and has_no_callee(call, self.source)
+        ):
+            self.shutoff.add(CAUSE_UNRESOLVABLE_WRITER)
 
     def _module_mock(self, call: Any, function: Any) -> bool:
         """P5-3: ``jest.mock('<x>')`` and the rest of :data:`MODULE_MOCKS`,
@@ -1545,11 +1569,19 @@ class _ModuleFacts:
         }
 
 
+def _is_value_slot(node: Any) -> bool:
+    """Whether a type can end at ``node``. The names in an object type cannot run."""
+    return node.type in _TYPE_VALUE_ISLANDS and not (
+        node.type == "computed_property_name"
+        and _parent_type(node) in {"method_signature", "property_signature"}
+    )
+
+
 def _expression_type_arguments(node: Any) -> Any:
     """Find the outer expression type list without crossing into a value slot."""
     outer = None
     current = node.parent
-    while current is not None and current.type not in _TYPE_VALUE_ISLANDS:
+    while current is not None and not _is_value_slot(current):
         if current.type == "type_arguments":
             owner = current.parent
             if owner.type in {"call_expression", "new_expression"} or (
@@ -1574,14 +1606,16 @@ def _follows_a_type(node: Any, source: bytes) -> bool:
     """Whether a line terminator ends the type before ``node``.
 
     ``a as T`` and then ``[0] | import("m")`` on the next line run the import. And
-    ``as`` on the next line is a name.
+    ``as`` on the next line is a name, as ``type`` before a line terminator is.
     """
     outer = None
     current = node
-    while (parent := current.parent) is not None and (
-        parent.type not in _TYPE_VALUE_ISLANDS
-    ):
-        if parent.type in {"as_expression", "satisfies_expression"}:
+    while current is not None and not _is_value_slot(current):
+        parent = current.parent
+        if parent is not None and parent.type in {
+            "as_expression",
+            "satisfies_expression",
+        }:
             if _same(current, operand_children(parent)[-1]):
                 outer = current
                 keyword = parent.type.removesuffix("_expression")
@@ -1592,20 +1626,27 @@ def _follows_a_type(node: Any, source: bytes) -> bool:
                         return True
         elif current.type in _TYPE_CONTEXTS:
             outer = current
+            name = current.child_by_field_name("name")
+            if current.type == "type_alias_declaration" and has_js_line_terminator(
+                source[previous_end(name) : name.start_byte]
+            ):
+                return True
         current = parent
-    return outer is not None and not is_one_type(outer, source, node.start_byte)
+    return outer is not None and (
+        type_break(outer, source, node.start_byte) is not None
+    )
 
 
 def _in_type_syntax(node: Any) -> bool:
     """Whether the grammar has ``node`` in a type."""
     child = node
     current = node.parent
-    while current is not None and current.type not in _TYPE_VALUE_ISLANDS:
+    while current is not None and not _is_value_slot(current):
         if current.type == "type_arguments":
             owner = current.parent
             if owner.type not in {"generic_type", "instantiation_expression"}:
                 return True
-        if current.type in _TYPE_CONTEXTS:
+        if current.type in _TYPE_CONTEXTS or current.type == "computed_property_name":
             return True
         if current.type == "type_predicate":
             return _same(child, current.child_by_field_name("type"))
