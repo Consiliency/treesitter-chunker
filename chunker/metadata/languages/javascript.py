@@ -9,6 +9,23 @@ from chunker.metadata.extractor import BaseMetadataExtractor
 from chunker.metadata.metrics import BaseComplexityAnalyzer
 
 
+def has_js_line_terminator(source: bytes) -> bool:
+    return any(
+        mark in source for mark in (b"\n", b"\r", b"\xe2\x80\xa8", b"\xe2\x80\xa9")
+    )
+
+
+def import_lookup_crosses_line(lookup: Node, source: bytes) -> bool:
+    base = lookup.named_children[0]
+    first = base.descendant_for_byte_range(base.start_byte, base.start_byte + 6)
+    bracket = next(child for child in lookup.children if child.type == "[")
+    return (
+        first is not None
+        and first.type == "import"
+        and (has_js_line_terminator(source[base.end_byte : bracket.start_byte]))
+    )
+
+
 class JavaScriptMetadataExtractor(BaseMetadataExtractor):
     """JavaScript/TypeScript-specific metadata extraction implementation."""
 
@@ -415,20 +432,34 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         elif node.type == "new_expression":
             constructor = node.child_by_field_name("constructor")
             if constructor is not None:
-                constructor = self._without_non_null(constructor)
-                name = self._extract_member_name(constructor, source, constructor=True)
-                if name:
-                    calls.append(
-                        {
-                            "name": f"new {name}",
-                            "start": node.start_byte,
-                            "end": node.end_byte,
-                            "type": "constructor",
-                            "raw_reference": self._get_node_text(constructor, source),
-                            "callee_start": constructor.start_byte,
-                            "callee_end": constructor.end_byte,
-                        },
+                split = self._constructor_before_line_break(constructor, source)
+                if split is None and node.child_by_field_name("arguments") is not None:
+                    call_info = self._extract_js_call_info(node, source, outer_new)
+                    if call_info:
+                        calls.append(call_info)
+                elif split is not None or not self._followed_by_arguments(node):
+                    constructor = self._without_non_null(split or constructor)
+                    name = self._extract_member_name(
+                        constructor, source, constructor=True
                     )
+                    if name:
+                        calls.append(
+                            {
+                                "name": f"new {name}",
+                                "start": node.start_byte,
+                                "end": (
+                                    split.end_byte
+                                    if split is not None
+                                    else node.end_byte
+                                ),
+                                "type": "constructor",
+                                "raw_reference": self._get_node_text(
+                                    constructor, source
+                                ),
+                                "callee_start": constructor.start_byte,
+                                "callee_end": constructor.end_byte,
+                            },
+                        )
 
         # Also handle tagged template literals (e.g., styled.div`...`)
         elif node.type == "tagged_template_expression":
@@ -468,8 +499,17 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         """Extract information from a JavaScript call expression."""
         if not call_node.children:
             return None
-        start, is_constructor = self._callee_start(call_node, outer_new)
-        if is_constructor:
+        if (types := call_node.child_by_field_name("type_arguments")) is not None:
+            pending = [types]
+            while pending:
+                child = pending.pop()
+                if child.type == "lookup_type" and import_lookup_crosses_line(
+                    child, source
+                ):
+                    return None
+                pending.extend(child.named_children)
+        start, constructor_start = self._callee_start(call_node, outer_new)
+        if constructor_start is not None and call_node.type != "new_expression":
             return None
         func_node, skipped_new = self._callee(call_node)
         reference = source[start : func_node.end_byte].decode("utf-8")
@@ -478,12 +518,20 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         name = None
         call_type = "function"
 
-        if func_node.type == "identifier":
+        if constructor_start is not None:
+            constructor_name = self._extract_member_name(
+                func_node, source, constructor=True
+            )
+            name = f"new {constructor_name}" if constructor_name else None
+            call_type = "constructor"
+        elif func_node.type == "identifier":
             name = self._get_node_text(func_node, source)
         elif func_node.type == "member_expression":
             name = self._extract_member_name(func_node, source)
             call_type = "method"
-        elif self._is_call_result(func_node, (*outer_new, *skipped_new)):
+        elif call_node.type != "new_expression" and self._is_call_result(
+            func_node, (*outer_new, *skipped_new)
+        ):
             # Keep the full callee spelling, including parentheses and comments.
             name = reference
         elif func_node.type == "super":
@@ -498,7 +546,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
         return {
             "name": name,
-            "start": start,
+            "start": start if constructor_start is None else constructor_start,
             "end": call_node.end_byte,
             "type": call_type,
             "raw_reference": reference,
@@ -532,7 +580,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         """Return the callee, and the start of each ``new`` between it and the call."""
         node = cls._without_operators(call_node)
         skipped_new = []
-        if cls._is_template_call(call_node):
+        if call_node.type == "new_expression" or cls._is_template_call(call_node):
             while (constructor := cls._constructor(node)) is not None:
                 skipped_new.append(node.start_byte)
                 node = cls._asserted(constructor)
@@ -548,6 +596,8 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
     @classmethod
     def _without_operators(cls, call_node: Node) -> Node:
         """Return the callee of a call without an operator or ``!`` around it."""
+        if (constructor := call_node.child_by_field_name("constructor")) is not None:
+            return cls._without_non_null(constructor)
         node = call_node.children[0]
         type_arguments = call_node.child_by_field_name("type_arguments")
         if type_arguments:
@@ -639,8 +689,8 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
     @classmethod
     def _callee_start(
         cls, call_node: Node, outer_new: tuple[int, ...]
-    ) -> tuple[int, bool]:
-        """Find where a callee starts, and whether ``new`` constructs it.
+    ) -> tuple[int, int | None]:
+        """Find where a callee starts and which preceding ``new`` receives the arguments.
 
         An operator before the first call is not part of the callee. Arguments belong
         to the last ``new`` that has none yet. An older grammar can read
@@ -648,6 +698,8 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         A template belongs to the callee: ``new a!.b`x`(y)`` calls ``a!.b`` with it.
         """
         starts = list(outer_new)
+        if call_node.type == "new_expression":
+            starts.append(call_node.start_byte)
         arguments = 0
         node = cls._without_operators(call_node)
         while node.children:
@@ -668,7 +720,11 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         without_arguments = max(0, len(starts) - 1 - arguments)
         return (
             starts[without_arguments],
-            without_arguments > 0 and not cls._is_template_call(call_node),
+            (
+                starts[without_arguments - 1]
+                if without_arguments > 0 and not cls._is_template_call(call_node)
+                else None
+            ),
         )
 
     @classmethod
@@ -685,10 +741,10 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             node = expressions[0]
         if node.type != "call_expression":
             return False
-        start, is_constructor = cls._callee_start(
+        start, constructor_start = cls._callee_start(
             node, () if parenthesized else outer_new
         )
-        if is_constructor:
+        if constructor_start is not None:
             return False
         # ``(await f<T>())`` is the result of ``await``, not of the call.
         return not parenthesized or start == node.start_byte
@@ -698,6 +754,33 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         while node.type == "non_null_expression":
             node = node.children[0]
         return node
+
+    @staticmethod
+    def _followed_by_arguments(node: Node) -> bool:
+        # The grammar may put a pending ``new`` immediately under the callee's
+        # trailing assertion. Count it when visiting the argument list instead.
+        parent = node.parent
+        while parent is not None and parent.type == "non_null_expression":
+            parent = parent.parent
+        return (
+            parent is not None
+            and parent.type in {"new_expression", "call_expression"}
+            and node.parent != parent
+            and parent.child_by_field_name("arguments") is not None
+        )
+
+    @classmethod
+    def _constructor_before_line_break(cls, node: Node, source: bytes) -> Node | None:
+        """The first operand whose following bang starts a different expression."""
+        split = None
+        while node.type in cls._CHAIN:
+            operand = node.children[0]
+            if node.type == "non_null_expression" and has_js_line_terminator(
+                source[operand.end_byte : node.children[-1].start_byte]
+            ):
+                split = operand
+            node = operand
+        return split
 
     def _extract_member_name(
         self, member_node: Node, source: bytes, *, constructor: bool = False

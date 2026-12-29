@@ -73,6 +73,8 @@ def _facts_in(language: str, source: str) -> dict[str, Any]:
         ("new window!.Function('return 1')", "new window.Function('return 1')", True),
         ("new Function!('return 1')", "new Function('return 1')", True),
         ("new ns!.f!(x)", "new ns.f(x)", False),
+        ("new (ns)!.f(x)", "new (ns).f(x)", False),
+        ("new (ns as object)!.f(x)", "new (ns as object).f(x)", False),
     ],
 )
 def test_non_null_constructor_scope_facts(asserted: str, plain: str, expected: bool):
@@ -101,6 +103,155 @@ def test_non_null_namespace_constructor_resolves(tmp_path: Path, suffix: str):
     ]
     assert calls[0]["to"] == calls[1]["to"]
     assert graph["symbol_lookup"][calls[0]["to"]]["name"] == "Make"
+
+
+@pytest.mark.parametrize(
+    ("expression", "cause"),
+    [
+        ('f<import("node:vm").T/*\n*/[0]>(b)', "evaluator"),
+        ('a++ < import("node:module").T[0] > (b)', "module-system"),
+    ],
+)
+def test_ambiguous_import_lookup_keeps_loader_shutoff(tmp_path, expression, cause):
+    (tmp_path / "one.ts").write_text("export function f() {}", encoding="utf-8")
+    source = (
+        'import * as ns from "./one";\n'
+        f"function run(a, b) {{ {expression}; ns.f(); }}"
+    )
+    (tmp_path / "use.ts").write_text(source, encoding="utf-8")
+    assert cause in _facts(source)["module_bindings"]["shutoff"]
+    graph = extract_symbol_graph(tmp_path, call_resolution="imports")
+    calls = [edge for edge in graph["relationships"] if edge["type"] == "calls"]
+    assert all(edge["reference"] != "f" for edge in calls)
+    (ns_call,) = [edge for edge in calls if edge["reference"] == "ns.f"]
+    assert ns_call["resolution"] == "unresolved"
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        'import type M = require("node:module")',
+        'export type { createRequire } from "node:module"',
+        'type T = import("node:vm").T[0]',
+        'let x = f<import("node:vm").T[0]>(b)',
+    ],
+)
+def test_erased_imports_keep_namespace_resolution(tmp_path, statement):
+    (tmp_path / "one.ts").write_text("export function f() {}", encoding="utf-8")
+    source = (
+        'import * as ns from "./one";\n' + statement + ";\nfunction run() { ns.f(); }"
+    )
+    (tmp_path / "use.ts").write_text(source, encoding="utf-8")
+    assert not _facts(source)["module_bindings"]["shutoff"]
+    graph = extract_symbol_graph(tmp_path, call_resolution="imports")
+    (ns_call,) = [
+        edge for edge in graph["relationships"] if edge.get("reference") == "ns.f"
+    ]
+    assert ns_call["resolution"] == "resolved"
+
+
+TYPE_POSITIONS = [
+    "let x: TYPE;",
+    "function f(x: unknown): x is TYPE { return true; }",
+    "function f(x: unknown): asserts x is TYPE {}",
+    "type F = (x: unknown) => x is TYPE;",
+    "type F = (x: unknown) => asserts x is TYPE;",
+    "function f(): TYPE { throw 0; }",
+    "const f = (): TYPE => { throw 0; };",
+    "class C implements TYPE {}",
+    "interface I extends Base<TYPE> {}",
+    "class C extends Base<TYPE> {}",
+    "class C<T extends TYPE> {}",
+    "type A<T = TYPE> = T;",
+    "interface I { [k: TYPE]: unknown }",
+    "type M = { [K in TYPE]: unknown };",
+    "type M = { [K in string as TYPE]+?: TYPE };",
+    "type C = string extends TYPE ? TYPE : never;",
+    "type I<T> = T extends infer X extends TYPE ? X : never;",
+    "type A = [head: TYPE, ...rest: TYPE];",
+    "type S = `label:${TYPE}`;",
+    "type L = TYPE[0];",
+    "type Q = typeof TYPE;",
+    "type O = keyof TYPE;",
+    "declare function f(): TYPE;",
+    "declare module.exports: TYPE;",
+    "declare namespace N { enum E { A } type T = TYPE; }",
+    "abstract class C { abstract readonly x: TYPE; abstract m(): TYPE; }",
+    "interface I { f(this: TYPE): this; g(): this is TYPE; }",
+    "const a = x satisfies TYPE;",
+    "const a = x as TYPE;",
+    "const a = f<TYPE>;",
+    "f<TYPE>(x);",
+    "new C<TYPE>(x);",
+]
+
+
+@pytest.mark.parametrize("position", TYPE_POSITIONS)
+@pytest.mark.parametrize("specifier", ["node:module", "node:vm", "./svc"])
+@pytest.mark.parametrize("array", ["", "[]"])
+def test_imports_in_type_slots_are_erased(position, specifier, array):
+    source = position.replace("TYPE", f'import("{specifier}").T{array}')
+    bindings = _facts(source)["module_bindings"]
+    assert not bindings["shutoff"]
+    assert specifier not in bindings["taints"]
+
+
+@pytest.mark.parametrize("specifier", ["node:module", "node:vm", "./svc"])
+@pytest.mark.parametrize("array", ["", "[]"])
+def test_angle_type_assertion_is_erased_in_typescript(specifier, array):
+    source = f'const x = <import("{specifier}").T{array}>value;'
+    bindings = _facts_in("typescript", source)["module_bindings"]
+    assert not bindings["shutoff"]
+    assert specifier not in bindings["taints"]
+
+
+@pytest.mark.parametrize(
+    "position",
+    [
+        "class C extends (await LOAD).B {}",
+        "function f(x: number = LOAD): void {}",
+        "type T = { [LOAD]: string };",
+        "type T = { f(x = LOAD): void };",
+        "class C { [LOAD](): void {} }",
+        "class C { @decorate(LOAD) f(): void {} }",
+        "const x = LOAD as string;",
+        "const x = LOAD satisfies string;",
+        "const x = typeof LOAD;",
+        "const x = `value: ${LOAD}`;",
+        "enum E { A = LOAD }",
+        "namespace N { export const x = LOAD; }",
+    ],
+)
+@pytest.mark.parametrize(
+    ("specifier", "cause"),
+    [("node:module", "module-system"), ("node:vm", "evaluator"), ("./svc", None)],
+)
+def test_value_expressions_inside_type_syntax_still_load(position, specifier, cause):
+    source = position.replace("LOAD", f'import("{specifier}")')
+    bindings = _facts("export {};\n" + source)["module_bindings"]
+    if cause is None:
+        assert specifier in bindings["taints"]
+    else:
+        assert cause in bindings["shutoff"]
+
+
+def test_type_predicate_does_not_taint_cross_file_calls(tmp_path):
+    (tmp_path / "svc.ts").write_text(
+        "export function target() {}\nexport interface T {}\n", encoding="utf-8"
+    )
+    (tmp_path / "use.ts").write_text(
+        'import { target } from "./svc";\nimport * as ns from "./svc";\n'
+        'function isT(x: unknown): x is import("./svc").T[] { return true; }\n'
+        "function run() { target(); ns.target(); }\n",
+        encoding="utf-8",
+    )
+    graph = extract_symbol_graph(tmp_path, call_resolution="imports")
+    edges = {
+        e["reference"]: e["resolution"]
+        for e in graph["relationships"]
+        if e["type"] == "calls"
+    }
+    assert edges == {"target": "resolved", "ns.target": "resolved"}
 
 
 @pytest.mark.parametrize("head", [IMPORTS, ""], ids=["module", "script"])

@@ -2017,7 +2017,7 @@ def _callee_head(node: Any, *, constructor: bool = False) -> Any:
     ):
         head = head.child_by_field_name("object")
         if constructor and head is not None and head.type == "non_null_expression":
-            head = unwrap(head)
+            head = JavaScriptMetadataExtractor._without_non_null(head)
     return head if head is not None and head.type == "identifier" else None
 
 
@@ -2160,7 +2160,7 @@ def _namespace_member(
         return None
     obj = node.child_by_field_name("object")
     if constructor and obj is not None and obj.type == "non_null_expression":
-        obj = unwrap(obj)
+        obj = JavaScriptMetadataExtractor._without_non_null(obj)
     prop = node.child_by_field_name("property")
     if (
         not _same(obj, head)

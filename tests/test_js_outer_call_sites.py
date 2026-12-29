@@ -253,12 +253,13 @@ def test_operators_around_the_callee(language, expression, expected):
 def _calls(language, expression):
     source = f"async function run(x) {{ return {expression}; }}"
     (chunk,) = chunk_text(source, language, "a.ts")
+    data = source.encode()
     spans = chunk.metadata.get("call_spans", [])
     for span in spans:
         reference = span["raw_reference"]
-        assert source[span["callee_start"] : span["callee_end"]] == reference
+        assert data[span["callee_start"] : span["callee_end"]].decode() == reference
     return sorted(
-        ((s["raw_reference"], source[s["start"] : s["end"]]) for s in spans),
+        ((s["raw_reference"], data[s["start"] : s["end"]].decode()) for s in spans),
         key=lambda call: call[1],
     )
 
@@ -336,7 +337,23 @@ NON_NULL_CALLS = [
     ("new new a!().b!`x`", [("a", "new a!()"), ("new a!().b", "new a!().b!`x`")]),
     (
         "new new a!()().b!()",
-        [("a", "new a!()"), ("new a!()().b", "new new a!()().b!()")],
+        [("a", "new a!()"), ("new new a!()().b", "new new a!()().b!()")],
+    ),
+    (
+        "new new new a()().b()",
+        [("a", "new a()"), ("new new a()().b", "new new new a()().b()")],
+    ),
+    (
+        "new new new a!().b!()",
+        [("a", "new a!()"), ("new a!().b", "new new a!().b!()")],
+    ),
+    (
+        "new new new a!()().b!`tag`",
+        [("a", "new a!()"), ("new new a!()().b", "new new a!()().b!`tag`")],
+    ),
+    (
+        "new new a!()()().b!()",
+        [("a", "new a!()"), ("new new a!()()().b", "new new a!()()().b!()")],
     ),
     # Comparisons that the grammar reads as calls.
     ("a! < +1 > (b)", []),
@@ -351,6 +368,59 @@ def test_the_operator_after_the_callee_is_not_part_of_it(
     language, expression, expected
 ):
     assert _calls(language, expression) == expected
+
+
+@pytest.mark.parametrize(("language", "ext"), LANGUAGES[1:])
+@pytest.mark.parametrize("depth", [1, 2, 3])
+@pytest.mark.parametrize("assertion", ["", "!"])
+@pytest.mark.parametrize(
+    ("suffix", "kind"), [("()", "method"), ("`tag`", "tagged_template")]
+)
+def test_member_after_all_constructor_arguments(
+    tmp_path, language, ext, depth, assertion, suffix, kind
+):
+    receiver = "new " * depth + f"a{assertion}.make{assertion}" + "()" * depth
+    reference = receiver + ".b"
+    expression = reference + assertion + suffix
+    path = tmp_path / f"caller.{ext}"
+    source = f"function run() {{ {expression}; }}"
+    path.write_text(source, encoding="utf-8")
+    start = source.index(expression)
+    end = start + len(expression)
+    (chunk,) = chunk_file(path, language)
+    (site,) = [
+        c
+        for c in chunk.metadata["call_spans"]
+        if c["start"] == start and c["end"] == end
+    ]
+    assert (site["raw_reference"], site["type"]) == (reference, kind)
+    (edge,) = [
+        e
+        for e in extract_symbol_graph(path, language)["relationships"]
+        if e["type"] == "calls" and e["location"]["byte_end"] == end
+    ]
+    assert (edge["reference"], edge["call_kind"]) == (reference, kind)
+    (edge,) = [
+        e
+        for e in extract_boundary_ir(path, language)["edges"]
+        if e["type"] == "calls" and e["location"]["byte_end"] == end
+    ]
+    assert (edge["reference"], edge["location"]["byte_start"]) == (reference, start)
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize("terminator", ["\n", "\r", "\r\n", "\u2028", "\u2029"])
+@pytest.mark.parametrize("comment", [False, True])
+def test_constructor_bang_after_line_terminator(language, terminator, comment):
+    trivia = f"/*{terminator}*/" if comment else terminator
+    for callee in ("a", "a.b"):
+        assert _calls(language, f"new {callee}{trivia}!(x)") == [
+            (callee, f"new {callee}")
+        ]
+    reference = f"a!{trivia}.b"
+    assert _calls(language, f"new {reference}(x)") == [
+        (reference, f"new {reference}(x)")
+    ]
 
 
 @pytest.mark.parametrize(

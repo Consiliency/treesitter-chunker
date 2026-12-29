@@ -73,6 +73,8 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
+from chunker.metadata.languages.javascript import import_lookup_crosses_line
+
 from .js_scope import (
     TRANSPARENT_WRAPPERS,
     call_of,
@@ -225,17 +227,33 @@ _EVALUATOR_SPECIFIERS = frozenset(
 INERT_MODULE_EXPORTS = frozenset({"builtinModules", "isBuiltin"})
 _COMMONJS_NAMES = frozenset({"exports", "module"})
 _EQUALITY = frozenset({"===", "!==", "==", "!="})
-# Ancestors that put an identifier in type space, where it reads nothing.
+# Type slots from the TypeScript node types. Nested type productions reach
+# one of these slots unless a value expression intervenes.
 _TYPE_CONTEXTS = frozenset(
     {
         "type_annotation",
-        "type_arguments",
-        "type_parameters",
-        "type_query",
-        "nested_type_identifier",
-        "generic_type",
+        "adding_type_annotation",
+        "omitting_type_annotation",
+        "opting_type_annotation",
+        "type_predicate_annotation",
+        "asserts_annotation",
         "type_alias_declaration",
-        "interface_declaration",
+        "constraint",
+        "default_type",
+        "implements_clause",
+        "extends_type_clause",
+        "mapped_type_clause",
+    }
+)
+_TYPE_VALUE_ISLANDS = frozenset(
+    {
+        "arguments",
+        "computed_property_name",
+        "decorator",
+        "template_substitution",
+        "statement_block",
+        "expression_statement",
+        "program",
     }
 )
 # Read positions for ``ns.name`` (a closed allow-list): ``(parent kind,
@@ -597,16 +615,15 @@ class _ModuleFacts:
                 # before consulting lexical bindings.
                 self.shutoff.add(CAUSE_DYNAMIC_SCOPE)
             elif kind == "import_require_clause":
+                if _has_token(node.parent, "type"):
+                    continue
                 source_node = node.child_by_field_name("source")
                 specifier = _literal_value(source_node, self.source)
                 if specifier is None:
                     self.unreadable_dependency = True
                 if specifier is not None and specifier not in _MODULE_SYSTEM_SPECIFIERS:
-                    if not _has_token(node.parent, "type"):
-                        # ``import p = require('process')`` is never exempt:
-                        # ``--module preserve`` emits a free ``require`` call,
-                        # a global lookup in an ES module (R-699-7).
-                        self._mark_node_builtin_load(specifier)
+                    # ``--module preserve`` emits a free ``require`` call.
+                    self._mark_node_builtin_load(specifier)
                     self.taints.add(specifier)
                 else:
                     self.shutoff.add(CAUSE_MODULE_SYSTEM)
@@ -785,7 +802,7 @@ class _ModuleFacts:
         )
         if not is_require and function.type != "import":
             return
-        if function.type == "import" and _in_type_position(node):
+        if function.type == "import" and _in_type_position(node, self.source):
             # ``typeof import('./x')`` is erased at emit.
             return
         if is_require:
@@ -856,6 +873,10 @@ class _ModuleFacts:
     def _name(self, node: Any, handled: set[int]) -> None:
         from .js_scope import _declaration_name
 
+        if _parent_type(node) == "export_specifier" and _has_token(
+            node.parent.parent.parent, "type"
+        ):
+            return
         text = _text(node, self.source)
         if text in ("Object", "Reflect"):
             # CommonJS emit calls intrinsic methods with the exports object.
@@ -1461,7 +1482,7 @@ class _ModuleFacts:
         in type space; ``None`` for anything else."""
         if node.type != "identifier":
             return None
-        if _in_type_position(node):
+        if _in_type_position(node, self.source):
             return ("type", "")
         outer = _climb_wrappers(node)
         member = outer.parent
@@ -1518,21 +1539,47 @@ class _ModuleFacts:
         }
 
 
-def _in_type_position(node: Any) -> bool:
+def _in_type_position(node: Any, source: bytes | None = None) -> bool:
     """Whether ``node`` sits in type space (erased at emit)."""
     child = node
+    lookup = None
     current = node.parent
-    while current is not None and current.type not in (
-        "expression_statement",
-        "program",
-        "statement_block",
-    ):
+    while current is not None and current.type not in _TYPE_VALUE_ISLANDS:
+        if source is not None and current.type == "lookup_type":
+            lookup = current
+        if current.type == "type_arguments":
+            owner = current.parent
+            if source is not None and owner.type == "call_expression":
+                if lookup is not None and import_lookup_crosses_line(lookup, source):
+                    return False
+                return called_node(owner).type in {"identifier", "member_expression"}
+            if owner.type == "instantiation_expression" and owner.parent.type in {
+                "expression_statement",
+                "variable_declarator",
+                "return_statement",
+                "parenthesized_expression",
+            }:
+                return True
+            if owner.type not in {"generic_type", "instantiation_expression"}:
+                return True
         if current.type in _TYPE_CONTEXTS:
             return True
+        if current.type == "type_predicate":
+            return _same(child, current.child_by_field_name("type"))
+        if current.type == "function_type":
+            return _same(child, current.child_by_field_name("return_type"))
+        if current.type == "index_signature":
+            return _same(child, current.child_by_field_name("index_type"))
+        if current.type == "ambient_declaration":
+            return _has_token(current, ".")
         if current.type in {"as_expression", "satisfies_expression"}:
             operands = operand_children(current)
             if len(operands) == 2 and _same(child, operands[1]):
                 return True
+        if current.type in {"required_parameter", "optional_parameter"} and _same(
+            child, current.child_by_field_name("value")
+        ):
+            return False
         child = current
         current = current.parent
     return False
