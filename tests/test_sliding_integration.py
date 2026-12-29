@@ -155,6 +155,53 @@ class MockLogProcessor(TextProcessor):
 class TestSlidingWindowIntegration:
     """Test sliding window fallback integration."""
 
+    def test_config_processor_preserves_sections_in_a_chain(self, fallback):
+        content = "[db]\nuser = robin\n\n[web]\nport = 80\n"
+        chain = fallback.create_processor_chain(["config_processor"])
+        assert chain is not None
+        for chunks in (
+            chain.process(content, "service.ini"),
+            fallback.chunk_text(content, "service.ini"),
+        ):
+            assert [c.node_type for c in chunks] == ["ini_section", "ini_section"]
+            assert [c.metadata["section"] for c in chunks] == ["db", "web"]
+            assert [c.parent_context for c in chunks] == ["[db]", "[web]"]
+            for chunk in chunks:
+                assert content.encode()[chunk.byte_start : chunk.byte_end] == (
+                    chunk.content.encode()
+                )
+
+    def test_markdown_keeps_heading_metadata(self, fallback):
+        chunks = fallback.chunk_text("# Heading\n\nHello!\n", "README.md")
+        assert chunks[0].node_type == "section_h1"
+        assert chunks[0].metadata["header"] == "Heading"
+
+    def test_log_processor_honors_chunk_settings(self, tmp_path):
+        path = tmp_path / "chunker.config.yaml"
+        path.write_text(
+            "processors:\n  log_processor:\n    config:\n"
+            "      chunk_by: lines\n      max_chunk_lines: 1\n",
+            encoding="utf-8",
+        )
+        fallback = SlidingWindowFallback(chunker_config=ChunkerConfig(path))
+        log = "2026-01-01 10:00:00 INFO start\n2026-01-01 10:00:01 INFO done\n"
+        chunks = fallback.chunk_text(log, "app.log")
+        assert [c.node_type for c in chunks] == ["log", "log"]
+        assert [c.metadata["entry_count"] for c in chunks] == [1, 1]
+        assert [c.start_line for c in chunks] == [1, 2]
+
+    def test_unregister_builtin_falls_back_to_lines(self, fallback):
+        fallback.registry.unregister("markdown_processor")
+        chunks = fallback.chunk_text("# A heading", "README.md")
+        assert [c.node_type for c in chunks] == ["fallback_lines"]
+
+    def test_disabled_processor_is_not_reused_in_a_new_chain(self, fallback):
+        assert fallback.create_processor_chain(["log_processor"]) is not None
+        fallback.disable_processor("log_processor")
+        assert fallback.create_processor_chain(["log_processor"]) is None
+        fallback.enable_processor("log_processor")
+        assert fallback.create_processor_chain(["log_processor"]) is not None
+
     def test_processor_registry(self):
         """Test processor registry functionality."""
         registry = ProcessorRegistry()

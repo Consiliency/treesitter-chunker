@@ -67,7 +67,9 @@ chunks = processor.process_file("app.ini")
 ```
 
 ### Integration with Main Chunker
-`IntelligentFallbackChunker` runs the ConfigProcessor, but does not return its chunks today (treesitter-chunker#1041): it splits the file into blocks of 50 lines by default. If the ConfigProcessor finds no chunks or raises an error, so does the `IntelligentFallbackChunker`. Call the ConfigProcessor directly, as above, to get chunks by section.
+When `IntelligentFallbackChunker` selects `config_processor`, it returns the
+`ConfigProcessor` chunks with their original sections, byte offsets and metadata.
+A format error such as invalid JSON can still raise an exception.
 
 ## Examples
 
