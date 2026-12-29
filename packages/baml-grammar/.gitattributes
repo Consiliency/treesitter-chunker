@@ -6,3 +6,4 @@ src/tree_sitter/parser.h -text
 tree-sitter.json -text
 LICENSE -text
 overlay.patch -text
+scanner.c -text
