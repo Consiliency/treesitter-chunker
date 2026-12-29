@@ -13,6 +13,9 @@ enum TokenType {
     JSX_TEXT,
     FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON,
     ERROR_RECOVERY,
+    IMPORT_TYPE_OPEN_ANGLE,
+    JSX_DOUBLE_AMPERSAND_FRAGMENT,
+    JSX_SINGLE_AMPERSAND_FRAGMENT,
 };
 
 static void advance(TSLexer *lexer) { lexer->advance(lexer, false); }
@@ -81,7 +84,6 @@ static bool scan_whitespace_and_comments(TSLexer *lexer, bool *scanned_comment) 
 
 static bool scan_automatic_semicolon(TSLexer *lexer, const bool *valid_symbols, bool *scanned_comment) {
     lexer->result_symbol = AUTOMATIC_SEMICOLON;
-    lexer->mark_end(lexer);
 
     for (;;) {
         if (lexer->lookahead == 0) {
@@ -273,6 +275,66 @@ static bool scan_closing_comment(TSLexer *lexer) {
     return true;
 }
 
+static bool is_ascii_letter(int32_t ch) {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+}
+
+// Called after an ampersand. Match the tail of html_character_reference in the
+// pinned JavaScript grammar, consuming only the name or number on either path.
+static bool scan_character_reference_tail(TSLexer *lexer) {
+    unsigned length = 0;
+    if (lexer->lookahead == '#') {
+        advance(lexer);
+        if (lexer->lookahead == 'x' || lexer->lookahead == 'X') {
+            advance(lexer);
+            while (length < 6 && ((lexer->lookahead >= '0' && lexer->lookahead <= '9') ||
+                                  (lexer->lookahead >= 'a' && lexer->lookahead <= 'f') ||
+                                  (lexer->lookahead >= 'A' && lexer->lookahead <= 'F'))) {
+                advance(lexer);
+                length++;
+            }
+        } else {
+            while (length < 5 && lexer->lookahead >= '0' && lexer->lookahead <= '9') {
+                advance(lexer);
+                length++;
+            }
+        }
+    } else {
+        while (length < 30 && is_ascii_letter(lexer->lookahead)) {
+            advance(lexer);
+            length++;
+        }
+    }
+    return length > 0 && lexer->lookahead == ';';
+}
+
+static bool scan_jsx_ampersand_fragment(TSLexer *lexer, int32_t quote) {
+    // Keep the inherited lexer for ordinary fragments, including whitespace
+    // between entities. Take over only if its ampersand rule would fail,
+    // swallow the closing quote, or consume the start of an entity.
+    bool needs_fallback = false;
+    bool paired_ampersand = false;
+    while (!lexer->eof(lexer) && lexer->lookahead != quote) {
+        if (lexer->lookahead == '&') {
+            lexer->mark_end(lexer);
+            advance(lexer);
+            int32_t after = lexer->lookahead;
+            if (scan_character_reference_tail(lexer)) {
+                return needs_fallback || paired_ampersand;
+            }
+            if (!paired_ampersand && (after == '#' || is_ascii_letter(after) || after == quote)) {
+                needs_fallback = true;
+            }
+            paired_ampersand = !paired_ampersand && after == '&';
+        } else {
+            advance(lexer);
+            paired_ampersand = false;
+        }
+    }
+    lexer->mark_end(lexer);
+    return needs_fallback;
+}
+
 static bool scan_jsx_text(TSLexer *lexer) {
     // saw_text will be true if we see any non-whitespace content, or any whitespace content that is not a newline and
     // does not immediately follow a newline.
@@ -282,7 +344,17 @@ static bool scan_jsx_text(TSLexer *lexer) {
     bool at_newline = false;
 
     while (lexer->lookahead != 0 && lexer->lookahead != '<' && lexer->lookahead != '>' && lexer->lookahead != '{' &&
-           lexer->lookahead != '}' && lexer->lookahead != '&') {
+           lexer->lookahead != '}') {
+        if (lexer->lookahead == '&') {
+            lexer->mark_end(lexer);
+            advance(lexer);
+            if (scan_character_reference_tail(lexer)) {
+                return saw_text;
+            }
+            saw_text = true;
+            at_newline = false;
+            continue;
+        }
         bool is_wspace = iswspace(lexer->lookahead);
         if (lexer->lookahead == '\n') {
             at_newline = true;
@@ -310,11 +382,25 @@ static bool scan_jsx_text(TSLexer *lexer) {
         advance(lexer);
     }
 
-    lexer->result_symbol = JSX_TEXT;
+    lexer->mark_end(lexer);
     return saw_text;
 }
 
-static inline bool external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
+static bool scan_import_type_open_angle(TSLexer *lexer) {
+    while (iswspace(lexer->lookahead) && lexer->lookahead != '\n' &&
+           lexer->lookahead != '\r' && lexer->lookahead != 0x2028 && lexer->lookahead != 0x2029) {
+        skip(lexer);
+    }
+    if (lexer->lookahead != '<') {
+        return false;
+    }
+    lexer->result_symbol = IMPORT_TYPE_OPEN_ANGLE;
+    advance(lexer);
+    lexer->mark_end(lexer);
+    return true;
+}
+
+static inline bool external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols, bool tsx) {
     if (valid_symbols[TEMPLATE_CHARS]) {
         if (valid_symbols[AUTOMATIC_SEMICOLON]) {
             return false;
@@ -322,11 +408,31 @@ static inline bool external_scanner_scan(void *payload, TSLexer *lexer, const bo
         return scan_template_chars(lexer);
     }
 
+    if (tsx && valid_symbols[JSX_DOUBLE_AMPERSAND_FRAGMENT]) {
+        lexer->result_symbol = JSX_DOUBLE_AMPERSAND_FRAGMENT;
+        return scan_jsx_ampersand_fragment(lexer, '"');
+    }
+    if (tsx && valid_symbols[JSX_SINGLE_AMPERSAND_FRAGMENT]) {
+        lexer->result_symbol = JSX_SINGLE_AMPERSAND_FRAGMENT;
+        return scan_jsx_ampersand_fragment(lexer, '\'');
+    }
     if (valid_symbols[JSX_TEXT] && scan_jsx_text(lexer)) {
+        lexer->result_symbol = JSX_TEXT;
         return true;
     }
 
-    if (valid_symbols[AUTOMATIC_SEMICOLON] || valid_symbols[FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON]) {
+    bool can_insert_semicolon =
+        valid_symbols[AUTOMATIC_SEMICOLON] || valid_symbols[FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON];
+    if (can_insert_semicolon) {
+        lexer->mark_end(lexer);
+    }
+    // The angle scan only skips horizontal whitespace on failure. Each remaining
+    // scanner skips that same prefix. An inserted semicolon ends before the prefix.
+    if (valid_symbols[IMPORT_TYPE_OPEN_ANGLE] && scan_import_type_open_angle(lexer)) {
+        return true;
+    }
+
+    if (can_insert_semicolon) {
         bool scanned_comment = false;
         bool ret = scan_automatic_semicolon(lexer, valid_symbols, &scanned_comment);
         if (!ret && !scanned_comment && valid_symbols[TERNARY_QMARK] && lexer->lookahead == '?') {
