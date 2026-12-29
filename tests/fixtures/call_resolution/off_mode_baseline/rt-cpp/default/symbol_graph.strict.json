@@ -5,8 +5,8 @@
    "callee_byte_end": 86,
    "callee_byte_start": 80,
    "file": "k.cpp",
-   "from": "bb63e5e9b3c9d5de1d4cf6a40539ae160a224e8a",
-   "id": "call:e331bd82ddb0e8aa0e0fc1bdb5213f7209a77955",
+   "from": "efada026693ed302f75682056c8da0a2c09a29ec",
+   "id": "call:3846c64df68b723d89af676454aedc1f103c4bb1",
    "location": {
     "byte_end": 88,
     "byte_start": 80,
@@ -21,8 +21,8 @@
    "callee_byte_end": 127,
    "callee_byte_start": 121,
    "file": "k.cpp",
-   "from": "d1ed0db740dd9d5918a0b5bd71808700b46beca0",
-   "id": "call:b7b05d245ad3dd3a7c3bff1990777cf27368f27b",
+   "from": "efada026693ed302f75682056c8da0a2c09a29ec#1",
+   "id": "call:9ff08af852491b09ad80f44044cbbbb21231cd3e",
    "location": {
     "byte_end": 129,
     "byte_start": 121,
@@ -37,8 +37,8 @@
    "callee_byte_end": 151,
    "callee_byte_start": 150,
    "file": "k.cpp",
-   "from": "1fdcff116e26c4a40652f09421324dd80fa31b22",
-   "id": "call:99c230f6ab8746a247f8ae41b28fe1605b6b6c45",
+   "from": "b32f2fab72ed97be75f66597c0c6d6db0ba52d53",
+   "id": "call:ce6c275f1d6ff32db1f207d12a211e48ddf65731",
    "location": {
     "byte_end": 154,
     "byte_start": 150,
@@ -62,7 +62,7 @@
   {
    "candidates": [],
    "file": "k.cpp",
-   "from": "bb63e5e9b3c9d5de1d4cf6a40539ae160a224e8a",
+   "from": "efada026693ed302f75682056c8da0a2c09a29ec",
    "is_internal": false,
    "line": 3,
    "provenance": {
@@ -77,10 +77,10 @@
   },
   {
    "candidates": [
-    "faab4f41ca179b3ca81e743fea9ec8ab52aee4e5"
+    "d770a6773e89beac3a50ff17d347d89dbc600418"
    ],
    "file": "k.cpp",
-   "from": "bb63e5e9b3c9d5de1d4cf6a40539ae160a224e8a",
+   "from": "efada026693ed302f75682056c8da0a2c09a29ec",
    "is_internal": true,
    "line": 3,
    "provenance": {
@@ -90,15 +90,15 @@
    "reference": "only_a",
    "resolution": "resolved",
    "resolution_mode": "strict",
-   "to": "faab4f41ca179b3ca81e743fea9ec8ab52aee4e5",
+   "to": "d770a6773e89beac3a50ff17d347d89dbc600418",
    "type": "dependencies"
   },
   {
    "candidates": [
-    "b60ecc558c883f50552528ccb54aa2f1d2e94c9b"
+    "31165a49de1b372b76d4064a56cba189bba42bc9"
    ],
    "file": "k.cpp",
-   "from": "d1ed0db740dd9d5918a0b5bd71808700b46beca0",
+   "from": "efada026693ed302f75682056c8da0a2c09a29ec#1",
    "is_internal": true,
    "line": 6,
    "provenance": {
@@ -108,13 +108,13 @@
    "reference": "only_b",
    "resolution": "resolved",
    "resolution_mode": "strict",
-   "to": "b60ecc558c883f50552528ccb54aa2f1d2e94c9b",
+   "to": "31165a49de1b372b76d4064a56cba189bba42bc9",
    "type": "dependencies"
   },
   {
    "candidates": [],
    "file": "k.cpp",
-   "from": "d1ed0db740dd9d5918a0b5bd71808700b46beca0",
+   "from": "efada026693ed302f75682056c8da0a2c09a29ec#1",
    "is_internal": false,
    "line": 6,
    "provenance": {
@@ -129,11 +129,11 @@
   },
   {
    "candidates": [
-    "bb63e5e9b3c9d5de1d4cf6a40539ae160a224e8a",
-    "d1ed0db740dd9d5918a0b5bd71808700b46beca0"
+    "efada026693ed302f75682056c8da0a2c09a29ec",
+    "efada026693ed302f75682056c8da0a2c09a29ec#1"
    ],
    "file": "k.cpp",
-   "from": "1fdcff116e26c4a40652f09421324dd80fa31b22",
+   "from": "b32f2fab72ed97be75f66597c0c6d6db0ba52d53",
    "is_internal": false,
    "line": 9,
    "provenance": {
@@ -148,14 +148,14 @@
   },
   {
    "call_kind": "call",
-   "call_site_id": "call:e331bd82ddb0e8aa0e0fc1bdb5213f7209a77955",
+   "call_site_id": "call:3846c64df68b723d89af676454aedc1f103c4bb1",
    "callee_byte_end": 86,
    "callee_byte_start": 80,
    "candidates": [
-    "faab4f41ca179b3ca81e743fea9ec8ab52aee4e5"
+    "d770a6773e89beac3a50ff17d347d89dbc600418"
    ],
    "file": "k.cpp",
-   "from": "bb63e5e9b3c9d5de1d4cf6a40539ae160a224e8a",
+   "from": "efada026693ed302f75682056c8da0a2c09a29ec",
    "is_internal": true,
    "line": 4,
    "location": {
@@ -171,19 +171,19 @@
    "reference": "only_a",
    "resolution": "resolved",
    "resolution_mode": "strict",
-   "to": "faab4f41ca179b3ca81e743fea9ec8ab52aee4e5",
+   "to": "d770a6773e89beac3a50ff17d347d89dbc600418",
    "type": "calls"
   },
   {
    "call_kind": "call",
-   "call_site_id": "call:b7b05d245ad3dd3a7c3bff1990777cf27368f27b",
+   "call_site_id": "call:9ff08af852491b09ad80f44044cbbbb21231cd3e",
    "callee_byte_end": 127,
    "callee_byte_start": 121,
    "candidates": [
-    "b60ecc558c883f50552528ccb54aa2f1d2e94c9b"
+    "31165a49de1b372b76d4064a56cba189bba42bc9"
    ],
    "file": "k.cpp",
-   "from": "d1ed0db740dd9d5918a0b5bd71808700b46beca0",
+   "from": "efada026693ed302f75682056c8da0a2c09a29ec#1",
    "is_internal": true,
    "line": 7,
    "location": {
@@ -199,20 +199,20 @@
    "reference": "only_b",
    "resolution": "resolved",
    "resolution_mode": "strict",
-   "to": "b60ecc558c883f50552528ccb54aa2f1d2e94c9b",
+   "to": "31165a49de1b372b76d4064a56cba189bba42bc9",
    "type": "calls"
   },
   {
    "call_kind": "call",
-   "call_site_id": "call:99c230f6ab8746a247f8ae41b28fe1605b6b6c45",
+   "call_site_id": "call:ce6c275f1d6ff32db1f207d12a211e48ddf65731",
    "callee_byte_end": 151,
    "callee_byte_start": 150,
    "candidates": [
-    "bb63e5e9b3c9d5de1d4cf6a40539ae160a224e8a",
-    "d1ed0db740dd9d5918a0b5bd71808700b46beca0"
+    "efada026693ed302f75682056c8da0a2c09a29ec",
+    "efada026693ed302f75682056c8da0a2c09a29ec#1"
    ],
    "file": "k.cpp",
-   "from": "1fdcff116e26c4a40652f09421324dd80fa31b22",
+   "from": "b32f2fab72ed97be75f66597c0c6d6db0ba52d53",
    "is_internal": false,
    "line": 9,
    "location": {
@@ -233,23 +233,8 @@
   }
  ],
  "symbol_lookup": {
-  "1fdcff116e26c4a40652f09421324dd80fa31b22": {
-   "definition_id": "1fdcff116e26c4a40652f09421324dd80fa31b22",
-   "end_line": 9,
-   "file": "k.cpp",
-   "kind": "function",
-   "language": "cpp",
-   "line": 9,
-   "module": "k",
-   "name": "g",
-   "node_id": "ec09edac9358204cfdef1af34fffd80e8650b0a1",
-   "parent_class": "",
-   "qualified_name": "g",
-   "semantic_path": "k.cpp::g",
-   "signature": "g() -> int"
-  },
-  "b60ecc558c883f50552528ccb54aa2f1d2e94c9b": {
-   "definition_id": "b60ecc558c883f50552528ccb54aa2f1d2e94c9b",
+  "31165a49de1b372b76d4064a56cba189bba42bc9": {
+   "definition_id": "31165a49de1b372b76d4064a56cba189bba42bc9",
    "end_line": 2,
    "file": "k.cpp",
    "kind": "function",
@@ -257,44 +242,29 @@
    "line": 2,
    "module": "k",
    "name": "only_b",
-   "node_id": "bd8d7fcce33dc6763232a2650e8379222480f65b",
+   "node_id": "bd6f328cad45d7be415be362f1632e213493e70f",
    "parent_class": "",
    "qualified_name": "only_b",
    "semantic_path": "k.cpp::only_b",
    "signature": "only_b() -> int"
   },
-  "bb63e5e9b3c9d5de1d4cf6a40539ae160a224e8a": {
-   "definition_id": "bb63e5e9b3c9d5de1d4cf6a40539ae160a224e8a",
-   "end_line": 5,
+  "b32f2fab72ed97be75f66597c0c6d6db0ba52d53": {
+   "definition_id": "b32f2fab72ed97be75f66597c0c6d6db0ba52d53",
+   "end_line": 9,
    "file": "k.cpp",
    "kind": "function",
    "language": "cpp",
-   "line": 3,
+   "line": 9,
    "module": "k",
-   "name": "f",
-   "node_id": "f66eaa7de692dfc44605dd7445849dcad8eb5a5a",
+   "name": "g",
+   "node_id": "e4d268e21cf9b4a44654068f3a564111b5f02233",
    "parent_class": "",
-   "qualified_name": "f",
-   "semantic_path": "k.cpp::f",
-   "signature": "f(int a) -> int"
+   "qualified_name": "g",
+   "semantic_path": "k.cpp::g",
+   "signature": "g() -> int"
   },
-  "d1ed0db740dd9d5918a0b5bd71808700b46beca0": {
-   "definition_id": "d1ed0db740dd9d5918a0b5bd71808700b46beca0",
-   "end_line": 8,
-   "file": "k.cpp",
-   "kind": "function",
-   "language": "cpp",
-   "line": 6,
-   "module": "k",
-   "name": "f",
-   "node_id": "0eaec5bc8d22d7a132902ff64ee896d08e576c70",
-   "parent_class": "",
-   "qualified_name": "f",
-   "semantic_path": "k.cpp::f",
-   "signature": "f(double s) -> int"
-  },
-  "faab4f41ca179b3ca81e743fea9ec8ab52aee4e5": {
-   "definition_id": "faab4f41ca179b3ca81e743fea9ec8ab52aee4e5",
+  "d770a6773e89beac3a50ff17d347d89dbc600418": {
+   "definition_id": "d770a6773e89beac3a50ff17d347d89dbc600418",
    "end_line": 1,
    "file": "k.cpp",
    "kind": "function",
@@ -302,18 +272,48 @@
    "line": 1,
    "module": "k",
    "name": "only_a",
-   "node_id": "b73ccc13c2a260edd697d2b1ecb705654ea2343b",
+   "node_id": "d7389889c0c51d342ec57b18d638005a09c408bb",
    "parent_class": "",
    "qualified_name": "only_a",
    "semantic_path": "k.cpp::only_a",
    "signature": "only_a() -> int"
+  },
+  "efada026693ed302f75682056c8da0a2c09a29ec": {
+   "definition_id": "efada026693ed302f75682056c8da0a2c09a29ec",
+   "end_line": 5,
+   "file": "k.cpp",
+   "kind": "function",
+   "language": "cpp",
+   "line": 3,
+   "module": "k",
+   "name": "f",
+   "node_id": "5ed4681d7451c4aae6a70cf0e0c62dca148a7f6d",
+   "parent_class": "",
+   "qualified_name": "f",
+   "semantic_path": "k.cpp::f",
+   "signature": "f(int a) -> int"
+  },
+  "efada026693ed302f75682056c8da0a2c09a29ec#1": {
+   "definition_id": "efada026693ed302f75682056c8da0a2c09a29ec",
+   "end_line": 8,
+   "file": "k.cpp",
+   "kind": "function",
+   "language": "cpp",
+   "line": 6,
+   "module": "k",
+   "name": "f",
+   "node_id": "0b96b1c93b7611d3953d144539fe29fc71c7734d",
+   "parent_class": "",
+   "qualified_name": "f",
+   "semantic_path": "k.cpp::f",
+   "signature": "f(double s) -> int"
   }
  },
  "symbols": {
   "classes": [],
   "functions": [
    {
-    "definition_id": "faab4f41ca179b3ca81e743fea9ec8ab52aee4e5",
+    "definition_id": "d770a6773e89beac3a50ff17d347d89dbc600418",
     "end_line": 1,
     "file": "k.cpp",
     "kind": "function",
@@ -321,14 +321,14 @@
     "line": 1,
     "module": "k",
     "name": "only_a",
-    "node_id": "b73ccc13c2a260edd697d2b1ecb705654ea2343b",
+    "node_id": "d7389889c0c51d342ec57b18d638005a09c408bb",
     "parent_class": "",
     "qualified_name": "only_a",
     "semantic_path": "k.cpp::only_a",
     "signature": "only_a() -> int"
    },
    {
-    "definition_id": "b60ecc558c883f50552528ccb54aa2f1d2e94c9b",
+    "definition_id": "31165a49de1b372b76d4064a56cba189bba42bc9",
     "end_line": 2,
     "file": "k.cpp",
     "kind": "function",
@@ -336,14 +336,14 @@
     "line": 2,
     "module": "k",
     "name": "only_b",
-    "node_id": "bd8d7fcce33dc6763232a2650e8379222480f65b",
+    "node_id": "bd6f328cad45d7be415be362f1632e213493e70f",
     "parent_class": "",
     "qualified_name": "only_b",
     "semantic_path": "k.cpp::only_b",
     "signature": "only_b() -> int"
    },
    {
-    "definition_id": "bb63e5e9b3c9d5de1d4cf6a40539ae160a224e8a",
+    "definition_id": "efada026693ed302f75682056c8da0a2c09a29ec",
     "end_line": 5,
     "file": "k.cpp",
     "kind": "function",
@@ -351,14 +351,14 @@
     "line": 3,
     "module": "k",
     "name": "f",
-    "node_id": "f66eaa7de692dfc44605dd7445849dcad8eb5a5a",
+    "node_id": "5ed4681d7451c4aae6a70cf0e0c62dca148a7f6d",
     "parent_class": "",
     "qualified_name": "f",
     "semantic_path": "k.cpp::f",
     "signature": "f(int a) -> int"
    },
    {
-    "definition_id": "d1ed0db740dd9d5918a0b5bd71808700b46beca0",
+    "definition_id": "efada026693ed302f75682056c8da0a2c09a29ec",
     "end_line": 8,
     "file": "k.cpp",
     "kind": "function",
@@ -366,14 +366,14 @@
     "line": 6,
     "module": "k",
     "name": "f",
-    "node_id": "0eaec5bc8d22d7a132902ff64ee896d08e576c70",
+    "node_id": "0b96b1c93b7611d3953d144539fe29fc71c7734d",
     "parent_class": "",
     "qualified_name": "f",
     "semantic_path": "k.cpp::f",
     "signature": "f(double s) -> int"
    },
    {
-    "definition_id": "1fdcff116e26c4a40652f09421324dd80fa31b22",
+    "definition_id": "b32f2fab72ed97be75f66597c0c6d6db0ba52d53",
     "end_line": 9,
     "file": "k.cpp",
     "kind": "function",
@@ -381,7 +381,7 @@
     "line": 9,
     "module": "k",
     "name": "g",
-    "node_id": "ec09edac9358204cfdef1af34fffd80e8650b0a1",
+    "node_id": "e4d268e21cf9b4a44654068f3a564111b5f02233",
     "parent_class": "",
     "qualified_name": "g",
     "semantic_path": "k.cpp::g",

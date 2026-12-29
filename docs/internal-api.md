@@ -7,10 +7,10 @@
 The following modules have been moved to `chunker._internal` as they are implementation details:
 
 - `registry` - Language registry for discovering and loading tree-sitter languages
-- `factory` - Parser factory for creating and managing parser instances
-- `cache` - AST caching implementation (note: `ASTCache` is still exported publicly)
+- `factory` - Parser factory for creating and managing parser instances (note: `ParserConfig` is public in `chunker.parser`)
+- `cache` - SQLite cache of extracted chunks (note: `ASTCache` is still exported publicly)
 - `gc_tuning` - Garbage collection optimization utilities
-- `vfs` - Virtual file system implementations
+- `vfs` - Virtual file system implementations (note: the public import is `chunker.vfs`)
 - `file_utils` - File metadata and hashing utilities
 
 ## Migration Guide
@@ -32,7 +32,7 @@ from chunker._internal.factory import ParserFactory, ParserConfig
 ```python
 # Public API - stable and supported
 from chunker import chunk_file, chunk_text, list_languages
-from chunker.parser import get_parser, get_language_info
+from chunker.parser import ParserConfig, acquire_parser, get_language_info, get_parser
 ```
 
 ## Why This Change?
@@ -56,30 +56,31 @@ If you need advanced functionality that was previously available through these m
 
 ### Registry Module
 
-The registry module discovers available languages from compiled tree-sitter libraries:
+The registry lists the languages of the required grammar wheels (Python, JavaScript, TypeScript and TSX), the language pack, the BAML companion if it is installed, and trusted local libraries. A local library is trusted only under an approved SHA-256 pin (`trusted_artifacts=`) or as an unchanged file of the installed wheel:
 
 ```python
 # Internal use only!
-from chunker._internal.registry import LanguageRegistry
-registry = LanguageRegistry(library_path)
+from chunker._internal.registry import LanguageRegistry, default_library_path
+registry = LanguageRegistry(default_library_path())  # The file may be absent
 languages = registry.list_languages()
 ```
 
 ### Factory Module
 
-The factory creates and manages parser instances with pooling:
+The factory keeps one parser per thread for `get_parser()`, and an idle cache and pool for `acquire_parser()` leases. It does not reuse a parser that was given a `ParserConfig`:
 
 ```python
 # Internal use only!
-from chunker._internal.factory import ParserFactory, ParserConfig
-config = ParserConfig()
-factory = ParserFactory(registry)
-parser = factory.get_parser("python", config)
+from chunker._internal.factory import ParserFactory
+factory = ParserFactory(registry)  # registry from the example above
+parser = factory.get_parser("python")  # Owned by this thread
+with factory.acquire_parser("python") as leased:  # Exclusive until the block ends
+    tree = leased.parse(b"x = 1")
 ```
 
 ### Cache Module
 
-The cache module provides AST caching with SQLite:
+The cache module stores extracted chunks, not ASTs, in SQLite. It stores nothing for grammars without a reliable identity, such as language-pack grammars; see [performance](performance-guide.md):
 
 ```python
 # Public API available!
@@ -105,7 +106,7 @@ from chunker.utils.text import safe_decode_bytes, safe_decode, safe_encode
 text = safe_decode_bytes(b"hello\xff\xfeworld")  # Returns "hello��world"
 
 # Decode that handles None and str passthrough
-text = safe_decode(some_value)  # Works with bytes, str, or None
+text = safe_decode(None)  # Returns ""; a str is returned unchanged
 
 # Encode string to bytes with replacement for unencodable chars
 data = safe_encode("hello")  # Returns b"hello"
@@ -113,7 +114,7 @@ data = safe_encode("hello")  # Returns b"hello"
 
 **Functions:**
 - `safe_decode_bytes(data: bytes, errors: str = "replace") -> str`: Decode bytes with fallback
-- `safe_decode(data: bytes | str | None, encoding: str = "utf-8", errors: str = "replace") -> str`: Universal decode
+- `safe_decode(data: bytes | None, encoding: str = "utf-8", errors: str = "replace") -> str`: Universal decode
 - `safe_encode(text: str | None, encoding: str = "utf-8", errors: str = "replace") -> bytes`: Safe encode
 
 ### JSON Utilities (`chunker/utils/json.py`)
@@ -128,16 +129,38 @@ from chunker.exceptions import ConfigurationError
 try:
     data = load_json_file("config.json")
 except ConfigurationError as e:
-    print(f"Error: {e}")  # Includes file path, line, column
+    print(f"Error: {e}")  # Includes file path; for invalid JSON also line, column
 
 # Parse JSON string
 data = load_json_string('{"key": "value"}', source="config")
 
 # Parse with fallback default
-data = safe_json_loads(maybe_json, default={"fallback": True})
+data = safe_json_loads("not json", default={"fallback": True})
 ```
 
 **Functions:**
 - `load_json_file(path: Path | str) -> dict[str, Any]`: Load JSON with detailed errors
 - `load_json_string(content: str, source: str = "<string>") -> dict[str, Any]`: Parse JSON string
-- `safe_json_loads(content: str, default: dict | None = None) -> dict[str, Any]`: Parse with fallback
+- `safe_json_loads(content: str, default: dict[str, Any] | None = None) -> dict[str, Any]`: Parse with fallback (`{}` if no default) for invalid JSON and for JSON that is not an object
+
+`load_json_file` and `load_json_string` do not check for an object: a JSON array is returned as a list.
+
+### AST Utilities (`chunker/utils/ast.py`)
+
+Reads the children of a tree-sitter node without raising `IndexError`. All four functions accept `None` as the node:
+
+```python
+from chunker.parser import get_parser
+from chunker.utils.ast import find_child_by_type, safe_get_child
+
+root = get_parser("python").parse(b"def f(): pass").root_node
+function = safe_get_child(root, 0)
+name = find_child_by_type(function, "identifier")  # The node of "f"
+missing = safe_get_child(root, 5)  # Returns None
+```
+
+**Functions:**
+- `safe_get_child(node: Node | None, index: int, default: Node | None = None) -> Node | None`: Child at `index`, or `default`
+- `safe_children_access(node: Node | None, min_count: int = 0) -> list`: Children, or `[]` if there are fewer than `min_count`
+- `has_children(node: Node | None, min_count: int = 1) -> bool`: Whether the node has at least `min_count` children
+- `find_child_by_type(node: Node | None, *types: str) -> Node | None`: First child of one of the types, or `None`

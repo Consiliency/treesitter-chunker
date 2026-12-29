@@ -18,8 +18,8 @@ python tools/governed_group.py --request request.json \
 The caller independently freezes all three expected identities. A candidate's
 self-hashes provide no authority. The CLI has no user-selected import path,
 callback, executable, parser or network input. Source-profile checking reads only
-explicitly listed producer files under the adapter's own checkout, never the
-analyzed repository. The trusted consumer supplies complete native facts from its
+explicitly listed producer files and `uv.lock` under the adapter's own checkout, never
+the analyzed repository. The trusted consumer supplies complete native facts from its
 verified selected stage, and separately validates its original scope/native joins.
 
 ## Request and profile
@@ -48,19 +48,22 @@ the governing continuation contract; unsupported schema fields refuse.
   refuses. Version equality is not a claim of wheel-archive verification.
 - `settings`: explicit seed, five existing weights, coarse/fine resolution,
   infrastructure toggle/threshold, and all four fixed limits. No hidden defaults.
-- `policy`: mode, policy/intended revision, independently supplied correspondence
-  digest, declared boundary/member arrays, unassigned IDs and override references.
-  Membership is a complete disjoint partition. Spec owns correspondence, raw-IR
-  projection, overrides and intended/approved architecture. Chunker neither builds
-  a crosswalk nor treats hash-string equality as a cross-domain join.
+- `policy`: exactly `mode` (`declared_boundaries` or `dependency_assisted`),
+  `revision`, `intended_boundary_revision`, the independently supplied
+  `correspondence_digest`, `membership` rows `{boundary_id,members}`,
+  `unassigned_ids` and `override_refs`. Membership is a complete disjoint partition.
+  Spec owns correspondence, raw-IR projection, overrides and intended/approved
+  architecture. Chunker neither builds a crosswalk nor treats hash-string equality
+  as a cross-domain join.
 
 Native finite numbers remain in their own JSON domain. Booleans are not numeric
-settings. Integers outside signed 64-bit, nonfinite/over-1e100 magnitudes, lone
-surrogates, duplicate JSON keys, excessive JSON depth and malformed fields refuse.
+settings. Integers with a magnitude above 2^63-1 (so also -2^63), nonfinite/over-1e100
+magnitudes, lone surrogates, duplicate JSON keys, values nested more than 64 levels
+below the request root and malformed fields refuse.
 Weights are nonnegative, resolutions positive, threshold in [0,1], seed in
 [0,2147483647]. Caps are exactly 2,000 symbols, 20,000 total relationship/call/error
-records, a 16 MiB request transport and a 16 MiB output budget; caps cannot be raised
-by a request. No truncation. The output budget is aggregate, with two separate
+records, a 16 MiB request transport and a 16 MiB output budget; a request can neither
+raise nor lower them. No truncation. The output budget is aggregate, with two separate
 limits: the encoded worker result is at most 16 MiB, and the byte sum of all five
 published files (`request.json`, `raw_graph.json`, `raw_engine.json`,
 `operational.json`, `proposal.json`) is at most 16 MiB. Exceeding either refuses
@@ -120,15 +123,20 @@ Every original relationship remains in `proposal.relationships`.
 addresses that complete normalized relationship array. Reasons are `unresolved`,
 `ambiguous`, `missing_endpoint`, `external`, `unsupported_kind`, `self_loop`, or
 `cross_hard_boundary`. Fact is the complete record, not a name-only summary.
-Noncomputable facts remain evidence, not proof of edge absence.
+Noncomputable facts remain evidence, not proof of edge absence. A relationship whose
+type weight is 0 adds no edge, whatever `same_file_bonus` is, and is not listed as
+omitted for that; `settings.weights` shows which types this affects.
 
 Groups have `{id,parent_id,heuristic_level,members,metrics,reasons}`. Reasons is an
 array of `{boundary_id,mode,authority:'proposal_only'}`; null boundary ID means
 neutral unassigned. Engine `container/component/code` values are heuristic levels,
-not validated runtime roles. Metrics are the existing calculator's induced-graph
-topology metrics, not compliance scores. `metrics.by_group` uses canonical IDs;
-`metrics.weighted_edges` preserves actual finite accumulated weights. Raw native
-integer cluster-edge summaries remain explicitly labelled operational information.
+not validated runtime roles; in declared mode the level of a declared boundary is
+`declared_boundary`. `infrastructure_ids` lists the symbols that the engine marked as
+infrastructure and is always empty in declared mode. Metrics are the existing
+calculator's induced-graph topology metrics, not compliance scores.
+`metrics.by_group` uses canonical IDs; `metrics.weighted_edges` preserves actual
+finite accumulated weights. Raw native integer cluster-edge summaries remain
+explicitly labelled operational information.
 
 Coverage contains `records`, `status`, `symbols`, `relationships`,
 `omitted_by_reason`, `unknowns`. Status is `partial` for failed/skipped files or
@@ -140,7 +148,8 @@ ratification, native IR parity or certificate correctness.
 An absent output directory outside the producer checkout receives `request.json`
 (exact input transport), `raw_graph.json` (J of the original parsed graph, all fields
 and native array order retained), `raw_engine.json` (actual responses/effective
-settings), `operational.json` (hashes, resources, locators), then `proposal.json`.
+settings; `[]` in declared mode, which runs no clustering), `operational.json`
+(hashes, resources, locators), then `proposal.json`.
 The proposal is published last via a completed pending file. Reversed transport
 arrays can change raw file hashes while semantic proposal bytes remain equal.
 Neither raw file hashes nor operational data are injected into semantic identity.
@@ -195,8 +204,9 @@ macOS and Windows GROUP execution is unqualified, and ordinary platform-core res
 do not exercise it. Root-dependent native identities remain explicitly
 non-comparable instead of being scrubbed.
 
-Run the locked scope/group/clustering focused suite normally and with optimized
-explicit controls. Genuine native fixtures must use actual staged extraction and
-independent expected joins. The frozen fake normalization vector is serialization
-evidence only and cannot authorize CLI producer acceptance. Consumer owners alone
-refresh their pinned fixture copies after the qualified IF-GROUP-1 handoff.
+Run the locked scope/group/clustering focused suite (`tests/test_governed_*.py` and
+`tests/unit/clustering/`) normally and with optimized explicit controls. Genuine
+native fixtures must use actual staged extraction and independent expected joins. The
+frozen fake normalization vector is serialization evidence only and cannot authorize
+CLI producer acceptance. Consumer owners alone refresh their pinned fixture copies
+after the qualified IF-GROUP-1 handoff.

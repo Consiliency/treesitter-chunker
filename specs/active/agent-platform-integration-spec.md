@@ -1,19 +1,19 @@
 ## Agent Platform Integration Spec (Stable IDs, XRef Graph, Export, APIs)
 
-- File: specs/agent-platform-integration-spec.md
+- File: specs/active/agent-platform-integration-spec.md
 - Owner: Core Chunker Team
 - Status: Partially implemented; requires periodic reconciliation with shipped behavior
-- Scope: Implement requested changes in `docs/requested-changes-dfrom-chunger-lib.md` with full test coverage
+- Scope: Implement requested changes in `archive/outdated-docs/requested-changes-dfrom-chunger-lib.md` with full test coverage
 - Non-goal: This file is a planning reference, not the live API contract
 
 ### Objectives
 
 - Add stable, byte-accurate spans and node IDs
-  - For each chunk: file_id, symbol_id, start_byte, end_byte, start_line, end_line
-  - node_id = sha1(path + language + ast_route + text_hash16)
+  - For each chunk: file_id, symbol_id, byte_start, byte_end, start_line, end_line
+  - node_id = sha1(path + language + named route + start byte + text_hash16)
 - Expose chunk hierarchy + xref graph
-  - Parent route (list of ancestor node_types)
-  - Edges: defines, calls, imports, inherits, references (src_id, dst_id, type)
+  - Parent route (list of node_types from root to this node)
+  - Edges: defines, calls, imports, inherits, references (src, dst, type, weight)
 - Token awareness and packing hints
   - token_count(model="claude-3.5") per chunk
   - pack_hint: priority score for context packing (size/importance)
@@ -28,7 +28,7 @@
   - Input: seeds[], radius, budget, rank weights (distance/publicness/hotspots)
   - Output: node_ids[], edges[] (minimal cut)
 - Nearest-tests helper
-  - For a set of symbols, return candidate test files + rationale
+  - For a set of symbols, return candidate test files + score
 - Metrics
   - Timings per stage, cache hit rate, files/min, memory high-water
 
@@ -52,20 +52,21 @@
   - `node_id: str` (stable id; also set `chunk_id` to same for back-compat)
   - `file_id: str`
   - `symbol_id: str | None`
-  - `parent_route: list[str]` (ancestor node types from root to this node)
+  - `parent_route: list[str]` (node types from root to this node, itself included)
+  - `qualified_route: list[str]` (the same route with names, such as `class_definition:Child`)
 - Keep `byte_start`/`byte_end` (byte-accurate spans).
 - Place mirrors in `metadata` for API/export convenience:
   - `metadata.start_byte`, `metadata.end_byte`, `metadata.parent_route` (optional if fields already present).
 
 ID computation:
 - `text_hash16 = sha1(content)[:16]`
-- `ast_route = "/".join(parent_route)`
-- `node_id = sha1(f"{file_path}|{language}|{ast_route}|{text_hash16}")`
+- `route = "/".join(qualified_route or parent_route)`
+- `node_id = sha1(f"{file_path}|{language}|{route}|{byte_start}|{text_hash16}")`
 - `file_id = sha1(f"file:{file_path}")`
 - `symbol_id = sha1(f"sym:{language}:{file_path}:{symbol_name}")` if symbol_name known
 
 Helpers (new, internal):
-- `compute_node_id(file_path, language, parent_route, content)`
+- `compute_node_id(file_path, language, qualified_route, byte_start, content)`
 - `compute_file_id(file_path)`
 - `compute_symbol_id(language, file_path, symbol_name)`
 
@@ -96,7 +97,7 @@ Back-compat:
   - Add `parent_route` threading analogous to core.
   - Fill `node_id`, `parent_chunk_id`, `parent_route`.
 - `chunk_file_streaming(...)`:
-  - Ensure byte-span derived IDs identical to non-streaming path.
+  - Ensure byte-span derived IDs identical to non-streaming path. Some languages still differ: treesitter-chunker#838.
 
 ## XRef Graph and GraphCut
 
@@ -107,10 +108,9 @@ Back-compat:
   - Edges:
     - `DEFINES`: parent → child using `parent_chunk_id`.
     - `IMPORTS`: from `chunk.metadata["imports"]` to matched target chunks.
-    - `CALLS`: from `chunk.metadata.get("calls")` or inferred via `SymbolResolver`.
-    - `INHERITS`: language-specific metadata (extends/implements).
-    - `REFERENCES`: via `BaseSymbolResolver.find_symbol_references(...)`.
-- Use `chunker/context/symbol_resolver.py` helpers where possible.
+    - `CALLS`: from `chunk.metadata.get("calls")`, matched by name.
+    - `INHERITS`: from `chunk.metadata.get("inherits")`. Ten languages set this key (see "Base Types" in `docs/metadata-extraction.md`). The edge goes to each type with the same last name in the same language; JavaScript and TypeScript count as one.
+    - `REFERENCES`: from `chunk.references` and `chunk.dependencies`, matched by name.
 
 ### GraphCut (`chunker/graph/cut.py`)
 
@@ -138,9 +138,9 @@ Back-compat:
 ### Watch mode (`chunker/repo/processor.py`)
 
 - Add `watch_repository(repo_path: str, on_update: Callable, poll_interval: float = 1.0)`
-  - Detect changes via git + hash fallback (see `docs/cookbook.md` changed files snippet).
+  - Detect changes between git commits. Without a saved commit, a poll scans every eligible file; in a repository that has no commit yet, every poll does so. With a saved commit, an uncommitted edit alone normally does not select a file, but a selected file is read from the working tree, with its uncommitted edits. A directory without git is scanned once.
   - Re-chunk only changed files.
-  - Emit deltas: nodes (added/updated/removed), edges, spans.
+  - Emit deltas: `nodes_added`, `nodes_updated`, `nodes_removed`, `edges`, `spans`, `errors`. `nodes_removed` is not implemented yet and is always empty.
   - Optionally integrate `chunker/incremental.py` for diffs.
 
 ## Postgres Exporter (Spec-compliant)
@@ -154,8 +154,8 @@ Back-compat:
 - Upsert:
   - `INSERT ... ON CONFLICT (id) DO UPDATE SET change_version = nodes.change_version + 1, attrs = EXCLUDED.attrs`
 - Export entry:
-  - `export(repo_root: str, config: dict) -> int` returning `rows_written`.
-- Prefer direct DB (psycopg) if DSN present; else generate SQL.
+  - `export(repo_root: str, config: dict | None = None) -> int` returning `rows_written`.
+- Prefer direct DB (psycopg) if DSN present; else generate SQL. The DSN host must be listed in `TREE_SITTER_CHUNKER_POSTGRES_HOSTS` (default: the local host only).
 
 Back-compat:
 - Keep existing `chunker/export/postgres_exporter.py` (advanced script generator).
@@ -165,31 +165,32 @@ Back-compat:
 - Add models:
   - `ExportPostgresRequest { repo_root: str, config?: dict } -> { rows_written: int }`
   - `GraphXrefRequest { paths: list[str] } -> { nodes: list[...], edges: list[...] }`
-  - `GraphCutRequest { seeds: list[str], params: { radius?: int, budget?: int, weights?: { distance?: float, publicness?: float, hotspots?: float } } } -> { nodes: list[str], edges: list[...] }`
+  - `GraphCutRequest { seeds: list[str], nodes: list[...], edges: list[...], params?: { radius?: int, budget?: int, weights?: { distance?: float, publicness?: float, hotspots?: float } } } -> { nodes: list[str], edges: list[...] }` (send the `nodes` and `edges` that `/graph/xref` returned)
   - `NearestTestsRequest { symbols: list[str] } -> { tests: [{ path, score, symbols }] }`
 - Endpoints:
   - `POST /export/postgres`
   - `POST /graph/xref`
   - `POST /graph/cut`
   - `POST /nearest-tests`
-- Return timings in response `metadata` (optional).
+- All except `/graph/cut` need the bearer token in `TREE_SITTER_CHUNKER_API_TOKEN`.
+- Return timings in response `metadata` (optional, not implemented).
 
 ## Nearest-Tests Helper (`chunker/helpers/nearest_tests.py`)
 
 - `nearest_tests(symbols, repo_root) -> list[{ path, score, symbols }]`
-  - Heuristics: file naming (`test_*.py`, `*_test.*`), same module/package proximity, references/import proximity, content match, recency.
+  - Heuristics: symbol in the file name, symbol in the content, and a `tests`, `__tests__` or `spec` folder in the path. Only files named `test_*` or `*_test` with a py, js, ts, tsx, java, go, rb or rs extension count.
 
 ## Metrics
 
 - Use `chunker/performance/optimization/monitor.py`:
   - Record: stage timings, cache hit rate, files/min, memory high-water where available.
-- Optional `GET /metrics` to expose summary.
+- Optional `GET /metrics` to expose summary (not implemented).
 
 ## Backward Compatibility and Migration
 
 - `chunk_id` remains but aliases `node_id`.
 - Exporters:
-  - `chunker/export/database_exporter_base.py` `_get_chunk_id` should use `chunk.node_id or chunk.chunk_id`.
+  - `chunker/export/database_exporter_base.py` `_get_chunk_id` uses `chunk.chunk_id`, which equals `node_id` for chunks the chunker creates.
 - Ensure JSON response shapes unchanged unless using new endpoints.
 
 ## Risks and Mitigations
@@ -208,7 +209,7 @@ Back-compat:
 - `tests/test_performance_features.py` (monitoring basics)
 - `tests/test_hierarchy.py` (hierarchy navigation)
 
-### Existing tests to verify presence (from roadmap; run if present)
+### Existing tests to verify presence (from roadmap; all present)
 
 - `tests/test_phase11_comprehensive_integration.py`
 - `tests/test_language_config.py`
@@ -216,30 +217,30 @@ Back-compat:
 - `tests/test_config_advanced_scenarios.py`
 - `tests/test_phase10_full_integration.py`
 
-### New unit tests to add
+### New unit tests (all present except `tests/test_incremental_watch.py`)
 
 - `tests/test_spans_roundtrip.py`
   - Slice by `byte_start:byte_end` equals original file content.
 - `tests/test_node_id_stability.py`
   - Stable `node_id` across runs and unaffected by unrelated changes.
 - `tests/test_codechunk_ids_backcompat.py`
-  - `chunk_id == node_id` and exporters prefer `node_id`.
+  - `chunk_id == node_id` and exporters use that ID.
 - `tests/test_xref_graph.py`
   - Nodes and edges for defines/imports/calls/inherits/references.
 - `tests/test_graph_cut.py`
   - Correct radius expansion, budget adherence, weight effects.
 - `tests/test_nearest_tests.py`
-  - Returns plausible candidates with non-zero scores and rationale.
+  - Returns plausible candidates with non-zero scores.
 - `tests/test_postgres_spec_exporter.py`
   - DDL matches spec; upsert increments `change_version`; spans populated.
 - `tests/test_incremental_watch.py`
-  - Only changed files updated; nodes/edges deltas correct.
+  - Only changed files updated; nodes/edges deltas correct. `tests/test_repo_processor_lifecycle.py` covers change detection and how the watch ends.
 - `tests/test_api_endpoints_extended.py`
   - New endpoints request/response contracts.
 - `tests/test_packing_hint.py`
   - `compute_pack_hint` monotonic wrt token_count and degree.
 
-### Integration and performance tests
+### Integration and performance tests (not written yet)
 
 - `tests/integration/test_repo_watch_end_to_end.py`
   - Start watch; modify files; verify deltas and metrics.
@@ -257,9 +258,7 @@ Back-compat:
 ### Test commands
 
 - Lint/typecheck:
-  - `ruff check chunker/ tests/`
-  - `black --check chunker/ tests/`
-  - `mypy chunker/ tests/`
+  - Run the commands under "Validate locally before pushing" in `CONTRIBUTING.md`.
 - Unit tests:
   - `pytest -xvs -m "not integration"`
 - Integration tests:

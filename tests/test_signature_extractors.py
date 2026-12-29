@@ -518,3 +518,139 @@ def test_cpp_definition_keeps_default_and_variadic_params():
 def test_c_variadic_params_unchanged():
     signed = _signed("int p(const char* f, ...) { return 0; }\n", "c")
     assert signed["p"]["signature"]["parameters"] == ["const char* f", "..."]
+
+
+@pytest.mark.parametrize(
+    ("language", "source", "text", "parameters"),
+    [
+        (
+            "python",
+            "def f(a, /, b, *, c=1): pass",
+            "f(a, /, b, *, c = 1)",
+            [
+                ("a", None, None, "positional_only"),
+                ("b", None, None, None),
+                ("c", None, "1", "keyword_only"),
+            ],
+        ),
+        (
+            "python",
+            "def f(a: int, b: str = '', /, *args: int, c: str = 'x', **kw: str): pass",
+            "f(a: int, b: str = '', /, *args: int, c: str = 'x', **kw: str)",
+            [
+                ("a", "int", None, "positional_only"),
+                ("b", "str", "''", "positional_only"),
+                ("*args", "int", None, None),
+                ("c", "str", "'x'", "keyword_only"),
+                ("**kw", "str", None, None),
+            ],
+        ),
+        (
+            "python",
+            "def f(a, /): pass",
+            "f(a, /)",
+            [("a", None, None, "positional_only")],
+        ),
+        (
+            "python",
+            "def f(*, a): pass",
+            "f(*, a)",
+            [("a", None, None, "keyword_only")],
+        ),
+        (
+            "python",
+            "def f(a, /, *, b): pass",
+            "f(a, /, *, b)",
+            [
+                ("a", None, None, "positional_only"),
+                ("b", None, None, "keyword_only"),
+            ],
+        ),
+        (
+            "javascript",
+            "function f(a, /* c */ {b}, [c] = [], ...rest) {}",
+            "f(a, {b}, [c] = [], ...rest)",
+            [
+                ("a", None, None, None),
+                ("{b}", None, None, None),
+                ("[c]", None, "[]", None),
+                ("...rest", None, None, None),
+            ],
+        ),
+        *(
+            (language, "x => x", "<anonymous>(x)", [("x", None, None, None)])
+            for language in ("javascript", "typescript")
+        ),
+        (
+            "typescript",
+            "function f(this: A, a = 1, b: T = 'x', c?: U, ...rest: V[]): W {}",
+            "f(this: A, a = 1, b: T = 'x', c?: U, ...rest: V[]) -> W",
+            [
+                ("this", "A", None, None),
+                ("a", None, "1", None),
+                ("b", "T", "'x'", None),
+                ("c?", "U", None, None),
+                ("...rest", "V[]", None, None),
+            ],
+        ),
+        (
+            "tsx",
+            "function f({a, b}: P, [c]: Q = [], {d}?: R): c is D {}",
+            "f({a, b}: P, [c]: Q = [], {d}?: R) -> c is D",
+            [
+                ("{a, b}", "P", None, None),
+                ("[c]", "Q", "[]", None),
+                ("{d}?", "R", None, None),
+            ],
+        ),
+        (
+            "typescript",
+            "class A { constructor(private readonly a: T = 1, @I() b?: U) {} }",
+            "constructor(a: T = 1, b?: U)",
+            [("a", "T", "1", None), ("b?", "U", None, None)],
+        ),
+    ],
+)
+def test_signatures_have_every_parameter(language, source, text, parameters):
+    chunk = chunk_text(source, language, include_retrieval_metadata=True)[-1]
+    assert chunk.metadata["signature_text"] == text
+    assert [
+        (item["name"], item["type"], item["default"], item.get("kind"))
+        for item in chunk.metadata["signature"]["parameters"]
+    ] == parameters
+
+
+@pytest.mark.parametrize(
+    ("language", "source"),
+    [
+        *[
+            (name, "function f(a,,b) {}")
+            for name in ("javascript", "typescript", "tsx")
+        ],
+        *[(name, "function f(a, ?: T, b) {}") for name in ("typescript", "tsx")],
+        *[(name, "function f(a, b, ...: T[]) {}") for name in ("typescript", "tsx")],
+        ("javascript", "function f(a, b, ...) {}"),
+        ("typescript", "function f(a, b, public ...) {}"),
+        ("typescript", "function f(a, b, ...: T) {}"),
+        ("typescript", "function f(a, b, ...=1) {}"),
+        ("tsx", "function f(a, b, ...: [T, U]) {}"),
+    ],
+)
+def test_signature_after_a_syntax_error_has_only_real_parameters(language, source):
+    assert get_parser(language).parse(source.encode()).root_node.has_error
+    (chunk,) = chunk_text(source, language, include_retrieval_metadata=True)
+    assert chunk.metadata["signature_text"] == "f(a, b)"
+
+
+@pytest.mark.parametrize("splat", ["*: T", "**: T", "*: *T", "*\\\n: *T"])
+def test_python_splat_without_a_name_is_no_parameter(splat):
+    source = f"def f(a, {splat}): pass"
+    (chunk,) = chunk_text(source, "python", include_retrieval_metadata=True)
+    assert chunk.metadata["signature_text"] == "f(a)"
+
+
+def test_arrow_without_a_parameter_name_has_no_parameter():
+    source = "function g() { return [=? => 1] }"
+    chunks = chunk_text(source, "javascript")
+    signatures = [chunk.metadata["signature"] for chunk in chunks]
+    assert [signature["parameters"] for signature in signatures] == [[], []]

@@ -12,6 +12,8 @@ from chunker.parser import get_parser
 
 logger = logging.getLogger(__name__)
 
+_BUFFER_SIZE = 1024 * 1024
+
 
 class MemoryPool(MemoryPoolInterface):
     """Pool for reusing expensive objects like parsers and AST nodes.
@@ -27,8 +29,9 @@ class MemoryPool(MemoryPoolInterface):
             max_pool_size: Maximum number of objects per type to pool
         """
         self._pools: dict[str, deque[Any]] = defaultdict(deque)
-        # Use plain sets for in-use tracking to support non-weakref types
-        self._in_use: dict[str, set[Any]] = defaultdict(set)
+        # Keyed by id(): buffers and lists are not hashable, and two empty lists
+        # are equal but not the same resource.
+        self._in_use: dict[str, dict[int, Any]] = defaultdict(dict)
         self._max_size = max_pool_size
         self._lock = RLock()
         self._stats = defaultdict(
@@ -56,7 +59,6 @@ class MemoryPool(MemoryPoolInterface):
             parser = get_parser(language)
             with self._lock:
                 self._stats[resource_type]["acquired"] += 1
-                self._stats[resource_type]["created"] += 1
             return parser
         with self._lock:
             pool = self._pools[resource_type]
@@ -76,7 +78,7 @@ class MemoryPool(MemoryPoolInterface):
                     "Created new %s (no pooled instances)",
                     resource_type,
                 )
-            self._in_use[resource_type].add(resource)
+            self._in_use[resource_type][id(resource)] = resource
             return resource
 
     def release(self, resource: Any) -> None:
@@ -90,10 +92,13 @@ class MemoryPool(MemoryPoolInterface):
             return
         resource_type = self._get_resource_type(resource)
         with self._lock:
-            if resource in self._in_use[resource_type]:
-                self._in_use[resource_type].discard(resource)
+            self._in_use[resource_type].pop(id(resource), None)
             pool = self._pools[resource_type]
-            if len(pool) < self._max_size:
+            if any(pooled is resource for pooled in pool):
+                logger.debug("%s is already in the pool", resource_type)
+            elif isinstance(resource, bytearray) and len(resource) != _BUFFER_SIZE:
+                logger.debug("Discarding a byte buffer whose size was changed")
+            elif len(pool) < self._max_size:
                 self._reset_resource(resource)
                 pool.append(resource)
                 self._stats[resource_type]["released"] += 1
@@ -136,18 +141,26 @@ class MemoryPool(MemoryPoolInterface):
                 )
 
     def get_stats(self) -> dict[str, dict[str, int]]:
-        """Get pool statistics."""
+        """Get pool statistics.
+
+        Parsers belong to their thread: the pool counts how often they are
+        acquired, and how often they are released with ``release_parser()``, but
+        ``created``, ``pooled`` and ``in_use`` are 0.
+        """
         with self._lock:
-            stats = {}
-            for resource_type, pool in self._pools.items():
-                stats[resource_type] = {
-                    "pooled": len(pool),
-                    "in_use": len(self._in_use[resource_type]),
+            return {
+                resource_type: {
+                    "pooled": len(self._pools.get(resource_type, ())),
+                    "in_use": len(self._in_use.get(resource_type, ())),
                     "acquired": self._stats[resource_type]["acquired"],
                     "released": self._stats[resource_type]["released"],
                     "created": self._stats[resource_type]["created"],
                 }
-            return stats
+                for resource_type in [
+                    *self._pools,
+                    *(name for name in self._stats if name not in self._pools),
+                ]
+            }
 
     @classmethod
     def _create_resource(cls, resource_type: str) -> Any:
@@ -156,7 +169,7 @@ class MemoryPool(MemoryPoolInterface):
             language = resource_type.split(":", 1)[1]
             return get_parser(language)
         if resource_type == "byte_buffer":
-            return bytearray(1024 * 1024)
+            return bytearray(_BUFFER_SIZE)
         if resource_type == "chunk_list":
             return []
         raise ValueError(f"Unknown resource type: {resource_type}")
@@ -178,7 +191,7 @@ class MemoryPool(MemoryPoolInterface):
         if isinstance(resource, list):
             resource.clear()
         elif isinstance(resource, bytearray):
-            resource[:1024] = b"\x00" * min(1024, len(resource))
+            resource[:] = bytes(len(resource))
 
     def acquire_parser(self, language: str) -> Parser:
         """Acquire a parser for a specific language."""

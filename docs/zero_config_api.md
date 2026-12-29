@@ -3,14 +3,18 @@
 `chunker.auto.ZeroConfigAPI` provides language detection and fallback around
 an application-supplied `UniversalRegistryContract`. It is not a no-argument
 top-level API. The registry supplies installation checks/orchestration; actual
-parsing then delegates to core or token-aware extraction using the pinned
-grammar pack, rather than the registry's parser.
+parsing then delegates to core or token-aware extraction, which loads its own
+grammars, rather than the registry's parser. Python and JavaScript, and in
+versions after 8.0.0 also TypeScript and TSX, come from required packages. Most
+other languages come from the pinned
+grammar pack, which may download on first use. Prefetch them as described in
+[getting started](getting-started.md).
 
-`UniversalRegistryStub` is a test double which simulates installation and
-does not download grammars. However, these auto-chunk examples can still parse
-real source through core, and the grammar pack may download on first use.
-Stub installation status is not evidence of offline readiness. Prefetch real
-grammars as described in [getting started](getting-started.md).
+`chunker.contracts.registry_stub.UniversalRegistryStub` is a test double which
+simulates installation. It reports only Python, Rust, JavaScript, C and C++ as
+installed, so every other language uses text fallback. For these five, core
+still parses real source. Stub installation status is not evidence of offline
+readiness.
 
 A real `chunker.grammar.registry.UniversalLanguageRegistry` requires an
 explicit library path, discovery service and download service. Registry
@@ -18,31 +22,47 @@ version selection does not replace the core parser pins. Detection, batch
 operation and text fallback are orchestration features; validate them with
 the concrete registry and parser environment used by your application.
 
-Neither the zero-config API nor `UniversalLanguageRegistry` downloads or builds
-a grammar on demand. This automatic download-and-build was retired by a
-maintainer decision of 2026-11-01, extending M2 of treesitter-chunker#362:
+Neither the zero-config API nor `UniversalLanguageRegistry` downloads grammar
+sources or builds a grammar on demand. This automatic download-and-build was
+retired by a maintainer decision of 2026-11-01, extending M2 of
+treesitter-chunker#362:
 - `ensure_language()` and `preload_languages()` report availability and never
-  install or update anything.
+  build or update a grammar. With `UniversalLanguageRegistry`, checking a pack
+  language that is not cached makes the grammar pack download its prebuilt
+  parser. If that download fails, the language is reported as unavailable.
 - `UniversalLanguageRegistry.get_parser()` raises `LanguageNotFoundError` for a
   language that no installed, admitted source provides. The error states the
-  cause and this guidance.
+  cause, if known.
 - The `auto_download` argument of `get_parser()` and
   `get_chunker_for_language()` is still accepted but has no effect. Passing it
   emits a `DeprecationWarning`.
 
 To use a grammar that is not package-supplied, build it with the grammar
-commands, review it, and pin its SHA-256 in the user-config pin file
-(`trusted-artifacts.json`) or with `--trusted-artifacts`. See the
-[CLI reference](cli-reference.md).
+commands, review it, and pin its SHA-256 in two places:
+- the user-config pin file (`trusted-artifacts.json`), which core parsing reads;
+- the `trusted_artifacts=` argument of `UniversalLanguageRegistry`, for example
+  `{"mylang": {"sha256": "<64 hex digits>"}}`. The registry never reads a pin
+  file.
+
+Set both. With only one of them, chunking normally uses text fallback, and
+`ensure_language()` can differ from it because it checks only the registry. The
+`--trusted-artifacts` option applies only to the grammar commands. See
+[Approved pins](grammar_management.md#approved-pins).
 
 ## Basic Usage
 
 ```python
+from pathlib import Path
+
 from chunker.auto import ZeroConfigAPI
-from chunker.contracts.registry_stub import UniversalRegistryStub
+from chunker.grammar.discovery import GrammarDiscoveryService
+from chunker.grammar.download import GrammarDownloadManager
+from chunker.grammar.registry import UniversalLanguageRegistry
 
 # Create API instance with a registry
-registry = UniversalRegistryStub()  # Or use real UniversalLanguageRegistry
+registry = UniversalLanguageRegistry(
+    Path("grammars"), GrammarDiscoveryService(), GrammarDownloadManager()
+)
 api = ZeroConfigAPI(registry)
 
 # Chunk a file - language is auto-detected
@@ -54,9 +74,9 @@ for chunk in result.chunks:
     print(chunk['content'])
 ```
 
-When `auto_chunk_file` or `chunk_text` succeeds with Tree-sitter,
-`result.metadata["tree_sitter_version"]` gives the installed `tree-sitter`
-distribution version.
+When `auto_chunk_file` or `chunk_text` returns a Tree-sitter result
+(`fallback_used` is `False`), `result.metadata["tree_sitter_version"]` gives the
+installed `tree-sitter` distribution version.
 
 ## Key Features
 
@@ -66,8 +86,8 @@ distribution version.
 # Detects Python from .py extension
 language = api.detect_language("script.py")  # Returns "python"
 
-# Detects from shebang
-language = api.detect_language("script")  # Checks #!/usr/bin/env python
+# Detects from the shebang of an existing file, such as #!/usr/bin/env python
+language = api.detect_language("script")  # Returns "python"
 
 # Special file names
 language = api.detect_language("Makefile")  # Returns "makefile"
@@ -101,21 +121,11 @@ def hello(name):
 result = api.chunk_text(code, "python")
 ```
 
-With Markdown and Lua prefetched, use a registry that recognizes the installed
-grammars. A headingless Markdown paragraph yields a line chunk. A Lua file with
-only an assignment yields an empty result because the grammar has structural
-rules for other constructs.
+Some grammars, such as Markdown, have no applicable chunk rules. Their text
+yields line chunks. Lua chunks function declarations and function expressions.
+A Lua file containing only `local x = 1` yields an empty result.
 
 ```python
-from pathlib import Path
-from chunker.auto import ZeroConfigAPI
-from chunker.grammar.discovery import GrammarDiscoveryService
-from chunker.grammar.download import GrammarDownloadManager
-from chunker.grammar.registry import UniversalLanguageRegistry
-
-api = ZeroConfigAPI(UniversalLanguageRegistry(
-    Path("grammars"), GrammarDiscoveryService(), GrammarDownloadManager()
-))
 result = api.chunk_text("One paragraph.\n", "markdown")
 assert result.fallback_used
 assert result.metadata.get("fallback_reason") == "no_chunk_rules"
@@ -135,12 +145,14 @@ result = api.auto_chunk_file("large_file.py", token_limit=1000)
 
 The `no_chunk_rules` fallback uses consecutive windows of up to 50 physical lines.
 A single line can exceed `token_limit`. Token limits and retrieval metadata
-apply to structural chunks.
+apply to structural chunks. To request retrieval metadata, pass
+`include_retrieval_metadata=True` to `chunk_text()`; `auto_chunk_file()` does not
+have this parameter.
 
 ### 5. Language Preloading
 
 ```python
-# Check which languages are ready before batch work (nothing is installed)
+# Check which languages are ready before batch work (nothing is built)
 languages = ["python", "javascript", "go", "rust"]
 results = api.preload_languages(languages)
 
@@ -151,13 +163,16 @@ for lang, success in results.items():
 ### 6. Ensure Language Availability
 
 ```python
-# Check that a language is ready (it is never installed on demand)
+# Check that a language is ready (it is never built on demand)
 if api.ensure_language("java"):
     print("Java is ready to use")
 
-# Check for a specific installed version (a mismatch is not updated)
-if api.ensure_language("python", "0.20.0"):
-    print("Python 0.20.0 is ready")
+# Check for a specific version (a mismatch is not updated). For package-supplied
+# grammars, UniversalLanguageRegistry reports the Tree-sitter ABI version, not
+# the grammar's release version. A version recorded by install_language() comes
+# first. For BAML, the version is ignored.
+if api.ensure_language("python", "15"):
+    print("Python with ABI 15 is ready")
 ```
 
 ### 7. Get Language-Specific Chunker
@@ -166,14 +181,15 @@ if api.ensure_language("python", "0.20.0"):
 # Get a configured chunker for a specific language
 chunker = api.get_chunker_for_language("rust")
 
-# Use it directly
+# Use it directly: returns CodeChunk objects and has no text fallback
 chunks = chunker.chunk_file("main.rs")
 ```
 
 ### 8. List Supported Extensions
 
 ```python
-# Get all supported file extensions
+# Get the file extensions that detection recognizes. A listed language can
+# still be unavailable; check it with ensure_language().
 extensions = api.list_supported_extensions()
 
 # Example output:
@@ -195,14 +211,15 @@ The `AutoChunkResult` object contains:
 class AutoChunkResult:
     chunks: list[dict[str, Any]]  # List of chunk dictionaries
     language: str                  # Detected or specified language
-    grammar_downloaded: bool       # Always False: nothing is downloaded
+    grammar_downloaded: bool       # Always False; pack downloads are not reported
     fallback_used: bool           # Whether fallback chunking was used
     metadata: dict[str, Any]      # Additional metadata
 ```
 
 Each chunk dictionary contains:
 - `content`: The actual code/text content
-- `type`: Node type (e.g., "function_definition", "class", "text")
+- `type`: Node type (e.g., "function_definition", "class_definition"), or a fallback
+  type such as "fallback_lines"
 - `start_line`: Starting line number
 - `end_line`: Ending line number
 - `metadata`: Optional additional metadata
@@ -232,6 +249,12 @@ success = api.ensure_language("not-a-real-language")
 assert success is False
 ```
 
+`auto_chunk_file()` raises `NonRegularFileError`, which is not a `ValueError`, for
+a directory, FIFO, socket or device. `chunk_text()` raises `ValueError` for empty
+text or an empty language. `get_chunker_for_language()` raises
+`LanguageNotFoundError` for an unavailable language with
+`UniversalLanguageRegistry`.
+
 ## Integration with Registry
 
 The Zero-Config API works with any implementation of `UniversalRegistryContract`:
@@ -240,8 +263,12 @@ The Zero-Config API works with any implementation of `UniversalRegistryContract`
 from chunker.contracts.registry_contract import UniversalRegistryContract
 
 class MyCustomRegistry(UniversalRegistryContract):
-    # Implement required methods
-    pass
+    # Implement all abstract methods; without them, creating the registry
+    # raises TypeError: get_parser, list_installed_languages,
+    # list_available_languages, is_language_installed, install_language,
+    # uninstall_language, get_language_version, update_language and
+    # get_language_metadata
+    ...
 
 api = ZeroConfigAPI(MyCustomRegistry())
 ```
@@ -269,6 +296,13 @@ assert result.fallback_used is True
 assert result.language == "unknown"  # Or detected type
 ```
 
+BAML is an exception. It needs the optional grammar
+(`pip install "treesitter-chunker[baml]"`):
+- Without it, `.baml` files are not detected and are chunked as text with the
+  language `"unknown"`. An explicit `"baml"` raises `BamlExtraRequiredError`.
+- With it and `UniversalLanguageRegistry`, BAML that does not parse raises
+  `ParsingError` and a file that is not valid UTF-8 raises `UnicodeDecodeError`.
+
 ### Batch Processing
 
 ```python
@@ -285,19 +319,25 @@ for root, dirs, files in os.walk("src"):
 
 ## Best Practices
 
-1. **Check Before Production Runs**: Use `preload_languages()` to confirm grammars are available before processing; it installs nothing
+1. **Check Before Production Runs**: Use `preload_languages()` to confirm grammars are available before processing; it builds nothing
 2. **Check Results**: Use `fallback_used` to identify text fallback and look up its optional reason
 3. **Handle Unknown Languages**: Implement fallback logic for files with unknown languages
-4. **Pin Local Grammars**: Build a grammar the pack does not supply with the grammar commands and pin it; unpinned local grammars are ignored
+4. **Pin Local Grammars**: Build a grammar the pack does not supply with the grammar commands and pin it in both places; unpinned local grammars are ignored
 
 ## Example: Complete Workflow
 
 ```python
+from pathlib import Path
+
 from chunker.auto import ZeroConfigAPI
-from chunker.contracts.registry_stub import UniversalRegistryStub
+from chunker.grammar.discovery import GrammarDiscoveryService
+from chunker.grammar.download import GrammarDownloadManager
+from chunker.grammar.registry import UniversalLanguageRegistry
 
 # Initialize
-registry = UniversalRegistryStub()
+registry = UniversalLanguageRegistry(
+    Path("grammars"), GrammarDiscoveryService(), GrammarDownloadManager()
+)
 api = ZeroConfigAPI(registry)
 
 # Preload common languages
@@ -333,7 +373,7 @@ process_file("Makefile")
 ## Performance Considerations
 
 1. **Grammar Pack**: First use of a pack language may fetch it; prefetch as described in [getting started](getting-started.md)
-2. **Caching**: The registry should cache parsers for better performance
+2. **Caching**: Core extraction reuses its own parsers; the API uses the registry only for availability and version checks
 3. **Parallel Processing**: Consider using parallel processing for large codebases
 4. **Memory Usage**: Large files may consume significant memory during parsing
 
@@ -344,8 +384,8 @@ process_file("Makefile")
 - Read the cause in the `LanguageNotFoundError` message (for example, a local
   grammar with no pin)
 - Build the grammar with the grammar commands and pin its SHA-256 in
-  `trusted-artifacts.json` or with `--trusted-artifacts`; nothing is downloaded
-  or built automatically
+  `trusted-artifacts.json` and in the registry's `trusted_artifacts=`; no
+  grammar is built automatically
 
 ### Fallback Warnings
 The legacy unknown-language and parser-failure routes may emit a fallback
@@ -355,4 +395,3 @@ a missing-grammar warning. Use the result metadata to diagnose the route.
 ### Performance Issues
 - Preload languages before batch processing
 - Use token limits for very large files
-- Consider chunking strategy configuration

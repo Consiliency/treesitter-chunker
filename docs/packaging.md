@@ -2,10 +2,11 @@
 
 This document is the source of truth for packaging and PyPI publishing.
 
-Development and 8.0.0 require Python >=3.14; Python 3.12
+Development and all releases since 7.0.0 require Python >=3.14; Python 3.12
 and 3.13 are no longer supported (treesitter-chunker#599). CI, the platform
 checks, the scheduled full tier, release validation and installed-wheel checks
-run on 3.14, and the locked development environment installs from wheels on it
+run on 3.14. The locked development environment installs from wheels on it on
+macOS, Windows x86_64 and Linux x86_64 with glibc 2.34 or newer
 (treesitter-chunker#502). Already published 6.0.0 keeps its original >=3.11
 metadata.
 
@@ -18,17 +19,26 @@ The optional BAML grammar is a separate native distribution at
 `baml-grammar-v*` tag. It publishes `cp311-abi3` wheels for Linux glibc
 x86_64/aarch64, macOS x86_64/arm64, and Windows x86_64, tested on Python
 3.11–3.13, plus an sdist. Other platforms require a compiler for the sdist.
-The companion source now requires >=3.12 and builds `cp312-abi3` wheels. Its
+The 0.2.0 companion source requires >=3.12 and builds `cp312-abi3` wheels. Its
 workflow tests each native target during the 3.12 build and installs the wheel
-outside checkout on 3.14. These source changes need a separate future companion
-version and release; they do not replace published 0.1.0 or change the main
-package's existing optional dependency pin.
+outside checkout on 3.14. The main package's optional dependency still pins
+published 0.1.0.
 The main `treesitter-chunker` wheel stays `py3-none-any`; the BAML native
 artifact is installed only by the `baml` extra. Both packages must be installed
 before offline BAML parsing, which then needs no network or compiler.
 
+The TypeScript and TSX grammars have a second companion source at
+`packages/typescript-grammar`, `treesitter-chunker-typescript-grammar`
+(treesitter-chunker#1017). Version 0.1.0 is on PyPI and needs Python >=3.14.
+`treesitter-chunker` requires exactly this version and loads both dialects from
+it. Its `.github/workflows/typescript-grammar-wheels.yml` builds and tests
+`cp314-abi3` wheels for the same five native targets and an sdist. A
+`typescript-grammar-v*` tag publishes them through the `typescript-grammar-pypi`
+environment.
+
 - `main` CI validates code, docs, and tests only; it does not publish to PyPI
-- `.github/workflows/release.yml` is the only workflow that publishes to PyPI
+- `.github/workflows/release.yml` is the only workflow that publishes
+  `treesitter-chunker` itself to PyPI
 - `.github/workflows/build-wheels.yml` is a manual-only wheel artifact helper;
   obsolete duplicate tag builds were removed, so release tags build once
 - Production publishing uses GitHub trusted publishing
@@ -42,10 +52,20 @@ before offline BAML parsing, which then needs no network or compiler.
   are retained with the artifacts and verified before publication. Installed-wheel
   verification runs on Python 3.14.
 
+The PL/pgSQL grammar for PostgreSQL function bodies has its own companion source at
+`packages/plpgsql-grammar`, `treesitter-chunker-plpgsql-grammar`
+(treesitter-chunker#1019). Version 0.1.0 is on PyPI and needs Python >=3.14. If it is
+installed, Boundary IR reads PL/pgSQL bodies with it.
+`.github/workflows/plpgsql-grammar-wheels.yml` builds and tests an sdist and
+`cp314-abi3` wheels for the same five native targets as the BAML companion. A
+`plpgsql-grammar-v*` tag publishes them through the `plpgsql-grammar-pypi`
+environment. The extra `postgres` installs exactly the version that `pyproject.toml`
+names, so users get a new one only after a change of that line and of the lock.
+
 ### Native package status
 
 The owner approved **PyPI-only v5 distribution on 2026-09-11**. Debian, RPM and
-Homebrew distribution remains suspended for 8.0.0. `.github/workflows/packages.yml` has no tag
+Homebrew distribution remains suspended for 10.0.0. `.github/workflows/packages.yml` has no tag
 trigger, build, artifact upload or release job. Manual dispatch fails with an
 explicit suspension notice. The Debian and RPM recipes under `packaging/` remain
 available for repair. The three Homebrew formulas and the conda recipe were
@@ -80,15 +100,21 @@ for published versions.
 
 ## Parser artifact integrity and offline custody
 
-The main package requires the exact official
-`tree-sitter-python==0.25.0` and `tree-sitter-javascript==0.25.0` distributions
-for default Python and JavaScript parsing. Their `cp310-abi3` wheels cover the
-supported CPython 3.14 on Linux glibc/musl x86_64 and aarch64,
-macOS x86_64/arm64, and Windows x86_64/arm64. These installed wheel grammars
-take precedence over `tree-sitter-language-pack` for the two languages because
-the standalone pack 1.20 grammars remain affected by treesitter-chunker#492.
-Explicit compiled custom grammars still take priority and remain under the
-caller's artifact and ABI custody.
+The main package requires the exact official `tree-sitter-python==0.25.0` and
+`tree-sitter-javascript==0.25.0` distributions for default Python and JavaScript
+parsing, and its own `treesitter-chunker-typescript-grammar==0.1.0` for
+TypeScript and TSX. The official `cp310-abi3` wheels cover the supported CPython
+3.14 on Linux glibc/musl x86_64 and aarch64, macOS x86_64/arm64, and Windows
+x86_64/arm64. The TypeScript package has `cp314-abi3` wheels for Linux glibc
+x86_64 and aarch64, macOS x86_64/arm64 and Windows x86_64; on other platforms,
+such as musl Linux and Windows arm64, its sdist needs a C compiler. These
+installed grammars replace those of `tree-sitter-language-pack`: the pack 1.20
+grammars remain affected by treesitter-chunker#492 (Python and JavaScript) and
+treesitter-chunker#1017 (TypeScript and TSX). A missing or broken required
+grammar is an error; the pack grammar is not used instead. (`ZeroConfigAPI` then
+falls back to line chunks.) Compiled custom grammars take priority only under an
+[approved SHA-256 pin](grammar_management.md#approved-pins); without a pin they are
+not loaded. They remain under the caller's artifact and ABI custody.
 
 The Python lock authenticates the selected package distributions, not every
 first-use native parser download. In language-pack 1.20.0's
@@ -122,11 +148,12 @@ and verifies the exact bundle size and SHA-256. It uses the pack's effective
 cache, including `PackConfig.cache_dir` and `TREE_SITTER_LANGUAGE_PACK_CACHE_DIR`.
 The pack extracts a requested grammar on demand. Keep the cache on a private
 local filesystem with working native file locks. On Unix, prewarm refuses a
-cache beneath any group- or world-writable ancestor without the sticky bit,
-even inside a private parent directory. Set `TREE_SITTER_LANGUAGE_PACK_CACHE_DIR`
-to a directory you own beneath protected parents if the existing path is refused.
-On Windows, use a directory
-under `LOCALAPPDATA`. A valid cached manifest and archive work without network
+cache beneath any ancestor that is group- or world-writable without the sticky bit
+or owned by anyone but you or root, even inside a private parent directory. The
+cache directory itself must be yours and not writable by others. Set
+`TREE_SITTER_LANGUAGE_PACK_CACHE_DIR` to a directory you own beneath protected
+parents if the existing path is refused. On Windows, use a directory under
+`LOCALAPPDATA`. A valid cached manifest and archive work without network
 access. Cache eviction can make a later native lookup download again.
 
 Set `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` for a mirror or a local `file://`
@@ -137,13 +164,14 @@ honors HTTP(S) proxy settings and `NO_PROXY`. The default TLS roots are the
 platform store. `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS=webpki` uses bundled
 Mozilla roots.
 
-For reproducible/offline installations, retain the tested platform's official
-Python/JavaScript grammar wheel hashes and the pack manifest, bundle and
+For reproducible/offline installations, retain the tested platform's Python,
+JavaScript and TypeScript grammar wheel hashes and the pack manifest, bundle and
 extracted grammar hashes alongside the Chunker wheel hash. Prefetch required
-pack languages while online and validate the prepared cache with networking disabled.
-Do not treat a cache directory from a different OS/architecture as interchangeable.
-The accepted binary Linux path uses glibc 2.34 or newer. musl and older-glibc
-source-build/runtime paths have not been accepted for the current parser stack.
+pack languages while online and validate the prepared cache with networking
+disabled. Do not treat a cache directory from a different OS/architecture as
+interchangeable. The accepted binary Linux path uses glibc 2.34 or newer. musl
+and older-glibc source-build/runtime paths have not been accepted for the
+current parser stack.
 
 ## Version Source of Truth
 
@@ -156,16 +184,18 @@ source-build/runtime paths have not been accepted for the current parser stack.
 
 ## Public wheel structural verification
 
-`chunker.build.BuildSystem.verify_build` and `BuildSystemImpl.verify_build` check
-the `treesitter-chunker` 8.0.0 source profile: Python >=3.14,
-the paired Tree-sitter runtime/language-pack ranges, and the exact official
-Python/JavaScript grammar dependencies. The embedded required-minimum inventory
-contains 352 Python modules/resources, including `py.typed` and the Boundary IR
-schema. It is independent of candidate contents and the installed filesystem.
+`chunker.build.BuildSystem.verify_build` and `BuildSystemImpl.verify_build`
+check the `treesitter-chunker` 10.0.0 source profile: Python >=3.14, the paired
+Tree-sitter runtime/language-pack ranges, and the exact Python, JavaScript and
+TypeScript grammar dependencies. The embedded required-minimum inventory
+lists all Python modules and resource files, including `py.typed` and the Boundary
+IR schema; `tests/test_supported_wheel_verification.py` compares it with the source. It is independent of candidate contents and the installed filesystem.
 Unknown versions or other profiles are outside this verifier's supported payload
 contract. In particular, published 6.0.0 retains >=3.11 metadata and is not
-retroactively accepted by this source-profile verifier. Rejection on that basis
-does not establish that an older published artifact is corrupt.
+retroactively accepted by this source-profile verifier. The profile follows the
+current source, so between releases it can also reject the published wheel of the
+same version. Rejection on that basis does not establish that a published artifact
+is corrupt.
 
 The verifier requires one top-level metadata directory, direct METADATA, WHEEL,
 RECORD and entry-point files, consistent distribution identity and expanded tags,
@@ -197,9 +227,11 @@ test maintenance; the inventory digest describes path names, not trusted bytes.
 
 1. Make sure `main` is green
 2. Choose one `TARGET_VERSION` in `X.Y.Z` form
-3. Bump `pyproject.toml` and the version mirrors in `chunker/__init__.py` and
-   `chunker/_version.py` to `TARGET_VERSION`; regenerate `uv.lock` with the uv
-   version pinned in `release.yml` and review the diff for unrelated pin changes
+3. Bump `pyproject.toml`, the version mirrors in `chunker/__init__.py` and
+   `chunker/_version.py`, and `_WHEEL_PAYLOAD_VERSION` in `chunker/build/builder.py`
+   with its tests in `tests/test_supported_wheel_verification.py` to
+   `TARGET_VERSION`; regenerate `uv.lock` with the uv version pinned in
+   `release.yml` and review the diff for unrelated pin changes
 4. Update the top `CHANGELOG.md` entry to `TARGET_VERSION`
 5. Run the focused release tests, hygiene gates, registry gates, and local package checks
 6. Run the repo local-first validation loop plus Linux platform-core and Windows preflight on `win`
@@ -223,7 +255,7 @@ See `docs/development/RELEASE_CHECKLIST.md` for the maintainer checklist.
 Local package building is still useful for validation and troubleshooting.
 
 ```bash
-TARGET_VERSION=8.0.0  # Use the version in pyproject.toml
+TARGET_VERSION=10.0.0  # Use the version in pyproject.toml
 OUTDIR="dist/phase9-release-check-${TARGET_VERSION}"
 uv run --locked --all-extras --python 3.14 python -m build --outdir "$OUTDIR"
 uv run --locked --all-extras --python 3.14 python -m twine check "$OUTDIR"/*
@@ -233,14 +265,18 @@ The main package uses the standard build command above for its universal
 `py3-none-any` wheel and sdist. The old `scripts/build_wheels.py` helper and
 root platform-specific cibuildwheel recipes are retired; `scripts/package.py`
 also builds its wheel through `python -m build` without optional platform builds.
-The native BAML companion keeps its separate build configuration and workflow.
-These local commands do not publish to PyPI.
+The native grammar companions keep their separate build
+configurations and workflows.
+The two commands above do not publish to PyPI. `scripts/package.py` first fetches and
+compiles grammars, and it uploads with twine if you pass `--upload` (PyPI) or
+`--test-upload` (Test PyPI). Do not use these options for a release.
 
 ## What Publishes to PyPI
 
-Only this path publishes production packages:
+Publish the main `treesitter-chunker` package to production PyPI only through this path.
+The grammar companions publish separately as described under Current Release Model.
 
-- trigger: `push` tag `v*` or approved manual release dispatch
+- trigger: `push` tag `v*` or approved manual release dispatch without `prerelease`
 - workflow: `.github/workflows/release.yml`
 - auth: trusted publishing
 

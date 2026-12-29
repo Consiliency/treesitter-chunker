@@ -306,7 +306,7 @@ class RPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
         }:
             return node.type
         if hasattr(chunk, "node_type") and chunk.node_type == "function_assignment":
-            name = self.get_node_name(node, chunk.content.encode("utf-8"))
+            name = self.get_node_name(node, self._node_source(node, chunk))
             if name:
                 return f"function:{name}"
         return chunk.node_type

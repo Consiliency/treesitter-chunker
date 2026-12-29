@@ -125,8 +125,8 @@ def demo_budget_management():
         logger.info(f"  {metric}: {percent:.1f}%")
 
 
-@PerformanceUtils.measure_execution_time
 @PerformanceUtils.profile_memory_usage
+@PerformanceUtils.measure_execution_time
 def expensive_function():
     """A function that simulates expensive work."""
     # Simulate CPU-intensive work

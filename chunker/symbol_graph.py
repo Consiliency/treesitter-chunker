@@ -17,8 +17,9 @@ from typing import Any
 
 from .auto import ZeroConfigAPI
 from ._internal.registry import baml_companion_available
+from ._internal.sql_setting import SqlSetting
 from .call_resolution import engine as call_resolution_engine
-from .call_resolution.modules import JS_EXTENSION_LANGUAGES
+from .call_resolution.modules import JS_EXTENSION_LANGUAGES, fold_path
 from .call_resolution.facts import (
     compute_scope_facts,
     unsupported_scope_facts,
@@ -48,6 +49,7 @@ SKIP_PARTS = {
     ".eggs",
     "archive",
 }
+_INCLUDABLE_DIRECTORIES = ("archive", "build", "dist")
 
 CLASS_KINDS = {"class", "interface", "struct", "enum", "trait", "type"}
 FUNCTION_KINDS = {"function", "method", "constructor"}
@@ -73,6 +75,9 @@ def _candidate_extensions(language: str | None) -> set[str]:
             extensions.discard(".baml")
         return extensions
     normalized = language.lower()
+    if normalized == "postgres":
+        # The file name does not tell the dialect, so no extension maps to it.
+        return {".sql"}
     return {ext for ext, lang in extension_map.items() if lang == normalized}
 
 
@@ -83,8 +88,20 @@ def validate_call_resolution(call_resolution: object) -> None:
         raise ValueError(msg)
 
 
-def _should_skip_path(relative_path: Path) -> bool:
-    return any(part in SKIP_PARTS for part in relative_path.parts)
+def normalize_include_dirs(include_dirs: Sequence[str]) -> tuple[str, ...]:
+    """Validate and order Boundary IR's skipped-directory overrides."""
+    for name in include_dirs:
+        if name not in _INCLUDABLE_DIRECTORIES:
+            allowed = ", ".join(_INCLUDABLE_DIRECTORIES)
+            msg = f"Invalid include_dirs name {name!r}. Choose from {allowed}."
+            raise ValueError(msg)
+    return tuple(sorted(set(include_dirs)))
+
+
+def _should_skip_path(relative_path: Path, include_dirs: tuple[str, ...]) -> bool:
+    return any(
+        part in SKIP_PARTS and part not in include_dirs for part in relative_path.parts
+    )
 
 
 def _within_excluded_dir(path: Path, exclude_dir: Path | None) -> bool:
@@ -115,11 +132,21 @@ def _unsafe_alias_file(path: Path) -> bool:
 
 
 def module_layout(
-    path: str | Path, *, exclude_dir: Path | None = None
+    path: str | Path,
+    *,
+    exclude_dir: Path | None = None,
+    include_dirs: tuple[str, ...] = (),
 ) -> tuple[bool, tuple[str, ...] | None]:
-    """Return the ordinary link flag and a fresh inventory for JS alias lookup."""
+    """Return the ordinary link flag and a fresh inventory for JS alias lookup.
+
+    A missing inventory withholds alias substitution and the exception for
+    ordinary named imports when ``module-system`` is the only cause. The check
+    for extensionless files uses extensionless_siblings().
+    """
     root = Path(path)
-    linked = has_directory_symlink(root, exclude_dir=exclude_dir)
+    linked = has_directory_symlink(
+        root, exclude_dir=exclude_dir, include_dirs=include_dirs
+    )
     if linked or not root.is_dir() or _within_excluded_dir(root, exclude_dir):
         return linked, None
 
@@ -154,14 +181,17 @@ def module_layout(
 
 
 def extensionless_siblings(
-    root: str | Path, files: Sequence[Path]
+    root: str | Path, files: Sequence[Path], *, exclude_dir: Path | None = None
 ) -> tuple[str, ...] | None:
-    """Snapshot possible exact-file shadows when the alias inventory is unavailable.
+    """List the files without an extension that can shadow a collected JS/TS file.
 
     Only the stem of a collected implementation or the containing directory
     of an index implementation can be selected by an extensionless request.
+    Names are compared like in the alias inventory (NFC, case-folded), because
+    ``SDK`` is ``./sdk`` on a case-insensitive filesystem. Only folders that can
+    hold such a name are listed, so nothing else in the tree has an effect.
     Use native paths from collect_source_files so a lossy display path can
-    invalidate the snapshot. Probe once per base without reading file contents.
+    invalidate the snapshot.
     """
     root = Path(root)
     bases: set[str] = set()
@@ -169,32 +199,60 @@ def extensionless_siblings(
         root = root.parent
     for file_path in files:
         path = file_path.relative_to(root).as_posix()
-        if "\\" in path:
-            # Boundary display paths turn a literal POSIX backslash into "/".
-            return None
         stem, extension = posixpath.splitext(path)
         if extension.lower() not in JS_EXTENSION_LANGUAGES:
             continue
+        if "\\" in path:
+            # Boundary display paths turn a literal POSIX backslash into "/".
+            # So neither its own imports nor imports of it can be placed.
+            return None
         if not posixpath.splitext(stem)[1]:
-            bases.add(stem)
+            bases.add(fold_path(stem))
         directory, _, name = stem.rpartition("/")
         if name == "index" and directory and not posixpath.splitext(directory)[1]:
-            bases.add(directory)
+            bases.add(fold_path(directory))
+    if not bases:
+        return ()
+    parents = {base[:i] for base in bases for i, char in enumerate(base) if char == "/"}
+
+    def scan_error(error: OSError) -> None:
+        raise error
+
     blocked = []
-    for base in sorted(bases):
-        try:
-            if stat.S_ISDIR((root / base).stat().st_mode):
-                continue
-        except (FileNotFoundError, NotADirectoryError):
-            continue
-        except OSError:
-            # An unreadable candidate cannot prove the exact path is absent.
-            pass
-        blocked.append(base)
-    return tuple(blocked)
+    try:
+        for folder, directories, names in root.walk(on_error=scan_error):
+            prefix = folder.relative_to(root)
+            directories[:] = [
+                name
+                for name in directories
+                if name not in {".git", "node_modules"}
+                and fold_path((prefix / name).as_posix()) in parents
+                and not _within_excluded_dir(folder / name, exclude_dir)
+            ]
+            for name in names:
+                path = (prefix / name).as_posix()
+                if fold_path(path) not in bases:
+                    continue
+                try:
+                    if stat.S_ISDIR((folder / name).stat().st_mode):
+                        continue
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                except OSError:
+                    # An unreadable candidate cannot prove the path is absent.
+                    pass
+                blocked.append(path)
+    except OSError:
+        return None
+    return tuple(sorted(blocked))
 
 
-def has_directory_symlink(path: str | Path, *, exclude_dir: Path | None = None) -> bool:
+def has_directory_symlink(
+    path: str | Path,
+    *,
+    exclude_dir: Path | None = None,
+    include_dirs: tuple[str, ...] = (),
+) -> bool:
     """Whether a directory symlink lies under ``path`` outside the skipped
     directories (P5-2). Collection never follows one, so Tier 2's O-2
     promotion cannot see what it reaches."""
@@ -205,7 +263,7 @@ def has_directory_symlink(path: str | Path, *, exclude_dir: Path | None = None) 
         for current, directories, _ in os.walk(root, followlinks=False):
             kept = []
             for name in directories:
-                if name in SKIP_PARTS:
+                if name in SKIP_PARTS and name not in include_dirs:
                     continue
                 entry = Path(current) / name
                 if _within_excluded_dir(entry, exclude_dir):
@@ -221,7 +279,11 @@ def has_directory_symlink(path: str | Path, *, exclude_dir: Path | None = None) 
 
 
 def collect_source_files(
-    path: str | Path, language: str | None = None, *, exclude_dir: Path | None = None
+    path: str | Path,
+    language: str | None = None,
+    *,
+    exclude_dir: Path | None = None,
+    include_dirs: tuple[str, ...] = (),
 ) -> list[Path]:
     """Collect files in case-sensitive component order, excluding a resolved directory."""
     root = Path(path)
@@ -238,21 +300,32 @@ def collect_source_files(
         file_path
         for file_path in root.rglob("*")
         if file_path.is_file()
-        and not _should_skip_path(file_path.relative_to(root))
+        and not _should_skip_path(file_path.relative_to(root), include_dirs)
         and file_path.suffix.lower() in extensions
         and not _within_excluded_dir(file_path, exclude_dir)
     ]
     return sorted(files, key=lambda p: p.parts)
 
 
+def _sql_setting(root: Path, dialect: str | None = None) -> SqlSetting:
+    """Return the setting for a run on `root`. It never looks above that folder."""
+    return SqlSetting(root if root.is_dir() else root.parent, dialect)
+
+
 def _detect_language(
-    file_path: Path, fallback_language: str | None = None
+    file_path: Path,
+    fallback_language: str | None,
+    root: Path,
+    sql: SqlSetting | None = None,
 ) -> str | None:
     if fallback_language:
         return fallback_language.lower()
     if file_path.suffix.lower() == ".baml" and not baml_companion_available():
         return None
-    return ZeroConfigAPI.EXTENSION_MAP.get(file_path.suffix.lower())
+    language = ZeroConfigAPI.EXTENSION_MAP.get(file_path.suffix.lower())
+    if language == "sql":
+        return (sql or _sql_setting(root)).language(file_path)
+    return language
 
 
 def _module_name(file_path: Path, root: Path) -> str:
@@ -335,6 +408,9 @@ def _build_resolution_indexes(
     by_qualified: defaultdict[str, set[str]] = defaultdict(set)
     by_name: defaultdict[str, set[str]] = defaultdict(set)
     for symbol_id, symbol in symbol_lookup.items():
+        if symbol.get("language") == "postgres":
+            # A call in another language never means a function in the database.
+            continue
         qualified_name = symbol.get("qualified_name")
         if qualified_name:
             by_qualified[str(qualified_name)].add(symbol_id)
@@ -653,6 +729,40 @@ def _call_facts_for_chunks(
     return call_facts
 
 
+def empty_symbol_facts(
+    file_path: Path,
+    root: Path,
+    language: str | None,
+    call_resolution: CallResolution,
+) -> dict[str, Any]:
+    """Return the facts of a file from which nothing was extracted."""
+    detected_language = _detect_language(file_path, language, root)
+    display_file = _display_file(file_path, root)
+    call_resolution_on = call_resolution != "name"
+    supported_family = call_resolution_engine.language_family(detected_language) in (
+        "js",
+        "python",
+    )
+    scope_facts = unsupported_scope_facts(detected_language)
+    scope_facts["includes_bare_calls"] = call_resolution_on
+    scope_facts["collected_through_symlink"] = (
+        supported_family or call_resolution_on
+    ) and _collected_through_symlink(file_path, root)
+    return {
+        "path": display_file,
+        "display_file": display_file,
+        "module": _module_name(file_path, root),
+        "language": detected_language,
+        "symbol_lookup": {},
+        "import_strings": [],
+        "imports": [],
+        "chunk_records": [],
+        "call_facts": [],
+        "errors": [],
+        "scope_facts": scope_facts,
+    }
+
+
 def extract_symbol_facts_for_file(
     file_path: Path,
     root: Path,
@@ -668,31 +778,15 @@ def extract_symbol_facts_for_file(
     """
     validate_call_resolution(call_resolution)
     call_resolution_on = call_resolution != "name"
-    detected_language = _detect_language(file_path, language)
-    display_file = _display_file(file_path, root)
-    module_name = _module_name(file_path, root)
-    facts: dict[str, Any] = {
-        "path": display_file,
-        "display_file": display_file,
-        "module": module_name,
-        "language": detected_language,
-        "symbol_lookup": {},
-        "import_strings": [],
-        "imports": [],
-        "chunk_records": [],
-        "call_facts": [],
-        "errors": [],
-    }
-    facts["scope_facts"] = unsupported_scope_facts(detected_language)
+    facts = empty_symbol_facts(file_path, root, language, call_resolution)
+    detected_language = facts["language"]
+    display_file = facts["display_file"]
+    module_name = facts["module"]
     supported_family = call_resolution_engine.language_family(detected_language) in (
         "js",
         "python",
     )
     syntax = _MetadataSyntax() if supported_family else None
-    facts["scope_facts"]["includes_bare_calls"] = call_resolution_on
-    facts["scope_facts"]["collected_through_symlink"] = (
-        supported_family or call_resolution_on
-    ) and _collected_through_symlink(file_path, root)
     if not detected_language:
         return facts
     try:
@@ -837,6 +931,7 @@ def assemble_symbol_graph(
     directory_symlinks: bool | None = None,
     variant_paths: Sequence[str] | None = None,
     extensionless_paths: Sequence[str] | None = None,
+    include_dirs: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Assemble public symbol graph output from per-file facts.
 
@@ -850,10 +945,12 @@ def assemble_symbol_graph(
     ``language_filter`` is the run's ``language`` argument; the run's file
     set comes from the facts. Supply the complete filename snapshot from module_layout in
     ``variant_paths``, or None if the inventory is incomplete. Assembly does
-    no filesystem access. When variant_paths is None, extensionless_paths
-    supplies a complete snapshot of potential exact-file shadows for these
-    facts (root-relative POSIX paths, e.g. from extensionless_siblings).
-    An empty sequence proves absence; None withholds extensionless proofs.
+    no filesystem access. ``extensionless_paths`` lists the files that can
+    shadow an import without an extension (root-relative POSIX paths, e.g.
+    from extensionless_siblings). An empty sequence proves absence, unless
+    ``variant_paths`` names such a file: the two are combined. Without
+    ``extensionless_paths``, only ``variant_paths`` is used; if both are None,
+    extensionless proofs are withheld.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"
@@ -924,6 +1021,7 @@ def assemble_symbol_graph(
         directory_symlinks=directory_symlinks,
         variant_paths=variant_paths,
         extensionless_paths=extensionless_paths,
+        include_dirs=include_dirs,
     )
 
     def dependency_candidates(file_name: str, owner: str, reference: str) -> list[str]:
@@ -1106,6 +1204,8 @@ def extract_symbol_graph(
     *,
     call_resolution: CallResolution = "name",
     exclude_dir: Path | None = None,
+    _boundary_sql: SqlSetting | None = None,
+    _include_dirs: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Extract a language-agnostic symbol graph from chunk metadata.
 
@@ -1120,7 +1220,9 @@ def extract_symbol_graph(
         raise ValueError(msg)
     validate_call_resolution(call_resolution)
     root = Path(path)
-    files = collect_source_files(root, language, exclude_dir=exclude_dir)
+    files = collect_source_files(
+        root, language, exclude_dir=exclude_dir, include_dirs=_include_dirs
+    )
     if not files:
         no_files_metadata: dict[str, Any] = {
             "files_processed": 0,
@@ -1141,17 +1243,29 @@ def extract_symbol_graph(
             "errors": [f"No source files found in {root}"],
         }
 
-    facts = [
-        extract_symbol_facts_for_file(
-            file_path,
-            root,
-            language,
-            fail_fast=fail_fast,
-            call_resolution=call_resolution,
+    sql = _boundary_sql or _sql_setting(root)
+    # All before the first file is read, so that a wrong setting shows at once.
+    languages = [_detect_language(path, language, root, sql) for path in files]
+    facts = []
+    for file_path, detected_language in zip(files, languages, strict=True):
+        if detected_language == "postgres" and _boundary_sql is not None:
+            # Boundary IR reads these files itself. The graph has no edges for them.
+            facts.append(
+                empty_symbol_facts(file_path, root, "postgres", call_resolution)
+            )
+            continue
+        facts.append(
+            extract_symbol_facts_for_file(
+                file_path,
+                root,
+                detected_language,
+                fail_fast=fail_fast,
+                call_resolution=call_resolution,
+            )
         )
-        for file_path in files
-    ]
-    links, variants = module_layout(root, exclude_dir=exclude_dir)
+    links, variants = module_layout(
+        root, exclude_dir=exclude_dir, include_dirs=_include_dirs
+    )
     return assemble_symbol_graph(
         facts,
         total_files=len(files),
@@ -1160,9 +1274,10 @@ def extract_symbol_graph(
         language_filter=language,
         directory_symlinks=links,
         variant_paths=variants,
-        extensionless_paths=(
-            extensionless_siblings(root, files) if variants is None else None
+        extensionless_paths=extensionless_siblings(
+            root, files, exclude_dir=exclude_dir
         ),
+        include_dirs=_include_dirs,
     )
 
 

@@ -1,6 +1,6 @@
 [project]
 name            = "treesitter-chunker"
-version = "8.0.0"
+version = "10.0.0"
 description     = "Semantic code chunker using Tree-sitter for intelligent code analysis"
 readme          = "README.md"
 requires-python = ">=3.14"
@@ -38,6 +38,7 @@ dependencies = [
     "tree-sitter-language-pack>=1.20,<1.21",  # Pre-compiled grammars; ABI-paired with tree_sitter above
     "tree-sitter-python==0.25.0",
     "tree-sitter-javascript==0.25.0",
+    "treesitter-chunker-typescript-grammar==0.1.0",
     "packaging>=25.0",
     "truststore>=0.10.4",  # Platform TLS verification for explicit grammar prewarm
     "certifi",  # Bundled Mozilla roots for the pack's webpki mode
@@ -66,6 +67,7 @@ dependencies = [
 
 [project.optional-dependencies]
 baml = ["treesitter-chunker-baml-grammar==0.1.0"]
+postgres = ["treesitter-chunker-plpgsql-grammar==0.1.0"]
 dev = [
     "pytest>=7.4.0",
     "pytest-cov>=4.1.0",
@@ -240,7 +242,6 @@ exclude = [
     "grammars",
     "archive",
     "worktrees",
-    "ide",
     "node_modules",
 ]
 # Byte-pinned call-resolution fixture trees (treesitter-chunker#682). This is

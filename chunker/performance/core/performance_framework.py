@@ -227,68 +227,41 @@ class PerformanceManager:
         metrics = []
 
         try:
-            # Collect CPU metrics
-            cpu_metrics = self.metrics_collector.collect_cpu_metrics()
-            for name, value in cpu_metrics.items():
-                severity = (
-                    "critical" if value > 90 else "warning" if value > 70 else "normal"
-                )
-                metrics.append(
-                    PerformanceMetric(
-                        name=name,
-                        value=value,
-                        unit="%",
-                        timestamp=datetime.now(),
-                        context={"source": "system"},
-                        category="cpu",
-                        severity=severity,
-                        metadata={
-                            "collection_method": "psutil" if HAS_PSUTIL else "basic",
-                        },
-                    ),
-                )
-
-            # Collect memory metrics
-            memory_metrics = self.metrics_collector.collect_memory_metrics()
-            for name, value in memory_metrics.items():
-                unit = "bytes" if "bytes" in name else "%"
-                severity = (
-                    "critical"
-                    if value > 90 and unit == "%"
-                    else "warning" if value > 70 and unit == "%" else "normal"
-                )
-                metrics.append(
-                    PerformanceMetric(
-                        name=name,
-                        value=value,
-                        unit=unit,
-                        timestamp=datetime.now(),
-                        context={"source": "system"},
-                        category="memory",
-                        severity=severity,
-                        metadata={
-                            "collection_method": "psutil" if HAS_PSUTIL else "basic",
-                        },
-                    ),
-                )
-
-            # Collect I/O metrics
-            io_metrics = self.metrics_collector.collect_io_metrics()
-            for name, value in io_metrics.items():
-                metrics.append(
-                    PerformanceMetric(
-                        name=name,
-                        value=value,
-                        unit="bytes/s" if "rate" in name else "bytes",
-                        timestamp=datetime.now(),
-                        context={"source": "system"},
-                        category="io",
-                        severity="normal",
-                        metadata={
-                            "collection_method": "psutil" if HAS_PSUTIL else "basic",
-                        },
-                    ),
-                )
+            collector = self.metrics_collector
+            for category, values in (
+                ("cpu", collector.collect_cpu_metrics()),
+                ("memory", collector.collect_memory_metrics()),
+                ("io", collector.collect_io_metrics()),
+            ):
+                for name, value in values.items():
+                    if isinstance(value, str):
+                        # An error message, which the collector has logged
+                        continue
+                    unit = collector._get_metric_unit(name)
+                    # Only a percentage says how close to its limit a value is.
+                    severity = "normal"
+                    if unit == "%":
+                        severity = (
+                            "critical"
+                            if value > 90
+                            else "warning" if value > 70 else "normal"
+                        )
+                    metrics.append(
+                        PerformanceMetric(
+                            name=name,
+                            value=value,
+                            unit=unit,
+                            timestamp=datetime.now(),
+                            context={"source": "system"},
+                            category=category,
+                            severity=severity,
+                            metadata={
+                                "collection_method": (
+                                    "psutil" if HAS_PSUTIL else "basic"
+                                ),
+                            },
+                        ),
+                    )
 
         except Exception as e:
             self.logger.error(f"Error collecting system metrics: {e}")
@@ -632,11 +605,32 @@ class MetricsCollector:
         """Get appropriate unit for metric."""
         if "percent" in name or "%" in name:
             return "%"
-        if "bytes" in name or "memory" in name:
+        if name.endswith("_error"):
+            return "value"
+        if "bytes" in name or "memory" in name or "swap" in name:
+            return "bytes"
+        if name.startswith("tracemalloc_"):
             return "bytes"
         if "rate" in name:
             return "bytes/s"
-        if "count" in name:
+        if name.startswith("cpu_freq_"):
+            return "MHz"
+        if name.startswith("load_avg_"):
+            return "load"
+        if name == "process_cpu_time":
+            return "s"
+        if name in {"disk_read_time", "disk_write_time"}:
+            return "ms"
+        if "count" in name or name.startswith(
+            (
+                "network_packets_",
+                "network_err",
+                "network_drop",
+                "process_block_",
+                "process_voluntary_",
+                "process_involuntary_",
+            ),
+        ):
             return "count"
         return "value"
 
@@ -905,7 +899,9 @@ class OptimizationEngine:
                     bottlenecks.append(f"I/O bottleneck: {metric.name}")
 
             # Look for patterns in metrics
-            cpu_metrics = profile.get_metrics_by_category("cpu")
+            cpu_metrics = [
+                m for m in profile.get_metrics_by_category("cpu") if m.unit == "%"
+            ]
             memory_metrics = profile.get_metrics_by_category("memory")
 
             # Check for sustained high CPU usage
@@ -1031,14 +1027,22 @@ class OptimizationEngine:
             )
 
             # Record optimization attempt
-            optimization_record = {
+            optimization_record: dict[str, Any] = {
                 "timestamp": datetime.now().isoformat(),
-                "optimization": optimization,
+                # A copy, because the caller can use the dictionary again
+                "optimization": dict(optimization),
                 "status": "attempting",
             }
 
             # Apply the optimization
-            result = strategy_func(optimization)
+            try:
+                result = strategy_func(optimization)
+            except Exception as e:
+                optimization_record["status"] = "failed"
+                optimization_record["result"] = False
+                optimization_record["error"] = str(e)
+                self._optimization_history.append(optimization_record)
+                raise
 
             optimization_record["status"] = "success" if result else "failed"
             optimization_record["result"] = result
@@ -1059,20 +1063,14 @@ class OptimizationEngine:
             return False
 
     def validate_optimization(self, optimization: dict[str, Any]) -> bool:
-        """Validate that an optimization improved performance."""
+        """Check whether the newest matching attempt of the last ten succeeded."""
         try:
-            # Simple validation - check if optimization was recorded as successful
             strategy_name = optimization.get("strategy")
 
-            # Look for recent successful applications of this strategy
-            recent_optimizations = [
-                opt
-                for opt in self._optimization_history[-10:]  # Last 10 optimizations
-                if opt["optimization"].get("strategy") == strategy_name
-                and opt["status"] == "success"
-            ]
-
-            return len(recent_optimizations) > 0
+            for opt in reversed(self._optimization_history[-10:]):
+                if opt["optimization"].get("strategy") == strategy_name:
+                    return bool(opt["status"] == "success")
+            return False
 
         except Exception as e:
             self.logger.error(f"Error validating optimization: {e}")
@@ -1112,13 +1110,7 @@ class OptimizationEngine:
             # Force garbage collection
             collected = gc.collect()
 
-            # Enable GC debugging for better tracking
-            if not gc.get_debug():
-                gc.set_debug(gc.DEBUG_STATS)
-
-            self.logger.info(
-                f"Memory optimization: collected {collected} objects, enabled GC debugging",
-            )
+            self.logger.info(f"Memory optimization: collected {collected} objects")
             return True
 
         except Exception as e:
@@ -1359,6 +1351,25 @@ class PerformanceBudget:
                 )
 
 
+def _decorator_layers(func: Callable[..., Any]) -> list[Any]:
+    """Return a decorated function and the functions it wraps, outermost first."""
+    layers: list[Any] = []
+    current: Any = func
+    while current is not None and not any(current is layer for layer in layers):
+        layers.append(current)
+        current = getattr(current, "__wrapped__", None)
+    return layers
+
+
+def _measurements(func: Callable[..., Any], attribute: str) -> list[Any]:
+    """Return the values of the outermost decorator that stores this attribute."""
+    for layer in _decorator_layers(func):
+        values = getattr(layer, attribute, None)
+        if values is not None:
+            return list(values)
+    return []
+
+
 class PerformanceUtils:
     """Common performance utilities and helpers."""
 
@@ -1380,15 +1391,14 @@ class PerformanceUtils:
 
                 logger.debug(f"{func.__name__} executed in {execution_time:.2f}ms")
 
-                # Store timing in wrapper attribute for inspection
-                if not hasattr(wrapper, "_performance_timings"):
-                    wrapper._performance_timings = []
-                wrapper._performance_timings.append(execution_time)
-
                 # Keep only last 100 timings
-                if len(wrapper._performance_timings) > 100:
-                    wrapper._performance_timings = wrapper._performance_timings[-100:]
+                timings.append(execution_time)
+                del timings[:-100]
 
+        # functools.wraps copies the attributes of func, so a function that is
+        # decorated twice would otherwise share one list.
+        timings: list[float] = []
+        wrapper._performance_timings = timings
         return wrapper
 
     @staticmethod
@@ -1416,15 +1426,13 @@ class PerformanceUtils:
 
                     logger.debug(f"{func.__name__} memory change: {total_diff} bytes")
 
-                    # Store memory usage in wrapper attribute
-                    if not hasattr(wrapper, "_memory_usage"):
-                        wrapper._memory_usage = []
-                    wrapper._memory_usage.append(total_diff)
-
                     # Keep only last 100 measurements
-                    if len(wrapper._memory_usage) > 100:
-                        wrapper._memory_usage = wrapper._memory_usage[-100:]
+                    memory_usage.append(total_diff)
+                    del memory_usage[:-100]
 
+        # Its own list, as in measure_execution_time
+        memory_usage: list[int] = []
+        wrapper._memory_usage = memory_usage
         return wrapper
 
     @staticmethod
@@ -1479,38 +1487,37 @@ class PerformanceUtils:
         }
 
         # Get timing statistics
-        if hasattr(func, "_performance_timings"):
-            timings = func._performance_timings
-            if timings:
-                stats["timing_stats"] = {
-                    "count": len(timings),
-                    "min_ms": min(timings),
-                    "max_ms": max(timings),
-                    "avg_ms": sum(timings) / len(timings),
-                    "total_ms": sum(timings),
-                }
+        timings = _measurements(func, "_performance_timings")
+        if timings:
+            stats["timing_stats"] = {
+                "count": len(timings),
+                "min_ms": min(timings),
+                "max_ms": max(timings),
+                "avg_ms": sum(timings) / len(timings),
+                "total_ms": sum(timings),
+            }
 
         # Get memory statistics
-        if hasattr(func, "_memory_usage"):
-            memory_usage = func._memory_usage
-            if memory_usage:
-                stats["memory_stats"] = {
-                    "count": len(memory_usage),
-                    "min_bytes": min(memory_usage),
-                    "max_bytes": max(memory_usage),
-                    "avg_bytes": sum(memory_usage) / len(memory_usage),
-                    "total_bytes": sum(memory_usage),
-                }
+        memory_usage = _measurements(func, "_memory_usage")
+        if memory_usage:
+            stats["memory_stats"] = {
+                "count": len(memory_usage),
+                "min_bytes": min(memory_usage),
+                "max_bytes": max(memory_usage),
+                "avg_bytes": sum(memory_usage) / len(memory_usage),
+                "total_bytes": sum(memory_usage),
+            }
 
         return stats
 
     @staticmethod
     def clear_function_performance_data(func: Callable) -> None:
         """Clear performance data for a decorated function."""
-        if hasattr(func, "_performance_timings"):
-            func._performance_timings.clear()
-        if hasattr(func, "_memory_usage"):
-            func._memory_usage.clear()
+        for layer in _decorator_layers(func):
+            for attribute in ("_performance_timings", "_memory_usage"):
+                values = getattr(layer, attribute, None)
+                if values is not None:
+                    values.clear()
 
     @staticmethod
     def create_performance_context_manager(name: str):

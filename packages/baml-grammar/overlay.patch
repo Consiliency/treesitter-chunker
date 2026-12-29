@@ -1,7 +1,267 @@
 diff --git a/grammar.js b/grammar.js
-index 2e3af6d..96f08f5 100644
 --- a/grammar.js
 +++ b/grammar.js
-@@ -384 +384 @@ module.exports = grammar({
--        field('value', $.raw_string),
-+        field('value', choice($.raw_string, $.backtick_string)),
+@@ -11 +11 @@
+- *   - No external scanner. Raw strings (`#"..."#` .. `####"..."####`) are
++ *   - Raw strings (`#"..."#` .. `####"..."####`) are
+@@ -110,0 +111,7 @@
++  externals: ($) => [
++    $._companion_at,
++    $._type_binding_keyword,
++    $.config_url,
++    $._error_recovery,
++  ],
++
+@@ -112,0 +120,2 @@
++  inline: ($) => [$._postfix_operand],
++
+@@ -121 +130 @@
+-    [$.upcast_expression, $.upcast_identifier],
++    [$.upcast_expression, $.member_expression],
+@@ -124,4 +133 @@
+-    [$.function_type_parameters, $.lambda_parameters],
+-    [$.function_type_parameter, $.parameter],
+-    [$.parameter, $.type_path],
+-    [$.parameter, $.type_path, $._expression],
++    [$.function_type_parameter, $.literal_type],
+@@ -133,2 +139 @@
+-    [$.const_identifier, $.binding_pattern, $.destructure_pattern],
+-    [$.const_identifier, $.array_pattern],
++    [$.const_identifier, $.type_path],
+@@ -136,2 +141,3 @@
+-    // `f <` — explicit type arguments (a call, or a specialized function
+-    // value) vs. less-than comparison.
++    // `f <` may start a comparison, a call, a specialization, or a
++    // constructor. Keep parsing until we know what follows the angle brackets.
++    [$._expression, $.call_expression, $.specialized_expression],
+@@ -138,0 +145 @@
++      $._expression,
+@@ -141,2 +148 @@
+-      $.binary_expression,
+-      $.unary_expression,
++      $.constructor_expression,
+@@ -144 +149,0 @@
+-    [$.call_expression, $.specialized_expression, $.binary_expression],
+@@ -145,0 +151 @@
++      $._expression,
+@@ -148,2 +154 @@
+-      $.binary_expression,
+-      $.await_expression,
++      $.spawn_expression,
+@@ -150,0 +156 @@
++    [$.specialized_expression, $.constructor_expression],
+@@ -165,4 +170,0 @@
+-    [$._expression, $.named_type_argument],
+-    [$.type_path, $._expression],
+-    [$.type_path, $._expression, $.constructor_expression],
+-    [$.literal_type, $._expression],
+@@ -386 +388 @@
+-        field('name', $.identifier),
++        field('name', choice($.identifier, alias($.const_identifier, $.identifier))),
+@@ -426,5 +428,17 @@
+-      seq(
+-        'client',
+-        optional($.client_type),
+-        field('name', $.identifier),
+-        field('body', $.config_block),
++      prec.right(
++        seq(
++          'client',
++          choice(
++            seq(
++              optional($.client_type),
++              field('name', $.identifier),
++              field('body', $.config_block),
++            ),
++            seq(
++              field('name', $.identifier),
++              '=',
++              field('value', $._expression),
++              optional(';'),
++            ),
++          ),
++        ),
+@@ -485,0 +500,2 @@
++        $.config_url,
++        $.config_tagged_value,
+@@ -493 +509,2 @@
+-    // following `//` comment still wins by longest match.
++    // following `//` comment still wins by longest match. A dot segment can
++    // also start with a digit in an unquoted model name such as `gpt-3.5-turbo`.
+@@ -500 +517,7 @@
+-              seq('.', $.identifier),
++              seq(
++                '.',
++                choice(
++                  $.identifier,
++                  alias(token.immediate(/[0-9][a-zA-Z0-9_-]*/), $.identifier),
++                ),
++              ),
+@@ -506,0 +530,4 @@
++    // Slash-separated segments cannot consume a comment opener.
++    config_tagged_value: (_) =>
++      /[a-zA-Z_][a-zA-Z0-9_.-]*(\/[a-zA-Z0-9_.-]+)*:[a-zA-Z0-9_][a-zA-Z0-9_.:-]*(\/[a-zA-Z0-9_.:-]+)*/,
++
+@@ -670 +697 @@
+-          $.identifier,
++          choice($.identifier, alias('const', $.identifier)),
+@@ -680 +707,12 @@
+-      seq(field('name', $.identifier), '=', field('type', $._type)),
++      seq(
++        field(
++          'name',
++          choice(
++            $.identifier,
++            alias($.null, $.identifier),
++            alias($.const_identifier, $.identifier),
++          ),
++        ),
++        '=',
++        field('type', $._type),
++      ),
+@@ -700 +738,12 @@
+-        seq(field('name', $.identifier), ':', field('type', $._type)),
++        seq(
++          field(
++            'name',
++            choice(
++              $.identifier,
++              alias($.null, $.identifier),
++              alias($.const_identifier, $.identifier),
++            ),
++          ),
++          ':',
++          field('type', $._type),
++        ),
+@@ -757 +806 @@
+-          'type',
++          alias($._type_binding_keyword, 'type'),
+@@ -829,0 +879,16 @@
++        $._postfix_operand,
++        $.catch_expression,
++        $.is_expression,
++        $.binary_expression,
++        $.coalesce_expression,
++        $.unary_expression,
++        $.assignment_expression,
++        $.await_expression,
++        $.throw_expression,
++        $.return_expression,
++      ),
++
++    // Type arguments bind to the immediate operand: `-f<T>()` negates
++    // a call and `a + f<T>()` adds its result.
++    _postfix_operand: ($) =>
++      choice(
+@@ -856,7 +920,0 @@
+-        $.catch_expression,
+-        $.is_expression,
+-        $.binary_expression,
+-        $.coalesce_expression,
+-        $.unary_expression,
+-        $.assignment_expression,
+-        $.await_expression,
+@@ -864,2 +921,0 @@
+-        $.throw_expression,
+-        $.return_expression,
+@@ -871 +927 @@
+-    // The real lexer has no `const` keyword; `let const = x; const` is legal.
++    // Keep the contextual identifier used by older sources.
+@@ -873,0 +930,2 @@
++    // `upcast` is contextual: `x.upcast` and `x.upcast()` name a member, and
++    // only `.upcast<T>()` is an upcast.
+@@ -882,3 +940,3 @@
+-            alias(
+-              choice($.identifier, $.upcast_identifier),
+-              $.property_identifier,
++            choice(
++              alias($.identifier, $.property_identifier),
++              prec.dynamic(-2, alias('upcast', $.property_identifier)),
+@@ -890,4 +947,0 @@
+-    // `upcast` is contextual: `x.upcast` and `x.upcast()` name a member, and
+-    // only `.upcast<T>()` is an upcast.
+-    upcast_identifier: (_) => prec.dynamic(-1, prec(PREC.MEMBER, 'upcast')),
+-
+@@ -924 +978,2 @@
+-    // before `@`; the immediate token skips no extras, so it can't cross one.
++    // before `@`. The external token skips horizontal space without crossing
++    // a newline or pulling whitespace into the spans of other tokens.
+@@ -930 +985 @@
+-          token.immediate(/[ \t]*@/),
++          $._companion_at,
+@@ -960,6 +1015,14 @@
+-      prec(
+-        PREC.CALL,
+-        seq(
+-          field('function', $._expression),
+-          optional(field('type_arguments', $.type_arguments)),
+-          field('arguments', $.arguments),
++      choice(
++        prec(
++          PREC.CALL,
++          seq(field('function', $._expression), field('arguments', $.arguments)),
++        ),
++        // Prefer a completed generic call over comparisons. Apply static call
++        // precedence at the argument list so both parses can try the initial `<`.
++        prec.dynamic(
++          1,
++          seq(
++            field('function', $._postfix_operand),
++            field('type_arguments', $.type_arguments),
++            prec(PREC.CALL, field('arguments', $.arguments)),
++          ),
+@@ -969,4 +1032,2 @@
+-    // `same<int>`: a generic function specialized as a value, with no call
+-    // (`let g = same<int>;`). A `(` after the type arguments makes it a call
+-    // instead, and a comparison (`a < b`) reads as one, as the real parser
+-    // decides both.
++    // `same<int>`: a specialized function value without a call. Prefer the
++    // comparison if that parse also succeeds.
+@@ -976,6 +1037,3 @@
+-        prec(
+-          PREC.CALL,
+-          seq(
+-            field('function', $._expression),
+-            field('type_arguments', $.type_arguments),
+-          ),
++        seq(
++          field('function', $._postfix_operand),
++          field('type_arguments', $.type_arguments),
+@@ -999 +1057 @@
+-    // `f(limit = 2)`
++    // Prefer `f(limit = 2)` as a named argument when both parses complete.
+@@ -1001 +1059,16 @@
+-      seq(field('name', $.identifier), '=', field('value', $._expression)),
++      prec.dynamic(
++        1,
++        seq(
++          field(
++            'name',
++            choice(
++              $.identifier,
++              alias($.const_identifier, $.identifier),
++              alias($.null, $.identifier),
++              alias($.boolean, $.identifier),
++            ),
++          ),
++          '=',
++          field('value', $._expression),
++        ),
++      ),
+@@ -1291 +1363,0 @@
+-        alias($.const_type_pattern, $.type_pattern),
+@@ -1294,5 +1365,0 @@
+-    // `const` is contextual: `let const = x` binds a pattern named `const`.
+-    const_type_pattern: ($) => alias($.const_type_path, $.type_path),
+-
+-    const_type_path: ($) => alias($.const_identifier, $.identifier),
+-
+@@ -1310 +1377,7 @@
+-        field('type', seq($.identifier, repeat(seq('.', $.identifier)))),
++        field(
++          'type',
++          seq(
++            choice($.identifier, alias('const', $.identifier)),
++            repeat(seq('.', $.identifier)),
++          ),
++        ),

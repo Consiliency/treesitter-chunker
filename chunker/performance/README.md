@@ -1,6 +1,6 @@
 # Performance Module
 
-The performance module provides comprehensive optimizations for Tree-sitter parsing and chunking operations, designed to handle large codebases efficiently.
+The performance module provides in-memory caching, incremental parsing, batch processing and monitoring for Tree-sitter parsing and chunking.
 
 ## Features
 
@@ -10,8 +10,8 @@ The caching system provides multiple levels of caching for different data types:
 
 - **AST Cache**: Stores parsed Abstract Syntax Trees
 - **Chunk Cache**: Stores generated code chunks
-- **Query Cache**: Stores query results
-- **Metadata Cache**: Stores file metadata
+- **Query Cache**: For your own query results, stored with `cache.put("query:<file>:<key>", value)`
+- **Metadata Cache**: For your own file metadata, stored with `cache.put("metadata:<file>:<key>", value)`
 
 ```python
 from chunker.performance.cache.manager import CacheManager
@@ -26,9 +26,10 @@ cache = CacheManager(
 
 # Cache operations
 cache.cache_ast(file_path, source_hash, ast, language, parse_time_ms)
-cached_ast = cache.get_cached_ast(file_path, source_hash)
+cached = cache.get_cached_ast(file_path, source_hash)  # dict or None
+cached_ast = cached["ast"] if cached else None
 
-# Invalidate file caches
+# Invalidate entries for the path as stored, including literal brackets.
 cache.invalidate_file(file_path)
 ```
 
@@ -41,33 +42,41 @@ from chunker.performance.optimization.incremental import IncrementalParser
 
 parser = IncrementalParser()
 
-# Detect changes between versions
+# Detect changes between versions (both sources are bytes)
 changes = parser.detect_changes(old_source, new_source)
 
 # Parse incrementally
 new_tree = parser.parse_incremental(old_tree, new_source, changes)
 
-# Update chunks based on changes
-new_chunks = parser.update_chunks(old_chunks, old_tree, new_tree, changes)
+# Get the old chunks outside the edited byte ranges
+kept_chunks = parser.update_chunks(old_chunks, old_tree, new_tree, changes)
 ```
+
+`detect_changes` reports edits in the original source's coordinate space.
+`parse_incremental` applies them from the end of the file toward the start.
+
+`update_chunks` returns the old chunks outside the edited byte ranges. It
+adjusts their byte offsets and carries over their line numbers and chunk IDs. Extract
+chunks from the new tree to get all chunks and their current lines and IDs.
 
 ### 3. Memory Pooling
 
-Reuses expensive objects like parsers to reduce allocation overhead:
+Gives access to parsers. A parser belongs to one thread and is never pooled: `acquire_parser` returns the parser of the calling thread, and `release_parser` puts nothing into the pool:
 
 ```python
 from chunker.performance.optimization.memory_pool import MemoryPool
 
-pool = MemoryPool(max_pool_size=50)
+pool = MemoryPool()
 
 # Acquire and release parsers
 parser = pool.acquire_parser("python")
 # Use parser...
 pool.release_parser(parser, "python")
-
-# Warm up pool
-pool.warm_up("parser:python", count=5)
 ```
+
+`warm_up` has no effect for parsers, and neither has `EnhancedChunker.warm_up`. `get_stats()` counts how often parsers are acquired, and released with `release_parser`; their `created`, `pooled` and `in_use` are always 0.
+
+The pool reuses two other resource types: `acquire("byte_buffer")` gives a `bytearray` of 1 MiB filled with zeros, and `acquire("chunk_list")` an empty list. Stop using a resource after `release(resource)`. If the pool has room, it clears the list or zeroes the buffer and keeps it for reuse. It discards resources when full and buffers whose size differs from 1 MiB.
 
 ### 4. Performance Monitoring
 
@@ -91,6 +100,8 @@ stats = monitor.get_metrics()
 print(monitor.get_summary())
 ```
 
+The statistics cover the last 1000 values of each metric.
+
 ### 5. Batch Processing
 
 Efficiently processes multiple files with priority support:
@@ -111,20 +122,27 @@ results = processor.process_batch(batch_size=20, parallel=True)
 results = processor.process_directory("/path/to/code", pattern="**/*.py")
 ```
 
+The processor chooses Python, JavaScript, TypeScript, TSX, C, C++ or Rust by file
+extension. It uses the TypeScript grammar for `.ts` and the TSX grammar for
+`.tsx`. It skips files with other extensions.
+
+A processor handles each path once. Call `processor.reset_processed()` to process the same files again.
+
+### 6. Core Framework and System Optimizer
+
+System metrics, budgets and benchmarking are described in [core/README.md](core/README.md). `SystemOptimizer` in `chunker.performance.optimization.system_optimizer` changes settings of the running process, such as garbage collection thresholds, CPU affinity and the default socket timeout.
+
 ## Enhanced Chunker
 
-The `EnhancedChunker` combines all optimizations:
+The `EnhancedChunker` combines caching, incremental parsing and performance monitoring:
 
 ```python
 from chunker.performance.enhanced_chunker import EnhancedChunker
 
-# Initialize with all optimizations
+# Initialize with incremental parsing
 chunker = EnhancedChunker(
     enable_incremental=True
 )
-
-# Warm up for expected languages
-chunker.warm_up(['python', 'javascript'])
 
 # Parse with caching
 chunks = chunker.chunk_file("file.py", "python")
@@ -136,9 +154,19 @@ chunks = chunker.chunk_file_incremental("file.py", "python")
 stats = chunker.get_stats()
 ```
 
+Its chunks are not identical to those of `chunker.core.chunk_file`: `metadata`, `file_id`, `symbol_id` and `definition_id` are not filled, and `chunk_id` and `node_id` differ. PostgreSQL files are passed to `chunker.core.chunk_file` and are not cached.
+
+On a changed file, `chunk_file_incremental` reuses Tree-sitter syntax when
+possible, then extracts chunks from the whole updated tree. It caches the
+result for both file methods. If either version of the file has CRLF in a
+Dockerfile or a lone CR in Python, it parses from scratch to handle the line
+endings. Python chunk content and byte spans still use the original bytes.
+Use `chunk_file(path, language, force_reparse=True)` to refresh both caches
+from a fresh parse.
+
 ## Performance Benchmarks
 
-Run benchmarks to measure performance improvements:
+Run benchmarks from the repository root to measure performance improvements:
 
 ```bash
 # Cache performance
@@ -153,7 +181,7 @@ python benchmarks/performance/benchmark_batch.py
 
 ## Profiling Tools
 
-Profile the chunker to identify bottlenecks:
+Profile the chunker from the repository root to identify bottlenecks:
 
 ```bash
 # Run profiling suite
@@ -163,20 +191,20 @@ python profiling/profile_chunker.py
 ## Configuration Tips
 
 1. **Cache Sizes**: Adjust based on available memory and codebase size
-2. **Pool Sizes**: Set based on concurrent processing needs
+2. **Workers**: Set `BatchProcessor(max_workers=...)` based on concurrent processing needs
 3. **Batch Sizes**: Balance between memory usage and parallelism
-4. **TTL Settings**: Configure based on file change frequency
+4. **TTL Settings**: Fixed at 1 hour for ASTs and 30 minutes for chunks; `cache.put()` takes `ttl_seconds` for your own entries
 
 ## Thread Safety
 
-All components are designed to be thread-safe for concurrent usage:
-- Caches use thread-safe data structures
-- Memory pools use locking for resource management
-- Performance monitors aggregate metrics safely
+- Caches, performance monitors and the batch queue guard their data with locks
+- Parsers are not shared: each thread gets its own
+- `EnhancedChunker` keeps its incremental state without a lock: do not process the same file from several threads with one instance
 
 ## Memory Considerations
 
-- Cache memory usage can be monitored via `cache.memory_usage()`
-- Implement cache eviction policies for long-running processes
+- `cache.memory_usage()` is a rough lower bound: it does not include the contents of trees and chunks
+- Each cache drops its least recently used entry when it exceeds its size limit
+- `EnhancedChunker` also keeps the source, tree and chunks of every file for incremental parsing, without a limit: call `chunker.clear_caches()` in long-running processes
 - Use `cache.evict_expired()` to clean up expired entries
 - Clear caches periodically with `cache.clear()` if needed

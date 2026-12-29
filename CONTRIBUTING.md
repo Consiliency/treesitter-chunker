@@ -5,8 +5,10 @@
 Python 3.14 is the supported minimum and the only development, CI and release
 interpreter; Python 3.12 and 3.13 are no longer supported
 (treesitter-chunker#599). `.python-version` pins 3.14, so a plain sync uses it.
-The locked environment installs from wheels; it needs no compiler, libffi or
-Rust toolchain:
+On macOS, Windows x86_64 and Linux x86_64 with glibc 2.34 or newer, the locked
+environment installs from wheels; it needs no compiler, libffi or Rust
+toolchain. Other platforms, such as Linux aarch64, older glibc, musl Linux and
+Windows arm64, build some packages from source.
 
 ```bash
 git clone https://github.com/Consiliency/treesitter-chunker.git
@@ -14,22 +16,30 @@ cd treesitter-chunker
 uv sync --locked --all-extras
 ```
 
+This also installs the PL/pgSQL grammar of the extra `postgres`. Without it, pytest skips
+the tests that need it, and in CI a test fails.
+
 An older checkout may still have a 3.12 `.venv`; `uv sync` recreates it for
 3.14.
 
-The lock pairs Tree-sitter 0.26 with language-pack 1.20 and the official
-`tree-sitter-python==0.25.0` and `tree-sitter-javascript==0.25.0` wheels. Those
-official wheels are the default Python/JavaScript providers; the pack remains
-the fallback for other languages. Prefetch other languages needed by your work
-while online; the default parser path does not require local grammar compilation.
+The lock pairs Tree-sitter 0.26 with language-pack 1.20, the official
+`tree-sitter-python==0.25.0` and `tree-sitter-javascript==0.25.0` wheels, and
+our own `treesitter-chunker-typescript-grammar==0.1.0`. Those wheels are the
+only default providers for Python, JavaScript, TypeScript and TSX. BAML comes from
+the `baml` extra, and the pack provides the other languages. Prefetch other
+languages needed by your work while online; the default parser path does not
+require local grammar compilation.
 
 ```bash
-uv run --locked python -c "import tree_sitter_language_pack as p; p.prefetch(['typescript'])"
+uv run --locked python -c "import tree_sitter_language_pack as p; p.prefetch(['go'])"
 ```
 
 Source grammar development needs a C compiler. See
-[plugin development](docs/plugin-development.md) and
-[the BAML companion](packages/baml-grammar/README.md) for their respective workflows.
+[grammar management](docs/grammar_management.md) and the companion packages for
+[BAML](packages/baml-grammar/README.md),
+[TypeScript](packages/typescript-grammar/README.md) and
+[PL/pgSQL](packages/plpgsql-grammar/README.md). Extraction plugins use an
+existing parser; see [plugin development](docs/plugin-development.md).
 
 ## Worktrees
 
@@ -78,7 +88,7 @@ uv run --locked --all-extras ruff check chunker/ chunker/build/ cli/ tests/ scri
 uv run --locked --all-extras black --check chunker/ chunker/build/__init__.py chunker/build/builder.py chunker/build/platform.py chunker/build/system.py cli/ tests/ scripts/ tools/governed_group.py tools/governed_scope.py tools/sync_governed_test_transport.py
 uv run --locked --all-extras python scripts/mypy_gate.py
 uv run --locked --all-extras mypy --follow-imports=silent --allow-untyped-defs --allow-incomplete-defs --allow-untyped-calls --check-untyped-defs --no-pretty --no-error-summary --show-error-codes tools/sync_governed_test_transport.py
-uv run --locked --with toml --all-extras python scripts/run_ci_smoke.py
+uv run --locked --all-extras python scripts/run_ci_smoke.py
 ```
 
 The Ruff command names `chunker/build/` explicitly because Ruff's recursive
@@ -107,7 +117,7 @@ tracked separately, never in the baseline. Ruff and Black cover all three listed
 governed tools. The body-type check covers only
 `tools/sync_governed_test_transport.py`; `tools/governed_group.py` and
 `tools/governed_scope.py` are excluded because of existing body-type findings
-tracked under treesitter-chunker#514.
+(treesitter-chunker#514).
 
 CI runs lint, the type gate and the smoke tier once, on Linux 3.14. The
 platform-core jobs (Linux, macOS and Windows), the scheduled full tier, release
@@ -115,10 +125,12 @@ full validation and the release installed-wheel check also run on 3.14, the
 supported minimum. No main-package job uses an older interpreter
 (treesitter-chunker#599). Only the separate BAML companion workflow's `source`
 and `wheel` jobs run on 3.12, the companion's own minimum. No interpreter is
-chosen by event. Each direct run step that matches a `uv` or `uvx` command must
+chosen by event. Each direct run step with `uv` or `uvx` directly followed by
+`run`, `sync`, `pip`, `export`, `build`, `tool`, `venv` or `lock` must
 have an effective nonblank `UV_PYTHON` in the workflow, job or that step's
 `env:`, or follow an earlier qualifying direct setup-python step in that job
-(Consiliency/treesitter-chunker#969). Setup must have readable inputs and no
+(Consiliency/treesitter-chunker#969). Other forms, such as `uvx ruff`, `uv add`
+or `uv --quiet sync`, are not checked. Setup must have readable inputs and no
 `if:`. Omit `continue-on-error` or set it to literal false. Omit
 `with.update-environment` or set every spelling of it to literal true.
 Boolean and quoted forms count. Neither a parallel setup nor
@@ -288,10 +300,11 @@ Outside the BAML companion jobs, these fail:
   `C:\Python312\python.exe` (longer directory names such as `Python3120`
   and `Python312env` pass), and versioned names such as `python@3`, `pypy@3`
   or `graalpy@3` (`setup-python@` is excluded)
-- `uv python pin|install|find`
+- `python pin|install|find`, with or without `uv`
 - `UV_PYTHON` and `pyenv` in any case, including `PYENV_VERSION`
-- package specs of the forms `python=3.N`, `python==3.N` and `python>=3.N`,
-  with or without spaces around the operator
+- `python` followed by `=`, `==`, `>=`, `<=`, `>`, `<`, `~=` or `!=` and a digit,
+  in any case, such as `python=3.N` or `python<4`, with or without spaces around
+  the operator
 - launcher spellings such as `py script.py`, `py -m pytest` or `py.exe`,
   in any case
 - words starting with `tox` or `nox`, and the words `docker` and `podman`, in any case
@@ -377,10 +390,12 @@ The type gate compares complete messages and error codes, normalizing only
 leading file locations. Literal values, numeric colons and backslashes inside
 messages remain significant. For a diagnostic-format migration, measure and
 reconcile the baseline from unchanged accepted code before candidate edits. A new
-candidate's errors must be fixed or tracked separately. `--update` only
-removes cleared signatures: when mypy reports a signature absent from the
-baseline, it fails and leaves the file unchanged, so new errors cannot be
-absorbed (treesitter-chunker#587).
+candidate's errors must be fixed or tracked separately. The baseline holds one
+line per accepted error instance. The gate fails when mypy reports more instances
+of a signature than the baseline holds lines for it (treesitter-chunker#594).
+`--update` only removes lines and fails, leaving the file unchanged, when any
+signature exceeds its count (treesitter-chunker#587). Run `--update` on Linux in
+the locked environment that CI checks.
 
 `[tool.mypy] python_version` follows the 3.14 floor, so the gate checks the
 same target whichever interpreter runs it. Moving it from 3.12 to 3.14 added no
@@ -391,14 +406,14 @@ commands in `ci.yml`, `release.yml`, this file and the release checklist.
 For broad behavior changes, run the platform-core and full tiers locally:
 
 ```bash
-uv run --locked --with toml --all-extras python scripts/run_platform_core.py --platform linux
-uv run --locked --with toml --all-extras python scripts/run_full_suite.py
+uv run --locked --all-extras python scripts/run_platform_core.py --platform linux
+uv run --locked --all-extras python scripts/run_full_suite.py
 ```
 
 The full and platform-core runners print pytest skip reasons. CI and release
 validation also upload skip reports as artifacts. To write the same JSON report
-locally, set `CHUNKER_PYTEST_SKIP_REPORT` to an output filename in an existing
-directory. Each row contains the pytest `nodeid` and `reason`.
+locally, set `CHUNKER_PYTEST_SKIP_REPORT` to an output filename; missing
+directories are created. Each row contains the pytest `nodeid` and `reason`.
 On Linux, platform-core also prints the CPU model and usable logical CPU count
 where available, and each pytest phase that takes at least one second.
 
@@ -420,8 +435,8 @@ Fallbacks such as `${TMPDIR:-/tmp}` count as a literal `/tmp` path.
 `tests/test_scratch_root_policy.py` rejects literal `/tmp` and `/dev/shm`
 roots in tracked Python, shell, PowerShell and JavaScript/TypeScript scripts,
 tools and tests. It matches literal spellings only. It does not scan
-`archive/`, which keeps historical helpers unchanged as evidence, or the
-product package `chunker/`.
+`archive/`, which keeps historical helpers unchanged as evidence, generated
+`site/` output, `tests/fixtures/`, or the product package `chunker/`.
 
 ### Platform checks
 
@@ -449,10 +464,25 @@ using a preloaded configuration. They do not impose throughput or lock-wait
 budgets, or claim concurrent configuration writes are supported.
 
 Before pushing changes to configuration, paths, temporary files, extraction,
-fallback logic, or export formatting, run the standing Windows preflight:
+fallback logic, or export formatting, run the standing Windows preflight on the
+candidate commit. In your worktree, write the unpushed commits to a file and
+copy it to a Windows host:
 
 ```bash
-ssh win 'powershell -NoProfile -Command "cd $HOME\\code\\treesitter-chunker; git fetch origin; git checkout main; git pull --ff-only; uv run --with toml --all-extras python scripts/run_windows_preflight.py"'
+git bundle create ../candidate.bundle origin/main..HEAD
+```
+
+In a clone on that host, check the commit out in its own worktree and run the
+preflight there. Replace `PATH` and `SHA`. `git rev-parse HEAD` must print the SHA
+of your candidate:
+
+```powershell
+git fetch origin
+git fetch PATH\candidate.bundle HEAD
+git worktree add --detach ..\preflight-SHA FETCH_HEAD
+cd ..\preflight-SHA
+git rev-parse HEAD
+uv run --locked --all-extras python scripts/run_windows_preflight.py
 ```
 
 Use the fleet's Linux and macOS preflights for broad regression confirmation
@@ -462,8 +492,10 @@ should discover ordinary regressions first.
 ## Boundary IR changes
 
 The determinism gates cover all `SUPPORTED_BOUNDARY_LANGUAGES` with golden
-snapshots, nonempty extraction checks, and an exact grammar/runtime pin
-assertion. For an intentional IR change, regenerate on the locked stack:
+snapshots, nonempty extraction checks, and a grammar/runtime pin assertion: the
+minor-version ranges of Tree-sitter and language-pack, and the exact versions of
+the required Python, JavaScript and TypeScript grammar wheels. For an intentional
+IR change, regenerate on the locked stack:
 
 ```bash
 uv run --locked --all-extras python scripts/regenerate_boundary_goldens.py
@@ -477,14 +509,23 @@ impact using the [Boundary IR specification](docs/interface-boundary-spec.md).
 
 ## Documentation and releases
 
-Build docs into a temporary directory so tracked `site/` output stays clean:
+The CI `docs` check and the published
+[documentation site](https://consiliency.github.io/treesitter-chunker/) build the
+Sphinx sources in `docs/sphinx`:
+
+```bash
+uv run --locked --all-extras sphinx-build -b html docs/sphinx "$(mktemp -d)"
+```
+
+CI does not build the MkDocs site from the Markdown files in `docs/`, so check it
+locally. Build into a temporary directory so tracked `site/` output stays clean:
 
 ```bash
 uv run --locked --all-extras --with mkdocs --with mkdocs-material --with mkdocstrings-python mkdocs build --strict --site-dir "$(mktemp -d)"
 ```
 
-Start user documentation in [README.md](README.md) and the
-[documentation site](https://consiliency.github.io/treesitter-chunker/).
+Start user documentation in [README.md](README.md) and
+[docs/index.md](docs/index.md).
 For publication, follow [packaging](docs/packaging.md) and the
 [release checklist](docs/development/RELEASE_CHECKLIST.md). Only the guarded
 release workflow publishes the main package to PyPI.
@@ -494,7 +535,11 @@ CI routing (Consiliency/treesitter-chunker#647): the CI workflow owns the
 `test`, three platform checks, `controlled-linux`, `policy`, `docs`, and
 `CI gate` checks. Branch protection requires only `CI gate`. PRs that change only
 lightweight prose skip the test, platform and `controlled-linux` lanes; every
-other PR runs them all.
+other PR runs them all. Lightweight prose is root Markdown, `mkdocs.yml`, prose,
+images and CSS under `docs/`, and Markdown under `plans/` and `specs/`; a PR with
+only the last two also skips `docs`. `CHANGELOG.md`, `docs/sphinx/`,
+`docs/interface-boundary-spec.md`, `docs/language-coverage.*` and
+`docs/development/mypy-baseline.txt` run all lanes.
 Stacked code PRs run the full 3-OS matrix, even when only prose differs from
 their parent. Unknown paths, executable documentation and deleted build inputs
 run all lanes. A valid Git pathname containing non-UTF-8 bytes runs all PR lanes,
@@ -575,11 +620,11 @@ upload is processed; neither is required and neither affects merge. Also on
 2026-12-06, a token-based upload was tried in treesitter-chunker#843 and
 withdrawn after review found that the uploader's telemetry carried the token.
 
-Whether Codecov accepts a tokenless upload from `main` depends on the
-organization's Codecov setting that makes token authentication not required
-for public repositories. The owner is changing that setting. Publication of
-main snapshots stays unverified until a scheduled or manual main run shows an
-accepted upload.
+Codecov has accepted tokenless uploads from `main` since the scheduled run of
+2026-12-07
+([Linux job](https://github.com/Consiliency/treesitter-chunker/actions/runs/47742307017/job/146376216532)).
+This depends on the organization's Codecov setting that makes token
+authentication not required for public repositories.
 
 When to expect data: a PR that runs the platform job attempts one upload for
 its head; a prose-only PR skips that job and uploads nothing. A scheduled run
@@ -593,9 +638,10 @@ disclosed. A missing result carries no numerical value and does not block
 merge.
 
 To check a comparison: open the `Upload coverage` step of the Linux platform
-job and read its `Upload queued for processing` line; look up the PR head SHA
-and the Git merge base in Codecov; then open the PR comparison and check the
-SHAs it displays against those two. Codecov's
+job and look for `Your upload is now queued for processing`. The line
+`Upload queued for processing complete` proves nothing, because a rejected upload
+prints it too. Look up the PR head SHA and the Git merge base in Codecov; then
+open the PR comparison and check the SHAs it displays against those two. Codecov's
 [comparison rules](https://docs.codecov.com/docs/comparing-commits) say when it
 substitutes a base. Do not expect every nightly to publish, every PR to get a
 comment, or a delta to be exact.

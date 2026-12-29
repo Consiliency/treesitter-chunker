@@ -1,0 +1,5 @@
+LICENSE* -text
+grammar/** -text
+grammar/plpgsql/src/parser.c linguist-generated
+grammar/plpgsql/src/node-types.json linguist-generated
+tests/corpus/*.txt -text

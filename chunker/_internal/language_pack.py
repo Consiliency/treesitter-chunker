@@ -8,7 +8,8 @@ use, without requiring local grammar compilation.
 Resolution order in LanguageRegistry:
 1. Compiled grammar in package data directory
 2. Compiled grammar in user cache
-3. Official Python/JavaScript grammar wheels, then language pack (this module)
+3. Required grammar wheels (Python, JavaScript, TypeScript and TSX), then the
+   language pack (this module)
 4. Raise LanguageNotFoundError with guidance
 """
 
@@ -16,12 +17,43 @@ from __future__ import annotations
 
 import logging
 from importlib import import_module
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from tree_sitter import Language
 
 logger = logging.getLogger(__name__)
+
+
+class RequiredGrammar(NamedTuple):
+    """A pinned grammar distribution that chunker itself depends on."""
+
+    distribution: str
+    version: str
+    module: str
+    function: str = "language"
+
+
+# Languages that load from their own wheel and never from the language pack.
+# Keep the pins in step with pyproject.toml.
+REQUIRED_GRAMMARS = {
+    "python": RequiredGrammar("tree-sitter-python", "0.25.0", "tree_sitter_python"),
+    "javascript": RequiredGrammar(
+        "tree-sitter-javascript", "0.25.0", "tree_sitter_javascript"
+    ),
+    "typescript": RequiredGrammar(
+        "treesitter-chunker-typescript-grammar",
+        "0.1.0",
+        "treesitter_chunker_typescript_grammar",
+        "language_typescript",
+    ),
+    "tsx": RequiredGrammar(
+        "treesitter-chunker-typescript-grammar",
+        "0.1.0",
+        "treesitter_chunker_typescript_grammar",
+        "language_tsx",
+    ),
+}
 
 # Cached state to avoid repeated import attempts
 _pack_available: bool | None = None
@@ -82,9 +114,17 @@ def is_language_pack_available() -> bool:
         _pack_module = tree_sitter_language_pack
         _pack_available = True
         logger.debug("tree-sitter-language-pack is available")
-    except ImportError:
+    except Exception as exc:
+        # A damaged pack can raise anything on import. The required grammars and
+        # local libraries do not need it.
         _pack_available = False
-        logger.debug("tree-sitter-language-pack is not installed")
+        if (
+            isinstance(exc, ModuleNotFoundError)
+            and exc.name == "tree_sitter_language_pack"
+        ):
+            logger.debug("tree-sitter-language-pack is not installed")
+        else:
+            logger.warning("tree-sitter-language-pack could not be imported: %s", exc)
 
     return _pack_available
 
@@ -94,29 +134,34 @@ class PackAcquisitionTimeoutError(TimeoutError):
 
 
 def get_language_from_pack(name: str) -> Language | None:
-    """Get an official Python/JavaScript grammar or a language-pack fallback.
+    """Get a required grammar from its wheel, or any other from the language pack.
 
     Args:
-        name: Language name (e.g., "python", "typescript")
+        name: Language name (e.g., "python", "rust")
 
     Returns:
         tree_sitter.Language object if found, None otherwise
+
+    Raises:
+        ParserInitError: If a required grammar wheel is missing or broken.
     """
-    if name in {"python", "javascript"}:
+    required = REQUIRED_GRAMMARS.get(name)
+    if required is not None:
         from tree_sitter import Language, Parser
 
         from chunker.exceptions import ParserInitError
 
-        distribution = f"tree-sitter-{name}"
         try:
-            module = import_module(f"tree_sitter_{name}")
-            language = Language(module.language())
+            module = import_module(required.module)
+            language = Language(getattr(module, required.function)())
             Parser(language)
             return language
-        except (ImportError, OSError, AttributeError, TypeError, ValueError) as exc:
+        except Exception as exc:
+            # A damaged module can raise anything on import.
             raise ParserInitError(
                 name,
-                f"Required {distribution}==0.25.0 could not be loaded: {exc}. "
+                f"Required {required.distribution}=={required.version} could not be "
+                f"loaded: {exc}. "
                 "Reinstall the declared grammar distribution; the language-pack "
                 "grammar is not a compatible recovery path.",
             ) from exc

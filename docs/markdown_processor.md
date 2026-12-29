@@ -1,77 +1,65 @@
 # Markdown Processor
 
-The Markdown Processor is a specialized component of the tree-sitter-chunker that intelligently handles Markdown files while preserving document structure and formatting.
+The Markdown Processor is a specialized component of the tree-sitter-chunker that splits Markdown files by their structure.
 
 ## Overview
 
-The MarkdownProcessor provides intelligent chunking for Markdown documents by recognizing headers, code blocks, lists, tables, and other Markdown elements. It ensures that the chunked output maintains the document's logical structure and readability.
+The MarkdownProcessor starts sections at headers, splits long sections between paragraphs, and keeps code blocks, tables and front matter as separate chunks. It handles `.md`, `.markdown`, `.mdown` and `.mkd` files.
 
 ## Features
 
 ### Header-Aware Chunking
-- Recognizes header hierarchy (# through ######)
-- Groups content under headers
-- Preserves document outline structure
-- Supports both ATX and Setext style headers
+- Recognizes ATX headers (`#` through `######`)
+- Merges short neighbouring sections up to `chunk_size` words
+- Splits longer sections between paragraphs into parts of up to `chunk_size` words
+- Treats Setext headers (underlined with `===` or `---`) as plain text
 
 ### Code Block Preservation
-- Keeps fenced code blocks intact
-- Preserves language specifications
-- Maintains indented code blocks
-- Handles nested code in lists
-
-### List Continuity
-- Groups list items intelligently
-- Preserves nested list structures
-- Maintains numbering in ordered lists
-- Handles mixed list types
+- Keeps fenced code blocks intact, with their language
+- Treats indented code blocks as plain text
 
 ### Table Integrity
-- Keeps tables as single chunks
-- Preserves alignment specifications
-- Handles multi-line cells
-- Maintains header rows
+- Keeps tables with a plain separator row (`|---|---|`) as single chunks
 
 ### Special Element Handling
-- Front matter (YAML/TOML) preservation
-- Blockquote grouping
-- Link reference definitions
-- Footnote continuity
-- HTML block handling
+- Keeps YAML front matter as a separate chunk
+- Treats everything else, such as lists, blockquotes, link definitions, footnotes and HTML blocks, as text of its section
 
 ## Usage
 
 ### Basic Usage
 ```python
+from pathlib import Path
+
 from chunker.processors.markdown import MarkdownProcessor
 
 processor = MarkdownProcessor()
-chunks = processor.process_file("README.md")
+text = Path("README.md").read_text(encoding="utf-8")
+chunks = processor.process(text, "README.md")
 ```
+
+`process(content, file_path)` returns `CodeChunk` objects. `process_file(path)` reads a UTF-8 file and returns `TextChunk` objects. `process_stream(stream, file_path)` joins the input strings and yields `TextChunk` objects.
+
+With overlap off, each nonblank line appears once in source order. The processor skips chunks that contain only whitespace. Byte offsets are UTF-8 offsets with an exclusive end, and line numbers are one-based and inclusive. When overlap adds text, the offsets and line numbers still describe the original span. Lines end with LF or CRLF; a CR alone does not end a line.
 
 ### With Custom Configuration
 ```python
+from pathlib import Path
+
 from chunker.processors.markdown import MarkdownProcessor, ProcessorConfig
 
 config = ProcessorConfig(
-    chunk_size=100,           # Target lines per chunk
-    preserve_structure=True, # Keep document structure
-    group_related=True       # Group related elements
+    chunk_size=100,   # Target words per chunk
+    overlap_size=20,  # Words repeated from the previous chunk
 )
 
 processor = MarkdownProcessor(config)
-chunks = processor.process_file("documentation.md")
+text = Path("documentation.md").read_text(encoding="utf-8")
+chunks = processor.process(text, "documentation.md")
 ```
 
 ### Integration with Main Chunker
-The MarkdownProcessor is automatically used by the intelligent fallback system:
-
-```python
-from chunker import IntelligentFallbackChunker
-
-chunker = IntelligentFallbackChunker()
-chunks = chunker.chunk_text(markdown_content, "document.md")
-```
+`IntelligentFallbackChunker` does not use the MarkdownProcessor today: it splits Markdown files into blocks of 50 lines, although the chunk metadata names `markdown_processor` (treesitter-chunker#1041). Call the MarkdownProcessor directly, as above, to get chunks by structure.
 
 ## Chunking Strategy
 
@@ -89,12 +77,23 @@ Details for subsection 1...
 Details for subsection 2...
 ```
 
-Each section becomes a logical chunk, with subsections grouped under their parent headers when appropriate.
+Neighbouring sections are merged until `chunk_size` words are reached, whatever their header level. This short example gives a single chunk.
+
+Within a section, only recognized code blocks, tables and front matter cause a split, and paragraphs if the text is longer than `chunk_size` words. Lists and blockquotes do not start a chunk. A fenced code block in a list becomes its own chunk. If the opening fence follows a list marker on the same line, that chunk includes the marker.
+
+A long text is split at blank lines. Each part has as many paragraphs as fit into `chunk_size` words, and the metadata `header` and `header_level` name the section of each part. Not split are:
+
+- a paragraph or list, also if the list has blank lines in it. Such a part can be longer than `chunk_size`. Each line that looks like a list item counts as one, also the line `1986. A good year.` in a paragraph.
+- a header, a line that ends with a colon, or a line in bold from the text after it. The same goes for an underlined header, which does not start a section. If a line with a colon, a line in bold or an underlined header is the last text of its section, or the last text before a code block or table, it stays with the text before it.
+- a horizontal rule or closing HTML tags from the text before them, if there are blank lines on both sides.
+- indented code from the text before it. That is each paragraph with an indent of four or more columns.
+
+The processor does not know other HTML blocks, so it can split a long one at a blank line.
 
 ### Code Block Handling
-Code blocks are never split:
+A code block becomes its own chunk and is never split:
 
-```markdown
+````markdown
 ## Implementation
 
 Here's how to use the API:
@@ -107,23 +106,12 @@ def process_data(input_data):
 ```
 
 Additional explanation...
-```
+````
 
-### List Processing
-Lists are kept together to maintain context:
-
-```markdown
-## Features
-
-- Feature 1
-  - Subfeature 1.1
-  - Subfeature 1.2
-- Feature 2
-- Feature 3
-```
+Fences use three or more backticks or tildes. They may be indented, follow a list marker on the same line (such as `- ~~~sh`) and have an info string; after backticks, the info string cannot contain a backtick. The closing fence is a line with only the same character, at least as often as in the opening fence, and at most three columns further to the right. Spaces and tabs may follow it. An unclosed fence runs to the end of the file. Fences in blockquotes are not recognized.
 
 ### Table Preservation
-Tables are treated as atomic units:
+Tables are treated as atomic units when each row starts with `|` and ends with `|` followed by optional spaces or tabs, and each cell of the separator row contains only one or more hyphens. Tables with `| --- | --- |` or `|:--|--:|` stay in the text of their section.
 
 ```markdown
 | Column 1 | Column 2 | Column 3 |
@@ -132,22 +120,8 @@ Tables are treated as atomic units:
 | Data 4   | Data 5   | Data 6   |
 ```
 
-## Configuration Options
-
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `chunk_size` | int | 100 | Target lines per chunk |
-| `preserve_headers` | bool | True | Keep headers with their content |
-| `group_sections` | bool | True | Group content by header hierarchy |
-| `preserve_code_blocks` | bool | True | Never split code blocks |
-| `preserve_tables` | bool | True | Keep tables intact |
-| `min_section_size` | int | 5 | Minimum lines for separate section |
-| `max_header_depth` | int | 3 | Maximum header depth for grouping |
-
-## Advanced Features
-
 ### Front Matter Support
-YAML or TOML front matter is preserved as a separate chunk:
+YAML front matter at the start of the file is preserved as a separate chunk:
 
 ```markdown
 ---
@@ -160,47 +134,30 @@ date: 2024-01-23
 ...
 ```
 
-### Link Reference Handling
-Link references are grouped with their usage context:
+The first line must be `---` (a byte order mark may come before it), and the front matter ends at the next `---` line. A file that starts with `---` as a horizontal rule and has another such line later is therefore read as front matter up to there. TOML front matter (`+++`) is not recognized.
 
-```markdown
-Check out [my website][website] for more information.
+## Configuration Options
 
-[website]: https://example.com "Example Website"
-```
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `chunk_size` | int | 50 | Target words per chunk when short sections are merged and long ones are split between paragraphs |
+| `overlap_size` | int | None | Words of the previous chunk to repeat at the start of the next one, followed by `[...]`; also in front of code blocks and tables. Off by default |
 
-### Blockquote Grouping
-Multi-line blockquotes are kept together:
-
-```markdown
-> This is a long quote that spans
-> multiple lines and should be
-> kept together as one chunk.
-```
+`overlap_size` can also be given in `format_specific`, for example `format_specific={"overlap_size": 20}`; it is used if the `overlap_size` field is `None` or 0. The other `ProcessorConfig` fields have no effect here.
 
 ## Best Practices
 
-1. **Header Hierarchy**: Use consistent header levels to enable better section grouping.
+1. **Headers**: Use `#` headers; they are the only section boundaries.
 
-2. **Code Block Languages**: Always specify language in code blocks for better processing.
+2. **Code Blocks**: Use a longer outer fence for examples that contain fences.
 
-3. **List Formatting**: Use consistent indentation for nested lists to ensure proper grouping.
+3. **Table Formatting**: Write the separator row as `|---|---|`, and keep tables reasonably sized as they cannot be split.
 
-4. **Table Formatting**: Keep tables reasonably sized as they cannot be split.
-
-5. **Section Size**: Balance section sizes to avoid extremely large or small chunks.
-
-## Integration with Phase 11
-
-The MarkdownProcessor is part of Phase 11's text processing capabilities and integrates with:
-- Sliding Window Fallback system
-- Intelligent Fallback Chunker
-- Token limit handling
-- Document processing pipeline
+4. **Paragraph Size**: Put blank lines into long texts, as a paragraph or list is not split.
 
 ## See Also
 
-- [Intelligent Fallback](intelligent_fallback.md) - Automatic processor selection
+- [Intelligent Fallback](intelligent_fallback.md) - Automatic choice of the chunking method
 - [Config Processor](config_processor.md) - Configuration file processing
 - [Log Processor](log_processor.md) - Log file processing
 - [Token Limits](token_limits.md) - Token-aware chunking

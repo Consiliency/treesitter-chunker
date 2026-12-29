@@ -7,7 +7,7 @@
   "default": {
    "calls": [
     {
-     "call_site_id": "call:e331bd82ddb0e8aa0e0fc1bdb5213f7209a77955",
+     "call_site_id": "call:3846c64df68b723d89af676454aedc1f103c4bb1",
      "call_span": [
       80,
       88
@@ -31,7 +31,7 @@
      },
      "today": {
       "candidate_ids": [
-       "faab4f41ca179b3ca81e743fea9ec8ab52aee4e5"
+       "d770a6773e89beac3a50ff17d347d89dbc600418"
       ],
       "candidates": [
        "k.cpp:1:only_a"
@@ -40,7 +40,7 @@
      }
     },
     {
-     "call_site_id": "call:b7b05d245ad3dd3a7c3bff1990777cf27368f27b",
+     "call_site_id": "call:9ff08af852491b09ad80f44044cbbbb21231cd3e",
      "call_span": [
       121,
       129
@@ -64,7 +64,7 @@
      },
      "today": {
       "candidate_ids": [
-       "b60ecc558c883f50552528ccb54aa2f1d2e94c9b"
+       "31165a49de1b372b76d4064a56cba189bba42bc9"
       ],
       "candidates": [
        "k.cpp:2:only_b"
@@ -73,7 +73,7 @@
      }
     },
     {
-     "call_site_id": "call:99c230f6ab8746a247f8ae41b28fe1605b6b6c45",
+     "call_site_id": "call:ce6c275f1d6ff32db1f207d12a211e48ddf65731",
      "call_span": [
       150,
       154
@@ -98,8 +98,8 @@
      },
      "today": {
       "candidate_ids": [
-       "bb63e5e9b3c9d5de1d4cf6a40539ae160a224e8a",
-       "d1ed0db740dd9d5918a0b5bd71808700b46beca0"
+       "efada026693ed302f75682056c8da0a2c09a29ec",
+       "efada026693ed302f75682056c8da0a2c09a29ec#1"
       ],
       "candidates": [
        "k.cpp:3:f",

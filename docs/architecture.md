@@ -18,7 +18,8 @@ flowchart TD
     Hooks --> Parser
     Hooks --> Chunks
     Chunks --> Export[JSON, JSONL, Parquet and graph exporters]
-    Boundary[Boundary IR API and CLI] --> Parser
+    Boundary[Boundary IR API and CLI] --> Core
+    Boundary --> Parser
     Boundary --> IR[Canonical Boundary IR]
 ```
 
@@ -36,20 +37,29 @@ flowchart TD
 | `chunker/parallel.py` | Process-based file/directory helpers with optional chunk caching |
 | `chunker/streaming.py` | Memory-mapped file parsing and lazy chunk iteration |
 | `chunker/export/`, `chunker/exporters/` | Serialization and export formats |
+| `chunker/boundary/` | Boundary IR extraction, serialization and incremental cache |
+| `chunker/call_resolution/` | Scope and import facts for Boundary IR call resolution |
 
-The default installed parser path uses the pinned language pack; it does not
-require building one combined grammar library. The optional BAML companion has
-separate provenance and version checks. Parser availability does not guarantee
-verified extraction quality; see [language coverage](language-coverage.md).
+The default installed parser path uses pinned grammar wheels for Python,
+JavaScript, TypeScript and TSX, and the pinned language pack for other
+languages. The pack downloads a grammar on first use. No combined grammar
+library has to be built. The optional BAML companion has separate provenance
+and version checks. Parser availability does not guarantee verified extraction
+quality; see [language coverage](language-coverage.md).
 
 ## Data Flow
 
 ### Core Extraction
 
 Core `chunk_file()` reads source, obtains the calling thread's parser, builds
-an AST, and walks it using `language_config_registry` predicates. It attaches
-metadata and identities and returns chunks. Core extraction does not
+an AST, and walks it using `language_config_registry` predicates. A language
+without a registered `LanguageConfig` uses built-in default node types. It
+attaches metadata and identities and returns chunks. Core extraction does not
 automatically consult the SQLite chunk cache or invoke registered plugins.
+
+PostgreSQL (`postgres`) does not use that walk: `chunker/_internal/postgres/`
+leases its parsers and chunks the file by statement. See
+[PostgreSQL chunks](chunk-identity.md#postgresql).
 
 `PluginManager.chunk_file()` follows its registered `LanguagePlugin` hooks.
 `ChunkerConfig` produces plugin settings which the application must explicitly
@@ -78,9 +88,9 @@ stateDiagram-v2
     Idle --> [*]: cache eviction or clear_cache
 ```
 
-The factory may create a parser when none is idle. Configured leases are not
-returned to the reusable cache. `clear_cache()` invalidates future thread-local
-lookups; it does not revoke a parser already held by a caller. See
+The factory may create a parser when none is idle. It discards a leased parser
+that was configured or whose state changed. `clear_cache()` invalidates future
+thread-local lookups; it does not revoke a parser already held by a caller. See
 [parser concurrency](performance-guide/parser-concurrency.md).
 
 ### Parallel Processing and Caches
@@ -108,14 +118,17 @@ The parser cache and SQLite chunk cache store different objects. `ASTCache`
 stores extracted chunks, not native ASTs. Entries are keyed by extraction mode
 (core or streaming), the runtime/grammar pairing and the effective language
 configuration. Languages without a reliable grammar or configuration identity
-bypass the cache; today that is every language except Python and JavaScript.
-Boundary incremental
-caching has its own contract. See [performance](performance-guide.md) and
+bypass the cache. Python, JavaScript, TypeScript and TSX always have a grammar
+identity; pack grammars and the BAML companion have none. A pinned local
+grammar can qualify; see [performance](performance-guide.md). Boundary
+incremental caching has its own contract; see
 [Boundary IR](interface-boundary-spec.md).
 
 Streaming still builds a full AST and retains source access while yielding
-chunks. Measure elapsed time and peak memory on representative fixtures;
-there is no guaranteed fixed speedup or bounded-RAM parsing contract.
+chunks. For PostgreSQL and R Markdown it builds all chunks before it yields the
+first one.
+Measure elapsed time and peak memory on representative fixtures; there is no
+guaranteed fixed speedup or bounded-RAM parsing contract.
 
 ## Extension Points
 
@@ -136,6 +149,11 @@ Core file APIs read caller-supplied paths. They do not enforce the source REST
 server's confinement policy or a global source-size cap. The REST server
 separately authenticates filesystem endpoints, confines relative paths to its
 configured root, and caps request bodies at 1 MiB.
+
+Local compiled grammars are native code. The parser ignores them unless the
+user-config pin file approves their SHA-256 digest or they are unchanged files
+of the installed wheel. See
+[pins on the parse path](grammar_management.md#pins-on-the-parse-path).
 
 Tree-sitter uses native C code. Python lifetime management does not make all
 native code memory-safe. Do not replace a loaded native library in place.

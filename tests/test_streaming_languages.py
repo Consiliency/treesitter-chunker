@@ -16,13 +16,17 @@ from __future__ import annotations
 
 from contextlib import closing
 from dataclasses import asdict
+from pathlib import Path
 
 import pytest
 
 from chunker.core import chunk_file
 from chunker.exceptions import LanguageNotFoundError
+from chunker.parallel import ParallelChunker
 from chunker.parser import get_parser
 from chunker.streaming import StreamingChunker, chunk_file_streaming
+from chunker.vfs import LocalFileSystem
+from chunker.vfs_chunker import VFSChunker
 
 RUST_SOURCE = """\
 struct Point {
@@ -129,6 +133,97 @@ def test_streaming_matches_chunk_file_per_language(
     )
 
 
+@pytest.mark.parametrize(
+    ("language", "source", "names"),
+    [
+        ("rust", RUST_SOURCE, ["Point", "add", "main"]),
+        ("go", GO_SOURCE, ["Point", "Add", "main"]),
+        ("javascript", JS_SOURCE, ["add", "Calculator", "multiply", "main", "c"]),
+        ("python", "class A:\n    def f(self):\n        pass\n", ["A", "f"]),
+    ],
+)
+def test_streaming_sets_the_symbol_id_of_chunk_file(tmp_path, language, source, names):
+    path = tmp_path / "sample"
+    path.write_text(source, encoding="utf-8")
+
+    regular = {
+        c.node_id: c.symbol_id
+        for c in chunk_file(path, language, include_retrieval_metadata=True)
+    }
+    streamed = list(
+        chunk_file_streaming(path, language, include_retrieval_metadata=True)
+    )
+    named = [c for c in streamed if c.symbol_id]
+
+    assert [c.metadata["symbol"] for c in named] == names
+    assert {c.node_id: c.symbol_id for c in named}.items() <= regular.items()
+    assert not any(c.symbol_id for c in chunk_file_streaming(path, language))
+
+
+def test_streaming_gives_an_unnamed_chunk_no_symbol_id(tmp_path):
+    path = tmp_path / "sample.c"
+    path.write_text("struct A { struct { int x; } y; };\n", encoding="utf-8")
+    outer, inner = chunk_file_streaming(path, "c", include_retrieval_metadata=True)
+    assert outer.symbol_id
+    # This is the name of the parent.
+    assert inner.metadata["symbol"] == "A"
+    assert inner.symbol_id is None
+
+
+@pytest.mark.parametrize(
+    ("language", "source"),
+    [
+        ("javascript", "class A { #run() {} 'x'() {} [k]() {} 1() {} get y() {} }\n"),
+        ("typescript", "class A { #run() {} 'x'() {} [k]() {} 1() {} get y() {} }\n"),
+        ("cpp", "struct A { int *operator()(), x; };\nstruct B { int a, *b, f(); };\n"),
+        (
+            "cpp",
+            "struct A { int *operator+(int), x; };\n"
+            "struct B { int &operator[](int), y; };\n"
+            "struct C { C &operator=(const C &), *other; };\n"
+            "struct D { int *operator new(unsigned long), x; };\n",
+        ),
+        ("bash", "run½() { echo hi; }\n"),
+        # The signature of a function without a name has the name "<anonymous>".
+        ("javascript", "function f() { return [1].map((x) => x); }\n"),
+    ],
+)
+def test_streaming_takes_the_name_from_where_chunk_file_does(
+    tmp_path, language, source
+):
+    path = tmp_path / "sample"
+    path.write_text(source, encoding="utf-8")
+    regular, streamed = (
+        {
+            (c.byte_start, c.byte_end): c.symbol_id
+            for c in read(path, language, include_retrieval_metadata=True)
+        }
+        for read in (chunk_file, chunk_file_streaming)
+    )
+    assert streamed == regular
+    assert all(streamed.values())
+
+
+def test_streaming_gives_a_chunk_with_invalid_utf8_no_symbol_id(tmp_path):
+    path = tmp_path / "sample.py"
+    path.write_bytes(b"def f\xff(): pass\n@d('\xff')\ndef g(): pass\ndef h(): pass\n")
+    streamed = chunk_file_streaming(path, "python", include_retrieval_metadata=True)
+    assert [(c.node_type, bool(c.symbol_id)) for c in streamed] == [
+        ("function_definition", False),
+        ("decorated_definition", False),
+        ("function_definition", False),
+        ("function_definition", True),
+    ]
+
+
+def test_streaming_gives_a_name_like_a_missing_one_no_symbol_id(tmp_path):
+    path = tmp_path / "sample.sh"
+    path.write_text("function anon@1 {\n  echo hi\n}\n", encoding="utf-8")
+    for read in (chunk_file, chunk_file_streaming):
+        (chunk,) = read(path, "bash", include_retrieval_metadata=True)
+        assert chunk.symbol_id is None
+
+
 def test_streaming_unknown_language_raises_explicit_error(tmp_path):
     """An unknown language must raise, not silently yield nothing."""
     fpath = tmp_path / "sample.rs"
@@ -140,10 +235,10 @@ def test_streaming_unknown_language_raises_explicit_error(tmp_path):
         list(chunk_file_streaming(str(fpath), "not_a_real_language"))
 
 
-def _assert_declarations(path, language, source, expected):
+def _assert_declarations(path, language, source, expected, *, has_error=False):
     """Check both public APIs against literal spans, then compare complete records."""
     path.write_bytes(source)
-    assert not get_parser(language).parse(source).root_node.has_error
+    assert get_parser(language).parse(source).root_node.has_error is has_error
     regular = chunk_file(path, language, extract_metadata=False)
     streamed = list(chunk_file_streaming(path, language))
     for chunks in (regular, streamed):
@@ -320,3 +415,190 @@ def test_svelte_streaming_marker_scan_is_bounded_and_lazy(tmp_path):
     with closing(chunk_file_streaming(path, "svelte")) as stream:
         assert next(stream).content == opener.decode()
     path.unlink()  # The mmap and file handle must be released even after early close.
+
+
+def test_scala_streaming_method_and_case_class_kinds(tmp_path):
+    case = b"case class P(x: Int)"
+    method = b"def f(a: Int): Int = a"
+    trait = b"trait T { " + method + b" }"
+    top = b"def top(n: Int): Int = n"
+    source = case + b"\n" + trait + b"\n" + top + b"\n"
+    chunks = _assert_declarations(
+        tmp_path / "kinds.scala",
+        "scala",
+        source,
+        [
+            ("case_class_definition", 0, case),
+            ("trait_definition", 21, trait),
+            ("method_definition", 31, method),
+            # A top-level function keeps its kind.
+            ("function_definition", 56, top),
+        ],
+    )
+    assert chunks[2].parent_chunk_id == chunks[1].chunk_id
+    assert chunks[2].qualified_route == ["trait_definition:T", "method_definition:f"]
+
+    # The only owner of this method is a template body.
+    source = b"val o = new Runnable { def run(): Unit = () }"
+    _assert_declarations(
+        tmp_path / "anonymous.scala",
+        "scala",
+        source,
+        [
+            ("val_definition", 0, source),
+            ("method_definition", 23, b"def run(): Unit = ()"),
+        ],
+    )
+    # The only owner of this method is a class definition.
+    source = b"class C(x: Int = { def f = 1; f })"
+    _assert_declarations(
+        tmp_path / "default.scala",
+        "scala",
+        source,
+        [
+            ("class_definition", 0, source),
+            ("method_definition", 19, b"def f = 1"),
+        ],
+    )
+
+
+def test_clojure_streaming_defining_form_kinds(tmp_path):
+    namespace = b"(ns demo.core)"
+    value = b"(def answer 42)"
+    private = b"(defn- hidden [x] (inc x))"
+    source = namespace + b"\n" + value + b"\n" + private + b"\n"
+    chunks = _assert_declarations(
+        tmp_path / "core.clj",
+        "clojure",
+        source,
+        [
+            ("list_lit", 0, namespace),
+            ("def", 15, value),
+            ("defn-", 31, private),
+            ("list_lit", 49, b"(inc x)"),
+        ],
+    )
+    assert chunks[3].parent_chunk_id == chunks[2].chunk_id
+    assert chunks[3].parent_route == ["defn-", "list_lit"]
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        b"defn",
+        b"defn-",
+        b"def",
+        b"defmacro",
+        b"defprotocol",
+        b"deftype",
+        b"defrecord",
+        b"defmulti",
+        b"defmethod",
+        b"defonce",
+        b"defstruct",
+        b"defx",
+    ],
+)
+def test_clojure_streaming_each_defining_form(tmp_path, form):
+    source = b"(" + form + b" thing 1)"
+    kind = "list_lit" if form == b"defx" else form.decode()
+    _assert_declarations(tmp_path / "form.clj", "clojure", source, [(kind, 0, source)])
+
+
+def test_sql_streaming_statement_kinds(tmp_path):
+    table = b"CREATE TABLE t (a INTEGER)"
+    insert = b"INSERT INTO t (a) VALUES (1)"
+    update = b"UPDATE t SET a = 2"
+    delete = b"DELETE FROM t"
+    view = b"CREATE VIEW v AS SELECT a FROM t"
+    drop = b"DROP TABLE t"
+    source = b";\n".join([table, insert, update, delete, view, drop]) + b";\n-- note\n"
+    chunks = _assert_declarations(
+        tmp_path / "statements.sql",
+        "sql",
+        source,
+        [
+            ("statement", 0, table),
+            ("create_table_statement", 0, table),
+            ("statement", 28, insert),
+            ("insert_statement", 28, insert),
+            ("statement", 58, update),
+            ("update_statement", 58, update),
+            ("statement", 78, delete),
+            ("delete_statement", 78, b"DELETE"),
+            ("statement", 93, view),
+            ("create_view_statement", 93, view),
+            ("select_statement", 110, b"SELECT a"),
+            # These three kinds are not relabelled.
+            ("statement", 127, drop),
+            ("drop_table", 127, drop),
+            ("comment", 141, b"-- note"),
+        ],
+    )
+    assert chunks[10].parent_chunk_id == chunks[9].chunk_id
+    assert chunks[10].parent_route == [
+        "statement",
+        "create_view_statement",
+        "select_statement",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "kind"),
+    [
+        (b"CREATE PROCEDURE p AS SELECT 1 GO", "create_procedure_statement"),
+        (b"create function", "create_function_statement"),
+        (b"DELIMITER //", "ERROR"),
+    ],
+)
+def test_sql_streaming_rejected_routine_kinds(tmp_path, source, kind):
+    root = get_parser("sql").parse(source).root_node
+    assert [(c.type, c.start_byte, c.end_byte) for c in root.children] == [
+        ("ERROR", 0, len(source))
+    ]
+    _assert_declarations(
+        tmp_path / "routine.sql", "sql", source, [(kind, 0, source)], has_error=True
+    )
+
+
+@pytest.mark.parametrize(
+    ("language", "name", "kinds"),
+    [
+        (
+            "scala",
+            "sample.scala",
+            ["object_definition", "method_definition", "method_definition"],
+        ),
+        ("clojure", "sample.clj", ["defn", "list_lit", "defn", "list_lit"]),
+        (
+            "sql",
+            "sample.sql",
+            ["statement", "create_table_statement", "statement", "select_statement"],
+        ),
+    ],
+)
+def test_smoke_samples_stream_like_regular(language, name, kinds):
+    path = Path(__file__).parent / "fixtures" / "language_smoke" / "samples" / name
+    source = path.read_bytes()
+    regular = [asdict(c) for c in chunk_file(path, language, extract_metadata=False)]
+    streamed = list(chunk_file_streaming(path, language))
+    assert [c.node_type for c in streamed] == kinds
+    for chunk in streamed:
+        assert source[chunk.byte_start : chunk.byte_end] == chunk.content.encode()
+    assert [asdict(c) for c in streamed] == regular
+
+    # VFS streaming identifies chunks by the path inside the file system.
+    vfs_chunks = VFSChunker(LocalFileSystem(str(path.parent))).chunk_file(
+        path.name, language, streaming=True
+    )
+    assert [asdict(c) for c in vfs_chunks] == [
+        asdict(c)
+        for c in chunk_file(
+            path, language, extract_metadata=False, identity_path=path.name
+        )
+    ]
+
+    parallel = ParallelChunker(
+        language, num_workers=1, use_cache=False, use_streaming=True
+    )
+    assert [asdict(c) for c in parallel.chunk_files_parallel([path])[path]] == regular

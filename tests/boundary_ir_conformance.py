@@ -52,6 +52,7 @@ PINNED_LANGUAGE_PACK = (resolve_pack_pin(), "tree-sitter-language-pack")
 PINNED_OFFICIAL_GRAMMARS = (
     ("tree-sitter-python", "0.25.0"),
     ("tree-sitter-javascript", "0.25.0"),
+    ("treesitter-chunker-typescript-grammar", "0.1.0"),
 )
 
 FILE_KEYS = (
@@ -203,7 +204,7 @@ def assert_grammar_runtime_pins() -> None:
         installed = metadata.version(dist)
         assert installed == expected, (
             f"{dist}=={installed} does not match the exact {expected} grammar pin. "
-            "The official Python/JavaScript grammar wheels are part of the "
+            "The required grammar wheels are part of the "
             "Boundary IR parser identity; update the dependency and cache contract "
             "together rather than weakening this assertion."
         )

@@ -1,12 +1,9 @@
-# phase-breakdown.md - Custom Slash Command for Claude Code
-
-Place this file at: `.claude/commands/phase-breakdown.md`
-
 ---
-allowed-tools: Bash(git worktree:*), Bash(git branch:*), Bash(git status:*), Bash(git add:*), Bash(git commit:*), Bash(git push:*), Bash(cat:*), Bash(mkdir:*), Bash(echo:*), Bash(cd:*), Bash(ls:*), Bash(test:*), Bash(if:*), Bash(for:*), Task, TodoWrite, Write, MultiEdit, Read, Glob, Grep
 description: Break down a development phase into parallel tasks with clear interface boundaries
 argument-hint: [phase-name]
 ---
+
+# phase-breakdown.md - Custom Slash Command for Claude Code
 
 ## Context
 
@@ -16,609 +13,170 @@ Existing worktrees: !`git worktree list`
 
 ## Roadmap Content
 
-!`cat ./specs/ROADMAP.md`
+Phases in `specs/phase-plans-v5.md`, with line numbers:
+
+!`grep -nE '^(## Lane Plans|### Phase )' ./specs/phase-plans-v5.md`
+
+Read the status in "Context", the section of the phase to implement, and the rows of that phase in the "Lane Plans" table. Then read the lane plans in `plans/` that the table links.
 
 ## Instructions
 
-You are a Claude Code custom slash command designed to help break down a problem into parallel tasks and manage the development process. Your goal is to guide the implementation of the next phase of development based on the ROADMAP.md file above.
+Guide the implementation of this phase: **$ARGUMENTS**
 
-The phase to implement is: **$ARGUMENTS**
+The lane plans decide. Take the tasks, files, interfaces, order, tests, gates and acceptance criteria from them, and do not add deliverables that they do not name. Skip lanes that have landed.
 
-Follow these steps:
+### 1. Ultra-think about the phase
+- Understand its objectives and requirements
+- Consider dependencies, constraints, risks and expected outcomes
 
-### 1. Ultra-think about the next phase
-- Analyze the "$ARGUMENTS" phase and corresponding details from the roadmap content above
-- Develop a comprehensive understanding of the phase's objectives and requirements
-- Consider dependencies, constraints, and expected outcomes
+### 2. Break it down into separable, non-interfering tasks
+- Use one task per open lane whose prerequisites for the implementation are met. Follow the order in the lane plan, and meet the "Gate before merge" column before you merge
+- Report pending `[owner]` and `[executive]` steps. Stop where the lane plan requires them; do not clear them yourself
+- Check "File Ownership and Serialization" in the roadmap: lanes that write the same file run one after the other
 
-### 2. Break down the phase into separable, non-interfering tasks
-- Identify tasks that can be worked on independently without creating merge conflicts
-- Focus on clear interface boundaries between components
-- Ensure these tasks align with the phase objectives from the roadmap
+### 3. Settle shared interfaces first
+- Follow the interface freezes of the roadmap ("Top Interface-Freeze Gates") and of the lane plans
+- Merge a lane that others depend on to main before you start those others
+- Create a separate contract pull request only if a lane plan asks for one (see "Contract pull request" below)
 
-### 3. Create concrete interface implementations in main branch
-- Generate actual interface code files (not just TypeScript definitions)
-- Create stub implementations with clear method signatures
-- Each method should throw "Not implemented" errors initially
-- Commit and push these to main branch before creating worktrees
-- This ensures all teams work from the same concrete implementation
+### 4. Write the tests first
+- Where the lane plan calls for new tests, write them before the implementation, with real objects and not `Mock()`, because mocks hide type mismatches
+- Otherwise run the existing tests and the checks that the lane plan names. Keep the fixtures and stubs that it needs
 
-### 4. Write and commit integration tests first
-- Create comprehensive integration tests that define expected behavior
-- Tests should cover all cross-component interactions
-- Tests will fail initially (this is expected)
-- Commit and push tests to main branch
-- Each team's success is measured by making these tests pass
+### 5. Create worktrees and launch sub-agents
+- Create one worktree and one branch per task, in the folder that "Worktrees" in `CONTRIBUTING.md` gives for this host, written `[worktrees]` below
+- Spawn the sub-agents with the Agent tool, not with manual `claude -p` commands, which can charge an API key
+- Name the lane plan, the owned files, and any interface files and tests in each prompt
 
-### 5. Create work trees and launch sub-agents
-- Verify interfaces and tests exist in main branch before proceeding
-- For each identified task, create a separate git worktree inside the project
-- Use naming convention: `./worktrees/task-{name}` for worktree directories
-- Use the Task tool to spawn Claude agents for each worktree
-- Include explicit references to interface files and integration tests in agent prompts
+### 6. Merge and integrate
+- Open one pull request per task and merge in dependency order (main is protected and requires `CI gate`)
+- Run the tests again after every update from main
 
-### 6. Merging and integration plan
-- Define the order and process for merging completed work
-- Include commands for creating and merging pull requests
-- Specify integration test execution steps
-- Verify all integration tests pass before final merge
-
-### 7. Documentation updates
-- Identify documentation that needs updating
-- Prepare for the next development phase
+### 7. Update the documentation
+- Make the changes under "Documentation impact" in the lane plan
+- Prepare the next phase
 
 ## Output Format
 
 Structure your response as follows:
 
 ### Phase Analysis
-Provide comprehensive analysis of the "$ARGUMENTS" phase including:
 - Key objectives and requirements
 - Dependencies and constraints
 - Expected outcomes
 - Risk factors and mitigation strategies
 
 ### Task Breakdown
-List separable tasks with clear boundaries:
-1. **Task Name**: Description
-   - Interface boundaries: [specific files/modules]
-   - Dependencies: [what it needs from other tasks]
+1. **Lane and issue**: description
+   - Lane plan: [path]
+   - Interface boundaries: [files that the lane owns]
+   - Dependencies: [what it needs from other lanes, and its gate]
    - Deliverables: [what it provides]
+   - Tests: [commands from "Verification" in the lane plan]
 
-### Contract Definitions
-Create concrete contract files AND stub implementations in the main branch before parallel work:
-
-    ```python
-    # File: [project]/contracts/[component]_contract.py
-    # Purpose: Define the boundary between components
-    # Team responsible: [Team Name]
-    
-    from abc import ABC, abstractmethod
-    from typing import Any, Dict, List, Optional, Tuple, Union
-    
-    class [ComponentContract](ABC):
-        """Abstract contract defining component interface"""
-        
-        @abstractmethod
-        def method_name(self, param1: Type1, param2: Type2) -> ReturnType:
-            """Document expected behavior
-            
-            Args:
-                param1: Description of parameter 1
-                param2: Description of parameter 2
-                
-            Returns:
-                Description of return value
-                
-            Preconditions:
-                - What must be true before calling
-                
-            Postconditions:
-                - What will be true after calling
-            """
-            pass
-    
-    # File: [project]/contracts/[component]_stub.py
-    # Purpose: Concrete stub implementation for testing
-    
-    class [ComponentStub]([ComponentContract]):
-        """Stub implementation that can be instantiated and tested"""
-        
-        def method_name(self, param1: Type1, param2: Type2) -> ReturnType:
-            """Stub that returns valid default values"""
-            # Return appropriate default for the return type
-            # This ensures integration tests use correct types
-            if ReturnType is str:
-                return "Not implemented - [Team] will implement"
-            elif ReturnType is dict:
-                return {"status": "not_implemented", "team": "[Team]"}
-            elif ReturnType is bool:
-                return False
-            elif ReturnType is list:
-                return []
-            elif ReturnType is tuple:
-                return (False, {"message": "Not implemented"})
-            else:
-                raise NotImplementedError("[Team] will implement")
-    ```
-
-### Integration Test Specifications
-Define expected behavior using ACTUAL stub implementations (NOT mocks!):
-
-    ```python
-    # File: tests/test_[phase]_integration.py
-    # Test: [Integration Scenario Name]
-    # Components involved: [List components]
-    # Expected behavior: [Description]
-    
-    # CRITICAL: Import stub implementations, not Mock!
-    from [project].contracts.[component1]_stub import [Component1Stub]
-    from [project].contracts.[component2]_stub import [Component2Stub]
-    
-    def test_[scenario]_integration():
-        """Test integration between components using real stubs"""
-        # Arrange: Create real stub instances (NOT Mock()!)
-        component1 = [Component1Stub]()
-        component2 = [Component2Stub]()
-        
-        # Act: Execute cross-component operation
-        result = component1.method_name(param1, param2)
-        processed = component2.process(result)
-        
-        # Assert: Verify return types and structure
-        # These assertions will FAIL if stubs don't match contracts!
-        assert isinstance(result, expected_type), f"Expected {expected_type}, got {type(result)}"
-        assert isinstance(processed, expected_type2)
-        
-        # Verify the structure matches contract expectations
-        if isinstance(result, dict):
-            assert 'required_field' in result
-        
-        # This ensures implementations will work when integrated
-    ```
-
-### Contract Compliance Tests
-Create tests that verify implementations match contracts exactly:
-
-    ```python
-    # File: tests/test_contract_compliance.py
-    
-    import inspect
-    from [project].contracts.[component]_contract import [ComponentContract]
-    
-    def test_[component]_contract_compliance(implementation_class):
-        """Verify implementation matches contract exactly"""
-        contract = [ComponentContract]
-        
-        # Get all abstract methods from contract
-        abstract_methods = [
-            name for name, method in inspect.getmembers(contract)
-            if hasattr(method, '__isabstractmethod__') and method.__isabstractmethod__
-        ]
-        
-        # Check all abstract methods are implemented
-        for method_name in abstract_methods:
-            assert hasattr(implementation_class, method_name), \
-                f"Missing implementation for {method_name}"
-            
-            # Verify signatures match exactly
-            contract_method = getattr(contract, method_name)
-            impl_method = getattr(implementation_class, method_name)
-            
-            contract_sig = inspect.signature(contract_method)
-            impl_sig = inspect.signature(impl_method)
-            
-            # Remove 'self' parameter for comparison
-            contract_params = list(contract_sig.parameters.values())[1:]
-            impl_params = list(impl_sig.parameters.values())[1:]
-            
-            assert len(contract_params) == len(impl_params), \
-                f"Parameter count mismatch for {method_name}"
-            
-            # Check return type annotation
-            assert contract_sig.return_annotation == impl_sig.return_annotation, \
-                f"Return type mismatch for {method_name}"
-    ```
-
-### Permissions Setup
-
-**CRITICAL: Configure permissions first to enable automated workflows.**
-
-Create or update `.claude/settings.json` with these permissions:
-
-    ```json
-    {
-      "allow": [
-        "Bash(git worktree:*)",
-        "Bash(git branch:*)",
-        "Bash(git status:*)",
-        "Bash(git commit:*)",
-        "Bash(git push:*)",
-        "Bash(git merge:*)",
-        "Bash(cd worktrees/*)",
-        "Bash(ls worktrees/*)",
-        "Bash(mkdir worktrees/*)",
-        "Edit(worktrees/**)",
-        "Read(worktrees/**)",
-        "Bash(npm:*)",
-        "Bash(npm run:*)",
-        "Task"
-      ]
-    }
-    ```
-
-### Work Tree Setup Commands
-
-**Step 0: Create and Commit Contracts First**
+### Worktree Setup
 
     ```bash
-    # CRITICAL: Create contract files and tests BEFORE creating worktrees
-    # This ensures all teams work from the same interface definitions
-    
-    # Create contract files using the Write tool
-    # Create integration test files using the Write tool
-    
-    # Commit contracts AND stub implementations to main branch
-    git add [project]/contracts/*_contract.py
-    git add [project]/contracts/*_stub.py
-    git commit -m "feat: define component contracts and stub implementations"
-    
-    # Commit integration tests (using stubs, not mocks!)
-    git add tests/test_*_integration.py
-    git add tests/test_contract_compliance.py
-    git commit -m "test: add integration tests with real stub implementations"
-    
-    # Push to main - this is REQUIRED before creating worktrees
-    git push origin main
-    
-    # Verify stubs work with integration tests BEFORE creating worktrees
-    pytest tests/test_*_integration.py -v
-    # These should pass with stub implementations!
-    ```
-
-**Step 1: Create Internal Work Trees**
-
-    ```bash
-    # NOW create worktrees - they will inherit the contracts from main
-    mkdir -p worktrees
-    
-    # Create work trees inside project directory (replace with actual task names)
-    git worktree add ./worktrees/task1-[name] -b feature/[name]
-    git worktree add ./worktrees/task2-[name] -b feature/[name]  
-    git worktree add ./worktrees/task3-[name] -b feature/[name]
-    
-    # Verify creation
+    git fetch origin
+    git worktree add [worktrees]/treesitter-chunker-[name] -b feature/[name] origin/main
     git worktree list
-    ls -la worktrees/
     ```
 
-**Step 2: Launch Sub-Agents Using Task Tool**
+The tracked `.claude/settings.json` lets the usual git, uv and sub-agent commands run without a prompt; `gh` commands are not among them. If a rule is missing, add it to `permissions.allow` and do not replace the file. To give a session file access to worktrees outside its project directory, start it with `claude --add-dir [worktrees]`.
 
-**IMPORTANT**: Use the Task tool to spawn agents - do NOT use manual `claude -p` commands which can incorrectly charge API keys instead of using your Max subscription.
+### Sub-Agent Prompts
 
-    ```bash
-    # Task tool spawns sub-agents automatically within current Claude session
-    # No manual terminal navigation required
+One prompt per task:
+
     ```
+    Agent("You are working on [lane] in the [worktrees]/treesitter-chunker-[name] directory.
 
-### Sub-Agent Task Spawning
-
-#### Task 1: [Component Name]
-    ```
-    Task("You are working on [Component Name] in the ./worktrees/task1-[name] directory.
-
-    **Working Directory**: ./worktrees/task1-[name]
     **Phase**: $ARGUMENTS
-    **Your Component Boundaries**: [List the specific areas this component owns]
-    
-    **Contract to Implement**: 
-    - Review the contract file: [path to contract file in main branch]
-    - You must implement ALL methods defined in the contract
-    - Do NOT change method signatures - they are frozen
-    - Your implementation must make the integration tests pass
-    
-    **Integration Tests to Pass**:
-    - Review test file: [path to integration test file]
-    - These tests define the expected behavior
-    - Run them frequently to verify your implementation
-
-    **Dependencies Available**: 
-    - [List shared resources/utilities]
-    - Other component contracts (use their interfaces, not implementations)
-
-    **Your Objectives**:
-    1. Implement all methods in your contract
-    2. Make all related integration tests pass
-    3. Add unit tests for your implementation
-    4. Handle all error cases gracefully
-    5. Document your component's behavior
+    **Lane plan**: [path]. Follow it exactly.
+    **Files you own**: [list from the lane plan]
+    **Interfaces you depend on**: [paths]. Use other components only through them.
+    **Tests to pass**: [paths and commands]
 
     **Critical Constraints**:
-    - Work ONLY within your worktree directory
-    - NEVER modify the contract signatures
-    - Reference other components only through their contracts
-    - If integration tests fail, fix YOUR implementation, not the tests
+    - Work ONLY within your worktree directory and on the files you own
+    - NEVER change a frozen interface: signatures, parameter types and return annotations stay as they are
+    - If a test that defines the interface fails, fix YOUR implementation, not the test
+    - Return actual values of the declared types, never Mock objects
+    - Add error handling, tests and documentation where the lane plan asks for them
+    - Run the affected tests often: uv run --locked --all-extras pytest [paths]
     - Commit frequently with clear messages
-    
-    **Contract Compliance Requirements**:
-    - Your implementation MUST have the EXACT same method signatures as the contract
-    - Run contract compliance tests frequently: pytest tests/test_contract_compliance.py
-    - If compliance tests fail, fix YOUR implementation signature to match
-    - Do NOT modify return type annotations or parameter types
-    - Return actual values of the correct type, not Mock objects
-    - Ensure all return values match the contract's type hints exactly
 
-    **Workflow**:
-    1. Navigate to worktree: cd ./worktrees/task1-[name]
-    2. Review the contract file from main branch
-    3. Review integration tests to understand expected behavior
-    4. Implement contract methods one by one
-    5. Run integration tests frequently
-    6. Add unit tests for your implementation
-    7. Document your component
-
-    Begin by examining your contract and understanding what needs to be implemented.")
+    Begin by reading the lane plan and the interface files.")
     ```
 
-#### Task 2: [Component Name]
-    ```
-    Task("You are working on [Component Name] in the ./worktrees/task2-[name] directory.
+### Progress
 
-    **Working Directory**: ./worktrees/task2-[name]
-    **Phase**: $ARGUMENTS
-    **Your Component Boundaries**: [Specific areas this component owns]
-    
-    **Contract to Implement**: 
-    - Contract file: [path to contract]
-    - Integration tests: [path to tests]
-    - Follow the contract EXACTLY - no modifications allowed
-    
-    **Your Implementation Focus**:
-    - [Key responsibility 1]
-    - [Key responsibility 2]
-    - [Key responsibility 3]
-
-    Remember: The integration tests define success. Make them pass.")
-    ```
-
-#### Task 3: [Component Name]
-    ```
-    Task("You are working on [Component Name] in the ./worktrees/task3-[name] directory.
-
-    **Phase**: $ARGUMENTS
-    **Contract**: [path to contract file]
-    **Tests**: [path to integration tests]
-    
-    Focus on making the integration tests pass while staying within your component boundaries.")
-    ```
-
-### Agent Management Commands
-
-**Monitor All Worktree Progress**:
     ```bash
-    # Check status across all worktrees
-    echo "=== WORKTREE STATUS OVERVIEW ==="
     git worktree list
-    
-    echo -e "\n=== INDIVIDUAL WORKTREE STATUS ==="
-    for worktree in ./worktrees/*/; do
-        if [ -d "$worktree" ]; then
-            echo "--- $(basename "$worktree") ---"
-            cd "$worktree" && git status --short && cd - > /dev/null
-        fi
-    done
-    
-    echo -e "\n=== RECENT COMMITS ==="
-    git log --oneline --graph --all -10
+    git -C [worktrees]/treesitter-chunker-[name] status --short
+    git -C [worktrees]/treesitter-chunker-[name] log --oneline -5
     ```
 
-**Check Individual Worktree**:
-    ```bash
-    # Check specific worktree (replace task1-auth with actual name)
-    cd ./worktrees/task1-auth
-    git status
-    git log --oneline -5
-    cd ../..
-    ```
+If a sub-agent encounters issues, inspect its worktree and give guidance.
 
 ### Merge and Integration Plan
 
-**Pre-merge Checklist**:
-   - [ ] Contract compliance tests pass (signatures match exactly)
-   - [ ] Integration tests pass with REAL implementations (no mocks)
-   - [ ] All stub methods have been replaced with real implementations
-   - [ ] Return types match contract specifications exactly
-   - [ ] No Mock objects in production code
-   - [ ] All integration tests pass (these were written BEFORE implementation)
-   - [ ] Contract methods are fully implemented (no "Not implemented" errors remain)
-   - [ ] Unit tests added for implementation details
-   - [ ] No modifications made to contract signatures
-   - [ ] Code review completed focusing on contract compliance
-   - [ ] No conflicts with main branch
+**Pre-merge checklist**:
+   - [ ] Acceptance criteria of the lane plan are met
+   - [ ] All tests and checks that the lane plan names pass
+   - [ ] Frozen interfaces are unchanged, and only files that the lane may change are changed
+   - [ ] The implementation, tests and documentation that the lane plan asks for are complete
+   - [ ] Local checks in "Validate locally before pushing" in `CONTRIBUTING.md` pass
+   - [ ] Code review completed
+   - [ ] No conflicts with main
 
-**Integration Sequence** (merge foundational tasks first):
+**Integration sequence** (foundational tasks first):
 
     ```bash
-    # 1. Update main branch first
-    git checkout main
-    git pull origin main
-    
-    # 2. Merge tasks in dependency order (foundational first)
-    echo "=== Merging [Component 1] (foundational) ==="
-    git merge feature/[branch-name] --no-ff -m "feat: integrate [component description]"
-    
-    # Run integration tests after EVERY merge
-    # Replace with your test command
-    [test command]
-    [integration test command]
-    
-    # Push immediately to catch integration issues early
-    git push origin main
-    
-    echo "=== Merging [Component 2] ==="
-    git merge feature/[branch-name] --no-ff -m "feat: integrate [component description]"
-    [test command]
-    git push origin main
-    
-    echo "=== Merging [Component 3] ==="
-    git merge feature/[branch-name] --no-ff -m "feat: integrate [component description]"
-    [test command]
-    git push origin main
-    
-    echo "=== Final Integration Validation ==="
-    # Run all integration tests one final time
-    [full test suite command]
-    ```
+    # In the worktree of the task: bring the branch up to date, main requires it
+    git fetch origin
+    git merge origin/main
 
-**Integration Testing Commands**:
-    ```bash
-    # Run integration tests frequently during development
-    [your test command for integration tests]
-    
-    # Verify contract compliance
-    [your command to verify contracts are satisfied]
-    
-    # Full validation suite
-    [unit tests command]           # Component-level tests
-    [integration tests command]    # Cross-component tests
-    [contract tests command]       # Contract compliance
-    [build command]               # Build verification
+    # Run the tests of the lane after EVERY update from main
+    [test commands]
+
+    git push -u origin feature/[name]
+    gh pr create --base main --title "[title]" --body "[summary]"
+
+    # Merge when it is approved and `CI gate` is green, then continue with the next task
+    gh pr checks
+    gh pr merge --merge
     ```
 
 ### Worktree Cleanup
 
-**After Successful Integration**:
+After the pull request is merged:
+
     ```bash
-    # List all worktrees to confirm what exists
-    git worktree list
-    
-    # Remove completed worktrees (they're now integrated)
-    git worktree remove ./worktrees/task1-auth
-    git worktree remove ./worktrees/task2-api  
-    git worktree remove ./worktrees/task3-frontend
-    
-    # Clean up any stale references
+    git worktree remove [worktrees]/treesitter-chunker-[name]
     git worktree prune
-    
-    # Optionally remove feature branches (they're merged)
-    git branch -d feature/auth-system
-    git branch -d feature/api-endpoints
-    git branch -d feature/frontend-components
-    
-    # Clean up worktrees directory if empty
-    rmdir worktrees 2>/dev/null || echo "Worktrees directory not empty or doesn't exist"
-    
-    echo "=== Cleanup Complete ==="
-    git status
+    git branch -d feature/[name]
     ```
 
 ### Documentation Updates
 - Files to update: [list with paths]
 - New documentation needed: [list]
-- Archive: [what to archive]  
+- Archive: [what to archive]
 - Next phase preparation: [steps]
 
-## Important Notes
+## Contract pull request
 
-**Permissions**: The `.claude/settings.json` configuration enables automated workflows without manual approval prompts.
+Only if a lane plan asks for shared contract files before the parallel work:
 
-**Task Tool Usage**: Use the Task tool to spawn sub-agents rather than manual terminal commands. This ensures proper session management and Max subscription usage.
-
-**Directory Structure**: All parallel work happens in `./worktrees/` subdirectories within your project, avoiding Claude Code's security restrictions.
-
-**Integration Strategy**: Merge in dependency order (foundational components first) with comprehensive testing after each integration.
-
-**Error Recovery**: If a Task agent encounters issues, the main Claude session can inspect the worktree and provide guidance.
-
-## Interface Testing Best Practices
-
-Based on real-world experience, follow these practices for successful parallel development:
-
-1. **Concrete Stubs Are Essential**
-   - Abstract interfaces alone will cause integration failures
-   - Always create instantiable stub implementations
-   - Stubs must return correct types, not Mock objects
-
-2. **Test With Real Objects**
-   - Integration tests using Mock() hide type mismatches
-   - Use actual stub implementations in all integration tests
-   - This ensures components will integrate properly
-
-3. **Contract Compliance Testing**
-   - Create separate tests to verify signatures match
-   - Run these before any integration attempts
-   - Fail fast when contracts are violated
-
-4. **Type Safety at Boundaries**
-   - Return types must match contract specifications exactly
-   - Use type hints and runtime validation
-   - Component boundaries are where most integration failures occur
-
-5. **Pre-Integration Verification**
-   - Run all integration tests with stubs before creating worktrees
-   - Ensure stubs pass all integration tests
-   - This validates your interface design early
-
-Remember: The goal is to enable truly parallel development with minimal merge conflicts through proper interface design and automated agent orchestration.
+- Write the contract as code, with a stub implementation that can be instantiated. Each stub method returns a valid value of its declared return type
+- Add integration tests that use the stubs, and a test that compares the signatures of each implementation with the contract. They must pass with the stubs, and later with the real implementations
+- A new Python file in `chunker/` changes the wheel. Update the inventory `_REQUIRED_WHEEL_PAYLOAD` in `chunker/build/builder.py` and its count and digest in `tests/test_supported_wheel_verification.py` in the same pull request
+- Merge this pull request to main before you create the task worktrees
 
 ## Usage Examples
 
     ```bash
     # In Claude Code main project directory:
-    /phase-breakdown Phase 1: Foundation Setup
-    /phase-breakdown "Phase 2: API Implementation"
-    /phase-breakdown Phase 3: Frontend Development
+    /phase-breakdown Phase 7: Typing-only import classification (TCIMPORT)
+    /phase-breakdown "Phase 8: Native policy records (NATPOL)"
     ```
-
-## Additional Setup Instructions
-
-### 1. Create the command file:
-    ```bash
-    mkdir -p .claude/commands
-    # Copy this entire markdown content into:
-    # .claude/commands/phase-breakdown.md
-    ```
-
-### 2. Ensure your project has the expected structure:
-    ```
-    project-root/
-    ├── specs/
-    │   └── ROADMAP.md
-    ├── .claude/
-    │   ├── commands/
-    │   │   └── phase-breakdown.md
-    │   └── settings.json
-    ├── worktrees/           # Created automatically
-    │   ├── task1-name/      # Git worktrees for parallel work
-    │   ├── task2-name/
-    │   └── task3-name/
-    └── src/
-        └── ... (project files)
-    ```
-
-### 3. ROADMAP.md format should include clear phase definitions:
-    ```markdown
-    # Project Roadmap
-
-    ## Phase 1: Foundation Setup
-    - Initialize project structure
-    - Set up development environment
-    - Define core architecture
-    - Establish coding standards
-
-    ## Phase 2: API Implementation  
-    - Design RESTful endpoints
-    - Implement GraphQL schema
-    - Create authentication system
-    - Set up database models
-    - Build data validation layer
-
-    ## Phase 3: Frontend Development
-    - Create React component library
-    - Implement state management
-    - Build API integration layer
-    - Design responsive UI/UX
-    ```
-
-The command will read this roadmap and help break down whichever phase you specify into parallel, non-conflicting tasks with automated agent orchestration using the Task tool.
-```

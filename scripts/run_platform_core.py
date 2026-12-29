@@ -22,7 +22,9 @@ COMMON_TESTS = [
     "tests/test_mypy_gate.py",
     "tests/test_benchmark_examples.py",
     "tests/test_parallel.py::TestWorkerPoolSizing::test_io_bound_sizing",
+    "tests/test_parallel.py::TestBrokenProcessPoolSubmission",
     "tests/test_parallel_cache_identity.py",
+    "tests/test_plugin_parent_context.py",
     "tests/test_plugin_system.py::test_replacing_warm_plugin_invokes_new_hook",
     "tests/test_plugin_system.py::test_failed_replacement_preserves_warm_plugin",
     "tests/test_plugin_system.py::test_warm_plugin_lookup_survives_replacement_interleaving",
@@ -97,6 +99,7 @@ COMMON_TESTS = [
     "tests/test_fallback_chunking.py",
     "tests/test_registry_fallback.py",
     "tests/test_language_pack.py",
+    "tests/test_typescript_grammar_package.py",
     "tests/test_parser.py",
     "tests/test_core_span_consistency.py",
     "tests/test_call_reference_guard.py",
@@ -116,6 +119,15 @@ COMMON_TESTS = [
     "tests/test_supported_wheel_verification.py",
     "tests/test_platform_core_pack_partition.py",
     "tests/test_language_pack_mirror.py",
+    "tests/test_postgres_export_safety.py",
+    "tests/test_sql_setting.py",
+    # PostgreSQL. The first two also need the compiled package of the extra "postgres",
+    # which has a wheel of its own for each system.
+    "tests/test_postgres_bodies.py",
+    "tests/test_postgres_boundary.py",
+    "tests/test_postgres_chunks.py",
+    "tests/test_postgres_spec_exporter.py",
+    "tests/test_postgres_structure.py",
 ]
 
 WINDOWS_EXTRA_TESTS = [
@@ -128,6 +140,8 @@ MACOS_EXTRA_TESTS = [
 
 LINUX_EXTRA_TESTS = [
     "tests/test_factory.py",
+    # Slow, and only about text: it gives the same result on every system.
+    "tests/test_postgres_prepare.py",
 ]
 
 

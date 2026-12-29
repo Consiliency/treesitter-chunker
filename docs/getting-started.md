@@ -17,7 +17,12 @@ Tree-sitter Chunker intelligently splits source code into semantic chunks like f
   3.13 are no longer supported from 7.0.0 (treesitter-chunker#599).
 - Basic command line familiarity
 - Network access for first-use parser downloads, or a cache prefetched while online
-- A C compiler only when building custom grammars or installing a BAML source distribution
+  (Python and JavaScript need no download; in versions after 8.0.0, TypeScript and TSX
+  need none either)
+- On Linux, glibc 2.34 or newer for the supported wheels
+- A C compiler only for custom grammars, a BAML source distribution, or, in versions
+  after 8.0.0, platforms without a wheel for the TypeScript grammar, such as musl Linux
+  and Windows arm64
 
 ## Installation
 
@@ -32,14 +37,28 @@ pip install treesitter-chunker
 # With visualization tools (requires graphviz)
 pip install "treesitter-chunker[viz]"
 
-# With all optional dependencies
+# With the BAML grammar
+pip install "treesitter-chunker[baml]"
+
+# With the PL/pgSQL grammar for PostgreSQL files (versions after 8.0.0)
+pip install "treesitter-chunker[postgres]"
+
+# With all other optional dependencies, including the development tools
 pip install "treesitter-chunker[all]"
 ```
 
-**Note**: The language pack provides precompiled Tree-sitter grammars, so no
-local compilation is required. It downloads parser libraries on first use and
-caches them by pack version. Prefetch the languages needed by offline
-deployments while the build environment has network access.
+**Note**: The Python and JavaScript grammars are installed with the package; in versions
+after 8.0.0, the TypeScript and TSX grammars are too. For other languages, the language
+pack downloads precompiled parser libraries on first use and caches them by pack version.
+Wheels need no local compilation. A C compiler is needed only to build the BAML grammar
+from its source distribution and, in versions after 8.0.0, for the TypeScript grammar on
+platforms without a wheel for it. For offline use, cache the parser bundle while online:
+
+```bash
+treesitter-chunker setup prewarm --deadline 600
+```
+
+See [packaging](packaging.md#prewarm-a-slow-or-offline-installation) for details.
 
 ### Option 2: Development Installation
 
@@ -54,11 +73,14 @@ cd treesitter-chunker
 uv sync --locked --all-extras
 
 # Prefetch the grammars required by your work while online
-uv run --locked python -c "import tree_sitter_language_pack as p; p.prefetch(['python', 'javascript', 'typescript'])"
+uv run --locked python -c "import tree_sitter_language_pack as p; p.prefetch(['rust', 'go'])"
 
 ```
 
 ### Verify Installation
+
+After a development installation, activate `.venv` first or put `uv run --locked`
+before the `python` and `treesitter-chunker` commands in this tutorial.
 
 ```bash
 # Check if the package is installed
@@ -66,7 +88,7 @@ python -c "import chunker; print('Version:', chunker.__version__)"
 
 # List available languages
 python -c "from chunker.parser import list_languages; print(list_languages())"
-# Returns the available safe language names from the pinned parser stack.
+# Lists the languages the parser stack can supply, including parsers not downloaded yet.
 ```
 
 ## Your First Chunking Project
@@ -123,17 +145,19 @@ if __name__ == "__main__":
 treesitter-chunker chunk example.py -l python
 
 # Output:
-# ┏━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━┓
-# ┃ Chunk# ┃ Node Type            ┃ Lines    ┃ Parent Context       ┃
-# ┡━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━┩
-# │ 1      │ class_definition     │ 3-21     │                      │
-# │ 2      │ function_definition  │ 6-8      │ class:DataProcessor  │
-# │ 3      │ function_definition  │ 10-13    │ class:DataProcessor  │
-# │ 4      │ function_definition  │ 15-17    │ class:DataProcessor  │
-# │ 5      │ function_definition  │ 19-22    │ class:DataProcessor  │
-# │ 6      │ function_definition  │ 24-28    │                      │
-# │ 7      │ function_definition  │ 30-34    │                      │
-# └────────┴──────────────────────┴──────────┴──────────────────────┘
+#                       Chunks in example.py
+# ┏━━━┳━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━┳━━━━━━┳━━━━━━━━━━━━━━━━━━━━━┓
+# ┃ # ┃ Node                ┃ Lines ┃ Size ┃ Parent              ┃
+# ┡━━━╇━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━╇━━━━━━╇━━━━━━━━━━━━━━━━━━━━━┩
+# │ 1 │ class_definition    │ 4-23  │   20 │                     │
+# │ 2 │ function_definition │ 7-9   │    3 │ class_definition    │
+# │ 3 │ function_definition │ 11-14 │    4 │ class_definition    │
+# │ 4 │ function_definition │ 16-18 │    3 │ class_definition    │
+# │ 5 │ function_definition │ 20-23 │    4 │ class_definition    │
+# │ 6 │ function_definition │ 25-29 │    5 │                     │
+# │ 7 │ lambda              │ 29-29 │    1 │ function_definition │
+# │ 8 │ function_definition │ 31-35 │    5 │                     │
+# └───┴─────────────────────┴───────┴──────┴─────────────────────┘
 
 # Get JSON output for programmatic use
 treesitter-chunker chunk example.py -l python --json > chunks.json
@@ -156,7 +180,6 @@ info = get_language_info("python")
 print(f"\nPython language info:")
 print(f"  ABI Version: {info.version}")
 print(f"  Node types: {info.node_types_count}")
-print(f"  Has scanner: {info.has_scanner}")
 
 # Chunk the file
 chunks = chunk_file("example.py", "python")
@@ -279,8 +302,7 @@ def analyze_file_structure(file_path, language):
         # Track nesting
         if chunk.parent_context:
             metrics["nested"] += 1
-            parent_type = chunk.parent_context.split(':')[0]
-            metrics["nesting_levels"][parent_type].append(chunk.node_type)
+            metrics["nesting_levels"][chunk.parent_context].append(chunk.node_type)
         else:
             metrics["top_level"] += 1
     
@@ -390,7 +412,7 @@ class CodeIndex:
             'javascript': r'(?:function|class|const|let|var)\s+(\w+)',
             'rust': r'(?:fn|struct|impl|trait)\s+(\w+)',
             'c': r'(?:\w+\s+)?(\w+)\s*\(',
-            'cpp': r'(?:class|struct|(?:\w+\s+)?(\w+)\s*\()'
+            'cpp': r'(?:(?:class|struct)\s+|(?:\w+\s+)?(?=\w+\s*\())(\w+)'
         }
         
         pattern = patterns.get(language, r'(\w+)')
@@ -547,35 +569,36 @@ print("  - chunks.parquet (columnar format)")
 
 ### Configuration Files
 
-Use configuration files to customize behavior:
+Use a `.chunkerrc` file to set defaults for the CLI commands `chunk` and `batch`:
 
 ```bash
 # Create a configuration file
 cat > .chunkerrc << 'EOF'
-# Tree-sitter Chunker Configuration
+# Tree-sitter Chunker CLI configuration (TOML)
 
-# Global settings
+# Keep only these node types
+chunk_types = ["function_definition", "class_definition", "function_declaration", "class_declaration"]
+
+# Keep only chunks within these sizes, in lines
 min_chunk_size = 3
 max_chunk_size = 300
-
-# Plugin directories
-plugin_dirs = ["./plugins"]
-
-# Language-specific settings
-[languages.python]
-chunk_types = ["function_definition", "class_definition", "async_function_definition"]
-min_chunk_size = 5
-
-[languages.javascript]
-chunk_types = ["function_declaration", "arrow_function", "class_declaration"]
-include_jsx = true
 EOF
 
 # Use with CLI
 treesitter-chunker chunk example.py -l python --config .chunkerrc
 ```
 
+The settings apply to every language. Without `--config`, the CLI uses the nearest
+`.chunkerrc` in the folder of the input file or above it. Plugin directories and
+settings per language belong in a separate file for the plugin system; see
+[Configuration](configuration.md#plugin-configuration).
+
 ## Working with Different Languages
+
+Chunker supports many more languages than this tutorial uses; see
+[Language Coverage](language-coverage.md).
+Versions after 8.0.0 chunk PostgreSQL files by statement if you name the language
+`postgres`.
 
 Let's create examples in multiple languages:
 
@@ -754,12 +777,13 @@ You've now learned the basics of Tree-sitter Chunker! Here's what to explore nex
 6. **[Export Formats](export-formats.md)** - Working with different output formats
 7. **[Cookbook](cookbook.md)** - Advanced recipes and examples
 8. **[Architecture](architecture.md)** - Understanding the internals
+9. **[CLI Reference](cli-reference.md)** - All commands and options, including `boundary` for Boundary IR
 
 ## Quick Reference Card
 
 ```python
 # Import
-from chunker.core import chunk_file
+from chunker.core import chunk_file, chunk_text
 from chunker.parallel import chunk_files_parallel, chunk_directory_parallel
 from chunker.streaming import chunk_file_streaming
 from chunker.plugin_manager import get_plugin_manager
@@ -774,6 +798,7 @@ from chunker.exporters.parquet import ParquetExporter
 if __name__ == "__main__":
     # Basic chunking
     chunks = chunk_file("file.py", "python")
+    text_chunks = chunk_text("def greet():\n    return 'hi'\n", "python")
 
     # Parallel processing
     results = chunk_files_parallel(["file1.py", "file2.py"], "python", use_cache=False)
@@ -797,7 +822,7 @@ if __name__ == "__main__":
     config = ChunkerConfig("chunker.config.toml")  # Existing plugin settings file
 
     # Available languages
-    languages = list_languages()  # Installed parser availability
+    languages = list_languages()  # Available names; most parsers download on first use
 
     # Chunk properties
     chunk = chunks[0]  # This example assumes nonempty extraction
@@ -808,7 +833,7 @@ if __name__ == "__main__":
     chunk.end_line       # Ending line
     chunk.byte_start     # Starting byte offset
     chunk.byte_end       # Ending byte offset
-    chunk.parent_context # e.g., "class:MyClass"
+    chunk.parent_context # Node type of the enclosing chunk, e.g., "class_definition"
     chunk.content        # Actual source code
     chunk.chunk_id       # Unique identifier
 
@@ -819,7 +844,8 @@ if __name__ == "__main__":
     # Common patterns
     functions = [c for c in chunks if "function" in c.node_type]
     classes = [c for c in chunks if c.node_type == "class_definition"]
-    methods = [c for c in chunks if c.parent_context]
+    nested = [c for c in chunks if c.parent_context]
+    methods = [c for c in functions if c.parent_context == "class_definition"]  # Python, undecorated
     large_functions = [c for c in chunks if c.end_line - c.start_line > 50]
 ```
 

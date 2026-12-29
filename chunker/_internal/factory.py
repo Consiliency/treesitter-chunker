@@ -18,6 +18,7 @@ from chunker.exceptions import (
     ParserConfigError,
     ParserInitError,
 )
+from chunker._internal.language_pack import REQUIRED_GRAMMARS
 from chunker._internal.registry import baml_companion_version
 
 if TYPE_CHECKING:
@@ -227,7 +228,7 @@ class ParserFactory:
             )
             return parser
         except ValueError as e:
-            if language in {"baml", "python", "javascript"}:
+            if language == "baml" or language in REQUIRED_GRAMMARS:
                 raise ParserInitError(language, str(e)) from e
             if "Incompatible Language version" in str(e):
                 # Try using tree-sitter-language-pack as a fallback

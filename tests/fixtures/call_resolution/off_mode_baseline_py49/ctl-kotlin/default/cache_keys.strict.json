@@ -1,0 +1,45 @@
+{
+ "files": {
+  "A.kt": {
+   "cache_key": "boundary:v4:1b3a24e5775f0179742dab9917ddebae3523c9558212ae45d55b22073e8894ad",
+   "key_payload": {
+    "content_hash": "sha1:71d701922c43889be0e1eb20716ef711cb981251",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-kotlin:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "kotlin",
+    "path": "A.kt",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  },
+  "B.kt": {
+   "cache_key": "boundary:v4:aad08e5c021460c0cec234115ef84cca62242ecf8ae5379e911cf7c74dede459",
+   "key_payload": {
+    "content_hash": "sha1:30630e75552369239661eeac414774b34f02c4f8",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-kotlin:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "kotlin",
+    "path": "B.kt",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  }
+ },
+ "volatile_fields": [
+  "grammar_version",
+  "runtime_version",
+  "tool_version"
+ ]
+}

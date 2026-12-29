@@ -1,7 +1,7 @@
 {
   "name": "treesitter-chunker-baml-grammar-build",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "devDependencies": {
     "tree-sitter-cli": "0.25.10"
   }

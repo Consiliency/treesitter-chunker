@@ -1,9 +1,17 @@
 # Call resolution
 
-Use `--call-resolution` with `boundary` or `symbols extract`. The Python
+Use `--call-resolution` with `treesitter-chunker boundary` or
+`python -m chunker.cli symbols extract`. The Python
 APIs `extract_boundary_ir` and `extract_symbol_graph` take the same values
 through `call_resolution`. An extraction run is the set of files the tool
 collects under the selected root and filters.
+
+For JS/TS, use `boundary` without `--lang` or the Python APIs without a
+language. `symbols extract` always applies `--language` (default `python`).
+A language filter leaves other JS/TS extensions uncollected, so proofs across
+files are withheld when such a file could also match the import. With
+`typescript`, for example, imports of `./svc` and `./svc.js` are not proven.
+With `javascript`, `./svc.js` still is.
 
 ## What a resolved call means
 
@@ -44,16 +52,18 @@ its original spelling, has no candidates and is `unresolved`. This also
 applies to mixed chains such as `a::b.one`.
 
 After `import asyncio`, `asyncio.wait_for()` cannot select a project's
-unrelated `wait_for`. Import statements themselves are unresolved observations
-in every language. The endpoint of `from pkg import app` is the literal
-statement. A dependency combines its eligible reads in that chunk. If a
-function contains both `env.get()` and a bare `get()`, the latter can still
-supply its dependency on `get`. A chain head is also a bare read. Bare names
+unrelated `wait_for`. An import statement inside a chunk, such as a function
+body, is an unresolved observation in every language. The endpoint of
+`from pkg import app` is the literal statement. An import outside every chunk,
+as at the top of most files, has no import edge. A dependency combines its
+eligible reads in that chunk. If a function contains both `env.get()` and a
+bare `get()`, the latter can still supply its dependency on `get`. A chain head is also a bare read. Bare names
 remain heuristic, including `wait_for()` after `from asyncio import wait_for`.
 
 Common baseline decisions carry syntax provenance. That field alone cannot
-distinguish a receiver proof from a bare-name match. `is_internal` is true
-exactly when the row resolves. False covers external and unknown receivers.
+distinguish a receiver proof from a bare-name match. `is_internal`
+(`metadata.is_internal` in Boundary IR) is true exactly when the row
+resolves. False covers external and unknown receivers.
 Compare calls by site ID across extracts. A changed non-call target changes
 its edge ID. Recompute derived module pairs, clustering weights and digests
 when upgrading a stored graph.
@@ -116,20 +126,42 @@ CommonJS emit can use a shadowed loader, and TypeScript helpers such as
 `Reflect` methods can intercept generated calls on the exports object, so
 only direct method calls on those names are accepted for substitution.
 Callers assembling previously collected facts must supply the filename
-inventory from `module_layout` to enable alias substitution. It includes
+inventory to `assemble_symbol_graph` to enable alias substitution.
+`module_layout(root)` returns two values. Pass the first as
+`directory_symlinks`; without it, every test file counts as production. Pass
+the second, the inventory, as `variant_paths`. It includes
 extensionless files, alternate source and declaration extensions, and directory
 indexes. A package manifest at a possible directory target withholds substitution.
 A JS/TS sibling whose filename starts with the selected file's stem also
 withholds it, including `svc.test.ts`, `svc.ios.ts` and `svc-native.ts` beside
 `svc.ts`. The extraction root is scanned for the text `rootDirs` and
-`moduleSuffixes` regardless of filename. Either token, an unreadable entry,
-or a regular file larger than the 4 MiB scan limit withholds JS/TS alias
-substitution throughout the root. The scan skips `.git` and `node_modules`.
-TypeScript can
+`moduleSuffixes` in any letter case, regardless of filename. Either token, an
+unreadable entry, a symlink or Windows junction, a `node_modules/@types`
+directory, or a regular file larger than the 4 MiB scan limit withholds JS/TS
+alias substitution throughout the root. Otherwise the scan skips `.git` and
+`node_modules`. It includes build output such as `dist/`. TypeScript can
 bind an export to a wildcard declaration such as `declare module "*.js"`
 even when its resolver finds a physical JS file. A string-named module
 declaration, or a TypeScript input without complete facts, therefore
-withholds substitution across the run.
+withholds substitution across the run. This includes files that the run does
+not collect, such as a `.mts` file or a `.d.ts` file in `dist/` under default
+collection. Boundary IR can opt into collecting the latter with
+`include_dirs=("dist",)` or `--include-dir dist`.
+
+An import without an extension, such as `./sdk`, has its own check: for namespace
+imports in all modes, and for named and default imports in `imports` mode. A file
+`sdk` beside `sdk.ts` withholds the proof of the target, because Node would load
+that file. A bare call can still resolve by its name. `SDK` counts too, on every
+platform, because it is the same file as `sdk` on macOS and Windows: names are
+compared after NFC normalization and case folding.
+`extensionless_siblings(root, files)` lists these files. Pass the list as
+`extensionless_paths`. The check reads no file contents and depends only on
+files whose name can shadow a collected JS/TS file. If the name of
+a collected JS/TS file or of its folder contains a backslash (possible on Linux and
+macOS), the whole run gets no proof for these imports, because the displayed paths
+are ambiguous. The same applies if a folder that could hold such a file cannot be
+read. Substitution for renamed imports, and the exception for ordinary
+named imports when `module-system` is the only cause, still need the full inventory.
 
 Python is intentionally excluded from renamed-import substitution. A failed
 `delattr` can expose the exporting module through `AttributeError.obj`, so
@@ -156,9 +188,11 @@ imports-mode edges, including already-resolved calls, and compare by
 `call_site_id`. Local proofs do not require a module filename inventory.
 
 In Python, `structural` skips module-scope and class-body proofs in files
-that can bind names dynamically, for example through `exec`, `globals()`,
-`sys.modules` or a star import. A mention of `f_locals`, or heap walking
-with `gc`, can rule out proofs throughout the file. A `.patch` call on any
+that can bind names dynamically, for example through `globals()`,
+`sys.modules` or a star import. Running code from a string with `exec`,
+`eval` or `compile`, a mention of `f_locals`, or heap walking
+with `gc` can rule out proofs throughout the file, including those for
+function-local definitions. A `.patch` call on any
 receiver with a computed target counts as a patcher. See the
 [Boundary IR specification](interface-boundary-spec.md#call-resolution-extension-experimental)
 for the exact rules.
@@ -178,9 +212,9 @@ frame lookup can limit exposure to one imported name. The resolver can
 prove a fresh function-local module constructed with `types.ModuleType`.
 A `module_from_spec` loader can return an existing module.
 
-Package initializers (`__init__.py` and `__init__.pyi` where analyzed)
-and files whose own source binds or mentions `__path__` retain the
-previous checks for external writes, escapes and package/submodule conflicts.
+Package initializers (`__init__.py`) and files whose own source binds or
+mentions `__path__` retain the previous checks for external writes, escapes
+and package/submodule conflicts.
 Loading a submodule binds its name in the package, and a resource-only
 namespace directory or extended search path can supply a submodule absent
 from the Python source inventory. An existing package proof can still miss
@@ -191,9 +225,11 @@ Both `structural` and `imports` withhold every Python lexical proof that
 originates in a file with a parse hazard, including calls to function-local
 definitions. This supersedes the unparsed-caller clause of R5-X1-4. For
 example, even a benign Latin-1 cookie flags a caller. A clean UTF-8 caller
-can still prove its own declaration. An evaluator alone keeps the existing
-external-write checks in `imports` and prevents nested substitution. An
-otherwise proven lexical binding can still resolve.
+can still prove its own declaration. If an evaluator cause does not rule out
+the file's proofs as described above, such as an annotation that calls a
+function-local `eval`, it keeps the existing external-write checks in
+`imports` and prevents nested substitution. An otherwise proven
+function-local binding can still resolve.
 
 A flagged module cannot supply an incoming import proof. An edge already
 resolved by name can still point into or originate in that file. Family and
@@ -205,14 +241,18 @@ replacement.
 
 Python import lookup uses the source tree. Under R5-EDGE-3, external
 `PYTHONPATH`, `.pth` files, pytest path settings, and configured plugins
-are outside the declaration contract. Code that edits `sys.path` itself
-still withholds import proofs for the affected callers.
+are outside the declaration contract. Code that reads or edits `sys.path`
+itself still withholds import proofs for the affected callers.
 
 Python fact version 46 introduced the record of whether the source mentions
 `__path__`. Version 47 omits withheld local callee spans in both scoped
-modes. Refresh stored Python `structural` and `imports` graphs and Boundary
-IR. Compare rows by `call_site_id`. A former lexical target can become
-ambiguous or recover additional candidates. Python scoped caches refill once.
+modes. Version 48 and JS-family version 34 added receiver evidence for
+qualified references in every mode. Version 49 withholds method targets when a
+local class can escape. Python 49 and JS family 34 are the current versions.
+Incremental Boundary IR cache keys include them in every mode, so older caches
+refill once. Refresh stored symbol graphs and Boundary IR, including those
+made in `name` mode. Compare rows by `call_site_id`. A former lexical target
+can become ambiguous or recover additional candidates.
 
 ### Cost of withholding proofs in flagged callers
 
@@ -237,16 +277,23 @@ links to the per-mode measurements and the exact tested revision.
 
 ### Reference corpus results
 
-On the eight overlapping Python reference roots, `imports` resolved
-106,244 calls, up from 104,740. The 1,504 gains comprise 1,333
-production and 171 test observations. Every gain matched the
+The resolved counts here and under
+[Nested helper results](#nested-helper-results-on-the-reference-corpora)
+were measured before treesitter-chunker#879 made qualified calls without
+receiver evidence unresolved. They show the effect of each change. Current
+totals can be lower.
+
+With treesitter-chunker#706, which retains same-file proofs in ordinary
+modules, `imports` resolved 106,244 calls on the eight overlapping Python
+reference roots, up from 104,740 with nested helper substitution. The 1,504
+gains comprise 1,333 production and 171 test observations. Every gain matched the
 `structural` target for that call site and the declaration identified by
 an independent CPython source census. The package exclusion cost zero
 gains. The file-wide uncertainty checks covered 85 non-package file
 observations and also cost zero gains. Counts include repeated files
 and call sites from overlapping roots.
 
-These frozen reference roots use the previous gain-table filters. Each row compares the same call sites in `imports` mode before and after treesitter-chunker#684. The Python rows use the Python filter. The JS/TS projections use automatic language detection. Subroots overlap their parent roots.
+The next table is an earlier comparison, for renamed imports. These frozen reference roots use the previous gain-table filters. Each row compares the same call sites in `imports` mode before and after treesitter-chunker#684. The Python rows use the Python filter. The JS/TS projections use automatic language detection. Subroots overlap their parent roots.
 
 | Reference root | Filter | Call sites | Resolved before | Resolved after | From unresolved | From ambiguous | Corrected singleton |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -271,9 +318,18 @@ These frozen reference roots use the previous gain-table filters. Each row compa
 
 A run-wide cause indicates that a file can load or change a module whose
 identity the tool cannot safely pin down, or that an unreadable file could do
-so. The tool reports the cause at INFO level and normally skips Tier 2 for
-affected callers of that language. For example, Python logs
+so. The tool normally skips import proofs for affected callers of that
+language. In every mode, including `name`, their calls to members of an
+imported module or a Python class, such as `svc.t()`, `ns.f()` or `C.f()`, are
+then unresolved too. A cause in another file leaves proofs of nested local
+declarations in place.
+
+The tool reports each cause at INFO level through the Python logger
+`chunker.call_resolution`. The commands do not show these messages. To see
+them, enable INFO logging and call the Python API. For example, Python logs
 `call resolution: Python Tier 2 is off for this run (dynamic-loader in loader.py, production)`.
+JS/TS messages have no language name, and for `module-system` they say
+`Tier 2 requires an ordinary named import proof` instead.
 The names in the table are the causes shown in the log. The exported graph
 does not include these decisions. A write to an identifiable module can
 invalidate proofs for just that module or a specific name.
@@ -297,10 +353,11 @@ Default, namespace and renamed imports keep the run-wide veto.
 | --- | --- |
 | `evaluator` | Running code with Python `exec` or JavaScript `new Function`, or loading Node's `vm`, `repl` or `inspector` modules. |
 | `dynamic-loader` | Loading a path chosen at runtime, such as `require(path)` or Python `import_module(name)`. In JS/TS, replacing the CommonJS `require` counts too, including through a destructuring write such as `[require] = [f]`, because the replacement receives every later import's specifier. |
-| `module-system` | Changing how modules are found or cached, such as changing Python's `sys.path` or using Node's module machinery to change the module cache. In JS/TS, any mention of Node's `process` counts too, because `process.binding`, `process.mainModule` and a search of its keys reach the loader. A few safe uses of the global are exempt, such as reading `process.env` or `process.argv`. A default or namespace alias from a static import of `process` that is used the same way is exempt as well, unless the alias is itself named `process`: `import process from "node:process"` counts, while `import proc from "node:process"` can be exempt. Loading `process` through a `require` call always counts. |
+| `module-system` | Changing how modules are found or cached, such as reading or changing Python's `sys.path` (an `in` test does not count) or using Node's module machinery to change the module cache. In JS/TS, any mention of Node's `process` counts too, because `process.binding`, `process.mainModule` and a search of its keys reach the loader. A few safe uses of the global are exempt, such as reading `process.env` or `process.argv`. A default or namespace alias from a static import of `process` that is used the same way is exempt as well, unless the alias is itself named `process`: `import process from "node:process"` counts, while `import proc from "node:process"` can be exempt. Loading `process` through a `require` call always counts. |
 | `module-object` | Exposing a writable namespace, such as accessing a Python function's `__globals__`, reading a frame's `f_locals`, reading closure contents with `inspect.getclosurevars`, walking the heap with `gc`, or handing the CommonJS `module` object to a helper. |
 | `unparsed-file` | A collected file that the analyzer cannot read or parse safely. |
-| `unresolvable-writer` | A patch or export write whose target cannot be located. In Python this includes:<br>• a `.patch` call on any receiver with a computed target;<br>• a constant string exactly `"patch"` in any position (an argument, a list element, `__match_args__`, a mapping-pattern key, a comparison);<br>• `unittest.mock`'s private patchers (`_patch`, `_patch_multiple`, `_patch_object`, `_patch_dict`) or `_get_target`, spelled anywhere, as a name, an attribute on any receiver or a word of a string;<br>• a name imported as `patch` from any module;<br>• a re-export of `patch` under another name. Only from-imports, at any scope, and star imports are followed; `compat.pp(...)` is not;<br>• a `case object(patch=p)` class pattern.<br>In a production file any of these turns Python Tier 2 off for the whole run. Examples: an argparse `sub.add_parser("patch")`, a semver list `["major", "minor", "patch"]`, an HTTP call `requests.patch(f"…/{i}")`, `session.request(method="patch", url=u)`, or `self._patch.start()`. In a test file it costs only test callers. |
+| `unresolvable-writer` | A patch or export write whose target cannot be located. In Python this includes:<br>• a `.patch` call on any receiver with a computed target;<br>• a constant string exactly `"patch"` in any position (an argument, a list element, `__match_args__`, a mapping-pattern key, a comparison);<br>• `unittest.mock`'s private patchers (`_patch`, `_patch_multiple`, `_patch_object`, `_patch_dict`) or `_get_target`, spelled anywhere, as a name, an attribute on any receiver or a word of a string;<br>• a name imported as `patch` from any module, when it is called with a computed target or handed on;<br>• a re-export of `patch` under another name. Only from-imports, at any scope, and star imports are followed; `compat.pp(...)` is not;<br>• a `case object(patch=p)` class pattern.<br>In a production file any of these turns Python Tier 2 off for the whole run. Examples: an argparse `sub.add_parser("patch")`, a semver list `["major", "minor", "patch"]`, an HTTP call `requests.patch(f"…/{i}")`, `session.request(method="patch", url=u)`, or `self._patch.start()`. In a test file it costs only test callers. |
+| `dynamic-scope` | A JS/TS `with` statement, whose body can look names up on an object first. |
 
 ### Test scoping
 
@@ -349,7 +406,7 @@ callable executes.
 | Python loading and rebinding | Importing `pkg.X` from another file can replace a binding on `pkg`. A sibling module can inject a builtin, a loader can choose a different module name, and a configured plugin can supply a module at runtime. Pytest path and import settings can also change what a test loads. |
 | JS/TS aliases into the run | A bare specifier can refer back into the project through a package self-reference, a workspace symlink or tsconfig `paths`. |
 | External resolution settings | A `package.json` `browser` or `exports` map, a bundler alias or extension list, or tsconfig `rootDirs` or `moduleSuffixes` can redirect a source import. A test runner can also supply a mock through its own module mappings. |
-| Files missing from the run | A writer in an uncollected `.mjs`, `.cjs`, `.mts` or `.cts` file, or a file omitted by a language filter, can change a module the tool analyzed. For an extensionless JS/TS import, a cross-file proof requires a filename snapshot that rules out a competing extensionless file at the requested path. |
+| Files missing from the run | A writer in an uncollected `.mjs`, `.cjs`, `.mts` or `.cts` file, or a file omitted by a language filter, can change a module the tool analyzed. For an extensionless JS/TS import, a cross-file proof requires a filename snapshot that rules out a competing extensionless file at the requested path (see `extensionless_siblings` above). |
 
 For the edge format, binding rules and exact list of recognized triggers,
 see the [Boundary IR specification](interface-boundary-spec.md#call-resolution-extension-experimental).

@@ -8,12 +8,14 @@ useless. Instead this gate:
 
   * runs strict mypy,
   * normalizes each error to a line-number-independent signature (path + message),
-  * fails ONLY on signatures absent from `docs/development/mypy-baseline.txt`.
+  * counts instances per signature and fails when a count exceeds the allowance.
+
+`docs/development/mypy-baseline.txt` holds one line per accepted instance.
 
 So new type errors are blocked immediately while the tracked debt is paid down by
 shrinking the baseline over time. After a legitimate reduction, `--update`
-removes the cleared signatures. It never adds one: when mypy reports a signature
-absent from the baseline, `--update` fails and leaves the file unchanged, so new
+removes the cleared instances. When mypy reports more instances of any signature
+than the baseline accepts, `--update` fails and leaves the file unchanged, so new
 errors cannot be absorbed (treesitter-chunker#587).
 """
 from __future__ import annotations
@@ -21,6 +23,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 BASELINE = (
@@ -72,51 +75,70 @@ def _run_mypy() -> list[str]:
     return errors
 
 
+def _read_baseline() -> Counter[str]:
+    return Counter(
+        ln.strip()
+        for ln in BASELINE.read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    )
+
+
+def _format_baseline(counts: Counter[str]) -> str:
+    return "".join(f"{s}\n" for s in sorted(counts.elements()))
+
+
+def _total(counts: Counter[str]) -> str:
+    return f"{counts.total()} instance(s) in {len(counts)} signature(s)"
+
+
 def main(argv: list[str]) -> int:
     if not BASELINE.is_file():
         print(f"mypy baseline not found: {BASELINE}", file=sys.stderr)
         return 2
-    current = {_signature(ln) for ln in _run_mypy()}
-    baseline = {
-        ln.strip()
-        for ln in BASELINE.read_text(encoding="utf-8").splitlines()
-        if ln.strip()
-    }
-    new_errors = sorted(current - baseline)
-    if new_errors:
+    lines = _run_mypy()
+    current = Counter(_signature(ln) for ln in lines)
+    baseline = _read_baseline()
+    over = sorted(s for s, n in current.items() if n > baseline[s])
+    if over:
+        locations: dict[str, list[str]] = {s: [] for s in over}
+        for line in lines:
+            signature = _signature(line)
+            if signature in locations:
+                locations[signature].append(line.strip())
         print("NEW mypy errors not in baseline (fix these):", file=sys.stderr)
-        for e in new_errors:
-            print(f"  {e}", file=sys.stderr)
+        for s in over:
+            print(
+                f"  {s}  ({current[s]} now, baseline accepts {baseline[s]})",
+                file=sys.stderr,
+            )
+            for line in locations[s]:
+                print(f"      {line}", file=sys.stderr)
+        extra = sum(current[s] - baseline[s] for s in over)
         print(
-            f"\n{len(new_errors)} new error signature(s); "
-            f"baseline holds {len(baseline)} tracked-debt signatures.",
+            f"\n{extra} new error instance(s) in {len(over)} signature(s); "
+            f"baseline holds {_total(baseline)} of tracked debt.",
             file=sys.stderr,
         )
         if "--update" in argv:
             print(
-                "Baseline not updated: --update only removes cleared signatures.",
+                "Baseline not updated: --update only removes cleared instances.",
                 file=sys.stderr,
             )
         return 1
+    cleared = baseline.total() - current.total()
     if "--update" in argv:
-        # current is a subset of baseline here, so this only removes entries.
-        # One LF-terminated line per signature; no debt leaves an empty file.
         BASELINE.write_text(
-            "".join(f"{s}\n" for s in sorted(current)),
+            _format_baseline(current),
             encoding="utf-8",
             newline="\n",
         )
-        print(
-            f"mypy baseline updated: {len(current)} signatures "
-            f"({len(baseline) - len(current)} cleared)"
-        )
+        print(f"mypy baseline updated: {_total(current)} ({cleared} cleared)")
         return 0
-    fixed = len(baseline) - len(current & baseline)
     print(
-        f"mypy gate OK: no new errors. Tracked debt: {len(current & baseline)}"
+        f"mypy gate OK: no new errors. Tracked debt: {_total(current)}"
         + (
-            f" ({fixed} baseline signatures newly cleared — run --update)"
-            if fixed
+            f" ({cleared} baseline instance(s) newly cleared — run --update)"
+            if cleared
             else ""
         ),
     )

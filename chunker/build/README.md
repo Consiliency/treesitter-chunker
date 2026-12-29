@@ -5,19 +5,19 @@ This component provides cross-platform build support for tree-sitter grammars an
 ## Overview
 
 The build system handles:
-- Cross-platform grammar compilation (Windows, macOS, Linux)
-- Platform-specific wheel building
+- Grammar compilation for the host system (Windows, macOS, Linux)
+- Legacy platform-specific wheel building
 - Legacy local conda builds from a caller-supplied recipe
 - Build artifact verification
-- Platform detection and dependency management
+- Platform detection and build tool checks
 
 ## Architecture
 
 ### Core Classes
 
 - **BuildSystem**: Main build orchestrator with core functionality
-  - Compiles grammars for target platforms
-  - Builds wheels
+  - Compiles grammars for the system it runs on
+  - Builds legacy platform wheels (see [Wheel Building](#wheel-building))
   - Runs a legacy local conda build when conda-build is installed and the
     caller supplies `conda/meta.yaml` at the root of a source checkout. The
     repository ships no recipe, and an installed wheel contains none, so the
@@ -27,7 +27,10 @@ The build system handles:
 - **PlatformSupport**: Platform detection and setup
   - Detects OS, architecture, Python version
   - Manages compiler detection
-  - Installs platform-specific dependencies
+  - Checks for platform-specific build tools with `install_build_dependencies()`.
+    On macOS it starts `xcode-select --install` if they are missing. On Linux it
+    can run `sudo apt-get` or `sudo yum` if `gcc` is there but fails. If `gcc` is
+    missing, or on Windows, install the compiler yourself
 
 - **BuildSystemImpl**: Contract-compliant wrapper implementing `BuildSystemContract`
   - Provides the exact interface required by the contract
@@ -53,28 +56,29 @@ build_system = BuildSystemImpl()
 platform_info = platform_support.detect_platform()
 print(f"Platform: {platform_info['os']} {platform_info['arch']}")
 
-# Compile grammars
+# Compile grammars from the sources in grammars/tree-sitter-<language>
 success, build_info = build_system.compile_grammars(
     languages=["python", "javascript", "rust"],
     platform=platform_info["os"],
     output_dir=Path("./build")
 )
 
-# Build wheel
-success, wheel_path = build_system.build_wheel(
-    platform=platform_info["os"],
-    python_version=platform_info["python_tag"],
-    output_dir=Path("./dist")
-)
-
-# Verify build
+# Verify a wheel made with `python -m build --wheel`
+wheel_path = next(Path("./dist").glob("treesitter_chunker-*-py3-none-any.whl"))
 valid, report = build_system.verify_build(wheel_path, platform_info["os"])
 ```
+
+Compilation needs a source checkout with the grammar sources. The repository does
+not contain them: run `python scripts/fetch_grammars.py` first, which fetches these
+three. `success` is also true when only some of the languages were compiled, so
+check `build_info["errors"]` too.
 
 ### Using Core Classes Directly
 
 ```python
-from chunker.build import BuildSystem, PlatformSupport
+from pathlib import Path
+
+from chunker.build import BuildSystem
 
 # Initialize build system
 build_sys = BuildSystem()
@@ -93,20 +97,24 @@ success, build_info = build_sys.compile_grammars(
 ## Platform Support
 
 ### Supported Platforms
-- **Linux**: x86_64, arm64, i386
-- **macOS**: x86_64, arm64 (M1/M2)
-- **Windows**: x86_64, i386
+- **Linux**: x86_64, arm64
+- **macOS**: x86_64, arm64 (Apple silicon)
+- **Windows**: x86_64
+
+`compile_grammars()` refuses any platform other than the one it runs on.
 
 ### Compiler Detection
-- **Linux**: gcc, g++, clang
-- **macOS**: clang (via Xcode Command Line Tools)
-- **Windows**: cl.exe (Visual Studio Build Tools)
+- **Linux and macOS**: compiles with `gcc`, or with `cc` if there is no `gcc`.
+  Grammars with a C++ scanner are refused
+- **Windows**: compiles with `cl.exe` from the default folder of Visual Studio 2019
+  or 2022 (Build Tools or Community). One of `gcc`, `clang`, `cl` or `cc` must also
+  be on `PATH`
 
 ### Platform Tags
 The system generates PEP-compliant platform tags:
 - Linux: `linux_x86_64`, `linux_aarch64`
 - macOS: `macosx_10_9_x86_64`, `macosx_11_0_arm64`
-- Windows: `win_amd64`, `win32`
+- Windows: `win_amd64`
 
 ## Build Process
 
@@ -114,52 +122,59 @@ The system generates PEP-compliant platform tags:
 
 1. **Source Collection**: Gathers C source files from grammar repositories
 2. **Compiler Selection**: Uses platform-appropriate compiler
-3. **Compilation**: Creates shared libraries (.so, .dylib, .dll)
-4. **Verification**: Ensures libraries are properly built
+3. **Compilation**: Creates one shared library for all languages (`my-languages.so`,
+   `.dylib` or `.dll`)
+4. **Verification**: Checks the result of the compiler
 
 ### Wheel Building
 
-1. **Package Assembly**: Copies Python code and metadata
-2. **Grammar Integration**: Includes compiled grammars
-3. **Metadata Generation**: Creates wheel metadata
-4. **Tag Application**: Applies correct platform/Python tags
+Build release wheels with `python -m build` (see
+[Local Packaging Commands](../../docs/packaging.md#local-packaging-commands)).
+`build_wheel()` is a legacy helper. Its wheel has version 0.1.0, a top-level
+`treesitter_chunker` package instead of `chunker`, and no dependencies or commands,
+so `verify_build()` rejects it. It works in these steps:
+
+1. **Package Assembly**: Copies the Python code of `chunker/`
+2. **Grammar Integration**: Compiles and includes grammars
+3. **Metadata Generation**: Creates minimal wheel metadata
+4. **Tag Application**: Applies platform/Python tags
 
 ### Verification
 
-The verification process checks:
-- Package structure completeness
-- Metadata presence and correctness
-- Grammar library inclusion
+For wheels, `verify_build()` accepts only the current `treesitter-chunker` source
+profile. It checks:
+- Package files against a fixed inventory
+- Metadata, parser dependencies and commands
+- Native grammar libraries: required in platform wheels, refused in universal wheels
 - Platform tag matching
+
+See [Public wheel structural verification](../../docs/packaging.md#public-wheel-structural-verification).
 
 ## Error Handling
 
 The build system handles various failure scenarios:
-- Missing compilers → Clear error messages with installation instructions
-- Failed compilation → Detailed error logs
-- Missing dependencies → Graceful degradation with actionable messages
+- Missing compilers → `compile_grammars()` returns `False` and a message in
+  `build_info["error"]` or `build_info["errors"]`
+- Failed compilation → Compiler output in `build_info["errors"]`
+- Missing conda-build → `create_conda_package()` reports failure
 
 ## Testing
 
 Run tests with:
 ```bash
-# Unit tests
-pytest tests/test_build_system_unit.py -v
+# Platform detection and build contracts
+pytest tests/test_platform_support_contract.py tests/test_phase13_contracts.py -v
 
-# Integration tests  
-pytest tests/test_phase13_build_integration_real.py -v
+# Grammar compilation
+pytest tests/test_remaining_builder_contract.py -v
+
+# Wheel verification (builds wheels)
+pytest tests/test_supported_wheel_verification.py -v
 ```
 
 ## Dependencies
 
 - **Build tools**: Platform-specific compilers
-- **Python packages**: setuptools, wheel
+- **Python packages**: packaging; `wheel` is optional, for the legacy `build_wheel()`
 - **Optional**: conda-build plus a caller-supplied `conda/meta.yaml` at the
   root of a source checkout, for the legacy local conda builder
-
-## Future Enhancements
-
-- Docker-based builds for reproducibility
-- Cross-compilation support
-- Automated dependency installation
-- Build caching for faster rebuilds

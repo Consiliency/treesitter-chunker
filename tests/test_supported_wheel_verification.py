@@ -35,6 +35,10 @@ PARSER_PINS = {
     "tree-sitter-language-pack": ("grammar_pack_dependency", ">=1.20,<1.21"),
     "tree-sitter-python": ("python_grammar_dependency", "==0.25.0"),
     "tree-sitter-javascript": ("javascript_grammar_dependency", "==0.25.0"),
+    "treesitter-chunker-typescript-grammar": (
+        "typescript_grammar_dependency",
+        "==0.1.0",
+    ),
 }
 
 
@@ -326,16 +330,16 @@ def _installed_python(target, code, *args):
 def test_payload_inventory_matches_trusted_source():
     expected = _source_inventory()
     assert set(expected) == _REQUIRED_WHEEL_PAYLOAD
-    assert len(expected) == 354
+    assert len(expected) == 366
     assert hashlib.sha256(
         "".join(name + "\n" for name in expected).encode()
     ).hexdigest() == (
-        "46e2f585f8a8d81ec98b2ed0a015ad67b3f03bafe53e1f1f3186728b4bea14a3"
+        "9f26f6727fa089b6dd80985837e217b587595adb0d78fc69adcde8b8009486e5"
     )
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
         "project"
     ]
-    assert project["version"] == _WHEEL_PAYLOAD_VERSION == "8.0.0"
+    assert project["version"] == _WHEEL_PAYLOAD_VERSION == "10.0.0"
     assert SpecifierSet(project["requires-python"]) == SpecifierSet(">=3.14")
     requirements = {
         canonicalize_name(r.name): r
@@ -365,7 +369,7 @@ def test_real_wheel_matches_trusted_source(artifacts):
     expected = _source_inventory()
     for key in ("wheel", "sdist_wheel"):
         wheel = artifacts[key]
-        assert wheel.name == "treesitter_chunker-8.0.0-py3-none-any.whl"
+        assert wheel.name == "treesitter_chunker-10.0.0-py3-none-any.whl"
         with ZipFile(wheel) as archive:
             for name in expected:
                 assert name in archive.namelist(), name

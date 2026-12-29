@@ -86,6 +86,8 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from chunker._internal.unread_regex import unread_regexes
+
 from . import js_scope, py_scope
 from .engine import language_family
 
@@ -541,6 +543,10 @@ def compute_scope_facts(
             # HTML-like comment past a JS line terminator it does not honour,
             # with no error; the file counts as unparsed (E5-7).
             logger.debug("call resolution: %s tree may hide code", language)
+            return fallback
+        if family == "js" and unread_regexes(source, language, root):
+            # The code in such a regular expression is missing from the tree.
+            logger.debug("call resolution: %s tree hides code in a regex", language)
             return fallback
         if family == "js" and suffix in _MODULE_SUFFIXES:
             partial = js_scope.analyze(

@@ -251,8 +251,8 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "alias-walk-error-inventory",
         "chunker/symbol_graph.py",
-        "root.walk(on_error=scan_error)",
-        "root.walk()",
+        "    variants: list[str] = []\n    try:\n        for folder, directories, files in root.walk(on_error=scan_error):",
+        "    variants: list[str] = []\n    try:\n        for folder, directories, files in root.walk():",
     ),
     (
         "alias-ambient-module",
@@ -801,14 +801,14 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "skipped-directory",
         MOD,
-        '        if any(_skipped(part) for part in candidate.split("/")):\n'
+        '        if any(_skipped(part, index.include_dirs) for part in candidate.split("/")):\n'
         '            return None, "unknown-variant"\n',
         "",
     ),
     (
         "case-fold",
         MOD,
-        "        if any(path != candidate for path in index.folded.get(_fold(candidate), ())):",
+        "        if any(\n            path != candidate for path in index.folded.get(fold_path(candidate), ())\n        ):",
         "        if False:",
     ),
     (
@@ -1095,8 +1095,8 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "f3-create-require-other-uses",
         JSM,
-        "            else:\n                return False\n            literal = self._single_literal(arguments)",
-        "            else:\n                continue\n            literal = self._single_literal(arguments)",
+        "            else:\n                return False\n            if literal is None",
+        "            else:\n                continue\n            if literal is None",
     ),
     (
         "f3-create-require-literal-only",
@@ -1117,8 +1117,8 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "f3-resolve-literal-only",
         JSM,
-        "                    None if self._single_literal(arguments) is None else arguments",
-        "                    arguments",
+        "                if call is None or self._single_literal(call) is None:",
+        "                if call is None:",
     ),
     (
         "f3-uses-single-binding",
@@ -1270,7 +1270,8 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "p5-14-skipped-directory",
         MOD,
-        '        if any(_skipped(part) for part in base.split("/")):\n            # P5-14',
+        '        if any(_skipped(part, index.include_dirs) for part in base.split("/")):\n'
+        "            # P5-14",
         "        if False:\n            # P5-14",
     ),
     (
