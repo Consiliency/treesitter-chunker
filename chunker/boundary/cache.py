@@ -112,6 +112,7 @@ def _base_key_fields(payload: dict[str, Any]) -> dict[str, Any]:
         "call_resolution_version",
         "call_resolution_symlink",
         "postgres_record_version",
+        "include_dirs",
     ):
         if field_name in payload:
             fields[field_name] = payload[field_name]

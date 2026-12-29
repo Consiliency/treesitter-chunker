@@ -27,8 +27,8 @@ before a namespace directory; a module before the last component gives
 importer's own directory (not the root) gives ``script-dir-shadow``; one whose
 first component is a standard-library module name (:data:`STDLIB_MODULES`,
 pinned) gives ``external-module``, because builtin and frozen modules win
-over any file. A component that names a directory the run never collects
-(``build``, ``dist``, ...) gives ``unknown-variant``. Relative imports start
+over any file. A component that names a directory the run skips gives
+``unknown-variant``. Relative imports start
 at the importer's package; leaving the root gives ``outside-root``.
 
 **Name lookup (9.6).** For name ``x`` in module M: M binding ``x`` and a
@@ -156,7 +156,7 @@ TEST_SUFFIX = "_test.py"
 TEST_CONFTEST = "conftest.py"
 
 # ``chunker.symbol_graph.SKIP_PARTS`` (a test pins the copy): a package of
-# one of these names is never collected.
+# one of these names is skipped by default.
 SKIPPED_DIRECTORIES = frozenset(
     {
         "__pycache__",
@@ -2502,6 +2502,7 @@ class PyModuleRun:
     test_shutoff: Mapping[str, str] = field(default_factory=dict)
     test_scope: frozenset[str] = frozenset()
     class_escapes: frozenset[tuple[str, str]] = frozenset()
+    include_dirs: tuple[str, ...] = ()
 
     @property
     def file_set(self) -> frozenset[str]:
@@ -2920,6 +2921,8 @@ def _production(
 def build_py_module_run(
     facts: Sequence[Mapping[str, Any]],
     directory_symlinks: bool | None = None,
+    *,
+    include_dirs: tuple[str, ...] = (),
 ) -> PyModuleRun:
     """Index the run's Python files and compute the taints and run-wide
     causes, scoped by the caller (O-2)."""
@@ -3037,6 +3040,7 @@ def build_py_module_run(
         test_whole_taints=whole_paths(whole[False]),
         test_shutoff=dict(shutoff[False]),
         test_scope=frozenset(builder.files) - production,
+        include_dirs=include_dirs,
     )
 
 
@@ -3060,7 +3064,7 @@ def _resolve_parts(
     directory = list(base)
     found: _Module | None = None
     for index, component in enumerate(parts):
-        if component in SKIPPED_DIRECTORIES:
+        if component in SKIPPED_DIRECTORIES and component not in run.include_dirs:
             return "unknown-variant"
         stem = "/".join([*directory, component])
         init = f"{stem}/__init__.py"

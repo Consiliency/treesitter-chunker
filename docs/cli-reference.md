@@ -141,9 +141,17 @@ for the current snapshot. `--cache-dir` and `--force-rebuild` have no effect
 without `--incremental`. The default cache directory is
 `~/.cache/treesitter-chunker/boundary/<hash of the source root>`.
 
-Source exclusions such as `build/`, `dist/` and `archive/` apply below the
-selected source root. You can select a directory with one of those names or a
-project inside it.
+Boundary IR skips `archive/`, `build/` and `dist/` by default below the selected
+source root. Use `--include-dir NAME` to scan directories with that exact name at
+any depth. Repeat the option to include more than one name.
+
+```bash
+treesitter-chunker boundary . --include-dir build --include-dir archive
+```
+
+The option accepts `archive`, `build` and `dist`. A path or any other name is a
+usage error. You can also select a directory with one of these names as the
+source root or select a project inside it.
 
 `--call-resolution` is experimental (treesitter-chunker#682). See
 [Call resolution](call-resolution.md) for the modes, test scoping and known
