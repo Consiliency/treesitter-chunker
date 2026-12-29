@@ -20,9 +20,9 @@ The optional BAML grammar is a separate native distribution at
 `baml-grammar-pypi` trusted publishing environment and a
 `baml-grammar-v*` tag. It publishes `cp312-abi3` wheels for Linux glibc
 x86_64/aarch64, macOS x86_64/arm64, and Windows x86_64, plus an sdist. The
-package requires Python >=3.12. The workflow tests each wheel during the 3.12
-build and installs it outside the checkout on 3.14. Other platforms require a
-compiler for the sdist.
+package has its own, lower Python minimum, which its README names. The workflow
+tests each wheel on that version during the build and installs it outside the
+checkout on Python 3.14. Other platforms require a compiler for the sdist.
 The main `treesitter-chunker` wheel stays `py3-none-any`; the BAML native
 artifact is installed only by the `baml` extra. Both packages must be installed
 before offline BAML parsing, which then needs no network or compiler.
