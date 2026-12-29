@@ -263,8 +263,9 @@ def test_included_js_dependency_and_link_change_test_scope_on_warm_run(tmp_path:
     for linked in (False, True):
         if linked:
             try:
+                # Windows does not follow a link target with forward slashes.
                 (root / "build" / "alias").symlink_to(
-                    "../tests", target_is_directory=True
+                    Path("..", "tests"), target_is_directory=True
                 )
             except (NotImplementedError, OSError) as exc:
                 pytest.skip(f"directory symlinks unavailable: {exc}")
