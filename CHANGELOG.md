@@ -24,11 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `import("x").T`, type-only star re-exports, or bare ampersands in TSX text
   and attributes. They can also lose false ones: after such a syntax error,
   function types were recorded as functions and some declarations as calls.
-  A line break before `[0]` in `f<import("x").T[0]>(b)` keeps the comparison
-  from being reported as a call. Calls such as `new a!.b(x)` now report
-  the full constructor reference and byte span in call lists and Boundary IR
-  edges. A line break before `!` ends the constructor, and a method after
-  completed nested constructors is reported as a method
+  Where TypeScript reads `<` as a comparison, as in `f<A>-b` or with a line
+  break before `[0]` in `f<A[0]>(b)`, no call has a type list. Calls such as
+  `new a!.b(x)` now report the full constructor reference and byte span in call
+  lists and Boundary IR edges. A line break before `!` ends the constructor,
+  and a method after completed nested constructors is reported as a method
   (Consiliency/treesitter-chunker#1092, Consiliency/treesitter-chunker#1077).
 - **Chunk again:** PostgreSQL reads more `ANY`, `ALL` and `SOME` subqueries,
   `MERGE` branches without a condition, and comparisons with `= NOT`.
