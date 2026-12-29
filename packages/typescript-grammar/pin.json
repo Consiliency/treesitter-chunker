@@ -4,17 +4,14 @@
     "commit": "75b3874edb2dc714fb1fd77a32013d0f8699989f",
     "files": {
       "LICENSE": "49bf33cf78ef5897e4e161ce1517df7de1ae5042a65b6bcfd44401e0fc606559",
-      "grammar/common/scanner.h": "da66ef2bd14a3f7ea743e25ba068c6c9aae2c3509db200ff80c4a0e6116e564c",
       "grammar/typescript/grammar.js": "7e4109889b2ce2731dde89f82f545a12f1e54a286f72bc874f1aed9965c5d5ae",
-      "grammar/typescript/src/scanner.c": "9125013b42cb888379d9be909f1d73dfb75a37626c2cdbf4122718a2b431a6d3",
       "grammar/tsx/grammar.js": "19b7bc89bac1dfbb64e01ca15ca52345056028c2582d71762efd675af947a0f6",
-      "grammar/tsx/src/scanner.c": "d563cd30b2f39718c9ae4292795c5ce03a2ad01954ba3a86ef84c2781a736673",
       "tests/corpus/declarations.txt": "def4872b240ec88a3742e96d5669624c1ef22e8a94950148bd73ffcbf5ca02b7",
       "tests/corpus/functions.txt": "992df043202aa4389c40550917e4b1374257b224082fb16e09ce7737e0f38697"
     }
   },
   "overlay": {
-    "description": "Parse import types as type arguments of a call, and type arguments on tagged templates. The dynamic precedence of import types, and of forms that TypeScript does not allow in a type, is an addition of this package.",
+    "description": "Parse import types in primary positions and in generic calls, type arguments on tagged templates, type-only star re-exports, bare ampersands in TSX text and quoted attributes, and non-null assertions inside constructors (Consiliency/treesitter-chunker#1077). The import type precedence, restricted operands and attribute scanner are local changes.",
     "sources": [
       {
         "pull_request": "https://github.com/tree-sitter/tree-sitter-typescript/pull/382",
@@ -23,14 +20,35 @@
       {
         "pull_request": "https://github.com/tree-sitter/tree-sitter-typescript/pull/383",
         "commit": "78a9b91fd82c9debf90cbf22fbe0550955ea3e7e"
+      },
+      {
+        "pull_request": "https://github.com/tree-sitter/tree-sitter-typescript/pull/384",
+        "commit": "e5700383ea595ad58c04a47f469750eea53d307c"
+      },
+      {
+        "pull_request": "https://github.com/tree-sitter/tree-sitter-typescript/pull/358",
+        "commit": "8a43a912d4a941767829a00ff0be80318762a4f1"
+      },
+      {
+        "pull_request": "https://github.com/tree-sitter/tree-sitter-typescript/pull/371",
+        "commit": "f8637eb92272dd9c2c69ebc62e5f72c016e0b6b7"
       }
     ],
-    "upstream_grammar_sha256": "c2ac6894e0db6164f56dc339788d9da2da60ce1f81d888e6b74a74fc81db818f",
     "files": {
-      "grammar/common/define-grammar.js": "f211be837560f721ce76cca357e92428506e12f272e0e1a8e0d39fc8e4751aae",
-      "overlay.patch": "32b337d7ffcb5649b200b1bcee5452b7a4a54e5ad0cc319e3f8e0ec9e25455e3",
+      "grammar/common/define-grammar.js": "b9c2eead1993dd9e67d8d7cd7cc3ef82e4bda6801ea5e9ab203401a11ebe4af2",
+      "grammar/common/scanner.h": "c657b6a9b0e39fdbfc93ef258a9768d815f8432b7635bc8f669cdb6bf366af3c",
+      "grammar/tsx/src/scanner.c": "f53858bd3377cce7fda3cd6eeb1f357409cd34af31e25e5f47479eaaf8014332",
+      "grammar/typescript/src/scanner.c": "6aba08a59b819b49bf11b4d415f73642d72a815488aac859d3be73cb72453e8e",
+      "overlay.patch": "c8e9326f46f4808bb6048ccfd2600832b93f2a9a423e52b2f550600c71513be0",
       "tests/corpus/expressions.txt": "4b3782991bd4f055d557381c3889d946789aac4a53c475e4efed32e8972df670",
+      "tests/corpus/overlay.txt": "cb875316086a03affc6e62a390b3a709c3d85d2f9c4d20c93602e06c6386fd46",
       "tests/corpus/types.txt": "659a0e54bdd407b653ff769259c62335cad89600b1fff9d653ae78cd7668cf78"
+    },
+    "upstream_files": {
+      "grammar/common/define-grammar.js": "c2ac6894e0db6164f56dc339788d9da2da60ce1f81d888e6b74a74fc81db818f",
+      "grammar/common/scanner.h": "da66ef2bd14a3f7ea743e25ba068c6c9aae2c3509db200ff80c4a0e6116e564c",
+      "grammar/typescript/src/scanner.c": "9125013b42cb888379d9be909f1d73dfb75a37626c2cdbf4122718a2b431a6d3",
+      "grammar/tsx/src/scanner.c": "d563cd30b2f39718c9ae4292795c5ce03a2ad01954ba3a86ef84c2781a736673"
     }
   },
   "npm": {
@@ -53,16 +71,16 @@
   "generated": {
     "abi": 14,
     "files": {
-      "grammar/typescript/src/node-types.json": "a757cd4fddae157718c4977e6bffec64f4f8eae13027d407155b0dea57546e33",
-      "grammar/typescript/src/parser.c": "69df53b07aa12d3ed1df7be55b711649f2726b40d11ff667255c4a237b120a23",
-      "grammar/typescript/src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
-      "grammar/typescript/src/tree_sitter/array.h": "5bdf6ed1a78e3409fd443e085ca967a64c188a5d082aaf7f819bccd53a471c94",
-      "grammar/typescript/src/tree_sitter/parser.h": "a1f6ef161fbaf48a0e10fca90ef5290a062462b307b3898aa562993853b9f80a",
-      "grammar/tsx/src/node-types.json": "1dd04e7bf17422c236bd434ee7cdf9051d5081cc65f32c32fa1079e39cf0b543",
-      "grammar/tsx/src/parser.c": "324dba14e311b6167c5bec79bc1aa3befdc622be733af81b2a36763bdde3dda8",
+      "grammar/tsx/src/node-types.json": "6c4107eefc82a7d8b88f9b0a373c69937cfbd3d7fb0bb3333fd44b5192ff7d19",
+      "grammar/tsx/src/parser.c": "be492408392d82da6d6626289850e3a581147d7760e90ff0dafb24c476540889",
       "grammar/tsx/src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
       "grammar/tsx/src/tree_sitter/array.h": "5bdf6ed1a78e3409fd443e085ca967a64c188a5d082aaf7f819bccd53a471c94",
-      "grammar/tsx/src/tree_sitter/parser.h": "a1f6ef161fbaf48a0e10fca90ef5290a062462b307b3898aa562993853b9f80a"
+      "grammar/tsx/src/tree_sitter/parser.h": "a1f6ef161fbaf48a0e10fca90ef5290a062462b307b3898aa562993853b9f80a",
+      "grammar/typescript/src/node-types.json": "e364776e3e2e523b6a61e8cc71f8bf83be628e93e7d3fb28303cd7a79affa2dd",
+      "grammar/typescript/src/parser.c": "5f14b82268024a1cdada27f6e7869ddbe98a23d198e463d33cf7765eecbbaff4",
+      "grammar/typescript/src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
+      "grammar/typescript/src/tree_sitter/array.h": "5bdf6ed1a78e3409fd443e085ca967a64c188a5d082aaf7f819bccd53a471c94",
+      "grammar/typescript/src/tree_sitter/parser.h": "a1f6ef161fbaf48a0e10fca90ef5290a062462b307b3898aa562993853b9f80a"
     }
   }
 }

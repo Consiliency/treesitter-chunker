@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "treesitter-chunker-typescript-grammar"
-version = "0.1.0"
+version = "0.2.0"
 description = "Pinned TypeScript and TSX Tree-sitter grammars for treesitter-chunker"
 readme = "README.md"
 requires-python = ">=3.14"

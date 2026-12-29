@@ -21,7 +21,7 @@ GENERATED = (
     "tree_sitter/array.h",
     "tree_sitter/parser.h",
 )
-PATCHED = "grammar/common/define-grammar.js"
+GRAMMAR = "grammar/common/define-grammar.js"
 
 
 def sha256(path: Path) -> str:
@@ -64,11 +64,13 @@ def verify() -> dict:
 
 
 def verify_overlay(pin: dict) -> None:
-    """Undo the overlay and compare the result with the pinned upstream source."""
+    """Undo the overlay and compare each result with its pinned upstream source."""
     with tempfile.TemporaryDirectory() as temp:
-        target = Path(temp) / PATCHED
-        target.parent.mkdir(parents=True)
-        shutil.copy2(ROOT / PATCHED, target)
+        upstream = pin["overlay"]["upstream_files"]
+        for name in upstream:
+            target = Path(temp) / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, target)
         result = subprocess.run(
             ["git", "apply", "--reverse", str(ROOT / "overlay.patch")],
             cwd=temp,
@@ -79,8 +81,9 @@ def verify_overlay(pin: dict) -> None:
         )
         if result.returncode:
             raise SystemExit(f"overlay.patch does not reverse: {result.stderr.strip()}")
-        if sha256(target) != pin["overlay"]["upstream_grammar_sha256"]:
-            raise SystemExit("grammar without the overlay differs from pinned upstream")
+        for name, expected in upstream.items():
+            if sha256(Path(temp) / name) != expected:
+                raise SystemExit(f"{name} without the overlay differs from upstream")
 
 
 def regenerate(pin: dict, node_modules: Path) -> None:
@@ -91,7 +94,7 @@ def regenerate(pin: dict, node_modules: Path) -> None:
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         (work / "common").mkdir()
-        shutil.copy2(ROOT / PATCHED, work / "common/define-grammar.js")
+        shutil.copy2(ROOT / GRAMMAR, work / "common/define-grammar.js")
         for dialect in DIALECTS:
             (work / dialect).mkdir()
             shutil.copy2(
