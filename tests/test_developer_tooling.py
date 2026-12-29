@@ -146,11 +146,15 @@ class TestDeveloperToolingImpl:
             test_file.unlink()
 
     @classmethod
-    def test_run_pre_commit_checks_integration(cls, tmp_path):
-        """Test full pre-commit check flow with more than one Python file"""
-        files = [tmp_path / "first.py", tmp_path / "second.py"]
-        for file in files:
-            file.write_text(
+    def test_run_pre_commit_checks_integration(cls):
+        """Test full pre-commit check flow"""
+        with tempfile.NamedTemporaryFile(
+            encoding="utf-8",
+            mode="w",
+            suffix=".py",
+            delete=False,
+        ) as f:
+            f.write(
                 """
 def hello(name: str) -> str:
     '''Say hello to someone'''
@@ -159,19 +163,39 @@ def hello(name: str) -> str:
 if __name__ == "__main__":
     print(hello("World"))
 """,
-                encoding="utf-8",
             )
-        success, results = DeveloperToolingImpl().run_pre_commit_checks(files)
-        assert isinstance(success, bool)
-        assert "tests" in results
-        assert "errors" in results
-        assert results["linting"]["checked"] == 2
-        assert "errors" in results["linting"]
-        assert "warnings" in results["linting"]
-        assert results["formatting"]["checked"] == 2
-        assert "formatted" in results["formatting"]
-        assert results["type_checking"]["checked"] == 2
-        assert "errors" in results["type_checking"]
+            f.flush()
+            test_file = Path(f.name)
+        try:
+            tooling = DeveloperToolingImpl()
+            success, results = tooling.run_pre_commit_checks([test_file])
+            assert isinstance(success, bool)
+            assert "linting" in results
+            assert "formatting" in results
+            assert "type_checking" in results
+            assert "tests" in results
+            assert "errors" in results
+            assert isinstance(results["linting"], dict)
+            assert "checked" in results["linting"]
+            assert "errors" in results["linting"]
+            assert "warnings" in results["linting"]
+            assert isinstance(results["formatting"], dict)
+            assert "checked" in results["formatting"]
+            assert "formatted" in results["formatting"]
+            assert isinstance(results["type_checking"], dict)
+            assert "checked" in results["type_checking"]
+            assert "errors" in results["type_checking"]
+        finally:
+            test_file.unlink()
+
+    def test_run_pre_commit_checks_two_files(self, tmp_path):
+        """Test that every valid file of a commit is checked"""
+        files = [tmp_path / "first.py", tmp_path / "second.py"]
+        for file in files:
+            file.write_text("x=1\n", encoding="utf-8")
+        _success, results = DeveloperToolingImpl().run_pre_commit_checks(files)
+        for check in ("linting", "formatting", "type_checking"):
+            assert results[check]["checked"] == 2
 
     @classmethod
     @patch("subprocess.run")

@@ -8,6 +8,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import pytest
+
 from chunker import (
     AdvancedQueryIndex,
     ChunkOptimizer,
@@ -24,25 +26,145 @@ from chunker import (
     TreeSitterSmartContextProvider,
     chunk_file,
 )
-from chunker.interfaces.multi_language import CrossLanguageReference
-from chunker.interfaces.query_advanced import QueryResult
+from chunker.interfaces.incremental import (
+    ChangeType,
+    ChunkCache,
+    ChunkChange,
+    ChunkDiff,
+    IncrementalProcessor,
+)
+from chunker.interfaces.multi_language import (
+    CrossLanguageReference,
+    MultiLanguageProcessor,
+)
+from chunker.interfaces.optimization import ChunkOptimizer as ChunkOptimizerInterface
+from chunker.interfaces.optimization import OptimizationMetrics
+from chunker.interfaces.query_advanced import (
+    ChunkQueryAdvanced,
+    QueryIndexAdvanced,
+    QueryResult,
+)
+from chunker.interfaces.smart_context import ContextMetadata, SmartContextProvider
 from chunker.types import CodeChunk
 
 
-def test_result_types_accept_positional_arguments():
-    """The package builds these with keywords, but callers may use positions."""
-    source, target = object(), object()
-    assert CrossLanguageReference(
-        source, target, "api_call", 0.9
-    ) == CrossLanguageReference(
-        source_chunk=source,
-        target_chunk=target,
-        reference_type="api_call",
-        confidence=0.9,
-    )
-    assert QueryResult(source, 0.9, [(0, 1)], {"k": 1}) == QueryResult(
-        chunk=source, score=0.9, highlights=[(0, 1)], metadata={"k": 1}
-    )
+def _chunk(name):
+    return CodeChunk("python", "a.py", "function_definition", 1, 1, 0, 9, "", name)
+
+
+OLD, NEW = _chunk("old"), _chunk("new")
+CHANGE = ChunkChange(
+    chunk_id="id",
+    change_type=ChangeType.MODIFIED,
+    old_chunk=OLD,
+    new_chunk=NEW,
+    line_changes=[(1, 5)],
+    confidence=0.95,
+)
+
+
+@pytest.mark.parametrize(
+    ("result_type", "fields"),
+    [
+        (
+            CrossLanguageReference,
+            {
+                "source_chunk": OLD,
+                "target_chunk": NEW,
+                "reference_type": "api_call",
+                "confidence": 0.9,
+            },
+        ),
+        (
+            QueryResult,
+            {"chunk": OLD, "score": 0.9, "highlights": [(0, 1)], "metadata": {"k": 1}},
+        ),
+        (
+            ContextMetadata,
+            {
+                "relevance_score": 0.8,
+                "relationship_type": "semantic",
+                "distance": 1,
+                "token_count": 50,
+            },
+        ),
+        (
+            OptimizationMetrics,
+            {
+                "original_count": 3,
+                "optimized_count": 2,
+                "avg_tokens_before": 100,
+                "avg_tokens_after": 120,
+                "coherence_score": 0.85,
+                "token_efficiency": 0.9,
+            },
+        ),
+        (
+            ChunkChange,
+            {
+                "chunk_id": "id",
+                "change_type": ChangeType.MODIFIED,
+                "old_chunk": OLD,
+                "new_chunk": NEW,
+                "line_changes": [(1, 5)],
+                "confidence": 0.95,
+            },
+        ),
+        (
+            ChunkDiff,
+            {
+                "changes": [CHANGE],
+                "added_chunks": [NEW],
+                "deleted_chunks": [OLD],
+                "modified_chunks": [(OLD, NEW)],
+                "unchanged_chunks": [],
+                "summary": {"modified": 1},
+            },
+        ),
+    ],
+)
+def test_result_types_accept_positional_arguments(result_type, fields):
+    """The package mostly uses keywords here, but callers may use positions."""
+    result = result_type(*fields.values())
+    assert {name: getattr(result, name) for name in fields} == fields
+
+
+@pytest.mark.parametrize(
+    ("interface", "methods"),
+    [
+        (
+            SmartContextProvider,
+            "get_semantic_context get_dependency_context get_usage_context "
+            "get_structural_context",
+        ),
+        (
+            ChunkOptimizerInterface,
+            "optimize_for_llm merge_small_chunks split_large_chunks rebalance_chunks "
+            "optimize_for_embedding",
+        ),
+        (
+            MultiLanguageProcessor,
+            "detect_project_languages identify_language_regions process_mixed_file "
+            "extract_embedded_code cross_language_references group_by_feature",
+        ),
+        (ChunkQueryAdvanced, "search filter find_similar"),
+        (
+            QueryIndexAdvanced,
+            "build_index add_chunk remove_chunk update_chunk query get_statistics",
+        ),
+        (
+            IncrementalProcessor,
+            "compute_diff update_chunks detect_moved_chunks merge_incremental_results",
+        ),
+        (
+            ChunkCache,
+            "store retrieve invalidate get_statistics export_cache import_cache",
+        ),
+    ],
+)
+def test_interfaces_need_no_further_methods(interface, methods):
+    """A subclass written for today's methods can still be created."""
+    type("Custom", (interface,), dict.fromkeys(methods.split()))()
 
 
 class TestPhase10FullIntegration:

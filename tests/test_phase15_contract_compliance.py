@@ -123,38 +123,13 @@ class TestContractCompliance:
         assert isinstance(result[0], bool)
         assert isinstance(result[1], dict)
 
-    def test_stub_result_shapes(self):
-        """Verify stub results carry the keys and types callers read"""
-        cicd = CICDPipelineStub()
-        matrix = cicd.run_test_matrix(["3.13", "3.14"], ["linux", "win32"])
+    def test_stub_results_not_covered_by_integration(self):
+        """Verify the test matrix is complete and the info results are dicts"""
+        matrix = CICDPipelineStub().run_test_matrix(
+            ["3.13", "3.14"], ["linux", "win32"]
+        )
         assert len(matrix) == 4
-        for run in matrix.values():
-            assert {"status", "tests_run"} <= run.keys()
-        assert "wheels" in cicd.build_distribution("1.0.0", ["linux"])
-        assert "uploaded_artifacts" in cicd.create_release("1.0.0", [], "Notes")
-
-        debug = DebugVisualizationStub()
-        assert isinstance(debug.visualize_ast("a.py", "python", "json"), str | bytes)
-        assert {"total_time", "memory_usage"} <= debug.profile_chunking(
-            "a.py", "python"
-        ).keys()
-        assert {
-            "comparisons",
-            "metrics",
-        } <= ChunkComparisonStub().compare_strategies(
-            "a.py", "python", ["default"]
-        ).keys()
-
-        assert "os" in PlatformSupportStub().detect_platform()
-        build = BuildSystemStub()
-        dist = DistributionStub()
-        release = ReleaseManagementStub()
-        for (success, value), value_type in (
-            (build.build_wheel("linux", "cp314", Path("dist")), Path),
-            (build.verify_build(Path("a.whl"), "linux"), dict),
-            (dist.build_docker_image("chunker:latest"), str),
-            (dist.verify_installation("pip", "linux"), dict),
-            (release.prepare_release("1.0.0", "Notes"), dict),
-        ):
-            assert isinstance(success, bool)
-            assert isinstance(value, value_type)
+        _, install_info = DistributionStub().verify_installation("pip", "linux")
+        assert isinstance(install_info, dict)
+        _, release_info = ReleaseManagementStub().prepare_release("1.0.0", "Notes")
+        assert isinstance(release_info, dict)
