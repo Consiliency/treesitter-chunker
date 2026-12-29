@@ -63,21 +63,59 @@ def _can_follow_type_arguments(source: bytes, end: int) -> bool:
     )
 
 
+# ``a as T <b> (c)`` compares.
+_TAKES_NO_TYPES = frozenset(
+    {"as_expression", "satisfies_expression", "update_expression"}
+)
+
+
+def _is_in_heritage(types: Node) -> bool:
+    """Whether these are the types of a name after ``extends`` or ``implements``.
+
+    They can be on the next line.
+    """
+    owner = types.parent
+    if owner is not None and owner.type == "generic_type":
+        owner = owner.parent
+    return owner is not None and owner.type in {
+        "extends_clause",
+        "extends_type_clause",
+        "implements_clause",
+    }
+
+
 def are_type_arguments(types: Node, source: bytes) -> bool:
     """Whether TypeScript reads apparent type arguments of an expression as such.
 
-    If not, ``a<b>(c)`` compares. The grammar ignores what follows ``>``, and that
-    a type ends at a line terminator before ``[`` and ``<``. It reads ``a && b`` as an
-    intersection. A computed name can contain any expression.
+    If not, ``a<b>(c)`` compares. The grammar ignores what follows ``>``. Nothing
+    takes type arguments after ``a as T`` or ``a++``.
     """
     if not _can_follow_type_arguments(source, types.end_byte):
         return False
+    owner = types.parent
+    if (
+        owner is not None
+        and owner.type in {"call_expression", "instantiation_expression"}
+        and JavaScriptMetadataExtractor.called_node(owner).type in _TAKES_NO_TYPES
+    ):
+        return False
+    return is_one_type(types, source, types.end_byte)
+
+
+def is_one_type(types: Node, source: bytes, end: int) -> bool:
+    """Whether TypeScript reads ``types`` as a type at least up to ``end``.
+
+    The grammar ignores that a type ends at a line terminator before ``[`` and ``<``.
+    It reads ``a && b`` as an intersection. A computed name can contain any expression.
+    """
     previous = None
     pending = [types]
     while pending:
         node = pending.pop()
         if node.is_extra:
             continue
+        if node.start_byte >= end:
+            break
         if node.child_count and node.type not in {
             "computed_property_name",
             "string",
@@ -89,7 +127,11 @@ def are_type_arguments(types: Node, source: bytes) -> bool:
         if previous is not None and parent is not None:
             if (
                 (node.type == "[" and parent.type in {"array_type", "lookup_type"})
-                or (node.type == "<" and parent.type == "type_arguments")
+                or (
+                    node.type == "<"
+                    and parent.type == "type_arguments"
+                    and not _is_in_heritage(parent)
+                )
             ) and has_js_line_terminator(source[previous.end_byte : node.start_byte]):
                 return False
             if (
@@ -709,6 +751,8 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                 # ``new a + b!(x)`` calls ``b``.
                 call_info = self._call_after_boundary(node, source, boundaries[0][3])
                 if call_info:
+                    if call_info["type"] == "constructor":
+                        claimed.add(call_info["start"])
                     calls.append(call_info)
 
         # Also handle tagged template literals (e.g., styled.div`...`)
@@ -771,12 +815,17 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             if start is not None:
                 claimed.add(start)
             return self._extract_js_call_info(node, source, outer_new), False
-        elif self._constructs_new(constructor):
+        elif (
+            self._constructs_new(constructor)
+            # ``new new A()()!.d`` reads ``d`` from what both construct.
+            or self._callee_start(node, ())[1] is None
+        ):
             return None, False
         else:
             pending_end = self._pending_constructor_end(node, source)
             if pending_end is not None:
                 end = pending_end
+                pending = True
             elif types is not None:
                 # Arguments after ``new a<T>`` are its own, so what follows here
                 # makes ``<`` a comparison.
@@ -881,6 +930,26 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             )
         ) is not None:
             callee = inner
+        first = callee
+        while first.type in self._CHAIN and first.type != "call_expression":
+            first = first.children[0]
+        constructed = self._constructor(first)
+        if constructed is not None and first.start_byte >= position:
+            # ``new new a() + new b!.d!()`` constructs ``b!.d``.
+            name = self._extract_member_name(callee, source, constructor=True)
+            if not name:
+                return None
+            return {
+                "name": f"new {name}",
+                "start": first.start_byte,
+                "end": call_node.end_byte,
+                "type": "constructor",
+                "raw_reference": source[
+                    constructed.start_byte : callee.end_byte
+                ].decode("utf-8"),
+                "callee_start": constructed.start_byte,
+                "callee_end": callee.end_byte,
+            }
         name = self._extract_member_name(callee, source)
         if not name:
             return None
@@ -936,7 +1005,25 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         The callee of ``f!(x)`` is ``f``, and the grammar reads ``!f!(x)`` as
         ``((!f)!)(x)``. ``new f!`x``` calls ``f`` and constructs the result.
         """
-        return cls._callee(call_node)[0]
+        return cls._called_after_new(call_node) or cls._callee(call_node)[0]
+
+    @classmethod
+    def is_call(cls, node: Node) -> bool:
+        """Whether ``node`` is a call, also if the grammar has it as ``new a + f!(x)``."""
+        return node.type == "call_expression" or (
+            cls._called_after_new(node) is not None
+        )
+
+    @classmethod
+    def _called_after_new(cls, node: Node) -> Node | None:
+        """Return ``f`` if the grammar reads ``new a + f!(x)`` as ``new ((a + f)!)(x)``."""
+        if node.type != "new_expression" or not node.child_by_field_name("arguments"):
+            return None
+        callee = node.child_by_field_name("constructor")
+        if callee is None or callee.type != "non_null_expression":
+            return None
+        callee = cls._without_non_null(callee)
+        return cls._asserted(callee) if callee.type in cls._INFIX else None
 
     @classmethod
     def _callee(cls, call_node: Node) -> tuple[Node, list[int]]:
@@ -981,7 +1068,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         while node.type in {"non_null_expression", "type_assertion"}:
             node = cls._operand(node) or node.children[0]
         while (parent := outer.parent) is not None:
-            if parent.type == "call_expression":
+            if cls.is_call(parent):
                 return parent if cls.called_node(parent) == node else None
             if parent.type != "non_null_expression" and outer not in {
                 cls._operand(parent),
@@ -1002,10 +1089,12 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             else:
                 return node
 
-    @staticmethod
-    def _operand(node: Node) -> Node | None:
+    @classmethod
+    def _operand(cls, node: Node) -> Node | None:
         """Return the last operand if an operator or ``<T>`` stands before it."""
         if node.type == "binary_expression":
+            if cls._types_as_comparison(node) is not None:
+                return None
             return node.child_by_field_name("right")
         if node.type in {
             "await_expression",
@@ -1164,12 +1253,22 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                     break
                 inside_new = constructed = True
                 operand = constructor
+            elif (types := cls._types_as_comparison(node)) is not None:
+                node = types
+                continue
             elif node.type in cls._INFIX and constructed:
                 last = node.children[-1]
                 while last.type in cls._INFIX:
                     last = last.children[-1]
-                found.append((operand, operand.end_byte, inside_new, last.start_byte))
+                # ``new a + b<T>!(x).c()`` calls ``(x).c``.
+                right = cls._callee_boundaries(last, source, constructed=False)
+                rest = right[0][3] if right else last.start_byte
+                found.append((operand, operand.end_byte, inside_new, rest))
                 node = operand
+                continue
+            elif (last_operand := cls._operand(node)) is not None:
+                # The grammar reads ``await f<T>(x)`` as ``(await f)<T>(x)``.
+                node = last_operand
                 continue
             elif node.type not in cls._CHAIN and (
                 node.type != "instantiation_expression"
@@ -1179,6 +1278,31 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                 found.append((operand, cut[0], inside_new, cut[1]))
             node = operand
         return found
+
+    @classmethod
+    def _types_as_comparison(cls, node: Node) -> Node | None:
+        """Return ``f`` for ``f<T>`` and ``[b]`` on the next line.
+
+        The grammar compares there. In TypeScript a line terminator after ``>`` makes
+        ``<T>`` type arguments, and ``[b]`` reads an element of ``f<T>``.
+        """
+        if node.type != "binary_expression" or len(node.children) != 3:
+            return None
+        inner, operator, element = node.children
+        if (
+            operator.type == ">"
+            and element.type == "array"
+            and operator.end_point.row != element.start_point.row
+            and inner.type == "binary_expression"
+            and [child.type for child in inner.children[1:]] == ["<", "identifier"]
+        ):
+            callee = cls._asserted(inner.children[0])
+            if callee.type not in _TAKES_NO_TYPES and (
+                callee.child_by_field_name("type_arguments") is None
+                or callee.child_by_field_name("arguments") is not None
+            ):
+                return inner.children[0]
+        return None
 
     @staticmethod
     def _boundary(node: Node, source: bytes) -> tuple[int, int] | None:
@@ -1233,6 +1357,8 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             current = current.children[0] if current.children else None
             if constructor and current is not None:
                 current = self._without_non_null(current)
+                if (constructed := self._constructor(current)) is not None:
+                    current = self._without_non_null(constructed)
 
         # Get the base object
         if current and current.type == "identifier":

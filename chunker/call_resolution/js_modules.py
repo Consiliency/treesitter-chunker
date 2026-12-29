@@ -73,13 +73,19 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
-from chunker.metadata.languages.javascript import plain_type_arguments
+from chunker.metadata.languages.javascript import (
+    has_js_line_terminator,
+    is_one_type,
+    plain_type_arguments,
+    previous_end,
+)
 
 from .js_scope import (
     TRANSPARENT_WRAPPERS,
     call_of,
     called_node,
     changed_operand,
+    is_call,
     operand_children,
     unwrap,
 )
@@ -608,7 +614,7 @@ class _ModuleFacts:
                 self.has_decorator = True
             elif kind in _MODULE_SYSTEM_NAME_TOKENS:
                 self._name(node, handled)
-            elif kind == "call_expression":
+            elif is_call(node):
                 self._loader_call(node, handled)
             elif kind == "with_statement":
                 # Lookups in this body can reach properties on the with object
@@ -1557,15 +1563,41 @@ def _expression_type_arguments(node: Any) -> Any:
 
 def _in_type_position(node: Any, source: bytes | None = None) -> bool:
     """Whether ``node`` sits in type space (erased at emit)."""
-    if source is not None and (types := _expression_type_arguments(node)) is not None:
-        if (
-            types.parent.type == "call_expression"
-            and called_node(types.parent).type == "update_expression"
-        ):
-            # ``a++ <T>(b)`` compares.
-            return False
+    if source is None:
+        return _in_type_syntax(node)
+    if (types := _expression_type_arguments(node)) is not None:
         return plain_type_arguments(types, source)
+    return _in_type_syntax(node) and not _follows_a_type(node, source)
 
+
+def _follows_a_type(node: Any, source: bytes) -> bool:
+    """Whether a line terminator ends the type before ``node``.
+
+    ``a as T`` and then ``[0] | import("m")`` on the next line run the import. And
+    ``as`` on the next line is a name.
+    """
+    outer = None
+    current = node
+    while (parent := current.parent) is not None and (
+        parent.type not in _TYPE_VALUE_ISLANDS
+    ):
+        if parent.type in {"as_expression", "satisfies_expression"}:
+            if _same(current, operand_children(parent)[-1]):
+                outer = current
+                keyword = parent.type.removesuffix("_expression")
+                for token in parent.children:
+                    if token.type == keyword and has_js_line_terminator(
+                        source[previous_end(token) : token.start_byte]
+                    ):
+                        return True
+        elif current.type in _TYPE_CONTEXTS:
+            outer = current
+        current = parent
+    return outer is not None and not is_one_type(outer, source, node.start_byte)
+
+
+def _in_type_syntax(node: Any) -> bool:
+    """Whether the grammar has ``node`` in a type."""
     child = node
     current = node.parent
     while current is not None and current.type not in _TYPE_VALUE_ISLANDS:

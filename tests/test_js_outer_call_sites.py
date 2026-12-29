@@ -576,6 +576,10 @@ def test_type_arguments_and_assertions_do_not_change_the_edge(
         ("new Date - start!", [("Date", "new Date")]),
         ("new a + b!(x)", [("a", "new a"), ("b", "b!(x)")]),
         ("new a && b!.c()", [("a", "new a"), ("b!.c", "b!.c()")]),
+        (
+            "new a + b<T>!(x).c()",
+            [("a", "new a"), ("(x).c", "(x).c()")],
+        ),
         ("new a!<T>!(x).b()", [("a", "new a!"), ("(x).b", "(x).b()")]),
         (
             "new a!<T>!(x).m(y).n(z)",
@@ -590,6 +594,31 @@ def test_type_arguments_and_assertions_do_not_change_the_edge(
         ("f<Box\n<T[0]>>(b)", []),
         ("new C<Box\n<T[0]>>(b)", [("C", "new C")]),
         ("f<T extends U ? A : B>(b)", [("f", "f<T extends U ? A : B>(b)")]),
+        # An operator before the callee, also with types after the method.
+        (
+            "await new a!<T>!(x).b<T>()",
+            [("a", "new a!"), ("(x).b", "(x).b<T>()")],
+        ),
+        ("-new a!<T>!(x).b<T>()", [("a", "new a!"), ("(x).b", "(x).b<T>()")]),
+        # Nothing takes type arguments after a cast or ``++``.
+        ("a as any < T[0] > (b).d()", [("(b).d", "(b).d()")]),
+        ("a satisfies number < T > (b).d()", [("(b).d", "(b).d()")]),
+        ("a++ < T > (b).d()", [("(b).d", "(b).d()")]),
+        ("(a as any)<T>(b)", []),
+        # Both constructors have their arguments before ``.d``.
+        ("new new A()()!.d", [("A", "new A()")]),
+        (
+            "new new a()<T>\n[b]!.d()",
+            [
+                ("a", "new a()"),
+                ("new a()<T>\n[b]!.d", "new new a()<T>\n[b]!.d()"),
+            ],
+        ),
+        ("a++<T>\n[b]!.d()", [("[b]!.d", "[b]!.d()")]),
+        (
+            "new new a() + new b!.d!()",
+            [("a", "new a()"), ("b!.d", "new b!.d!()")],
+        ),
     ],
 )
 def test_a_constructor_is_dropped_only_if_other_arguments_are_its_own(

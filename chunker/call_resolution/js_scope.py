@@ -418,6 +418,7 @@ def unwrap(node: Any) -> Any:
 # of a call, and the call of a callee, as TypeScript reads them.
 called_node = JavaScriptMetadataExtractor.called_node
 call_of = JavaScriptMetadataExtractor.call_of
+is_call = JavaScriptMetadataExtractor.is_call
 
 
 def changed_operand(node: Any) -> Any:
@@ -502,6 +503,7 @@ class _Analysis:
             "augmented_assignment_expression": self._assignment,
             "update_expression": self._assignment,
             "call_expression": self._call,
+            "new_expression": self._call,
         }
         program = self._scope(_PROGRAM, root, root, "scope")
         self.program = program
@@ -936,7 +938,7 @@ class _Analysis:
         self._statements(node, var, lex, depth + 1)
 
     def _call(self, node: Any, var: _Scope, lex: _Scope, depth: int) -> None:
-        function = unwrap(called_node(node))
+        function = unwrap(called_node(node)) if is_call(node) else None
         if (
             function is not None
             and function.type == "identifier"
@@ -987,7 +989,7 @@ class _Analysis:
                     self._global_object_use(node)
             elif kind in _MEMBER_ACCESS:
                 self._member_use(node)
-            elif kind == "call_expression":
+            elif is_call(node):
                 self._property_writer_call(node)
             elif kind == "pair_pattern":
                 if self._member_key_name(node.child_by_field_name("key")) in (

@@ -128,6 +128,15 @@ def test_non_null_namespace_constructor_resolves(tmp_path: Path, suffix: str):
         ('f<Box\n<import("node:module").T[0]>>(b)', "module-system"),
         ('a++ <import("node:module").T[0]>(b)', "module-system"),
         ('new a.b<import("node:module").T<A>>!(b)', "module-system"),
+        ('a as any < import("node:module").T[0] > (b).d()', "module-system"),
+        ('a satisfies number < import("node:vm").T[0] > (b).d()', "evaluator"),
+        ('a as T\n<import("node:module").T[0]> + b', "module-system"),
+        ('a satisfies T\n<import("node:vm").T[0]> + b', "evaluator"),
+        ('a as typeof b\n<import("node:vm").T[0]> + b', "evaluator"),
+        ('a as T\n[import("node:module").T[0]]', "module-system"),
+        ('a as T\n[0] | import("node:module").T', "module-system"),
+        ('a as T\n[0] | (() => import("node:module").T)', "module-system"),
+        ('a /*\n*/as T[import("node:module").T]', "module-system"),
         ('f<import("node:module").T\n[0]>', "module-system"),
         ('const g = f<import("node:module").T\n[0]>', "module-system"),
         (
@@ -179,6 +188,13 @@ def test_ambiguous_import_lookup_keeps_loader_shutoff(tmp_path, expression, caus
         'g(f<import("node:vm").T>, b)',
         'f()<import("node:vm").T>(b)',
         'const h = f<import("node:vm").T> || c',
+        'const h = a as Box<import("node:vm").T>',
+        'const h = a as Box<import("node:vm").T>\n[0]',
+        'const h = a satisfies A[0] | import("node:vm").T[]',
+        'const h = a && (b as { x: A[]; y: import("node:vm").T })',
+        'type X = { a: A\n[key: string]: import("node:vm").T }',
+        'class X implements B\n<import("node:vm").T> {}',
+        'interface X extends B\n<import("node:vm").T> {}',
     ],
 )
 def test_erased_imports_keep_namespace_resolution(tmp_path, statement):
@@ -455,3 +471,30 @@ def test_a_namespace_call_keeps_the_check_of_this(
         if edge["type"] == "calls"
     }
     assert calls == {"g": "ambiguous", "ns.f": "unresolved"}
+
+
+@pytest.mark.parametrize("before", ["new a + ", "new ns.A && ", "new Date === "])
+@pytest.mark.parametrize("after", ["", ".b()", "[0]"])
+@pytest.mark.parametrize(
+    "call",
+    [
+        'jest.mock!("./svc")',
+        "vi.mock!(x)",
+        'require!("./svc")',
+        'setTimeout!("s")',
+        "ns.fn!(x)",
+    ],
+)
+def test_a_call_after_a_constructor_keeps_its_guard(before, after, call):
+    # The grammar reads ``new a + f!(x)`` as ``new ((a + f)!)(x)``.
+    def guards(expression: str) -> set[object]:
+        facts = _facts(f'import * as ns from "./one"; {expression};')["module_bindings"]
+        return {
+            *facts["shutoff"],
+            *facts["taints"],
+            *(tuple(use) for use in facts["ns_uses"]),
+        }
+
+    alone = guards(call)
+    assert alone
+    assert alone <= guards(f"{before}{call}{after}")
