@@ -43,11 +43,16 @@ assert not tree.root_node.has_error
   and a dotted name. The grammar keeps its existing recovery for other calls in
   type annotations. A generic import type is a `generic_type`, with the import
   call or member chain as its `name`. Under `typeof`, it uses the existing
-  `instantiation_expression` shape.
+  `instantiation_expression` shape. TypeScript 5.9.3 accepts empty import type
+  argument lists and numeric import attribute values. The overlay requires a
+  nonempty argument list and string attribute values.
 - **Type-only star re-exports.** `export type * from "x"` and
   `export type * as Types from "x"` now parse as `export_statement`, using the
   existing source field and namespace node. The change comes from
   [tree-sitter-typescript 358](https://github.com/tree-sitter/tree-sitter-typescript/pull/358).
+  Re-export attributes and `interface I extends import("m").T {}` remain
+  unsupported. TypeScript parses attributes on a type-only re-export, then
+  rejects them during checking.
 - **Bare ampersands in TSX.** `<b>A & B</b>` and `<b url="?q=a&view=b" />` now
   parse. The text scanner follows
   [tree-sitter-typescript 371](https://github.com/tree-sitter/tree-sitter-typescript/pull/371).
@@ -81,9 +86,13 @@ This package also misreads some code that upstream reads correctly. Known kinds:
   in both cases because its array and lookup rules allow whitespace before
   `[`. Likewise, `g(a++ < import("x").T[0], c > (b))` can read as a single
   argument with type arguments. In both cases the new type alternative competes
-  with the expression reading. The new generic import rule detects a line break
-  before `<`. A break inside a block comment can still be missed, and the
-  inherited `typeof` type-query rule can also accept a break before `<`.
+  with the expression reading. The generic import rule checks LF, CR, CRLF and
+  the Unicode line and paragraph separators before `<`, including around and
+  inside comments. The inherited `typeof` type-query fallback can still accept
+  a break in a type alias where TypeScript reports an error. The inherited
+  semicolon scanner can still require an explicit semicolon after an import
+  type when the only line break is a bare CR, a Unicode separator, or inside a
+  block comment.
   After `satisfies import("x").T`, the grammar can also read `[1]` on the next
   line as part of the type, as it does after other types.
 - **Some comparisons with a template after `>`.** TypeScript reads
@@ -93,9 +102,9 @@ This package also misreads some code that upstream reads correctly. Known kinds:
 - **Type arguments without a call, before `/` or before `[` on the next line.**
   `f<T> / b / (c);` reads as a comparison with a regular expression, and `f<T>`
   followed by a line that starts with `[` reads as a comparison with an array.
-- **A non-null assertion after a line break inside a comment.** An expression
-  such as `new a /* … */ !(x)` can still be read as one constructor when a
-  line break inside the comment makes `!(x)` a separate expression.
+- **A non-null assertion after a line break.** After a bare CR, a Unicode line
+  or paragraph separator, or a line break inside a block comment,
+  `new a` and `!(x)` can read as one constructor.
 - **Nested constructors.** `new new a()(x)` can still assign the last
   arguments to the wrong expression, including in some forms that use `!`.
 

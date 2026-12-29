@@ -1,5 +1,18 @@
 const JavaScript = require('tree-sitter-javascript/grammar');
 
+const importTypeCall = ($, end) => prec.dynamic(2, seq(
+  field('function', $.import),
+  field('arguments', alias($._import_type_arguments, $.arguments)),
+  end,
+));
+
+const importTypeMember = ($, end) => seq(
+  field('object', $._import_type_name),
+  '.',
+  field('property', alias($.identifier, $.property_identifier)),
+  end,
+);
+
 module.exports = function defineGrammar(dialect) {
   return grammar(JavaScript, {
     name: dialect,
@@ -7,6 +20,8 @@ module.exports = function defineGrammar(dialect) {
     externals: ($, previous) => previous.concat([
       $._function_signature_automatic_semicolon,
       $.__error_recovery,
+      $._import_type_arguments_allowed,
+      $._import_type_arguments_disallowed,
       $._import_type_open_angle,
     ]).concat(dialect === 'tsx' ? [
       $._jsx_double_ampersand_fragment,
@@ -771,10 +786,6 @@ module.exports = function defineGrammar(dialect) {
       // score the same in both, so this equals the precedence of `call_expression`.
       // The -9 on other rules marks forms that TypeScript does not allow in a type.
       // They still parse, but a reading as an expression wins.
-      _import_type_call: $ => prec.dynamic(2, seq(
-        field('function', $.import),
-        field('arguments', alias($._import_type_arguments, $.arguments)),
-      )),
       _import_type_arguments: $ => seq(
         '(',
         $.string,
@@ -798,22 +809,44 @@ module.exports = function defineGrammar(dialect) {
         ':',
         field('value', $.string),
       ),
-      _import_type_name: $ => choice(
-        alias($._import_type_call, $.call_expression),
-        alias($._import_type_member, $.member_expression),
+      // Mark the end of the name before the lexer consumes comments as extras.
+      // Only the same-line alternative can be followed by type arguments.
+      _import_type_name: $ => choice($._import_type_name_allowed, $._import_type_name_disallowed),
+      _import_type_name_allowed: $ => choice(
+        alias($._import_type_call_allowed, $.call_expression),
+        alias($._import_type_member_allowed, $.member_expression),
       ),
-      _import_type_member: $ => seq(
-        field('object', $._import_type_name),
-        '.',
-        field('property', alias($.identifier, $.property_identifier)),
+      _import_type_name_disallowed: $ => choice(
+        alias($._import_type_call_disallowed, $.call_expression),
+        alias($._import_type_member_disallowed, $.member_expression),
       ),
+      _import_type_call_allowed: $ => importTypeCall($, $._import_type_arguments_allowed),
+      _import_type_call_disallowed: $ => importTypeCall($, $._import_type_arguments_disallowed),
+      _import_type_member_allowed: $ => importTypeMember($, $._import_type_arguments_allowed),
+      _import_type_member_disallowed: $ => importTypeMember($, $._import_type_arguments_disallowed),
       _generic_import_type: $ => seq(
-        field('name', $._import_type_name),
+        field('name', $._import_type_name_allowed),
         field('type_arguments', alias($._import_type_argument_list, $.type_arguments)),
       ),
       _import_type_instantiation: $ => seq(
-        field('function', $._import_type_name),
+        field('function', $._import_type_name_allowed),
         field('type_arguments', alias($._import_type_argument_list, $.type_arguments)),
+      ),
+      _import_type_end: $ => choice($._import_type_arguments_allowed, $._import_type_arguments_disallowed),
+      _nongeneric_import_type: $ => choice(
+        alias($._import_type_call_ended, $.call_expression),
+        alias($._import_type_member_ended, $.member_expression),
+      ),
+      _import_type_call_ended: $ => prec.dynamic(2, seq(
+        field('function', $.import),
+        field('arguments', alias($._import_type_arguments, $.arguments)),
+        $._import_type_end,
+      )),
+      _import_type_member_ended: $ => seq(
+        field('object', $._import_type_name),
+        '.',
+        field('property', alias($.identifier, $.property_identifier)),
+        $._import_type_end,
       ),
       _import_type_argument_list: $ => seq(
         alias($._import_type_open_angle, '<'),

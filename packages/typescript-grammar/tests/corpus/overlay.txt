@@ -160,3 +160,46 @@ new a.b(x)!.c();
               (identifier))))
         property: (property_identifier))
       arguments: (arguments))))
+
+==================
+Line breaks before import type arguments
+==================
+
+const check = value as import("store").Item
+/**/ < max > +step;
+type Checked = import("store").Item /* same line */ <string>;
+
+---
+
+(program
+  (lexical_declaration
+    (variable_declarator
+      name: (identifier)
+      value: (binary_expression
+        left: (binary_expression
+          left: (as_expression
+            (identifier)
+            (member_expression
+              object: (call_expression
+                function: (import)
+                arguments: (arguments
+                  (string
+                    (string_fragment))))
+              property: (property_identifier)))
+          (comment)
+          right: (identifier))
+        right: (unary_expression
+          argument: (identifier)))))
+  (type_alias_declaration
+    name: (type_identifier)
+    value: (generic_type
+      name: (member_expression
+        object: (call_expression
+          function: (import)
+          arguments: (arguments
+            (string
+              (string_fragment))))
+        property: (property_identifier))
+      (comment)
+      type_arguments: (type_arguments
+        (predefined_type)))))

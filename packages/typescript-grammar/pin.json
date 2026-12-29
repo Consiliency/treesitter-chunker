@@ -35,13 +35,13 @@
       }
     ],
     "files": {
-      "grammar/common/define-grammar.js": "29bbeff91f4959d343f6fc997b0866e6f93a175987ce8c96560f37f5aa2f24a6",
-      "grammar/common/scanner.h": "f3fe73a1e075a42e0812359016ebd07a6a8e745f2fec34cb8b840c42acf12e94",
+      "grammar/common/define-grammar.js": "b9c2eead1993dd9e67d8d7cd7cc3ef82e4bda6801ea5e9ab203401a11ebe4af2",
+      "grammar/common/scanner.h": "755050824a715541fc0678a0b61f408d9e52cf14ad7d537bb482bbb55a697143",
       "grammar/tsx/src/scanner.c": "f53858bd3377cce7fda3cd6eeb1f357409cd34af31e25e5f47479eaaf8014332",
       "grammar/typescript/src/scanner.c": "6aba08a59b819b49bf11b4d415f73642d72a815488aac859d3be73cb72453e8e",
-      "overlay.patch": "d546d759f21010ca471438ff5487d26f4351fa396556d068004b9bd09ceafebe",
+      "overlay.patch": "9416857295a00892c98958cbf781128387bccce4ef36d7c0a80ff9bd1328c6a8",
       "tests/corpus/expressions.txt": "4b3782991bd4f055d557381c3889d946789aac4a53c475e4efed32e8972df670",
-      "tests/corpus/overlay.txt": "c70a11f2fa82be1f963e584755903ced562abbb19d8efe23e549e33bd8618ca5",
+      "tests/corpus/overlay.txt": "cb875316086a03affc6e62a390b3a709c3d85d2f9c4d20c93602e06c6386fd46",
       "tests/corpus/types.txt": "659a0e54bdd407b653ff769259c62335cad89600b1fff9d653ae78cd7668cf78"
     },
     "upstream_files": {
@@ -71,13 +71,13 @@
   "generated": {
     "abi": 14,
     "files": {
-      "grammar/tsx/src/node-types.json": "daa37fac7dfea8416754ca501a6f6b0038b02a22f89b4f194a11b191c4b9d506",
-      "grammar/tsx/src/parser.c": "9fb0ba427789945b11bb7b6e6ce8de0bfc2b793f8cebb45b023a4bb032a50bf9",
+      "grammar/tsx/src/node-types.json": "6c4107eefc82a7d8b88f9b0a373c69937cfbd3d7fb0bb3333fd44b5192ff7d19",
+      "grammar/tsx/src/parser.c": "be492408392d82da6d6626289850e3a581147d7760e90ff0dafb24c476540889",
       "grammar/tsx/src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
       "grammar/tsx/src/tree_sitter/array.h": "5bdf6ed1a78e3409fd443e085ca967a64c188a5d082aaf7f819bccd53a471c94",
       "grammar/tsx/src/tree_sitter/parser.h": "a1f6ef161fbaf48a0e10fca90ef5290a062462b307b3898aa562993853b9f80a",
-      "grammar/typescript/src/node-types.json": "688c45d86cf0061c135bb2e79d88ef7130bf95a3329c6aee3d817cab7753f764",
-      "grammar/typescript/src/parser.c": "b569b997c50a684e221670a6a6a31200da177fa6ea1851341d6c8353eb2e9e76",
+      "grammar/typescript/src/node-types.json": "e364776e3e2e523b6a61e8cc71f8bf83be628e93e7d3fb28303cd7a79affa2dd",
+      "grammar/typescript/src/parser.c": "5f14b82268024a1cdada27f6e7869ddbe98a23d198e463d33cf7765eecbbaff4",
       "grammar/typescript/src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
       "grammar/typescript/src/tree_sitter/array.h": "5bdf6ed1a78e3409fd443e085ca967a64c188a5d082aaf7f819bccd53a471c94",
       "grammar/typescript/src/tree_sitter/parser.h": "a1f6ef161fbaf48a0e10fca90ef5290a062462b307b3898aa562993853b9f80a"

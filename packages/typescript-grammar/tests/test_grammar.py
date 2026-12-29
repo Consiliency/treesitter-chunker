@@ -70,7 +70,7 @@ def test_abi_matches_the_language_pack(dialect):
 def test_corpus_is_complete():
     cases = list(_corpus())
     titles = {case.id.rsplit("-", 1)[0] for case in cases}
-    assert (len(titles), len(cases)) == (128, 253)
+    assert (len(titles), len(cases)) == (129, 255)
 
 
 @pytest.mark.parametrize(("dialect", "source", "expected"), _corpus())
@@ -198,19 +198,85 @@ def test_import_type_operands(dialect, type_text, kind, children):
         "type T = keyof import(getPath()).Value;",
         'type T = import("m").load(0).Value[];',
         'type T = import("m").Value<U>.Other;',
-        'type T = import("m").Value<>;',
         'type T = import("m")?.Value[];',
         'type T = import("m", { other: { type: "json" } }).Value[];',
-        'type T = import("m", { with: { type: 123 } }).Value[];',
         'type T = import("m",).Value[];',
         'type T = import("m", { with: {} },).Value[];',
         "export type *;",
         "export type * as Name;",
-        'export type * from "m" with { type: "json" };',
     ],
 )
 def test_new_forms_do_not_admit_invalid_syntax(dialect, source):
     assert _parse(dialect, source).has_error
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+@pytest.mark.parametrize(
+    "source",
+    [
+        'type T = import("m").Value<>;',
+        'type T = import("m", { with: { type: 123 } }).Value[];',
+        # TypeScript parses this form and reports TS2857 when checking it.
+        'export type * from "m" with { type: "json" };',
+    ],
+)
+def test_typescript_syntax_unsupported_here(dialect, source):
+    assert _parse(dialect, source).has_error
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+@pytest.mark.parametrize("query", ["", "typeof "])
+@pytest.mark.parametrize(
+    "trivia",
+    [
+        "\n/**/ ",
+        "/* first */\n/* second */ ",
+        "/**/\n",
+        "/*\n*/",
+        "// note\n/**/ ",
+        "\r/**/",
+        "/**/\r\n/**/",
+        "\u2028/**/",
+        "/*\u2029*/",
+    ],
+)
+def test_import_type_angle_after_trivia_with_a_line_break_is_a_comparison(
+    dialect, query, trivia
+):
+    source = f'const r = x as {query}import("m").T{trivia}< a > +b;'
+    root = _parse(dialect, source)
+    assert not root.has_error
+    value = root.named_children[0].named_children[0].child_by_field_name("value")
+    assert value.child_by_field_name("operator").text == b">"
+    left = value.child_by_field_name("left")
+    assert left.child_by_field_name("operator").text == b"<"
+    cast = left.child_by_field_name("left")
+    assert cast.text == f'x as {query}import("m").T'.encode()
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+@pytest.mark.parametrize("trivia", ["\t/**/ /**/", "\u00a0", "/* note */\u00a0"])
+def test_import_type_accepts_generic_arguments_after_same_line_trivia(dialect, trivia):
+    root = _parse(dialect, f'type T = import("m").T{trivia}<U>;')
+    assert not root.has_error
+    value = root.named_children[0].child_by_field_name("value")
+    assert value.type == "generic_type"
+    assert value.child_by_field_name("type_arguments").text == b"<U>"
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+def test_edit_inside_comment_rechecks_the_import_type_angle(dialect):
+    parser = PARSERS[dialect]
+    prefix = b'const r = x as import("m").T /*'
+    suffix = b"*/ < a > +b;"
+    tree = parser.parse(prefix + suffix)
+    at = len(prefix)
+    tree.edit(at, at, at + 1, (0, at), (0, at), (1, 0))
+    source = prefix + b"\n" + suffix
+    root = parser.parse(source, tree).root_node
+    assert str(root) == str(parser.parse(source).root_node)
+    value = root.named_children[0].named_children[0].child_by_field_name("value")
+    assert value.child_by_field_name("operator").text == b">"
 
 
 @pytest.mark.parametrize("dialect", DIALECTS)
@@ -226,6 +292,7 @@ def test_generic_import_type_arguments_cannot_start_on_the_next_line(dialect):
     [
         ('type T = import("m").T', "   \nlet x = 1;", ["type_alias_declaration"]),
         ('type T = import("m").T', " \t\r\nlet x;", ["type_alias_declaration"]),
+        ('type T = import("m").T', "  \n/**/ let x;", ["type_alias_declaration"]),
         ('type T = import("m").T /* note */', " \nlet x;", ["type_alias_declaration"]),
         ('type T = typeof import("m")', "   \nlet x;", ["type_alias_declaration"]),
         ('type T = import("m").T', "   ", ["type_alias_declaration"]),

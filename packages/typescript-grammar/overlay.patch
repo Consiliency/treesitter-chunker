@@ -1,12 +1,33 @@
 diff --git a/grammar/common/define-grammar.js b/grammar/common/define-grammar.js
-index efb0b76..0550e53 100644
+index efb0b76..b314394 100644
 --- a/grammar/common/define-grammar.js
 +++ b/grammar/common/define-grammar.js
-@@ -7,7 +7,11 @@ module.exports = function defineGrammar(dialect) {
+@@ -1,5 +1,18 @@
+ const JavaScript = require('tree-sitter-javascript/grammar');
+ 
++const importTypeCall = ($, end) => prec.dynamic(2, seq(
++  field('function', $.import),
++  field('arguments', alias($._import_type_arguments, $.arguments)),
++  end,
++));
++
++const importTypeMember = ($, end) => seq(
++  field('object', $._import_type_name),
++  '.',
++  field('property', alias($.identifier, $.property_identifier)),
++  end,
++);
++
+ module.exports = function defineGrammar(dialect) {
+   return grammar(JavaScript, {
+     name: dialect,
+@@ -7,7 +20,13 @@ module.exports = function defineGrammar(dialect) {
      externals: ($, previous) => previous.concat([
        $._function_signature_automatic_semicolon,
        $.__error_recovery,
 -    ]),
++      $._import_type_arguments_allowed,
++      $._import_type_arguments_disallowed,
 +      $._import_type_open_angle,
 +    ]).concat(dialect === 'tsx' ? [
 +      $._jsx_double_ampersand_fragment,
@@ -15,7 +36,7 @@ index efb0b76..0550e53 100644
  
      supertypes: ($, previous) => previous.concat([
        $.type,
-@@ -63,14 +67,23 @@ module.exports = function defineGrammar(dialect) {
+@@ -63,14 +82,23 @@ module.exports = function defineGrammar(dialect) {
        [$.decorator_call_expression, $.decorator],
        [$.literal_type, $.pattern],
        [$.predefined_type, $.pattern],
@@ -41,7 +62,7 @@ index efb0b76..0550e53 100644
        [$.call_expression, $.instantiation_expression, $.binary_expression],
        [$.call_expression, $.instantiation_expression, $.binary_expression, $.unary_expression],
        [$.call_expression, $.instantiation_expression, $.binary_expression, $.update_expression],
-@@ -171,15 +184,16 @@ module.exports = function defineGrammar(dialect) {
+@@ -171,15 +199,16 @@ module.exports = function defineGrammar(dialect) {
        ),
  
        call_expression: $ => choice(
@@ -60,7 +81,7 @@ index efb0b76..0550e53 100644
          prec('member', seq(
            field('function', $.primary_expression),
            '?.',
-@@ -188,13 +202,33 @@ module.exports = function defineGrammar(dialect) {
+@@ -188,13 +217,33 @@ module.exports = function defineGrammar(dialect) {
          )),
        ),
  
@@ -99,7 +120,7 @@ index efb0b76..0550e53 100644
        assignment_expression: $ => prec.right('assign', seq(
          optional('using'),
          field('left', choice($.parenthesized_expression, $._lhs_expression)),
-@@ -258,17 +292,38 @@ module.exports = function defineGrammar(dialect) {
+@@ -258,17 +307,38 @@ module.exports = function defineGrammar(dialect) {
        ),
  
        // This rule is only referenced by expression when the dialect is 'tsx'
@@ -140,7 +161,7 @@ index efb0b76..0550e53 100644
        export_specifier: (_, previous) => seq(
          optional(choice('type', 'typeof')),
          previous,
-@@ -322,17 +377,21 @@ module.exports = function defineGrammar(dialect) {
+@@ -322,17 +392,21 @@ module.exports = function defineGrammar(dialect) {
          seq(
            'export',
            'type',
@@ -167,7 +188,7 @@ index efb0b76..0550e53 100644
  
        variable_declarator: $ => choice(
          seq(
-@@ -495,10 +554,12 @@ module.exports = function defineGrammar(dialect) {
+@@ -495,10 +569,12 @@ module.exports = function defineGrammar(dialect) {
          $.type,
        )),
  
@@ -182,7 +203,7 @@ index efb0b76..0550e53 100644
  
        class_heritage: $ => choice(
          seq($.extends_clause, optional($.implements_clause)),
-@@ -703,13 +764,72 @@ module.exports = function defineGrammar(dialect) {
+@@ -703,13 +779,90 @@ module.exports = function defineGrammar(dialect) {
            alias($.identifier, $.property_identifier),
          )),
        ),
@@ -194,10 +215,6 @@ index efb0b76..0550e53 100644
 +      // score the same in both, so this equals the precedence of `call_expression`.
 +      // The -9 on other rules marks forms that TypeScript does not allow in a type.
 +      // They still parse, but a reading as an expression wins.
-+      _import_type_call: $ => prec.dynamic(2, seq(
-+        field('function', $.import),
-+        field('arguments', alias($._import_type_arguments, $.arguments)),
-+      )),
 +      _import_type_arguments: $ => seq(
 +        '(',
 +        $.string,
@@ -221,22 +238,44 @@ index efb0b76..0550e53 100644
 +        ':',
 +        field('value', $.string),
 +      ),
-+      _import_type_name: $ => choice(
-+        alias($._import_type_call, $.call_expression),
-+        alias($._import_type_member, $.member_expression),
++      // Mark the end of the name before the lexer consumes comments as extras.
++      // Only the same-line alternative can be followed by type arguments.
++      _import_type_name: $ => choice($._import_type_name_allowed, $._import_type_name_disallowed),
++      _import_type_name_allowed: $ => choice(
++        alias($._import_type_call_allowed, $.call_expression),
++        alias($._import_type_member_allowed, $.member_expression),
 +      ),
-+      _import_type_member: $ => seq(
-+        field('object', $._import_type_name),
-+        '.',
-+        field('property', alias($.identifier, $.property_identifier)),
++      _import_type_name_disallowed: $ => choice(
++        alias($._import_type_call_disallowed, $.call_expression),
++        alias($._import_type_member_disallowed, $.member_expression),
 +      ),
++      _import_type_call_allowed: $ => importTypeCall($, $._import_type_arguments_allowed),
++      _import_type_call_disallowed: $ => importTypeCall($, $._import_type_arguments_disallowed),
++      _import_type_member_allowed: $ => importTypeMember($, $._import_type_arguments_allowed),
++      _import_type_member_disallowed: $ => importTypeMember($, $._import_type_arguments_disallowed),
 +      _generic_import_type: $ => seq(
-+        field('name', $._import_type_name),
++        field('name', $._import_type_name_allowed),
 +        field('type_arguments', alias($._import_type_argument_list, $.type_arguments)),
 +      ),
 +      _import_type_instantiation: $ => seq(
-+        field('function', $._import_type_name),
++        field('function', $._import_type_name_allowed),
 +        field('type_arguments', alias($._import_type_argument_list, $.type_arguments)),
++      ),
++      _import_type_end: $ => choice($._import_type_arguments_allowed, $._import_type_arguments_disallowed),
++      _nongeneric_import_type: $ => choice(
++        alias($._import_type_call_ended, $.call_expression),
++        alias($._import_type_member_ended, $.member_expression),
++      ),
++      _import_type_call_ended: $ => prec.dynamic(2, seq(
++        field('function', $.import),
++        field('arguments', alias($._import_type_arguments, $.arguments)),
++        $._import_type_end,
++      )),
++      _import_type_member_ended: $ => seq(
++        field('object', $._import_type_name),
++        '.',
++        field('property', alias($.identifier, $.property_identifier)),
++        $._import_type_end,
 +      ),
 +      _import_type_argument_list: $ => seq(
 +        alias($._import_type_open_angle, '<'),
@@ -257,7 +296,7 @@ index efb0b76..0550e53 100644
  
        asserts: $ => seq(
          'asserts',
-@@ -782,6 +902,9 @@ module.exports = function defineGrammar(dialect) {
+@@ -782,6 +935,9 @@ module.exports = function defineGrammar(dialect) {
          $.intersection_type,
          $.union_type,
          'const',
@@ -267,7 +306,7 @@ index efb0b76..0550e53 100644
        ),
  
        template_type: $ => seq('${', choice($.primary_type, $.infer_type), '}'),
-@@ -842,32 +965,38 @@ module.exports = function defineGrammar(dialect) {
+@@ -842,32 +998,38 @@ module.exports = function defineGrammar(dialect) {
        ),
  
        // Type query expressions are more restrictive than regular expressions
@@ -320,7 +359,7 @@ index efb0b76..0550e53 100644
          field('function', choice(
            $.import,
            $.identifier,
-@@ -875,7 +1004,7 @@ module.exports = function defineGrammar(dialect) {
+@@ -875,7 +1037,7 @@ module.exports = function defineGrammar(dialect) {
            alias($._type_query_subscript_expression, $.subscript_expression),
          )),
          field('arguments', $.arguments),
@@ -329,7 +368,7 @@ index efb0b76..0550e53 100644
        _type_query_instantiation_expression: $ => seq(
          field('function', choice(
            $.import,
-@@ -891,6 +1020,8 @@ module.exports = function defineGrammar(dialect) {
+@@ -891,6 +1053,8 @@ module.exports = function defineGrammar(dialect) {
            alias($._type_query_subscript_expression, $.subscript_expression),
            alias($._type_query_member_expression, $.member_expression),
            alias($._type_query_call_expression, $.call_expression),
@@ -338,7 +377,7 @@ index efb0b76..0550e53 100644
            alias($._type_query_instantiation_expression, $.instantiation_expression),
            $.identifier,
            $.this,
-@@ -1061,8 +1192,15 @@ module.exports = function defineGrammar(dialect) {
+@@ -1061,8 +1225,15 @@ module.exports = function defineGrammar(dialect) {
        ),
        readonly_type: $ => seq('readonly', $.type),
  
@@ -357,20 +396,22 @@ index efb0b76..0550e53 100644
        function_type: $ => prec.left(seq(
          field('type_parameters', optional($.type_parameters)),
 diff --git a/grammar/common/scanner.h b/grammar/common/scanner.h
-index 23b78b5..334ffb0 100644
+index 23b78b5..37bbbb2 100644
 --- a/grammar/common/scanner.h
 +++ b/grammar/common/scanner.h
-@@ -13,6 +13,9 @@ enum TokenType {
+@@ -13,6 +13,11 @@ enum TokenType {
      JSX_TEXT,
      FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON,
      ERROR_RECOVERY,
++    IMPORT_TYPE_ARGUMENTS_ALLOWED,
++    IMPORT_TYPE_ARGUMENTS_DISALLOWED,
 +    IMPORT_TYPE_OPEN_ANGLE,
 +    JSX_DOUBLE_AMPERSAND_FRAGMENT,
 +    JSX_SINGLE_AMPERSAND_FRAGMENT,
  };
  
  static void advance(TSLexer *lexer) { lexer->advance(lexer, false); }
-@@ -81,7 +84,6 @@ static bool scan_whitespace_and_comments(TSLexer *lexer, bool *scanned_comment)
+@@ -81,7 +86,6 @@ static bool scan_whitespace_and_comments(TSLexer *lexer, bool *scanned_comment)
  
  static bool scan_automatic_semicolon(TSLexer *lexer, const bool *valid_symbols, bool *scanned_comment) {
      lexer->result_symbol = AUTOMATIC_SEMICOLON;
@@ -378,7 +419,7 @@ index 23b78b5..334ffb0 100644
  
      for (;;) {
          if (lexer->lookahead == 0) {
-@@ -273,6 +275,66 @@ static bool scan_closing_comment(TSLexer *lexer) {
+@@ -273,6 +277,66 @@ static bool scan_closing_comment(TSLexer *lexer) {
      return true;
  }
  
@@ -445,7 +486,7 @@ index 23b78b5..334ffb0 100644
  static bool scan_jsx_text(TSLexer *lexer) {
      // saw_text will be true if we see any non-whitespace content, or any whitespace content that is not a newline and
      // does not immediately follow a newline.
-@@ -282,7 +344,17 @@ static bool scan_jsx_text(TSLexer *lexer) {
+@@ -282,7 +346,17 @@ static bool scan_jsx_text(TSLexer *lexer) {
      bool at_newline = false;
  
      while (lexer->lookahead != 0 && lexer->lookahead != '<' && lexer->lookahead != '>' && lexer->lookahead != '{' &&
@@ -464,7 +505,7 @@ index 23b78b5..334ffb0 100644
          bool is_wspace = iswspace(lexer->lookahead);
          if (lexer->lookahead == '\n') {
              at_newline = true;
-@@ -310,11 +382,25 @@ static bool scan_jsx_text(TSLexer *lexer) {
+@@ -310,11 +384,52 @@ static bool scan_jsx_text(TSLexer *lexer) {
          advance(lexer);
      }
  
@@ -474,25 +515,52 @@ index 23b78b5..334ffb0 100644
  }
  
 -static inline bool external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
-+static bool scan_import_type_open_angle(TSLexer *lexer) {
-+    while (iswspace(lexer->lookahead) && lexer->lookahead != '\n' &&
-+           lexer->lookahead != '\r' && lexer->lookahead != 0x2028 && lexer->lookahead != 0x2029) {
-+        skip(lexer);
++static bool is_line_break(int32_t c) {
++    return c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029;
++}
++
++static bool is_js_space(int32_t c) {
++    return iswspace(c) || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) ||
++           c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF;
++}
++
++// Look through horizontal space and block comments without consuming them in
++// the returned token. A line comment always rules out a following angle.
++static bool same_line_import_angle(TSLexer *lexer) {
++    for (;;) {
++        while (is_js_space(lexer->lookahead) && !is_line_break(lexer->lookahead)) {
++            advance(lexer);
++        }
++        if (lexer->lookahead != '/') {
++            return lexer->lookahead == '<';
++        }
++        advance(lexer);
++        if (lexer->lookahead != '*') {
++            return false;
++        }
++        advance(lexer);
++        while (!lexer->eof(lexer) && !is_line_break(lexer->lookahead)) {
++            if (lexer->lookahead == '*') {
++                advance(lexer);
++                if (lexer->lookahead == '/') {
++                    break;
++                }
++            } else {
++                advance(lexer);
++            }
++        }
++        if (lexer->lookahead != '/') {
++            return false;
++        }
++        advance(lexer);
 +    }
-+    if (lexer->lookahead != '<') {
-+        return false;
-+    }
-+    lexer->result_symbol = IMPORT_TYPE_OPEN_ANGLE;
-+    advance(lexer);
-+    lexer->mark_end(lexer);
-+    return true;
 +}
 +
 +static inline bool external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols, bool tsx) {
      if (valid_symbols[TEMPLATE_CHARS]) {
          if (valid_symbols[AUTOMATIC_SEMICOLON]) {
              return false;
-@@ -322,11 +408,31 @@ static inline bool external_scanner_scan(void *payload, TSLexer *lexer, const bo
+@@ -322,11 +437,47 @@ static inline bool external_scanner_scan(void *payload, TSLexer *lexer, const bo
          return scan_template_chars(lexer);
      }
  
@@ -506,7 +574,19 @@ index 23b78b5..334ffb0 100644
 +    }
      if (valid_symbols[JSX_TEXT] && scan_jsx_text(lexer)) {
 +        lexer->result_symbol = JSX_TEXT;
-+        return true;
+         return true;
+     }
+ 
+-    if (valid_symbols[AUTOMATIC_SEMICOLON] || valid_symbols[FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON]) {
++    if (valid_symbols[IMPORT_TYPE_ARGUMENTS_ALLOWED] ||
++        valid_symbols[IMPORT_TYPE_ARGUMENTS_DISALLOWED]) {
++        // A zero-width token records the decision before the parser reads
++        // extras. The comments and the following token keep their own spans.
++        lexer->mark_end(lexer);
++        enum TokenType mark = same_line_import_angle(lexer) ?
++            IMPORT_TYPE_ARGUMENTS_ALLOWED : IMPORT_TYPE_ARGUMENTS_DISALLOWED;
++        lexer->result_symbol = mark;
++        return valid_symbols[mark];
 +    }
 +
 +    bool can_insert_semicolon =
@@ -514,13 +594,17 @@ index 23b78b5..334ffb0 100644
 +    if (can_insert_semicolon) {
 +        lexer->mark_end(lexer);
 +    }
-+    // The angle scan only skips horizontal whitespace on failure. Each remaining
-+    // scanner skips that same prefix. An inserted semicolon ends before the prefix.
-+    if (valid_symbols[IMPORT_TYPE_OPEN_ANGLE] && scan_import_type_open_angle(lexer)) {
-         return true;
-     }
- 
--    if (valid_symbols[AUTOMATIC_SEMICOLON] || valid_symbols[FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON]) {
++    if (valid_symbols[IMPORT_TYPE_OPEN_ANGLE]) {
++        while (is_js_space(lexer->lookahead) && !is_line_break(lexer->lookahead)) {
++            skip(lexer);
++        }
++        if (lexer->lookahead == '<') {
++            lexer->result_symbol = IMPORT_TYPE_OPEN_ANGLE;
++            advance(lexer);
++            lexer->mark_end(lexer);
++            return true;
++        }
++    }
 +    if (can_insert_semicolon) {
          bool scanned_comment = false;
          bool ret = scan_automatic_semicolon(lexer, valid_symbols, &scanned_comment);

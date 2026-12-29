@@ -13,6 +13,8 @@ enum TokenType {
     JSX_TEXT,
     FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON,
     ERROR_RECOVERY,
+    IMPORT_TYPE_ARGUMENTS_ALLOWED,
+    IMPORT_TYPE_ARGUMENTS_DISALLOWED,
     IMPORT_TYPE_OPEN_ANGLE,
     JSX_DOUBLE_AMPERSAND_FRAGMENT,
     JSX_SINGLE_AMPERSAND_FRAGMENT,
@@ -386,18 +388,45 @@ static bool scan_jsx_text(TSLexer *lexer) {
     return saw_text;
 }
 
-static bool scan_import_type_open_angle(TSLexer *lexer) {
-    while (iswspace(lexer->lookahead) && lexer->lookahead != '\n' &&
-           lexer->lookahead != '\r' && lexer->lookahead != 0x2028 && lexer->lookahead != 0x2029) {
-        skip(lexer);
+static bool is_line_break(int32_t c) {
+    return c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029;
+}
+
+static bool is_js_space(int32_t c) {
+    return iswspace(c) || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) ||
+           c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF;
+}
+
+// Look through horizontal space and block comments without consuming them in
+// the returned token. A line comment always rules out a following angle.
+static bool same_line_import_angle(TSLexer *lexer) {
+    for (;;) {
+        while (is_js_space(lexer->lookahead) && !is_line_break(lexer->lookahead)) {
+            advance(lexer);
+        }
+        if (lexer->lookahead != '/') {
+            return lexer->lookahead == '<';
+        }
+        advance(lexer);
+        if (lexer->lookahead != '*') {
+            return false;
+        }
+        advance(lexer);
+        while (!lexer->eof(lexer) && !is_line_break(lexer->lookahead)) {
+            if (lexer->lookahead == '*') {
+                advance(lexer);
+                if (lexer->lookahead == '/') {
+                    break;
+                }
+            } else {
+                advance(lexer);
+            }
+        }
+        if (lexer->lookahead != '/') {
+            return false;
+        }
+        advance(lexer);
     }
-    if (lexer->lookahead != '<') {
-        return false;
-    }
-    lexer->result_symbol = IMPORT_TYPE_OPEN_ANGLE;
-    advance(lexer);
-    lexer->mark_end(lexer);
-    return true;
 }
 
 static inline bool external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols, bool tsx) {
@@ -421,17 +450,33 @@ static inline bool external_scanner_scan(void *payload, TSLexer *lexer, const bo
         return true;
     }
 
+    if (valid_symbols[IMPORT_TYPE_ARGUMENTS_ALLOWED] ||
+        valid_symbols[IMPORT_TYPE_ARGUMENTS_DISALLOWED]) {
+        // A zero-width token records the decision before the parser reads
+        // extras. The comments and the following token keep their own spans.
+        lexer->mark_end(lexer);
+        enum TokenType mark = same_line_import_angle(lexer) ?
+            IMPORT_TYPE_ARGUMENTS_ALLOWED : IMPORT_TYPE_ARGUMENTS_DISALLOWED;
+        lexer->result_symbol = mark;
+        return valid_symbols[mark];
+    }
+
     bool can_insert_semicolon =
         valid_symbols[AUTOMATIC_SEMICOLON] || valid_symbols[FUNCTION_SIGNATURE_AUTOMATIC_SEMICOLON];
     if (can_insert_semicolon) {
         lexer->mark_end(lexer);
     }
-    // The angle scan only skips horizontal whitespace on failure. Each remaining
-    // scanner skips that same prefix. An inserted semicolon ends before the prefix.
-    if (valid_symbols[IMPORT_TYPE_OPEN_ANGLE] && scan_import_type_open_angle(lexer)) {
-        return true;
+    if (valid_symbols[IMPORT_TYPE_OPEN_ANGLE]) {
+        while (is_js_space(lexer->lookahead) && !is_line_break(lexer->lookahead)) {
+            skip(lexer);
+        }
+        if (lexer->lookahead == '<') {
+            lexer->result_symbol = IMPORT_TYPE_OPEN_ANGLE;
+            advance(lexer);
+            lexer->mark_end(lexer);
+            return true;
+        }
     }
-
     if (can_insert_semicolon) {
         bool scanned_comment = false;
         bool ret = scan_automatic_semicolon(lexer, valid_symbols, &scanned_comment);
