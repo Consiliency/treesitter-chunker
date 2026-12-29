@@ -24,7 +24,25 @@ from chunker import (
     TreeSitterSmartContextProvider,
     chunk_file,
 )
+from chunker.interfaces.multi_language import CrossLanguageReference
+from chunker.interfaces.query_advanced import QueryResult
 from chunker.types import CodeChunk
+
+
+def test_result_types_accept_positional_arguments():
+    """The package builds these with keywords, but callers may use positions."""
+    source, target = object(), object()
+    assert CrossLanguageReference(
+        source, target, "api_call", 0.9
+    ) == CrossLanguageReference(
+        source_chunk=source,
+        target_chunk=target,
+        reference_type="api_call",
+        confidence=0.9,
+    )
+    assert QueryResult(source, 0.9, [(0, 1)], {"k": 1}) == QueryResult(
+        chunk=source, score=0.9, highlights=[(0, 1)], metadata={"k": 1}
+    )
 
 
 class TestPhase10FullIntegration:

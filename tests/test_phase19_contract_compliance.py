@@ -1,5 +1,6 @@
 import inspect
 from importlib import import_module
+from pathlib import Path
 from pkgutil import walk_packages
 
 import pytest
@@ -170,6 +171,33 @@ def _assert_complies(implementation_class, contract):
             assert (
                 contract_return == impl_return
             ), f"Return type mismatch for {method_name}: {contract_return} != {impl_return}"
+
+
+def test_stub_results():
+    """Verify stub results have the types and content the contracts promise"""
+    generator = TemplateGeneratorStub()
+    success, path = generator.generate_plugin("css", {})
+    assert isinstance(success, bool)
+    assert isinstance(path, Path)
+    assert path.name == "css.py"
+    valid, issues = generator.validate_plugin(path)
+    assert isinstance(valid, bool)
+    assert isinstance(issues, list)
+    assert all(isinstance(issue, str) for issue in issues)
+
+    manager = GrammarManagerStub()
+    assert isinstance(manager.add_grammar_source("css", "https://example.com"), bool)
+    assert isinstance(manager.get_available_languages(), set)
+    assert isinstance(manager.fetch_grammars(["css"]), dict)
+    assert isinstance(manager.compile_grammars(["css"]), dict)
+
+    plugin = ExtendedLanguagePluginStub()
+    node_types = plugin.get_chunk_node_types()
+    assert isinstance(node_types, set)
+    assert node_types, "The contract requires a non-empty set"
+    assert isinstance(plugin.get_semantic_chunks(None, b""), list)
+    assert isinstance(plugin.get_node_context(None, b""), str | None)
+    assert isinstance(plugin.should_chunk_node(None), bool)
 
 
 def test_extended_language_plugin_set():

@@ -408,12 +408,6 @@ public:
         )
         assert manager._detect_h_file_language(mixed_header) == "cpp"
 
-        # Without language specified, should detect as C++
-        # (Would test this but need parser setup)
-
-        # With explicit language, should use that
-        # This would be tested in integration tests with actual parsers
-
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
