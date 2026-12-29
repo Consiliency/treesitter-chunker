@@ -559,3 +559,23 @@ def test_type_arguments_and_assertions_do_not_change_the_edge(
     assert edges[0] == edges[1] == edges[2]
     resolutions = [resolution for resolution, _, _ in edges[1]]
     assert resolutions == ["resolved" if mode == "imports" else "ambiguous"] * 2
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        # The grammar puts ``!`` and both argument lists outside the ``new``.
+        ("new a!(x)?.(y)", [("a", "new a")]),
+        ("new a<T>[0](x)", [("a", "new a")]),
+        ("new a<T><U>(x)", [("a", "new a")]),
+        ("new new a<T>[0](x)", [("a", "new a")]),
+        ("new a!<T || b>`x`", [("a", "new a!")]),
+        ("new new a!`x`", [("a", "a!`x`")]),
+        ("f<T || b>(x)", []),
+    ],
+)
+def test_a_constructor_is_dropped_only_if_other_arguments_are_its_own(
+    language, expression, expected
+):
+    assert _calls(language, expression) == expected

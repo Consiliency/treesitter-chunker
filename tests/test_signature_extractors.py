@@ -651,6 +651,8 @@ def test_python_splat_without_a_name_is_no_parameter(splat):
 
 def test_arrow_without_a_parameter_name_has_no_parameter():
     source = "function g() { return [=? => 1] }"
+    # Tree-sitter 0.26.0 recovers an arrow function here, and 0.26.1 does not.
     chunks = chunk_text(source, "javascript")
-    signatures = [chunk.metadata["signature"] for chunk in chunks]
-    assert [signature["parameters"] for signature in signatures] == [[], []]
+    assert chunks[0].node_type == "function_declaration"
+    for chunk in chunks:
+        assert chunk.metadata["signature"]["parameters"] == []

@@ -73,7 +73,11 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
-from chunker.metadata.languages.javascript import plain_type_arguments
+from chunker.metadata.languages.javascript import (
+    JavaScriptMetadataExtractor,
+    plain_type_arguments,
+    previous_end,
+)
 
 from .js_scope import (
     TRANSPARENT_WRAPPERS,
@@ -1568,6 +1572,12 @@ def _in_type_position(node: Any, source: bytes | None = None) -> bool:
             "return_statement",
             "parenthesized_expression",
         }:
+            return False
+        if _parent_type(owner) == "non_null_expression" and (
+            JavaScriptMetadataExtractor.bang_boundary(owner.parent, source)
+            == previous_end(types)
+        ):
+            # ``new C<T>!(x)`` compares: ``new C < T > !(x)``.
             return False
         return plain_type_arguments(types, source)
 

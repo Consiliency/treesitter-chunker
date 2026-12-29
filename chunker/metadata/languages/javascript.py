@@ -138,11 +138,9 @@ def plain_type_arguments(types: Node, source: bytes) -> bool:
         if node.type == "type_arguments" and node != types:
             # TypeScript can also read a nested opening angle after a line
             # terminator as a comparison, as in `f<Box\n<import("m").T>>()`.
-            previous = node.prev_sibling
-            while previous is not None and previous.is_extra:
-                previous = previous.prev_sibling
-            if previous is not None and has_js_line_terminator(
-                source[previous.end_byte : node.start_byte]
+            end = previous_end(node)
+            if end is not None and has_js_line_terminator(
+                source[end : node.start_byte]
             ):
                 return False
         if node.type == "call_expression":
@@ -178,6 +176,14 @@ def plain_type_arguments(types: Node, source: bytes) -> bool:
             return False
         pending.extend(node.children)
     return True
+
+
+def previous_end(node: Node) -> int | None:
+    """The end of the sibling before ``node``, without comments."""
+    before = node.prev_sibling
+    while before is not None and before.is_extra:
+        before = before.prev_sibling
+    return None if before is None else before.end_byte
 
 
 class JavaScriptMetadataExtractor(BaseMetadataExtractor):
@@ -560,31 +566,46 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
     def extract_calls(self, node: Node, source: bytes) -> list[dict[str, Any]]:
         """Extract function/method calls with their byte spans."""
         calls = []
+        pending: list[dict[str, Any]] = []
+        claimed: set[int] = set()
 
         # Traverse the tree to find all call expressions
-        self._extract_calls_recursive(node, source, calls)
+        self._extract_calls_recursive(node, source, calls, pending, claimed)
 
-        return calls
+        # Drop a ``new`` without arguments only if another record is about it.
+        dropped = {id(call) for call in pending if call["start"] in claimed}
+        return [call for call in calls if id(call) not in dropped]
 
     def _extract_calls_recursive(
         self,
         node: Node,
         source: bytes,
         calls: list,
+        pending: list[dict[str, Any]],
+        claimed: set[int],
         outer_new: tuple[int, ...] = (),
     ) -> None:
         """Recursively extract calls from the AST.
 
         ``outer_new`` has the start of each ``new`` directly before ``node``.
+        ``pending`` gets each constructor record that seems to have its arguments
+        further out, and ``claimed`` the start of each ``new`` that receives some.
         """
         if node.type == "call_expression":
             call_info = self._extract_js_call_info(node, source, outer_new)
             if call_info:
                 calls.append(call_info)
+                if call_info["type"] == "tagged_template":
+                    # ``new f!`x``` constructs the result of the template call.
+                    claimed.update(self._callee(node)[1])
         elif node.type == "new_expression":
-            call_info = self._extract_constructor_site(node, source, outer_new)
+            call_info, is_pending = self._extract_constructor_site(
+                node, source, outer_new, claimed
+            )
             if call_info:
                 calls.append(call_info)
+                if is_pending:
+                    pending.append(call_info)
 
         # Also handle tagged template literals (e.g., styled.div`...`)
         elif node.type == "tagged_template_expression":
@@ -612,36 +633,63 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             first = node.children[0] if node.type in self._CHAIN else None
         for child in node.children:
             self._extract_calls_recursive(
-                child, source, calls, outer_new if child == first else ()
+                child,
+                source,
+                calls,
+                pending,
+                claimed,
+                outer_new if child == first else (),
             )
 
     def _extract_constructor_site(
-        self, node: Node, source: bytes, outer_new: tuple[int, ...]
-    ) -> dict[str, Any] | None:
+        self,
+        node: Node,
+        source: bytes,
+        outer_new: tuple[int, ...],
+        claimed: set[int],
+    ) -> tuple[dict[str, Any] | None, bool]:
+        """Return the record of a ``new``, and whether outer arguments may be its own."""
         constructor = node.child_by_field_name("constructor")
         if constructor is None:
-            return None
-        arguments = node.child_by_field_name("arguments")
+            return None, False
         types = node.child_by_field_name("type_arguments")
+        if (
+            constructor.type == "call_expression"
+            and (inner := constructor.child_by_field_name("type_arguments")) is not None
+            and any(type_argument_hazards(inner, source))
+        ):
+            # ``new a<T || b>`x``` compares, so there is no template call.
+            constructor, types = constructor.children[0], inner
         split = self._callee_bang_boundary(constructor, source)
         end = node.end_byte
+        pending = False
         if split is not None:
             constructor, end, inside_new = split
             if inside_new:
-                return None
+                return None, False
         elif types is not None and any(type_argument_hazards(types, source)):
             end = constructor.end_byte
-        elif arguments is not None:
-            return self._extract_js_call_info(node, source, outer_new)
+        elif node.child_by_field_name("arguments") is not None:
+            start = self._callee_start(node, outer_new)[1]
+            if start is not None:
+                claimed.add(start)
+            return self._extract_js_call_info(node, source, outer_new), False
+        elif self._constructs_new(constructor):
+            return None, False
         else:
             pending_end = self._pending_constructor_end(node, source)
-            if pending_end is None:
-                return None
-            end = pending_end
+            if pending_end is not None:
+                end = pending_end
+            elif types is not None:
+                # Arguments after ``new a<T>`` are its own, so what follows here
+                # makes ``<`` a comparison.
+                end = constructor.end_byte
+            else:
+                pending = True
         constructor = self._without_non_null(constructor)
         name = self._extract_member_name(constructor, source, constructor=True)
         if not name or name == "new":
-            return None
+            return None, False
         return {
             "name": f"new {name}",
             "start": node.start_byte,
@@ -650,7 +698,14 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             "raw_reference": self._get_node_text(constructor, source),
             "callee_start": constructor.start_byte,
             "callee_end": constructor.end_byte,
-        }
+        }, pending
+
+    @classmethod
+    def _constructs_new(cls, constructor: Node) -> bool:
+        """Whether the callee of ``new`` starts with a ``new`` without arguments."""
+        while constructor.type in cls._CHAIN:
+            constructor = constructor.children[0]
+        return cls._constructor(constructor) is not None
 
     def _extract_js_call_info(
         self,
@@ -664,7 +719,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         if (
             call_node.type == "call_expression"
             and (types := call_node.child_by_field_name("type_arguments")) is not None
-            and type_argument_hazards(types, source)[0]
+            and any(type_argument_hazards(types, source))
         ):
             return None
         if call_node.type == "call_expression":
@@ -935,7 +990,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             elif parent.type not in cls._CHAIN or node != parent.children[0]:
                 break
             elif parent.type == "non_null_expression":
-                if (cut := cls._bang_boundary(parent, source)) is not None:
+                if (cut := cls.bang_boundary(parent, source)) is not None:
                     return cut
                 end = parent.end_byte
             elif parent.type == "call_expression":
@@ -960,14 +1015,14 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                 continue
             if (
                 node.type == "non_null_expression"
-                and (cut := cls._bang_boundary(node, source)) is not None
+                and (cut := cls.bang_boundary(node, source)) is not None
             ):
                 split = (node.children[0], cut, inside_new)
             node = node.children[0]
         return split
 
     @staticmethod
-    def _bang_boundary(assertion: Node, source: bytes) -> int | None:
+    def bang_boundary(assertion: Node, source: bytes) -> int | None:
         operand = assertion.children[0]
         bang = assertion.children[-1]
         if bang.type != "!" or bang.is_missing:
@@ -979,7 +1034,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             and (types := operand.child_by_field_name("type_arguments")) is not None
             and operand.child_by_field_name("arguments") is None
         ):
-            return types.start_byte
+            return previous_end(types)
         return None
 
     def _extract_member_name(

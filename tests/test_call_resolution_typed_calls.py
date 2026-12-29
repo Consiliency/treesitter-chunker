@@ -120,6 +120,8 @@ def test_non_null_namespace_constructor_resolves(tmp_path: Path, suffix: str):
         ('new C<import("node:module").T[0] && x>(b)', "module-system"),
         ('new C<import("node:module").T[0] || x>(b)', "module-system"),
         ('new C<import("node:module").T\n[0]>(b)', "module-system"),
+        ('new C<import("node:module").T>!(b)', "module-system"),
+        ('new a.b<import("node:module").T<A>>!(b)', "module-system"),
         ('f<import("node:module").T\n[0]>', "module-system"),
         ('const g = f<import("node:module").T\n[0]>', "module-system"),
         (
