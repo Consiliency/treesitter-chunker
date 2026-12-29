@@ -210,6 +210,13 @@ are recomputed. Without `--include-timings`, output for an unchanged snapshot
 remains canonical and identical between cold and warm runs. Cache statistics
 are excluded from stdout JSON.
 
+The Python `DefaultChunkCache` stores chunks in `.chunker_cache` by default.
+Reuse requires matching versions of Chunker, Tree-sitter, the language pack,
+and the grammar packages, including the optional BAML and PL/pgSQL companions.
+An entry without that version information is a cache miss. Backups exported by
+this cache record the same versions. An older backup without those versions
+requires rebuilding its entries from source.
+
 ## Parallel Processing
 
 The Python parallel APIs use a process pool. Use `num_workers`, not

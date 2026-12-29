@@ -402,6 +402,48 @@ class TestChunkCache:
             b"def method(self):\r\n        return 1"
         )
 
+    @pytest.mark.parametrize("distribution", sorted(DefaultChunkCache._DISTRIBUTIONS))
+    def test_cache_versions_must_match(self, tmp_path, monkeypatch, distribution):
+        root = str(tmp_path / "cache")
+        original = DefaultChunkCache(root)
+        original.store("same", [], "hash")
+        assert DefaultChunkCache(root).retrieve("same", "hash") is not None
+        backup = tmp_path / "backup.json"
+        original.export_cache(str(backup))
+
+        monkeypatch.setattr(
+            "chunker.incremental._distribution_version",
+            lambda name: "0.0.0" if name == distribution else original._versions[name],
+        )
+        reopened = DefaultChunkCache(root)
+        assert reopened.retrieve("same", "hash") is None
+        with pytest.raises(ValueError, match="Cache backup versions differ"):
+            reopened.import_cache(str(backup))
+        reopened.store("same", [], "hash")
+        assert reopened.retrieve("same", "hash") is not None
+
+    def test_legacy_cache_index_is_a_miss(self, tmp_path):
+        root = tmp_path / "cache"
+        cache = DefaultChunkCache(str(root))
+        cache.store("same", [], "hash")
+        index = root / "index.json"
+        entries = json.loads(index.read_text(encoding="utf-8"))
+        del entries["same"]["versions"]
+        index.write_text(json.dumps(entries), encoding="utf-8")
+        assert DefaultChunkCache(str(root)).retrieve("same", "hash") is None
+
+    def test_legacy_cache_backup_cannot_restore_unversioned_entries(self, tmp_path):
+        cache = DefaultChunkCache(str(tmp_path / "cache"))
+        cache.store("same", [], "hash")
+        backup = tmp_path / "backup.json"
+        cache.export_cache(str(backup))
+        snapshot = json.loads(backup.read_text(encoding="utf-8"))
+        del snapshot["versions"]
+        backup.write_text(json.dumps(snapshot), encoding="utf-8")
+        with pytest.raises(ValueError, match="versions.*missing"):
+            cache.import_cache(str(backup))
+        assert cache.retrieve("same", "hash") is not None
+
     def test_cache_preserves_repeated_local_hour(self, tmp_path):
         source = DefaultChunkCache(str(tmp_path / "source"))
         stamp = datetime(2026, 11, 1, 1, 30, fold=1)
@@ -426,13 +468,14 @@ class TestChunkCache:
         }
         backup = tmp_path / "backup.json"
         _, populated = backup_records
+        cache = DefaultChunkCache(str(tmp_path / "cache"))
         snapshot = {
             "format_version": 1,
+            "versions": cache._versions,
             "entries": {"empty": record, "populated": populated},
             "index": {"empty": {"file_hash": "stale", "cache_file": "wrong"}},
         }
         backup.write_text(json.dumps(snapshot), encoding="utf-8")
-        cache = DefaultChunkCache(str(tmp_path / "cache"))
         cache.import_cache(str(backup))
         reopened = DefaultChunkCache(str(cache.cache_dir))
         entry = reopened.retrieve("empty", "content")

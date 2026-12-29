@@ -14,6 +14,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, get_type_hints
 
+from ._internal.cache import _distribution_version
+from ._internal.language_pack import REQUIRED_GRAMMARS
 from .chunker import chunk_text
 from .interfaces.incremental import (
     CacheEntry,
@@ -505,6 +507,15 @@ class DefaultIncrementalProcessor(IncrementalProcessor):
 class DefaultChunkCache(ChunkCache):
     """File-based chunk cache implementation."""
 
+    _DISTRIBUTIONS = {
+        "treesitter-chunker",
+        "tree-sitter",
+        "tree-sitter-language-pack",
+        "treesitter-chunker-baml-grammar",
+        "treesitter-chunker-plpgsql-grammar",
+        *(grammar.distribution for grammar in REQUIRED_GRAMMARS.values()),
+    }
+
     def __init__(self, cache_dir: str = ".chunker_cache"):
         """
         Initialize cache.
@@ -515,6 +526,9 @@ class DefaultChunkCache(ChunkCache):
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(exist_ok=True)
         self.stats = defaultdict(int)
+        self._versions = {
+            name: _distribution_version(name) for name in sorted(self._DISTRIBUTIONS)
+        }
         self._index: dict[str, dict[str, Any]] = self._load_index()
 
     def _load_index(self) -> dict[str, dict[str, Any]]:
@@ -523,8 +537,14 @@ class DefaultChunkCache(ChunkCache):
         if index_path.exists():
             try:
                 with Path(index_path).open("r", encoding="utf-8") as f:
-                    return json.load(f)
-            except (OSError, FileNotFoundError, IndexError):
+                    index = json.load(f)
+                if isinstance(index, dict):
+                    return {
+                        path: row
+                        for path, row in index.items()
+                        if isinstance(row, dict)
+                    }
+            except (OSError, ValueError):
                 return {}
         return {}
 
@@ -560,9 +580,10 @@ class DefaultChunkCache(ChunkCache):
     def _persist_entry(self, entry: CacheEntry) -> None:
         cache_path = self._get_cache_path(entry.file_path)
         with cache_path.open("wb") as f:
-            pickle.dump(entry, f)
+            pickle.dump((self._versions, entry), f)
         self._index[entry.file_path] = {
             "file_hash": entry.file_hash,
+            "versions": self._versions,
             "timestamp": entry.timestamp.isoformat(),
             "chunk_count": len(entry.chunks),
             "cache_file": cache_path.name,
@@ -581,7 +602,10 @@ class DefaultChunkCache(ChunkCache):
             self.stats["misses"] += 1
             return None
         index_entry = self._index[file_path]
-        if file_hash and index_entry["file_hash"] != file_hash:
+        if index_entry.get("versions") != self._versions:
+            self.stats["misses"] += 1
+            return None
+        if file_hash and index_entry.get("file_hash") != file_hash:
             self.stats["hash_mismatches"] += 1
             return None
         cache_path = self._get_cache_path(file_path)
@@ -590,10 +614,18 @@ class DefaultChunkCache(ChunkCache):
             return None
         try:
             with Path(cache_path).open("rb") as f:
-                entry = pickle.load(f)
+                record = pickle.load(f)
+            if (
+                not isinstance(record, tuple)
+                or len(record) != 2
+                or record[0] != self._versions
+                or not isinstance(record[1], CacheEntry)
+            ):
+                self.stats["misses"] += 1
+                return None
             self.stats["hits"] += 1
-            return entry
-        except (OSError, FileNotFoundError, IndexError):
+            return record[1]
+        except (OSError, EOFError, pickle.UnpicklingError):
             self.stats["errors"] += 1
             return None
 
@@ -692,7 +724,7 @@ class DefaultChunkCache(ChunkCache):
             delete_on_close=False,
         ) as temp:
             json.dump(
-                {"format_version": 1, "entries": entries},
+                {"format_version": 1, "versions": self._versions, "entries": entries},
                 temp,
                 ensure_ascii=False,
                 allow_nan=False,
@@ -703,8 +735,8 @@ class DefaultChunkCache(ChunkCache):
     def import_cache(self, input_path: str) -> None:
         """Replace the cache with a validated v1 snapshot, preserving entry ages.
 
-        Unversioned backups omit spans and identities. Rebuild from source
-        when import raises a legacy-format ValueError.
+        A nonempty backup must record the installed parser stack. Rebuild from
+        source if the version information is missing or different.
         """
         with Path(input_path).open(encoding="utf-8") as src:
             snapshot = json.load(src, object_pairs_hook=_unique_backup_keys)
@@ -728,6 +760,10 @@ class DefaultChunkCache(ChunkCache):
                 entries.append(_decode_backup_entry(path, record))
             except (ValueError, RecursionError) as error:
                 raise ValueError(f"Invalid cache entry {path!r}: {error}") from error
+        if entries and snapshot.get("versions") != self._versions:
+            raise ValueError(
+                "Cache backup versions differ from the installed versions or are missing; rebuild from source"
+            )
         self.invalidate()
         for entry in entries:
             self._persist_entry(entry)
