@@ -366,6 +366,7 @@ def test_named_arguments_are_distinct_from_assignment_statements(names):
         (b"Id<int>(1,)", ["number"]),
         (b"Id<(int, int)>((1, 2))", ["tuple_expression"]),
         (b"First<int>(1, 2)", ["number", "number"]),
+        (b"a.b<int>(1)", ["number"]),
         (b"a.b<int>(1, 2)", ["number", "number"]),
         (b"First<A.B>(1, 2)", ["number", "number"]),
         (b"First<int>((x) -> { x }, 2)", ["lambda_expression", "number"]),
@@ -428,6 +429,34 @@ def test_operators_between_angle_brackets_still_parse_as_comparisons():
         b"<",
         b">",
     ]
+
+
+@pytest.mark.parametrize("operator", [b"<", b">", b"<=", b"instanceof"])
+def test_comparisons_in_a_row_group_from_left_to_right(operator):
+    source = b"function F() -> bool { a " + operator + b" b < c }"
+    root = Parser(Language(language())).parse(source).root_node
+    assert not root.has_error
+    outer, inner = (node for node in walk(root) if node.type == "binary_expression")
+    assert outer.child_by_field_name("left") == inner
+    assert inner.text == b"a " + operator + b" b"
+    assert outer.child_by_field_name("right").text == b"c"
+
+
+def test_type_arguments_after_a_catch_block_need_parentheses():
+    parser = Parser(Language(language()))
+    handler = b"a catch (e) { _ => 1 }"
+
+    def calls(expression):
+        source = b"function F() -> int { " + expression + b" }"
+        root = parser.parse(source).root_node
+        return root.has_error, [n for n in walk(root) if n.type == "call_expression"]
+
+    error, (call,) = calls(b"(" + handler + b")<int>(1)")
+    assert not error
+    assert call.child_by_field_name("function").text == b"(" + handler + b")"
+    assert call.child_by_field_name("type_arguments").text == b"<int>"
+    assert calls(handler + b"<int>(1)") == (False, [])
+    assert calls(handler + b"<int>()")[0]
 
 
 def test_type_arguments_without_call_arguments_can_specialize_a_function():

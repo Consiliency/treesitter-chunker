@@ -91,9 +91,9 @@ python scripts/check_baml_grammar.py --regenerate --cli node_modules/tree-sitter
 
 The unmodified 0.2.0 pin accepts backtick `prompt:` values, including
 interpolation. Tree-sitter CLI 0.25.10 generates an ABI-15 parser without a
-conflict or warning. The 76 upstream corpus cases pass with two expected trees
-updated locally for the named argument correction. The generated `src/parser.c`
-includes `scanner.c` so it can be compiled on its own.
+conflict or warning. The 76 upstream corpus cases pass with three expected trees
+updated locally: two for named arguments and one for a generic call. The
+generated `src/parser.c` includes `scanner.c` so it can be compiled on its own.
 `pin.json` records SHA-256 values for the upstream source, overlay, scanner,
 generator executable, and generated output.
 
