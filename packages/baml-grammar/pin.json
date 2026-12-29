@@ -10,10 +10,10 @@
     "license_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
   },
   "overlay": {
-    "description": "Preserve companion and contextual identifier spans, classify named arguments, and accept legacy client and option values",
-    "patch_sha256": "2212148d449570349ab6a98cf4bcebabc39398cebb031e9b553fbf9e072d960f",
-    "grammar_sha256": "2d6a077878872f958954e5fe4ad1ceab7396a7f1f21ff3b0da669fb4ddba2ca7",
-    "scanner_sha256": "64edf2456d77ee2b084d365dcd0f3530bfcc2471e645b2f9aa5c4cf3d71d1d99"
+    "description": "Preserve contextual names and companion spans, classify named arguments, and keep legacy client and option values separate from comments",
+    "patch_sha256": "d5a1353c2d073d86699fbf3d1e5136a67aabf002b7b88fcc157a1eb87ef9736f",
+    "grammar_sha256": "84fb5247c95b7c4a9c7c9d0c1343f23b84b77825d91dfb81bb8af25204fa7e21",
+    "scanner_sha256": "53bc26f665c61b011d8144c4fc65e0e2d6762de034e9929039264ee736831627"
   },
   "generator": {
     "npm_package": "tree-sitter-cli",
@@ -23,7 +23,7 @@
   },
   "generated": {
     "abi": 15,
-    "parser_sha256": "9c07097e4f5b99f21e1f56844440c11fbf0576ed5676ffb322ed50dbca1453de",
+    "parser_sha256": "664044087d7483a34b6c75a399d8c2cfa884d00c6bdd4a904c1f258700941742",
     "node_types_sha256": "42efdeab44c748920e9c04bef670de723d629d27f654a24b8ae165d612a8d8ca"
   }
 }

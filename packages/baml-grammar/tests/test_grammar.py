@@ -201,6 +201,126 @@ def test_type_is_also_a_local_binding_name(line_ending, annotation):
 
 
 @pytest.mark.parametrize(
+    ("source", "kind", "field"),
+    [
+        (
+            b"type X = (type: int) -> int throws never",
+            "function_type_parameter",
+            "name",
+        ),
+        (
+            b"function apply(g: (type: int) -> int) -> int { g(1) }",
+            "function_type_parameter",
+            "name",
+        ),
+        (
+            b"function f(g: (a: int, type: int) -> int) -> int { g(1, 2) }",
+            "function_type_parameter",
+            "name",
+        ),
+        (
+            b"function F() -> int { let x = (type: int) -> int { type }; x(1) }",
+            "parameter",
+            "name",
+        ),
+        (
+            b"function f() -> int { let g = (type) -> { type }; g(1) }",
+            "parameter",
+            "name",
+        ),
+        (
+            b"class type { x int } function F() -> type { type { x: 42 } }",
+            "constructor_expression",
+            "type",
+        ),
+        (b"client C = type { a: 1 };", "constructor_expression", "type"),
+        (b"function f(type: int) -> int { type }", "parameter", "name"),
+        (b"class A { type: int }", "field_declaration", "name"),
+        (b"function type() -> int { 42 }", "function_declaration", "name"),
+        (b"class type { x int }", "class_declaration", "name"),
+        (b"class A { x Foo<type = int> }", "named_type_argument", "name"),
+        (b'test T { type: "foo" }', "config_entry", "key"),
+        (b'test T { type "foo" }', "config_entry", "key"),
+        (
+            b'client<llm> C { provider openai options { type "foo" } }',
+            "config_entry",
+            "key",
+        ),
+        (
+            b"function f(v: type) -> int { match v { type { x } => x } }",
+            "destructure_pattern",
+            "type",
+        ),
+    ],
+)
+def test_type_is_an_identifier_in_context(source, kind, field):
+    root = Parser(Language(language())).parse(source).root_node
+    assert not root.has_error
+    names = [
+        name
+        for node in walk(root)
+        if node.type == kind
+        and (name := node.child_by_field_name(field)) is not None
+        and name.text == b"type"
+    ]
+    assert len(names) == 1
+    assert names[0].type == "identifier"
+    assert names[0].child_count == 0
+
+
+@pytest.mark.parametrize("name", [b"type", b"const"])
+def test_contextual_type_destructuring_and_type_binding_are_distinct(name):
+    source = (
+        b"class "
+        + name
+        + b" { x int } function F(t: "
+        + name
+        + b", info: reflect.Type) -> int { let "
+        + name
+        + b" { x } = t; let type /* note */ T extends Named = info else { return 0 }; x }"
+    )
+    root = Parser(Language(language())).parse(source).root_node
+    assert not root.has_error
+    destructure, type_binding, _ = (
+        root.named_children[1].child_by_field_name("body").named_children
+    )
+    assert destructure.type == "let_declaration"
+    pattern = destructure.child_by_field_name("pattern")
+    assert pattern.type == "destructure_pattern"
+    assert pattern.child_by_field_name("type").text == name
+    assert destructure.child_by_field_name("value").text == b"t"
+    assert type_binding.type == "let_type_declaration"
+    assert type_binding.child_by_field_name("name").text == b"T"
+    assert type_binding.child_by_field_name("bound").text == b"Named"
+
+
+@pytest.mark.parametrize("name", [b"const", b"null"])
+def test_contextual_function_type_parameter_still_has_a_name(name):
+    source = b"type X = (" + name + b": int) -> int throws never"
+    root = Parser(Language(language())).parse(source).root_node
+    assert not root.has_error
+    parameter = next(
+        node for node in walk(root) if node.type == "function_type_parameter"
+    )
+    assert parameter.child_by_field_name("name").text == name
+    assert parameter.child_by_field_name("type").text == b"int"
+
+
+def test_edit_can_turn_a_type_named_binding_into_a_type_binding():
+    parser = Parser(Language(language()))
+    source = b"function F(info: reflect.Type) { let type = info; }"
+    original = parser.parse(source)
+    assert any(node.type == "let_declaration" for node in walk(original.root_node))
+    offset = source.index(b"let type") + len(b"let type")
+    original.edit(offset, offset, offset + 2, (0, offset), (0, offset), (0, offset + 2))
+    changed = source[:offset] + b" T" + source[offset:]
+    root = parser.parse(changed, original).root_node
+    assert not root.has_error
+    binding = next(node for node in walk(root) if node.type == "let_type_declaration")
+    assert binding.child_by_field_name("name").text == b"T"
+
+
+@pytest.mark.parametrize(
     "names",
     [
         (b"a", b"b"),
@@ -285,6 +405,45 @@ def test_unquoted_option_tags_and_uppercase_urls_keep_comments_separate(
         b"// model comment" + comment_suffix,
         b"// URL comment" + comment_suffix,
     ]
+
+
+@pytest.mark.parametrize(
+    ("value", "value_kind", "comment", "comment_kind"),
+    [
+        (b"gpt-4o", "config_value_path", b"//note:123 here", "comment"),
+        (b"a.b", "config_value_path", b"//c:d", "comment"),
+        (b"a/b", "config_value_path", b"//c:d", "comment"),
+        (b"x", "config_value_path", b"/*c:d*/", "block_comment"),
+        (b"llama3.2:3b", "config_tagged_value", b"//c:d", "comment"),
+        (b"provider/abc:preview", "config_tagged_value", b"/*c:d*/", "block_comment"),
+        (b"HTTPS://example.org/v1", "config_url", b"//c:d", "comment"),
+        (b"https://example.org/v1", "config_url", b"/*c:d*/", "block_comment"),
+    ],
+)
+def test_option_value_stops_at_a_touching_comment(
+    value, value_kind, comment, comment_kind
+):
+    source = (
+        b"client<llm> Example { provider openai options { model "
+        + value
+        + comment
+        + b'\napi_key "fake" } }'
+    )
+    root = Parser(Language(language())).parse(source).root_node
+    assert not root.has_error
+    model, key = [
+        node
+        for node in walk(root)
+        if node.type == "config_entry"
+        and node.child_by_field_name("key").text in {b"model", b"api_key"}
+    ]
+    parsed_value = model.child_by_field_name("value")
+    assert parsed_value.type == value_kind
+    assert parsed_value.text == value
+    (tracked_comment,) = (node for node in walk(root) if node.type == comment_kind)
+    assert tracked_comment.text == comment
+    assert tracked_comment.start_byte == parsed_value.end_byte
+    assert key.child_by_field_name("value").text == b'"fake"'
 
 
 @pytest.mark.parametrize(

@@ -108,7 +108,7 @@ module.exports = grammar({
 
   extras: ($) => [/\s/, $.comment, $.block_comment],
 
-  externals: ($) => [$._companion_at],
+  externals: ($) => [$._companion_at, $._type_binding_keyword, $.config_url],
 
   supertypes: ($) => [$._expression, $._type, $._pattern, $._statement],
 
@@ -125,14 +125,14 @@ module.exports = grammar({
     [$.parameter, $._expression],
     [$.function_type_parameters, $.lambda_parameters],
     [$.function_type_parameter, $.parameter],
+    [$.function_type_parameter, $.literal_type],
     [$.parameter, $.type_path, $._expression],
     // `(int` in type position — function-type params vs parenthesized type.
     [$.function_type_parameter, $.parenthesized_type],
     [$.function_type_parameter, $.parenthesized_type, $.type_pattern],
     // `(int,` — function-type params vs tuple type; `->` decides.
     [$.function_type_parameter, $.tuple_type],
-    [$.const_identifier, $.binding_pattern, $.destructure_pattern],
-    [$.const_identifier, $.array_pattern],
+    [$.const_identifier, $.type_path],
     [$.function_type_parameter, $.tuple_type, $.type_pattern],
     // `f <` — explicit type arguments (a call, or a specialized function
     // value) vs. less-than comparison.
@@ -384,7 +384,7 @@ module.exports = grammar({
 
     parameter: ($) =>
       seq(
-        field('name', $.identifier),
+        field('name', choice($.identifier, alias($.const_identifier, $.identifier))),
         optional(seq(':', field('type', $._type))),
         optional(seq('=', field('default', $._expression))),
       ),
@@ -526,12 +526,9 @@ module.exports = grammar({
         ),
       ),
 
-    // A colon tag is one legacy config value, even after numeric dot segments.
+    // Slash-separated segments cannot consume a comment opener.
     config_tagged_value: (_) =>
-      /[a-zA-Z_][a-zA-Z0-9_./-]*:[a-zA-Z0-9_][a-zA-Z0-9_./:-]*/,
-
-    // Legacy unquoted HTTP(S) endpoints in configuration values.
-    config_url: (_) => /[hH][tT][tT][pP][sS]?:\/\/[^\s#@{}()\[\]<>,'";]+/,
+      /[a-zA-Z_][a-zA-Z0-9_.-]*(\/[a-zA-Z0-9_.-]+)*:[a-zA-Z0-9_][a-zA-Z0-9_.:-]*(\/[a-zA-Z0-9_.:-]+)*/,
 
     // ==========================================================================
     // template_string
@@ -696,8 +693,7 @@ module.exports = grammar({
     type_path: ($) =>
       prec.right(
         seq(
-          // `type` introduces a type binding only when another name follows it.
-          choice($.identifier, alias('type', $.identifier)),
+          choice($.identifier, alias('const', $.identifier)),
           repeat(seq('.', $.identifier)),
           optional(field('type_arguments', $.type_arguments)),
         ),
@@ -707,7 +703,18 @@ module.exports = grammar({
       seq('<', commaSep1(choice($._type, $.named_type_argument)), '>'),
 
     named_type_argument: ($) =>
-      seq(field('name', $.identifier), '=', field('type', $._type)),
+      seq(
+        field(
+          'name',
+          choice(
+            $.identifier,
+            alias($.null, $.identifier),
+            alias($.const_identifier, $.identifier),
+          ),
+        ),
+        '=',
+        field('type', $._type),
+      ),
 
     // `(x: int, y: int) -> string throws E` — the return type extends as far
     // right as possible (`(int) -> T | (string) -> T` nests into the return).
@@ -727,7 +734,18 @@ module.exports = grammar({
 
     function_type_parameter: ($) =>
       choice(
-        seq(field('name', $.identifier), ':', field('type', $._type)),
+        seq(
+          field(
+            'name',
+            choice(
+              $.identifier,
+              alias($.null, $.identifier),
+              alias($.const_identifier, $.identifier),
+            ),
+          ),
+          ':',
+          field('type', $._type),
+        ),
         field('type', $._type),
       ),
 
@@ -784,7 +802,7 @@ module.exports = grammar({
       prec.right(
         seq(
           'let',
-          'type',
+          alias($._type_binding_keyword, 'type'),
           field('name', $.identifier),
           optional(
             seq(
@@ -896,7 +914,6 @@ module.exports = grammar({
         $.break_expression,
         $.continue_expression,
         alias($.const_identifier, $.identifier),
-        alias('type', $.identifier),
       ),
 
     // Keep the contextual identifier used by older sources.
@@ -1035,7 +1052,6 @@ module.exports = grammar({
             'name',
             choice(
               $.identifier,
-              alias('type', $.identifier),
               alias($.const_identifier, $.identifier),
               alias($.null, $.identifier),
               alias($.boolean, $.identifier),
@@ -1334,13 +1350,7 @@ module.exports = grammar({
         $.paren_pattern,
         $.tuple_pattern,
         $.type_pattern,
-        alias($.const_type_pattern, $.type_pattern),
       ),
-
-    // `const` is contextual: `let const = x` binds a pattern named `const`.
-    const_type_pattern: ($) => alias($.const_type_path, $.type_path),
-
-    const_type_path: ($) => alias($.const_identifier, $.identifier),
 
     // `let x` (also the leading name of `let x: int = ...` via chain).
     binding_pattern: ($) =>
@@ -1353,7 +1363,13 @@ module.exports = grammar({
     destructure_pattern: ($) =>
       seq(
         optional(choice('let', 'const')),
-        field('type', seq($.identifier, repeat(seq('.', $.identifier)))),
+        field(
+          'type',
+          seq(
+            choice($.identifier, alias('const', $.identifier)),
+            repeat(seq('.', $.identifier)),
+          ),
+        ),
         '{',
         commaSep($.field_pattern),
         '}',

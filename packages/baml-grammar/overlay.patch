@@ -2,13 +2,21 @@ diff --git a/grammar.js b/grammar.js
 --- a/grammar.js
 +++ b/grammar.js
 @@ -110,0 +111,2 @@
-+  externals: ($) => [$._companion_at],
++  externals: ($) => [$._companion_at, $._type_binding_keyword, $.config_url],
 +
 @@ -121 +123 @@
 -    [$.upcast_expression, $.upcast_identifier],
 +    [$.upcast_expression, $.member_expression],
-@@ -126 +127,0 @@
+@@ -126 +128 @@
 -    [$.parameter, $.type_path],
++    [$.function_type_parameter, $.literal_type],
+@@ -133,2 +135 @@
+-    [$.const_identifier, $.binding_pattern, $.destructure_pattern],
+-    [$.const_identifier, $.array_pattern],
++    [$.const_identifier, $.type_path],
+@@ -386 +387 @@
+-        field('name', $.identifier),
++        field('name', choice($.identifier, alias($.const_identifier, $.identifier))),
 @@ -426,5 +427,17 @@
 -      seq(
 -        'client',
@@ -48,49 +56,74 @@ diff --git a/grammar.js b/grammar.js
 +                  alias(token.immediate(/[0-9][a-zA-Z0-9_-]*/), $.identifier),
 +                ),
 +              ),
-@@ -506,0 +529,7 @@
-+    // A colon tag is one legacy config value, even after numeric dot segments.
+@@ -506,0 +529,4 @@
++    // Slash-separated segments cannot consume a comment opener.
 +    config_tagged_value: (_) =>
-+      /[a-zA-Z_][a-zA-Z0-9_./-]*:[a-zA-Z0-9_][a-zA-Z0-9_./:-]*/,
++      /[a-zA-Z_][a-zA-Z0-9_.-]*(\/[a-zA-Z0-9_.-]+)*:[a-zA-Z0-9_][a-zA-Z0-9_.:-]*(\/[a-zA-Z0-9_.:-]+)*/,
 +
-+    // Legacy unquoted HTTP(S) endpoints in configuration values.
-+    config_url: (_) => /[hH][tT][tT][pP][sS]?:\/\/[^\s#@{}()\[\]<>,'";]+/,
-+
-@@ -670 +699,2 @@
+@@ -670 +696 @@
 -          $.identifier,
-+          // `type` introduces a type binding only when another name follows it.
-+          choice($.identifier, alias('type', $.identifier)),
-@@ -868,0 +899 @@
-+        alias('type', $.identifier),
-@@ -871 +902 @@
++          choice($.identifier, alias('const', $.identifier)),
+@@ -680 +706,12 @@
+-      seq(field('name', $.identifier), '=', field('type', $._type)),
++      seq(
++        field(
++          'name',
++          choice(
++            $.identifier,
++            alias($.null, $.identifier),
++            alias($.const_identifier, $.identifier),
++          ),
++        ),
++        '=',
++        field('type', $._type),
++      ),
+@@ -700 +737,12 @@
+-        seq(field('name', $.identifier), ':', field('type', $._type)),
++        seq(
++          field(
++            'name',
++            choice(
++              $.identifier,
++              alias($.null, $.identifier),
++              alias($.const_identifier, $.identifier),
++            ),
++          ),
++          ':',
++          field('type', $._type),
++        ),
+@@ -757 +805 @@
+-          'type',
++          alias($._type_binding_keyword, 'type'),
+@@ -871 +919 @@
 -    // The real lexer has no `const` keyword; `let const = x; const` is legal.
 +    // Keep the contextual identifier used by older sources.
-@@ -873,0 +905,2 @@
+@@ -873,0 +922,2 @@
 +    // `upcast` is contextual: `x.upcast` and `x.upcast()` name a member, and
 +    // only `.upcast<T>()` is an upcast.
-@@ -882,3 +915,3 @@
+@@ -882,3 +932,3 @@
 -            alias(
 -              choice($.identifier, $.upcast_identifier),
 -              $.property_identifier,
 +            choice(
 +              alias($.identifier, $.property_identifier),
 +              prec.dynamic(-1, alias('upcast', $.property_identifier)),
-@@ -890,4 +922,0 @@
+@@ -890,4 +939,0 @@
 -    // `upcast` is contextual: `x.upcast` and `x.upcast()` name a member, and
 -    // only `.upcast<T>()` is an upcast.
 -    upcast_identifier: (_) => prec.dynamic(-1, prec(PREC.MEMBER, 'upcast')),
 -
-@@ -924 +953,2 @@
+@@ -924 +970,2 @@
 -    // before `@`; the immediate token skips no extras, so it can't cross one.
 +    // before `@`. The external token skips horizontal space without crossing
 +    // a newline or pulling whitespace into the spans of other tokens.
-@@ -930 +960 @@
+@@ -930 +977 @@
 -          token.immediate(/[ \t]*@/),
 +          $._companion_at,
-@@ -999 +1029 @@
+@@ -999 +1046 @@
 -    // `f(limit = 2)`
 +    // Prefer `f(limit = 2)` as a named argument when both parses complete.
-@@ -1001 +1031,17 @@
+@@ -1001 +1048,16 @@
 -      seq(field('name', $.identifier), '=', field('value', $._expression)),
 +      prec.dynamic(
 +        1,
@@ -99,7 +132,6 @@ diff --git a/grammar.js b/grammar.js
 +            'name',
 +            choice(
 +              $.identifier,
-+              alias('type', $.identifier),
 +              alias($.const_identifier, $.identifier),
 +              alias($.null, $.identifier),
 +              alias($.boolean, $.identifier),
@@ -109,3 +141,20 @@ diff --git a/grammar.js b/grammar.js
 +          field('value', $._expression),
 +        ),
 +      ),
+@@ -1291 +1352,0 @@
+-        alias($.const_type_pattern, $.type_pattern),
+@@ -1294,5 +1354,0 @@
+-    // `const` is contextual: `let const = x` binds a pattern named `const`.
+-    const_type_pattern: ($) => alias($.const_type_path, $.type_path),
+-
+-    const_type_path: ($) => alias($.const_identifier, $.identifier),
+-
+@@ -1310 +1366,7 @@
+-        field('type', seq($.identifier, repeat(seq('.', $.identifier)))),
++        field(
++          'type',
++          seq(
++            choice($.identifier, alias('const', $.identifier)),
++            repeat(seq('.', $.identifier)),
++          ),
++        ),

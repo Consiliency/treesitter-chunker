@@ -17,24 +17,32 @@ or colon tags (such as `llama3.2:3b` and `provider/model:preview`) and HTTP(S)
 URLs with any scheme casing. A tagged model name starts with a letter or
 underscore and has a letter, digit or underscore immediately after the colon.
 Option values with `@` or model names that begin with digits need quotes.
+Line and block comments can start immediately after an unquoted value. Quote
+URLs that contain a comment opener after the scheme.
 
 An external scanner reads the companion's `@` with optional horizontal space
-while preserving other tokens' exact byte spans. Like upstream, the grammar
-treats intervening comments as extras, so a block comment after a line break
-can hide that break before `@`. Use BoundaryML's compiler for language validation.
+while preserving other tokens' exact byte spans. It recognizes `type` in a
+local type binding only when a binding name and `=` or `extends` follow.
+Like upstream, the grammar treats intervening comments as extras, so a block
+comment after a line break can hide that break before `@`. Use BoundaryML's
+compiler for language validation.
 
 ### Tree changes since 0.1.0
 
 - `spawn_expression` now exposes `modifier` in place of `options` and can have a
   task `name`. A call can have multiple spawn modifiers.
-- A `null` in a type or pattern is wrapped in `literal_type`. An older
-  `expr.as<T>` is a `specialized_expression` on a member expression. The new
-  upcast syntax is `expr.upcast<T>()`.
+- A `null` in a type or pattern is wrapped in `literal_type`. A union involving
+  a literal can be nested under a type pattern. The old `expr.as<T>` upcast
+  syntax is treated as ordinary member or generic expression syntax. The
+  compiler's current upcast syntax is `expr.upcast<T>()`.
 - The grammar adds tuple nodes, `raw_quoted_string`, function specialization
   and companion expressions, and `let_type_declaration`. Ordinary bindings
-  named `type` keep their existing tree. A pattern or type that is the name
-  `const` can have an anonymous `const` token under its identifier, and
-  `let const T = a` is one binding instead of two statements.
+  named `type` keep their existing tree. The contextual name `const` can
+  expose an anonymous token under its identifier in expressions, patterns,
+  types, parameter names, and named arguments. This can also happen with
+  argument names `true` and `false`. `let const T = a` is one binding in the
+  newer tree. A generic call with a type named `const` can now have a
+  `call_expression` tree where the earlier grammar chose comparisons.
 - A call argument written as `name = value` consistently uses `named_argument`
   with `name` and `value` fields. Earlier trees could give the first such
   argument an `assignment_expression` with `left` and `right` fields.
