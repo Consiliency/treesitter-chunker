@@ -216,7 +216,6 @@ def read_structure(prepared: PreparedSql) -> PgStructure:
     """
     with acquire_parser("postgres") as parser:
         root = parse_sql(parser, prepared.text)
-    assert root is not None
 
     symbols: list[PgSymbol] = []
     bodies: list[PgBody] = []

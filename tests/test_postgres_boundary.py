@@ -113,7 +113,7 @@ def _function(body: str = "SELECT 1 FROM t", after: str = "", args: str = "") ->
         (
             'MERGE INTO "café".ledger AS l USING '
             "(SELECT load(entry) AS entry FROM queue) AS q ON l.id = q.entry\r\n"
-            "WHEN MATCHED /* check */ THEN UPDATE SET amount = tally(q.entry)\r\n"
+            "WHEN MATCHED/**/THEN UPDATE SET amount = tally(q.entry)\r\n"
             "WHEN NOT MATCHED BY SOURCE AND expired(l.id) THEN DELETE\r\n"
             "WHEN NOT MATCHED BY TARGET THEN INSERT VALUES (seed(q.entry))\r\n"
             "RETURNING summarize(l.id)",
@@ -128,7 +128,7 @@ def _function(body: str = "SELECT 1 FROM t", after: str = "", args: str = "") ->
             ],
         ),
         (
-            "SELECT a.id = ANY /* match */ (SELECT tidy(id) FROM pending), "
+            "SELECT a.id=ANY/* match */(SELECT tidy(id) FROM pending), "
             "a.id <> ALL (WITH old AS (TABLE archived) TABLE old), "
             "a.id >= SOME (VALUES (minimum())), "
             "a.id = ANY (SELECT fetch_id() FROM retries)::int FROM active AS a",
@@ -144,13 +144,27 @@ def _function(body: str = "SELECT 1 FROM t", after: str = "", args: str = "") ->
         ),
         (
             "SELECT check_result((SELECT NOT draft.ready OR "
-            "live.ready = NOT draft.ready AND "
+            "live.ready=NOT draft.ready AND "
             "(SELECT count(*) FROM revisions AS r WHERE "
             "(r.a, r.b) = (live.a, live.b)) > 1 FROM pages AS live) IS TRUE)",
             ["calls check_result", "calls count", "reads revisions", "reads pages"],
         ),
+        ("SELECT 1 FROM t WHERE id=ANY(SELECT x FROM u)", ["reads t", "reads u"]),
+        ("SELECT 1 FROM t WHERE id=ANY (SELECT x FROM u)", ["reads t", "reads u"]),
+        ("SELECT 1 FROM t WHERE id= ANY (SELECT x FROM u)", ["reads t", "reads u"]),
+        ("SELECT 1 FROM t WHERE t.id=ANY (SELECT x FROM u)", ["reads t", "reads u"]),
+        ("SELECT 1 FROM t WHERE id>=ANY(SELECT x FROM u)", ["reads t", "reads u"]),
     ],
-    ids=["merge", "quantified-subqueries", "row-comparison"],
+    ids=[
+        "merge",
+        "quantified-subqueries",
+        "row-comparison",
+        "where-compact",
+        "where-space-after-keyword",
+        "where-space-after-operator",
+        "where-qualified-column",
+        "where-greater-equal",
+    ],
 )
 @pytest.mark.parametrize("in_body", [False, pytest.param(True, marks=needs_plpgsql)])
 def test_recovered_sql_keeps_statement_and_reference_spans(
@@ -188,9 +202,6 @@ def test_recovered_sql_keeps_statement_and_reference_spans(
         "MERGE INTO t USING u ON true WHEN MATCHED THEN INSERT VALUES (1)",
         "MERGE INTO t USING u ON true WHEN NOT MATCHED THEN DELETE",
         "SELECT a ANY (SELECT b FROM u)",
-        "SELECT = ANY (SELECT b FROM u)",
-        "SELECT a BETWEEN b = ANY (SELECT c FROM u) AND d",
-        "SELECT a BETWEEN b = ANY (SELECT c FROM u) + 2 AND d",
         "SELECT a = ANY (SELECT FROM)",
         "SELECT a = NOT b.ready AND OR c",
         "SELECT a = NOT SELECT AND c",
@@ -209,6 +220,76 @@ def test_recovery_keeps_syntax_errors(
     reason = "embedded_sql_error" if in_body else "syntax_error"
     assert reason in {kind for kind, _ in _unread(ir, sql)}
     assert _edges(ir) == (["calls still_read"] if in_body else [])
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT = ANY (SELECT b FROM u);",
+        "SELECT a BETWEEN b = ANY (SELECT c FROM u) AND d;",
+        "SELECT a BETWEEN b = ANY (SELECT c FROM u) + 2 AND d;",
+    ],
+)
+def test_file_repair_requires_a_binary_quantified_predicate(
+    tmp_path: Path, sql: str
+) -> None:
+    assert {reason for reason, _ in _unread(_one(tmp_path, sql), sql)} == {
+        "syntax_error"
+    }
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "SET x = NOT y",
+        "ALTER SYSTEM SET x = NOT y",
+        "EXPLAIN (ANALYZE = NOT x) SELECT 1",
+    ],
+)
+@pytest.mark.parametrize("in_body", [False, pytest.param(True, marks=needs_plpgsql)])
+def test_not_in_a_statement_option_has_a_syntax_diagnostic(
+    tmp_path: Path, statement: str, in_body: bool
+) -> None:
+    sql = (
+        f"DO $$ BEGIN {statement}; PERFORM after_option(); END $$;"
+        if in_body
+        else statement + ";"
+    )
+    assert isinstance(postgres_chunks(sql.encode()), list)
+    expected = "embedded_sql_error" if in_body else "syntax_error"
+    assert {
+        item["reason"] for item in report.postgres_report(sql.encode())["unread"]
+    } == {expected}
+    ir = _one(tmp_path, sql)
+    assert {reason for reason, _ in _unread(ir, sql)} == {expected}
+    assert _edges(ir) == (["calls after_option"] if in_body else [])
+
+
+@pytest.mark.parametrize(
+    ("statement", "known_spelling"),
+    [
+        (
+            "SELECT x=ANY(SELECT amount FROM)",
+            "SELECT x OPERATOR(=) ANY(SELECT amount FROM)",
+        ),
+        (
+            "MERGE INTO t USING u ON true WHEN MATCHED/**/THEN UPDATE SET",
+            "MERGE INTO t USING u ON true WHEN MATCHED AND true THEN UPDATE SET",
+        ),
+        (
+            "SELECT a=NOT b AND (",
+            "SELECT a=(NOT b) AND (",
+        ),
+    ],
+)
+@pytest.mark.parametrize("in_body", [False, True])
+def test_repair_keeps_errors_in_the_known_spelling(
+    tmp_path: Path, statement: str, known_spelling: str, in_body: bool
+) -> None:
+    for code in (statement, known_spelling):
+        sql = _function(code) if in_body else code + ";"
+        expected = "body_syntax_error" if in_body else "syntax_error"
+        assert expected in {reason for reason, _ in _unread(_one(tmp_path, sql), sql)}
 
 
 @needs_plpgsql
