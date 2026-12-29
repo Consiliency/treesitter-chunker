@@ -363,7 +363,7 @@ unavailable languages. Range elements are checked when Tree-sitter applies the r
 **Attributes:**
 - `timeout_ms`: Applied only on runtimes exposing the legacy timeout API.
   Any explicit value, including zero, raises `ParserConfigError` on the pinned
-  0.26 runtime. Omit this option there; no parse deadline is provided.
+  0.26.1 runtime. Omit this option there; no parse deadline is provided.
 - `included_ranges`: List of Tree-sitter `Range` objects for partial parsing
 - `logger`: Any non-`None` value raises `ParserConfigError`. Configure Python
   application logging separately; this field does not attach a parser logger.

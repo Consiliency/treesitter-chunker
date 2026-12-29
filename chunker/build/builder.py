@@ -1232,7 +1232,7 @@ Requires-Python: {_WHEEL_REQUIRES_PYTHON}
                         (
                             "tree_sitter_runtime_dependency",
                             "tree-sitter",
-                            ">=0.26,<0.27",
+                            ">=0.26.1,<0.27",
                         ),
                         ("python_grammar_dependency", "tree-sitter-python", "==0.25.0"),
                         (

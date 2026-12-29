@@ -151,7 +151,7 @@ jobs:
           uv sync --locked --all-extras
           uv run --locked --all-extras python - <<'PY'
           import importlib.metadata as m
-          expected = {"tree-sitter": "0.26.0", "tree-sitter-language-pack": "1.20.0"}
+          expected = {"tree-sitter": "0.26.1", "tree-sitter-language-pack": "1.20.0"}
           installed = {name: m.version(name) for name in expected}
           assert installed == expected, f"parser stack drifted: {installed} != {expected}"
           print(f"parser stack pinned at {installed}")

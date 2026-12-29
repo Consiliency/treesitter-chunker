@@ -23,7 +23,7 @@ The main package is a universal Python wheel.
 pip install treesitter-chunker
 ```
 
-The default parser stack uses Tree-sitter 0.26 and language-pack 1.20.
+The default parser stack uses Tree-sitter 0.26.1 and language-pack 1.20.
 Python and JavaScript parsers are installed with the package; in versions after 8.0.0,
 TypeScript and TSX parsers are too. Parser libraries for other languages in the pack
 download on first use and are cached by pack version and platform. The supported Linux

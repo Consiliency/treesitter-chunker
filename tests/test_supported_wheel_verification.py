@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 _OTHER_VERSION = f"{int(_WHEEL_PAYLOAD_VERSION.split('.')[0]) + 1}.0.0"
 RESOURCES = {"chunker/py.typed", "chunker/boundary/boundary_ir.schema.json"}
 PARSER_PINS = {
-    "tree-sitter": ("tree_sitter_runtime_dependency", ">=0.26,<0.27"),
+    "tree-sitter": ("tree_sitter_runtime_dependency", ">=0.26.1,<0.27"),
     "tree-sitter-language-pack": ("grammar_pack_dependency", ">=1.20,<1.21"),
     "tree-sitter-python": ("python_grammar_dependency", "==0.25.0"),
     "tree-sitter-javascript": ("javascript_grammar_dependency", "==0.25.0"),

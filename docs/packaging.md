@@ -12,6 +12,8 @@ metadata.
 
 ## Current Release Model
 
+The main package requires `tree_sitter>=0.26.1,<0.27`. The lock uses 0.26.1.
+
 The optional BAML grammar is a separate native distribution at
 `treesitter-chunker-baml-grammar==0.2.0`. Its
 `.github/workflows/baml-grammar-wheels.yml` release uses the

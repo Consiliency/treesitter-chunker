@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Tree-sitter 0.26.1 fixes a crash when code reads large row or column numbers
+  from a parser's `Point` repeatedly (Consiliency/treesitter-chunker#1104).
 - **Chunk again:** TypeScript and TSX use grammar 0.2.0. Affected files can
   gain declarations and calls when they use arrays or other types built from
   `import("x").T`, type-only star re-exports, or bare ampersands in TSX text

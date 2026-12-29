@@ -22,7 +22,7 @@ the tests that need it, and in CI a test fails.
 An older checkout may still have a 3.12 `.venv`; `uv sync` recreates it for
 3.14.
 
-The lock pairs Tree-sitter 0.26 with language-pack 1.20, the official
+The lock pairs Tree-sitter 0.26.1 with language-pack 1.20, the official
 `tree-sitter-python==0.25.0` and `tree-sitter-javascript==0.25.0` wheels, and
 our own `treesitter-chunker-typescript-grammar==0.2.0`. Those wheels are the
 only default providers for Python, JavaScript, TypeScript and TSX. The `baml`
