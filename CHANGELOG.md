@@ -40,9 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The grammar keeps identifiers named `type` and comments next to unquoted
   values, handles named arguments consistently, and reads `Id<int>(1)` as a
   call (Consiliency/treesitter-chunker#1023).
-- The persistent incremental chunk cache misses after a Chunker, Tree-sitter,
-  language-pack or grammar package version changes. Older cache entries are
-  recomputed on request.
+- Call resolution no longer takes an import type, as in `x is import("./a").T`,
+  or an `import type` of a module such as `node:module` for an import that runs.
+  More calls in TypeScript projects are linked to their target.
+- `DefaultChunkCache` no longer returns chunks that were made with another
+  version of Chunker, Tree-sitter, the language pack or a grammar package.
+  A backup from `export_cache` of an earlier version cannot be imported any
+  more; build the cache again from the source files.
 
 ## [10.0.0] - 2026-12-29
 
