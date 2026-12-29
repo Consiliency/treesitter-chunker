@@ -188,6 +188,15 @@ if __name__ == "__main__":
         finally:
             test_file.unlink()
 
+    def test_run_pre_commit_checks_two_files(self, tmp_path):
+        """Test that every valid file of a commit is checked"""
+        files = [tmp_path / "first.py", tmp_path / "second.py"]
+        for file in files:
+            file.write_text("x=1\n", encoding="utf-8")
+        _success, results = DeveloperToolingImpl().run_pre_commit_checks(files)
+        for check in ("linting", "formatting", "type_checking"):
+            assert results[check]["checked"] == 2
+
     @classmethod
     @patch("subprocess.run")
     def test_format_code_handles_subprocess_error(cls, mock_run):

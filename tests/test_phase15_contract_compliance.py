@@ -122,3 +122,14 @@ class TestContractCompliance:
         assert len(result) == 2
         assert isinstance(result[0], bool)
         assert isinstance(result[1], dict)
+
+    def test_stub_results_not_covered_by_integration(self):
+        """Verify the test matrix is complete and the info results are dicts"""
+        matrix = CICDPipelineStub().run_test_matrix(
+            ["3.13", "3.14"], ["linux", "win32"]
+        )
+        assert len(matrix) == 4
+        _, install_info = DistributionStub().verify_installation("pip", "linux")
+        assert isinstance(install_info, dict)
+        _, release_info = ReleaseManagementStub().prepare_release("1.0.0", "Notes")
+        assert isinstance(release_info, dict)
