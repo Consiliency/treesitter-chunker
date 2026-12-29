@@ -1542,15 +1542,15 @@ class _ModuleFacts:
 def _in_type_position(node: Any, source: bytes | None = None) -> bool:
     """Whether ``node`` sits in type space (erased at emit)."""
     child = node
-    lookup = None
+    split_lookup = False
     current = node.parent
     while current is not None and current.type not in _TYPE_VALUE_ISLANDS:
         if source is not None and current.type == "lookup_type":
-            lookup = current
+            split_lookup |= import_lookup_crosses_line(current, source)
         if current.type == "type_arguments":
             owner = current.parent
             if source is not None and owner.type == "call_expression":
-                if lookup is not None and import_lookup_crosses_line(lookup, source):
+                if split_lookup:
                     return False
                 return called_node(owner).type in {"identifier", "member_expression"}
             if owner.type == "instantiation_expression" and owner.parent.type in {

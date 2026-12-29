@@ -109,6 +109,8 @@ def test_non_null_namespace_constructor_resolves(tmp_path: Path, suffix: str):
     ("expression", "cause"),
     [
         ('f<import("node:vm").T/*\n*/[0]>(b)', "evaluator"),
+        ('f<import("node:vm").T/*\n*/[0][1]>(b)', "evaluator"),
+        ('f<import("node:vm").T[0]/*\n*/[1]>(b)', "evaluator"),
         ('a++ < import("node:module").T[0] > (b)', "module-system"),
     ],
 )
