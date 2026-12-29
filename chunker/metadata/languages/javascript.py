@@ -754,7 +754,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                 and (
                     position := (
                         callee.start_byte
-                        if self._constructor_in_error(node) is not None
+                        if self._constructs_a_template(node)
                         else self._first_boundary(callee, source)
                     )
                 )
@@ -766,6 +766,14 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                     if call_info["type"] == "constructor":
                         claimed.add(call_info["start"])
                     calls.append(call_info)
+
+        elif (found := self._constructor_in_error(node)) is not None:
+            new, constructor = found
+            call_info = self._constructor_record(
+                new, constructor, constructor.end_byte, source
+            )
+            if call_info:
+                calls.append(call_info)
 
         # Also handle tagged template literals (e.g., styled.div`...`)
         elif node.type == "tagged_template_expression":
@@ -810,16 +818,13 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
     ) -> tuple[dict[str, Any] | None, bool]:
         """Return the record of a ``new``, and whether outer arguments may be its own."""
         constructor = node.child_by_field_name("constructor")
-        if constructor is None:
+        if constructor is None or self._constructs_a_template(node):
             return None, False
         types = node.child_by_field_name("type_arguments")
         boundaries = self._callee_boundaries(constructor, source, constructed=True)
         end = node.end_byte
         pending = False
-        if (constructed := self._constructor_in_error(node)) is not None:
-            constructor = constructed
-            end = constructor.end_byte
-        elif boundaries:
+        if boundaries:
             constructor, end, inside_new, _ = boundaries[-1]
             if inside_new:
                 return None, False
@@ -847,19 +852,24 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                 end = constructor.end_byte
             else:
                 pending = True
+        return self._constructor_record(node, constructor, end, source), pending
+
+    def _constructor_record(
+        self, new: Node, constructor: Node, end: int, source: bytes
+    ) -> dict[str, Any] | None:
         constructor = self._without_non_null(constructor)
         name = self._extract_member_name(constructor, source, constructor=True)
         if not name or (constructor.type == "identifier" and name == "new"):
-            return None, False
+            return None
         return {
             "name": f"new {name}",
-            "start": node.start_byte,
+            "start": new.start_byte,
             "end": end,
             "type": "constructor",
             "raw_reference": self._get_node_text(constructor, source),
             "callee_start": constructor.start_byte,
             "callee_end": constructor.end_byte,
-        }, pending
+        }
 
     @classmethod
     def _first_boundary(cls, callee: Node, source: bytes) -> int | None:
@@ -867,21 +877,44 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         boundaries = cls._callee_boundaries(callee, source, constructed=True)
         return boundaries[0][3] if boundaries else None
 
-    @classmethod
-    def _constructor_in_error(cls, node: Node) -> Node | None:
-        """Return ``a`` of ``new a as T`` if a template starts the next line.
+    @staticmethod
+    def _constructor_in_error(error: Node) -> tuple[Node, Node] | None:
+        """Return ``new`` and ``a`` of ``new a as T`` if the grammar has it in an error.
 
-        The grammar has the cast in an error there, and constructs the template.
+        It does if the next line starts with ``[``, ``<`` or a template. ``new`` can
+        stand in the error or before it, there also as an identifier.
         """
-        error = next((c for c in node.children[1:] if c.type != "comment"), None)
-        if error is None or error.type != "ERROR" or error.named_child_count != 1:
+        if error.type != "ERROR":
             return None
-        cast = error.named_children[0]
-        if cast.type not in {"as_expression", "satisfies_expression"}:
-            return None
-        while cast.type in {"as_expression", "satisfies_expression"}:
-            cast = cast.children[0]
-        return cast
+        casts = {"as_expression", "satisfies_expression"}
+        nodes = [child for child in error.children if child.type != "comment"]
+        for index, node in enumerate(nodes):
+            operand = node
+            while operand.type not in casts and operand.children:
+                operand = operand.children[0]
+            if operand.type in casts:
+                while operand.type in casts:
+                    operand = operand.children[0]
+            elif index + 1 < len(nodes) and nodes[index + 1].type in {
+                "as",
+                "satisfies",
+            }:
+                operand = node
+            else:
+                continue
+            new = nodes[index - 1] if index else error.prev_sibling
+            while new is not None and new.type == "comment":
+                new = new.prev_sibling
+            while new is not None and new.children:
+                new = new.children[-1]
+            if new is not None and new.text == b"new":
+                return new, operand
+        return None
+
+    @classmethod
+    def _constructs_a_template(cls, node: Node) -> bool:
+        """Whether ``node`` is ``new a as T`` with a template on the next line."""
+        return any(cls._constructor_in_error(child) for child in node.children)
 
     @classmethod
     def _constructs_new(cls, constructor: Node) -> bool:

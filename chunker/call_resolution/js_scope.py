@@ -1470,7 +1470,20 @@ class _Analysis:
                 return False
         else:
             key = self._member_key(member)
-            if not self._is_global_object(receiver, receiver=key is not None):
+            if not self._is_global_object(receiver, receiver=True):
+                return False
+            while key in _GLOBAL_OBJECT_PROPERTIES:
+                # ``(window).self.eval("s")``: the next member decides.
+                current, member = self._use_site(member)
+                if (
+                    member is None
+                    or member.type not in _MEMBER_ACCESS
+                    or not _same(member.child_by_field_name("object"), current)
+                ):
+                    return False
+                key = self._member_key(member)
+                call = call_of(self._use_site(member)[0])
+            if key is None and not self._is_global_object(receiver):
                 return False
         if key in _STRING_TIMERS:
             named = operand_children(
@@ -1484,12 +1497,7 @@ class _Analysis:
                 first.type != "identifier"
                 or self._binding_scope(first, _text(first, self.source)) is None
             )
-        return (
-            key is None
-            or key == _UNREADABLE_KEY
-            or key in _CODE_EVALUATORS
-            or (member is not None and key in _GLOBAL_OBJECT_PROPERTIES)
-        )
+        return key is None or key == _UNREADABLE_KEY or key in _CODE_EVALUATORS
 
     def _literal_key(self, node: Any) -> str | None:
         """The text of a plain string literal key, or ``None``."""

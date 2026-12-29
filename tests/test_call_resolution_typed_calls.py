@@ -151,13 +151,13 @@ def test_non_null_namespace_constructor_resolves(tmp_path: Path, suffix: str):
         ("new a!<T>!(ns.f)(b)", "unresolvable-writer"),
         ('new a!<T>!(0, eval)("s")', "unresolvable-writer"),
         ('a as T\n<U>(window).setTimeout("s")', "unresolvable-writer"),
-        ('a as T\n(jest as any).mock("./one")', "unresolvable-writer"),
-        ('a as T\n(jest.mock)("./one")', "unresolvable-writer"),
         ('a as T\n(window as any).setTimeout("s")', "unresolvable-writer"),
         ('a as T\n(window.setTimeout)("s")', "unresolvable-writer"),
         ('a as T\n(setTimeout)("s")', "unresolvable-writer"),
         ('a as T\n(window as any).eval("s")', "unresolvable-writer"),
         ("a as T\n(window as any)[b](a)", "unresolvable-writer"),
+        ('a as T\n(globalThis as any).window.setTimeout("s")', "unresolvable-writer"),
+        ("a as T\n(jest as any).mock(b)", "unresolvable-writer"),
         ('f<import("node:module").T\n[0]>', "module-system"),
         ('const g = f<import("node:module").T\n[0]>', "module-system"),
         (
@@ -541,6 +541,12 @@ def test_a_call_after_a_constructor_keeps_its_guard(before, after, call):
         "(jest as any).fn()",
         "(field.mock)('./one')",
         "(console as any).log(b)",
+        "(globalThis as any).window.document.title = b.email",
+        '(window as any).self?.localStorage.setItem("e", b)',
+        "(this as any).window[b] = 1",
+        '(vi as any).doMock("./config", () => b)',
+        '(jest as any).mock("lodash")',
+        "(jest.mock)('./config')",
     ],
 )
 def test_an_ordinary_statement_after_a_cast_keeps_links(tmp_path, language, statement):
@@ -560,3 +566,29 @@ def test_an_ordinary_statement_after_a_cast_keeps_links(tmp_path, language, stat
         if edge["type"] == "calls" and edge["reference"] == "ns.f"
     ]
     assert ns_call["resolution"] == "resolved"
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize("name", ["jest", "vi"])
+@pytest.mark.parametrize("call", ["({} as any).mock", "({}.mock)", "({}).doMock"])
+def test_a_mock_after_a_cast_withholds_links_to_its_module(
+    tmp_path, language, name, call
+):
+    suffix = "tsx" if language == "tsx" else "ts"
+    for module in ("one", "two"):
+        (tmp_path / f"{module}.ts").write_text(
+            "export function f() {}", encoding="utf-8"
+        )
+    source = (
+        'import * as one from "./one";\nimport * as two from "./two";\n'
+        f"export function run(a) {{ const p = a as T\n{call.format(name)}"
+        '("./one")\n one.f(); two.f(); }'
+    )
+    (tmp_path / f"use.{suffix}").write_text(source, encoding="utf-8")
+    graph = extract_symbol_graph(tmp_path, call_resolution="imports")
+    found = {
+        edge["reference"]: edge["resolution"]
+        for edge in graph["relationships"]
+        if edge["type"] == "calls" and edge["reference"].endswith(".f")
+    }
+    assert found == {"one.f": "unresolved", "two.f": "resolved"}

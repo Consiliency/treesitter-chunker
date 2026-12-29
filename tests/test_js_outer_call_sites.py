@@ -688,7 +688,35 @@ def test_a_constructed_property_can_be_named_new(language, expression, reference
         ("new a as T\n`t`.d()", [("`t`.d", "`t`.d()"), ("a", "new a")]),
     ],
 )
-def test_a_template_on_the_line_after_a_cast_keeps_the_constructor(
-    language, expression, expected
-):
+def test_the_line_after_a_cast_keeps_the_constructor(language, expression, expected):
     assert _calls(language, expression) == expected
+
+
+@pytest.mark.parametrize("cast", ["as T", "as A | B", "satisfies T"])
+@pytest.mark.parametrize("before", ["const p =", "p.q =", "return", "f();"])
+@pytest.mark.parametrize(
+    "after",
+    [
+        "[b, c] = [c, b]",
+        "[b[0], b[1]] = [b[1], b[0]]",
+        "[await b]",
+        "<any>window.b = 1",
+        "`t`.length",
+    ],
+)
+def test_a_statement_on_the_line_after_a_cast_keeps_the_constructor(
+    before, cast, after
+):
+    source = f"async function run() {{\n  {before} new a.b {cast}\n  {after}\n}}"
+    (function,) = [
+        chunk
+        for chunk in chunk_text(source, "typescript", "a.ts")
+        if chunk.node_type == "function_declaration"
+    ]
+    (span,) = [
+        span
+        for span in function.metadata["call_spans"]
+        if span["type"] == "constructor"
+    ]
+    assert span["raw_reference"] == "a.b"
+    assert source[span["start"] : span["end"]] == "new a.b"

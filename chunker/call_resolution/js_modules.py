@@ -82,7 +82,6 @@ from chunker.metadata.languages.javascript import (
 
 from .js_scope import (
     TRANSPARENT_WRAPPERS,
-    _callee,
     call_of,
     called_node,
     changed_operand,
@@ -845,7 +844,7 @@ class _ModuleFacts:
         ``use`` calls the operand or reads a member of it. After a comparison, any
         name there that is not local to a function can be such a framework, the
         global object or a namespace. After a cast, ``(field).value = 1`` on the
-        next line is an ordinary statement, so only a use that needs it counts.
+        next line is an ordinary statement, as if a semicolon stood between them.
         """
         call = unwrap(call)
         if call is None or call.type not in {"call_expression", "new_expression"}:
@@ -853,46 +852,44 @@ class _ModuleFacts:
         arguments = call.child_by_field_name("arguments")
         if arguments is None or call.has_error or not has_no_callee(call, self.source):
             return
-        if (
-            self._operand_after_cast(arguments, use)
-            if call.child_by_field_name("type_arguments") is None
-            and call.children[0].type in {"as_expression", "satisfies_expression"}
-            else any(
-                node.type == "this"
-                or (
-                    node.type == "identifier"
-                    and self._free_or_top(node, _text(node, self.source))
-                )
-                for node in _walk(arguments)
+        if call.child_by_field_name("type_arguments") is None and call.children[
+            0
+        ].type in {"as_expression", "satisfies_expression"}:
+            self._statement_after_cast(arguments, use)
+        elif any(
+            node.type == "this"
+            or (
+                node.type == "identifier"
+                and self._free_or_top(node, _text(node, self.source))
             )
+            for node in _walk(arguments)
         ):
             self.shutoff.add(CAUSE_UNRESOLVABLE_WRITER)
 
-    def _operand_after_cast(self, arguments: Any, use: Any) -> bool:
-        """Whether ``(operand)`` with its ``use`` replaces a module or runs text."""
+    def _statement_after_cast(self, arguments: Any, use: Any) -> None:
+        """Read the mocks, timers and evaluators of ``(operand)`` and its ``use``."""
         operands = operand_children(arguments)
-        target = _callee(operands[-1]) if operands else None
+        target = unwrap(operands[0]) if len(operands) == 1 else None
         if target is None:
-            return False
-        member, call = target, use
+            return
+        member, receiver, call = None, target, use
         if use.type in {"member_expression", "subscript_expression"}:
             member, call = use, call_of(_climb_wrappers(use))
-        elif target.type == "identifier":
-            return self.analysis.runs_text(target, None, call)
-        if member.type not in {"member_expression", "subscript_expression"}:
-            return False
-        receiver = target if member is use else member.child_by_field_name("object")
-        receiver = _callee(receiver)
+        elif target.type in {"member_expression", "subscript_expression"}:
+            member, receiver = target, unwrap(target.child_by_field_name("object"))
+        elif target.type != "identifier":
+            return
         if receiver is None:
-            return False
-        if receiver.type == "identifier" and call is not None:
-            framework = self._framework(receiver)
-            key = self.analysis._member_key(member)
-            if framework is not None and (
-                key is None or key in MODULE_MOCKS[framework]
-            ):
-                return True
-        return self.analysis.runs_text(receiver, member, call)
+            return
+        if (
+            call is not None
+            and member is not None
+            and member.type == "member_expression"
+            and self._mocks(receiver, member)
+        ):
+            self._mock(call)
+        elif self.analysis.runs_text(receiver, member, call):
+            self.shutoff.add(CAUSE_UNRESOLVABLE_WRITER)
 
     def _module_mock(self, call: Any, function: Any) -> bool:
         """P5-3: ``jest.mock('<x>')`` and the rest of :data:`MODULE_MOCKS`,
@@ -903,13 +900,22 @@ class _ModuleFacts:
         specifier names a package outside the run."""
         if function.type != "member_expression":
             return False
-        obj = unwrap(function.child_by_field_name("object"))
-        prop = function.child_by_field_name("property")
+        if not self._mocks(unwrap(function.child_by_field_name("object")), function):
+            return False
+        self._mock(call)
+        return True
+
+    def _mocks(self, obj: Any, member: Any) -> bool:
+        """Whether ``member`` of ``obj`` is a function that replaces a module."""
+        prop = member.child_by_field_name("property")
         if obj is None or obj.type != "identifier" or prop is None:
             return False
         framework = self._framework(obj)
         if framework is None or _text(prop, self.source) not in MODULE_MOCKS[framework]:
             return False
+        return True
+
+    def _mock(self, call: Any) -> None:
         arguments = call.child_by_field_name("arguments")
         named = operand_children(arguments)
         specifier = _literal_value(named[0], self.source) if named else None
@@ -917,7 +923,6 @@ class _ModuleFacts:
             self.shutoff.add(CAUSE_UNRESOLVABLE_WRITER)
         else:
             self.taints.add(specifier)
-        return True
 
     def _framework(self, node: Any) -> str | None:
         """``jest`` or ``vi`` when ``node`` names the framework object."""
