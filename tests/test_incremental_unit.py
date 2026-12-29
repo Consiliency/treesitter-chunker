@@ -432,6 +432,35 @@ class TestChunkCache:
         index.write_text(json.dumps(entries), encoding="utf-8")
         assert DefaultChunkCache(str(root)).retrieve("same", "hash") is None
 
+    def test_export_and_statistics_skip_stale_rows_but_invalidate_removes_them(
+        self, tmp_path, monkeypatch
+    ):
+        root = str(tmp_path / "cache")
+        original = DefaultChunkCache(root)
+        original.store("old", [], "hash")
+        monkeypatch.setattr(
+            "chunker.incremental._distribution_version", lambda _: "other"
+        )
+        cache = DefaultChunkCache(root)
+        cache.store("current", [], "hash")
+        stats = cache.get_statistics()
+        current_path = cache._get_cache_path("current")
+        assert stats["entries"] == 1
+        assert stats["total_size_bytes"] == current_path.stat().st_size
+        backup = tmp_path / "backup.json"
+        cache.export_cache(str(backup))
+        assert set(json.loads(backup.read_text(encoding="utf-8"))["entries"]) == {
+            "current"
+        }
+
+        current_path.unlink()
+        with pytest.raises(ValueError, match="Missing indexed cache entry 'current'"):
+            cache.export_cache(str(backup))
+        old_path = cache._get_cache_path("old")
+        assert old_path.is_file()
+        assert cache.invalidate() == 2
+        assert not old_path.exists()
+
     def test_legacy_cache_backup_cannot_restore_unversioned_entries(self, tmp_path):
         cache = DefaultChunkCache(str(tmp_path / "cache"))
         cache.store("same", [], "hash")

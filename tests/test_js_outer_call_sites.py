@@ -423,6 +423,57 @@ def test_constructor_bang_after_line_terminator(language, terminator, comment):
     ]
 
 
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize("expression", ["f<T>!(x)", "f\n!(x)"])
+def test_bang_after_plain_callee_does_not_start_a_call(language, expression):
+    assert _calls(language, expression) == []
+
+
+@pytest.mark.parametrize(("language", "ext"), LANGUAGES[1:])
+@pytest.mark.parametrize(
+    ("expression", "reference", "text", "offset"),
+    [
+        ("new new ns.ok/*\n*/!(x)", "ns.ok", "new ns.ok", 4),
+        ("new a<T>/*\n*/!(x)", "a", "new a<T>", 0),
+        ("new new a/*\n*/!!(x)", "a", "new a", 4),
+        ("new a!<T>!`tag`", "a", "new a!", 0),
+        ("new a!<T>!(x)", "a", "new a!", 0),
+        ("new a<T>!(x)", "a", "new a", 0),
+        ("new a<T>\n!(x)", "a", "new a<T>", 0),
+        ("new C<T\n[0]>(b)", "C", "new C", 0),
+        ('new C<import("node:module").T[0] && x>(b)', "C", "new C", 0),
+        ('new C<import("node:module").T[0] || x>(b)', "C", "new C", 0),
+    ],
+)
+def test_only_arguments_that_continue_a_constructor_are_recorded(
+    tmp_path, language, ext, expression, reference, text, offset
+):
+    source = f"function run() {{ {expression}; }}"
+    start = source.index(expression) + offset
+    end = start + len(text)
+    assert source[start:end] == text
+    path = tmp_path / f"use.{ext}"
+    path.write_text(source, encoding="utf-8")
+    (chunk,) = chunk_file(path, language)
+    (record,) = chunk.metadata["call_spans"]
+    assert (
+        record["type"],
+        record["raw_reference"],
+        record["start"],
+        record["end"],
+    ) == ("constructor", reference, start, end)
+    graph = extract_symbol_graph(path, language)
+    (edge,) = [edge for edge in graph["relationships"] if edge["type"] == "calls"]
+    assert (edge["call_kind"], edge["reference"]) == ("constructor", reference)
+    boundary = extract_boundary_ir(path, language)
+    (edge,) = [edge for edge in boundary["edges"] if edge["type"] == "calls"]
+    assert (
+        edge["reference"],
+        edge["location"]["byte_start"],
+        edge["location"]["byte_end"],
+    ) == (reference, start, end)
+
+
 @pytest.mark.parametrize(
     ("expression", "expected"),
     [

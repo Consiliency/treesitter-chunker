@@ -43,10 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Call resolution no longer takes an import type, as in `x is import("./a").T`,
   or an `import type` of a module such as `node:module` for an import that runs.
   More calls in TypeScript projects are linked to their target.
-- `DefaultChunkCache` no longer returns chunks that were made with another
-  version of Chunker, Tree-sitter, the language pack or a grammar package.
-  A backup from `export_cache` of an earlier version cannot be imported any
-  more; build the cache again from the source files.
+- `DefaultChunkCache` skips chunks made with another installed version of
+  Chunker, Tree-sitter, the language pack or a grammar package. A nonempty
+  backup from an earlier version cannot be imported. Build the cache again
+  from the source files.
 
 ## [10.0.0] - 2026-12-29
 

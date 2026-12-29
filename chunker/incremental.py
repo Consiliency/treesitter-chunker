@@ -663,9 +663,14 @@ class DefaultChunkCache(ChunkCache):
 
     def get_statistics(self) -> dict[str, Any]:
         """Get cache statistics."""
+        current_paths = [
+            path
+            for path, row in self._index.items()
+            if row.get("versions") == self._versions
+        ]
         total_size = sum(
             self._get_cache_path(path).stat().st_size
-            for path in self._index
+            for path in current_paths
             if self._get_cache_path(path).exists()
         )
         hit_rate = (
@@ -678,7 +683,7 @@ class DefaultChunkCache(ChunkCache):
             else 0.0
         )
         return {
-            "entries": len(self._index),
+            "entries": len(current_paths),
             "total_size_bytes": total_size,
             "total_size_mb": total_size / (1024 * 1024),
             "hit_rate": hit_rate,
@@ -694,7 +699,9 @@ class DefaultChunkCache(ChunkCache):
         to its owner, including when it replaces an existing backup.
         """
         entries = {}
-        for path in self._index:
+        for path, row in self._index.items():
+            if row.get("versions") != self._versions:
+                continue
             entry = self.retrieve(path)
             if entry is None:
                 raise ValueError(f"Missing indexed cache entry {path!r}")

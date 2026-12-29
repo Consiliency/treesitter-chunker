@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from chunker.boundary import extract_boundary_ir
 from chunker.call_resolution.js_scope import analyze
 from chunker.metadata.languages.javascript import JavaScriptMetadataExtractor
 from chunker.parser import get_parser
@@ -111,6 +112,20 @@ def test_non_null_namespace_constructor_resolves(tmp_path: Path, suffix: str):
         ('f<import("node:vm").T/*\n*/[0]>(b)', "evaluator"),
         ('f<import("node:vm").T/*\n*/[0][1]>(b)', "evaluator"),
         ('f<import("node:vm").T[0]/*\n*/[1]>(b)', "evaluator"),
+        ('f<import("node:vm").T, import("x").M\n[0]>(b)', "evaluator"),
+        ('f<import("x").M\n[0], import("node:vm").T>(b)', "evaluator"),
+        ('f<import("node:vm").T | import("x").M\n[0]>(b)', "evaluator"),
+        ('f<(import("node:vm").T)\n[0]>(b)', "evaluator"),
+        ('f<import("node:vm").T, M\n[]>(b)', "evaluator"),
+        ('new C<import("node:module").T[0] && x>(b)', "module-system"),
+        ('new C<import("node:module").T[0] || x>(b)', "module-system"),
+        ('new C<import("node:module").T\n[0]>(b)', "module-system"),
+        ('f<import("node:module").T\n[0]>', "module-system"),
+        ('const g = f<import("node:module").T\n[0]>', "module-system"),
+        (
+            'f<(a: import("node:module").M\n[0]) => import("node:module").M\n[0]>(1)',
+            "module-system",
+        ),
         ('a++ < import("node:module").T[0] > (b)', "module-system"),
     ],
 )
@@ -127,6 +142,13 @@ def test_ambiguous_import_lookup_keeps_loader_shutoff(tmp_path, expression, caus
     assert all(edge["reference"] != "f" for edge in calls)
     (ns_call,) = [edge for edge in calls if edge["reference"] == "ns.f"]
     assert ns_call["resolution"] == "unresolved"
+    boundary = extract_boundary_ir(tmp_path, call_resolution="imports")
+    (ns_edge,) = [
+        edge
+        for edge in boundary["edges"]
+        if edge["type"] == "calls" and edge["reference"] == "ns.f"
+    ]
+    assert ns_edge["resolution"] == "unresolved"
 
 
 @pytest.mark.parametrize(
@@ -136,6 +158,13 @@ def test_ambiguous_import_lookup_keeps_loader_shutoff(tmp_path, expression, caus
         'export type { createRequire } from "node:module"',
         'type T = import("node:vm").T[0]',
         'let x = f<import("node:vm").T[0]>(b)',
+        'vi.importActual<typeof import("./one")>("./one")',
+        'new C<[typeof import("node:vm"), keyof import("node:module").T]>(b)',
+        'const g = f<(readonly import("node:vm").T[]) | Box<import("node:vm").T[-1]>>',
+        'f<Box<import("node:module").M>>(b)',
+        'f<[this, import("node:vm").T?, ...import("node:vm").T[]]>(b)',
+        'f<[head: this, tail?: import("node:vm").T]>(b)',
+        'f<typeof import("node:vm").T<X>>(b)',
     ],
 )
 def test_erased_imports_keep_namespace_resolution(tmp_path, statement):
@@ -150,6 +179,24 @@ def test_erased_imports_keep_namespace_resolution(tmp_path, statement):
         edge for edge in graph["relationships"] if edge.get("reference") == "ns.f"
     ]
     assert ns_call["resolution"] == "resolved"
+
+
+@pytest.mark.parametrize("owner", ["f<{}>(b)", "new C<{}>(b)", "const g = f<{}>"])
+@pytest.mark.parametrize("trivia", ["\n", "/*\n*/"])
+def test_nested_generic_after_line_break_keeps_loader_guard(tmp_path, owner, trivia):
+    (tmp_path / "one.ts").write_text("export function f() {}", encoding="utf-8")
+    expression = owner.format(f'Box{trivia}<import("node:module").M>')
+    imports = 'import * as ns from "./one";\n'
+    (tmp_path / "use.ts").write_text(
+        imports + f"function run(b) {{ {expression}; ns.f(); }}",
+        encoding="utf-8",
+    )
+    for edges in (
+        extract_symbol_graph(tmp_path, call_resolution="imports")["relationships"],
+        extract_boundary_ir(tmp_path, call_resolution="imports")["edges"],
+    ):
+        (edge,) = [edge for edge in edges if edge.get("reference") == "ns.f"]
+        assert edge["resolution"] == "unresolved"
 
 
 TYPE_POSITIONS = [

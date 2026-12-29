@@ -73,7 +73,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
-from chunker.metadata.languages.javascript import import_lookup_crosses_line
+from chunker.metadata.languages.javascript import plain_type_arguments
 
 from .js_scope import (
     TRANSPARENT_WRAPPERS,
@@ -1539,27 +1539,43 @@ class _ModuleFacts:
         }
 
 
-def _in_type_position(node: Any, source: bytes | None = None) -> bool:
-    """Whether ``node`` sits in type space (erased at emit)."""
-    child = node
-    split_lookup = False
+def _expression_type_arguments(node: Any) -> Any:
+    """Find the outer expression type list without crossing into a value slot."""
+    outer = None
     current = node.parent
     while current is not None and current.type not in _TYPE_VALUE_ISLANDS:
-        if source is not None and current.type == "lookup_type":
-            split_lookup |= import_lookup_crosses_line(current, source)
         if current.type == "type_arguments":
             owner = current.parent
-            if source is not None and owner.type == "call_expression":
-                if split_lookup:
-                    return False
-                return called_node(owner).type in {"identifier", "member_expression"}
-            if owner.type == "instantiation_expression" and owner.parent.type in {
-                "expression_statement",
-                "variable_declarator",
-                "return_statement",
-                "parenthesized_expression",
-            }:
-                return True
+            if owner.type in {"call_expression", "new_expression"} or (
+                owner.type == "instantiation_expression"
+                and _parent_type(owner) != "type_query"
+            ):
+                outer = current
+        current = current.parent
+    return outer
+
+
+def _in_type_position(node: Any, source: bytes | None = None) -> bool:
+    """Whether ``node`` sits in type space (erased at emit)."""
+    if source is not None and (types := _expression_type_arguments(node)) is not None:
+        owner = types.parent
+        if owner.type == "call_expression":
+            if called_node(owner).type not in {"identifier", "member_expression"}:
+                return False
+        elif owner.type == "instantiation_expression" and _parent_type(owner) not in {
+            "expression_statement",
+            "variable_declarator",
+            "return_statement",
+            "parenthesized_expression",
+        }:
+            return False
+        return plain_type_arguments(types, source)
+
+    child = node
+    current = node.parent
+    while current is not None and current.type not in _TYPE_VALUE_ISLANDS:
+        if current.type == "type_arguments":
+            owner = current.parent
             if owner.type not in {"generic_type", "instantiation_expression"}:
                 return True
         if current.type in _TYPE_CONTEXTS:
