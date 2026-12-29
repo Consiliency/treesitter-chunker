@@ -359,6 +359,99 @@ def test_named_arguments_are_distinct_from_assignment_statements(names):
     ] == [b"2", b"3"]
 
 
+@pytest.mark.parametrize(
+    ("expression", "arguments"),
+    [
+        (b"Id<int>(1)", ["number"]),
+        (b"Id<int>(1,)", ["number"]),
+        (b"Id<(int, int)>((1, 2))", ["tuple_expression"]),
+        (b"First<int>(1, 2)", ["number", "number"]),
+        (b"a.b<int>(1, 2)", ["number", "number"]),
+        (b"First<A.B>(1, 2)", ["number", "number"]),
+        (b"First<int>((x) -> { x }, 2)", ["lambda_expression", "number"]),
+    ],
+)
+@pytest.mark.parametrize("prefix", [b"", b"let result = ", b"return "])
+def test_explicit_type_arguments_parse_as_a_call(expression, arguments, prefix):
+    source = b"function F() -> int { " + prefix + expression + b" }"
+    root = Parser(Language(language())).parse(source).root_node
+    assert not root.has_error
+    (call,) = (node for node in walk(root) if node.type == "call_expression")
+    assert call.text == expression
+    assert call.child_by_field_name("type_arguments").type == "type_arguments"
+    assert [
+        node.type for node in call.child_by_field_name("arguments").named_children
+    ] == arguments
+
+
+def test_type_arguments_take_precedence_over_ambiguous_comparisons():
+    source = b"function F() -> int { f(a < b, c > (d)) }"
+    root = Parser(Language(language())).parse(source).root_node
+    assert not root.has_error
+    outer, inner = (node for node in walk(root) if node.type == "call_expression")
+    assert outer.child_by_field_name("arguments").named_children == [inner]
+    assert inner.child_by_field_name("function").text == b"a"
+    assert inner.child_by_field_name("type_arguments").text == b"< b, c >"
+    assert not any(node.type == "binary_expression" for node in walk(root))
+
+
+@pytest.mark.parametrize(
+    ("expression", "kind", "field"),
+    [
+        (b"-Id<int>(1)", "unary_expression", "operand"),
+        (b"await Read<int>(1)", "await_expression", "value"),
+        (b"1 + Id<int>(2)", "binary_expression", "right"),
+    ],
+)
+def test_generic_calls_bind_inside_prefix_and_binary_operators(expression, kind, field):
+    source = b"function F() -> int { " + expression + b" }"
+    root = Parser(Language(language())).parse(source).root_node
+    assert not root.has_error
+    operator = next(node for node in walk(root) if node.type == kind)
+    call = operator.child_by_field_name(field)
+    assert call.type == "call_expression"
+    assert call.child_by_field_name("function").type == "identifier"
+    assert call.child_by_field_name("type_arguments").text == b"<int>"
+
+
+def test_operators_between_angle_brackets_still_parse_as_comparisons():
+    source = b"function F() -> bool { a < b && c > (d) }"
+    root = Parser(Language(language())).parse(source).root_node
+    assert not root.has_error
+    logical, left, right = (
+        node for node in walk(root) if node.type == "binary_expression"
+    )
+    assert logical.child_by_field_name("left") == left
+    assert logical.child_by_field_name("operator").text == b"&&"
+    assert logical.child_by_field_name("right") == right
+    assert [node.child_by_field_name("operator").text for node in (left, right)] == [
+        b"<",
+        b">",
+    ]
+
+
+def test_type_arguments_without_call_arguments_can_specialize_a_function():
+    source = b"function F() -> int { let g = Id<int>; g(1) }"
+    root = Parser(Language(language())).parse(source).root_node
+    assert not root.has_error
+    binding = next(node for node in walk(root) if node.type == "let_declaration")
+    specialization = binding.child_by_field_name("value")
+    assert specialization.type == "specialized_expression"
+    assert specialization.child_by_field_name("function").text == b"Id"
+    assert specialization.child_by_field_name("type_arguments").text == b"<int>"
+
+
+def test_upcast_inside_generic_call_keeps_its_own_node():
+    source = b"function F(c: C) -> int { Read<Thing>(c.upcast<Thing>()) }"
+    root = Parser(Language(language())).parse(source).root_node
+    assert not root.has_error
+    (call,) = (node for node in walk(root) if node.type == "call_expression")
+    (upcast,) = call.child_by_field_name("arguments").named_children
+    assert upcast.type == "upcast_expression"
+    assert upcast.child_by_field_name("object").text == b"c"
+    assert upcast.child_by_field_name("type").text == b"Thing"
+
+
 def test_upcast_property_can_be_used_in_a_comparison():
     source = b"function F(c: C) -> bool { c.upcast < 1 }"
     root = Parser(Language(language())).parse(source).root_node

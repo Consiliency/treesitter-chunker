@@ -29,6 +29,9 @@ compiler for language validation.
 
 ### Tree changes since 0.1.0
 
+These are the main changes for upgrading consumers. Programs the BoundaryML
+compiler rejects can produce additional differences.
+
 - `spawn_expression` now exposes `modifier` in place of `options` and can have a
   task `name`. A call can have multiple spawn modifiers.
 - A `null` in a type or pattern is wrapped in `literal_type`. A union involving
@@ -48,6 +51,10 @@ compiler for language validation.
 - A call argument written as `name = value` consistently uses `named_argument`
   with `name` and `value` fields. Earlier trees could give the first such
   argument an `assignment_expression` with `left` and `right` fields.
+- A generic call such as `Id<int>(1)` uses `call_expression` with a
+  `type_arguments` field. Earlier trees could read this as two comparisons.
+  Explicit type arguments and a following argument list bind to the immediate
+  operand, as in `-Id<int>(1)` and `total + Id<int>(1)`.
 
 ```python
 from tree_sitter import Language, Parser

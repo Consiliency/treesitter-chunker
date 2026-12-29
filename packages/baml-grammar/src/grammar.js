@@ -8,7 +8,7 @@
  *   - typescript2/pkg-grammar/tests/fixtures/*.baml            (the quality bar)
  *
  * Design notes:
- *   - No external scanner. Raw strings (`#"..."#` .. `####"..."####`) are
+ *   - Raw strings (`#"..."#` .. `####"..."####`) are
  *     handled with per-level delimiter tokens plus a high-lexical-precedence
  *     content token; the closing delimiter always wins by longest-match, which
  *     exactly mirrors the real parser's "N hashes close N hashes" rule.
@@ -117,6 +117,8 @@ module.exports = grammar({
 
   supertypes: ($) => [$._expression, $._type, $._pattern, $._statement],
 
+  inline: ($) => [$._postfix_operand],
+
   conflicts: ($) => [
     // `Foo {` — constructor body vs. the `{` of a following block (then-block
     // of `if`, match block, test body, ...). GLR forks; the constructor wins
@@ -128,10 +130,7 @@ module.exports = grammar({
     [$.upcast_expression, $.member_expression],
     // `(x` — lambda parameter list vs. parenthesized expression.
     [$.parameter, $._expression],
-    [$.function_type_parameters, $.lambda_parameters],
-    [$.function_type_parameter, $.parameter],
     [$.function_type_parameter, $.literal_type],
-    [$.parameter, $.type_path, $._expression],
     // `(int` in type position — function-type params vs parenthesized type.
     [$.function_type_parameter, $.parenthesized_type],
     [$.function_type_parameter, $.parenthesized_type, $.type_pattern],
@@ -139,21 +138,22 @@ module.exports = grammar({
     [$.function_type_parameter, $.tuple_type],
     [$.const_identifier, $.type_path],
     [$.function_type_parameter, $.tuple_type, $.type_pattern],
-    // `f <` — explicit type arguments (a call, or a specialized function
-    // value) vs. less-than comparison.
+    // `f <` may start a comparison, a call, a specialization, or a
+    // constructor. Keep parsing until we know what follows the angle brackets.
+    [$._expression, $.call_expression, $.specialized_expression],
     [
+      $._expression,
       $.call_expression,
       $.specialized_expression,
-      $.binary_expression,
-      $.unary_expression,
+      $.constructor_expression,
     ],
-    [$.call_expression, $.specialized_expression, $.binary_expression],
     [
+      $._expression,
       $.call_expression,
       $.specialized_expression,
-      $.binary_expression,
-      $.await_expression,
+      $.spawn_expression,
     ],
+    [$.specialized_expression, $.constructor_expression],
     // `f<int>(` — a call with type arguments vs. a call of a specialized
     // value; the call wins by dynamic precedence.
     [$.call_expression, $.specialized_expression],
@@ -168,10 +168,6 @@ module.exports = grammar({
     [$.config_block, $.constructor_body],
     // `f(name = value)` named argument vs assignment expression.
     [$._expression, $.named_argument],
-    [$._expression, $.named_type_argument],
-    [$.type_path, $._expression],
-    [$.type_path, $._expression, $.constructor_expression],
-    [$.literal_type, $._expression],
     // `v is int | bool` — the union belongs to the pattern, not to a bitwise
     // `|` on the is-expression result (dynamic prec on union_pattern).
     [$._is_pattern, $.is_union_pattern],
@@ -880,6 +876,22 @@ module.exports = grammar({
 
     _expression: ($) =>
       choice(
+        $._postfix_operand,
+        $.catch_expression,
+        $.is_expression,
+        $.binary_expression,
+        $.coalesce_expression,
+        $.unary_expression,
+        $.assignment_expression,
+        $.await_expression,
+        $.throw_expression,
+        $.return_expression,
+      ),
+
+    // Type arguments bind to the immediate operand: `-f<T>()` negates
+    // a call and `a + f<T>()` adds its result.
+    _postfix_operand: ($) =>
+      choice(
         $.identifier,
         $.number,
         $.boolean,
@@ -906,16 +918,7 @@ module.exports = grammar({
         $.block,
         $.if_expression,
         $.match_expression,
-        $.catch_expression,
-        $.is_expression,
-        $.binary_expression,
-        $.coalesce_expression,
-        $.unary_expression,
-        $.assignment_expression,
-        $.await_expression,
         $.spawn_expression,
-        $.throw_expression,
-        $.return_expression,
         $.break_expression,
         $.continue_expression,
         alias($.const_identifier, $.identifier),
@@ -936,7 +939,7 @@ module.exports = grammar({
             'property',
             choice(
               alias($.identifier, $.property_identifier),
-              prec.dynamic(-1, alias('upcast', $.property_identifier)),
+              prec.dynamic(-2, alias('upcast', $.property_identifier)),
             ),
           ),
         ),
@@ -1009,28 +1012,31 @@ module.exports = grammar({
       ),
 
     call_expression: ($) =>
-      prec(
-        PREC.CALL,
-        seq(
-          field('function', $._expression),
-          optional(field('type_arguments', $.type_arguments)),
-          field('arguments', $.arguments),
+      choice(
+        prec(
+          PREC.CALL,
+          seq(field('function', $._expression), field('arguments', $.arguments)),
+        ),
+        // Prefer a completed generic call over comparisons. Apply static call
+        // precedence at the argument list so both parses can try the initial `<`.
+        prec.dynamic(
+          1,
+          seq(
+            field('function', $._postfix_operand),
+            field('type_arguments', $.type_arguments),
+            prec(PREC.CALL, field('arguments', $.arguments)),
+          ),
         ),
       ),
 
-    // `same<int>`: a generic function specialized as a value, with no call
-    // (`let g = same<int>;`). A `(` after the type arguments makes it a call
-    // instead, and a comparison (`a < b`) reads as one, as the real parser
-    // decides both.
+    // `same<int>`: a specialized function value without a call. Prefer the
+    // comparison if that parse also succeeds.
     specialized_expression: ($) =>
       prec.dynamic(
         -1,
-        prec(
-          PREC.CALL,
-          seq(
-            field('function', $._expression),
-            field('type_arguments', $.type_arguments),
-          ),
+        seq(
+          field('function', $._postfix_operand),
+          field('type_arguments', $.type_arguments),
         ),
       ),
 

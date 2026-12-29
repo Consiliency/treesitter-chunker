@@ -24,7 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   assignment-style clients, unquoted model names with numeric dot segments or
   colon tags, and unquoted HTTP(S) URLs with any scheme casing. It preserves
   identifiers named `type` and comments adjacent to unquoted options, and
-  recognizes named call arguments consistently
+  recognizes named call arguments consistently. Generic calls such as
+  `Id<int>(1)` now produce a call with type arguments where 0.1.0 could
+  produce comparisons
   (Consiliency/treesitter-chunker#1023).
 
 ## [10.0.0] - 2026-12-29

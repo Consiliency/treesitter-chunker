@@ -10,9 +10,9 @@
     "license_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
   },
   "overlay": {
-    "description": "Preserve contextual names, companion spans, and option comments; recognize legacy clients and named arguments; disable external tokens during recovery",
-    "patch_sha256": "bd07b685b4296aec8bb4e1f48e679d7badf7015b92e21b275780b39cd9745407",
-    "grammar_sha256": "6060e2d22bd01b6214e55be1dad33b49102462fa03f4a15648ba0ade19b43ebe",
+    "description": "Preserve contextual names, companion spans, and option comments; recognize legacy clients, named arguments, and generic calls; disable external tokens during recovery",
+    "patch_sha256": "512184482f96c78d8ea540924dd8ce8e6d7772919460fa7ebff32987cf6121eb",
+    "grammar_sha256": "9a407c1eaacd9c4a28413344638be0772a72b008a73f4b221683b24f42291939",
     "scanner_sha256": "8a43d20b01dca454c93acf9aa505f99067bd474caee6092ed586e2c64faf3acb"
   },
   "generator": {
@@ -23,7 +23,7 @@
   },
   "generated": {
     "abi": 15,
-    "parser_sha256": "723c5a417297d0016b8501e0aa0cc62f140495a0995dc37f5cb8a6dc267867b9",
-    "node_types_sha256": "42efdeab44c748920e9c04bef670de723d629d27f654a24b8ae165d612a8d8ca"
+    "parser_sha256": "feadcf89e5f33719fcfaef85f6b4a41ed9a6f73621472d800974df1a7df75223",
+    "node_types_sha256": "d4d9ac6d8d6c427ddcc9cd5611c21fc8264522ec9338573ec3e7e5301feef57b"
   }
 }
