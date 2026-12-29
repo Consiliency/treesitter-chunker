@@ -55,6 +55,10 @@ compiler rejects can produce additional differences.
   `type_arguments` field. Earlier trees could read this as two comparisons.
   Explicit type arguments and a following argument list bind to the immediate
   operand, as in `-Id<int>(1)` and `total + Id<int>(1)`.
+  Type arguments directly after a `catch` block are not read as a call. Put the
+  `catch` expression in parentheses.
+- Comparisons in a row, as in `a > b < c`, group from left to right. Earlier
+  trees grouped some of them from the right.
 
 ```python
 from tree_sitter import Language, Parser
