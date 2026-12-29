@@ -40,10 +40,24 @@ from tests.language_smoke import LOAD_TOLERANT_DEADLINE_SECONDS
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "packages/baml-grammar/src"
 FIXTURE = ROOT / "packages/baml-grammar/tests/fixtures/declarations.baml"
+_SCANNER_FUNCTIONS = ("create", "destroy", "scan", "serialize", "deserialize")
 
 
 def trusted_artifacts(path: Path) -> dict[str, dict[str, str]]:
     return {"baml": {"sha256": sha256(path.read_bytes()).hexdigest()}}
+
+
+def renamed_grammar_unit(language: str) -> str:
+    """Return C code for the BAML parser under another name.
+
+    The names of its scanner change too, so that one library can hold several copies.
+    """
+    names = ["", *(f"_external_scanner_{name}" for name in _SCANNER_FUNCTIONS)]
+    defines = "".join(
+        f"#define tree_sitter_baml{name} tree_sitter_{language}{name}\n"
+        for name in names
+    )
+    return defines + '#include "parser.c"\n'
 
 
 def _compile_probe_fixture(tmp_path: Path, sources: list[Path]) -> Path:

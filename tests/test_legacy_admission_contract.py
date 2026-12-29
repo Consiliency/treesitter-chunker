@@ -17,7 +17,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_compiled_grammar_analysis_contract import _compile_probe_fixture
+from tests.test_compiled_grammar_analysis_contract import (
+    _compile_probe_fixture,
+    renamed_grammar_unit,
+)
 
 # Like the sibling native suites: a verified OS application-control denial
 # (WinError 4551/1260, probe reason policy_blocked) skips with the policy
@@ -30,10 +33,7 @@ def _build(directory: Path, languages: list[str], name: str) -> Path:
     sources = []
     for language in languages:
         unit = directory / f"{language}.c"
-        unit.write_text(
-            f'#define tree_sitter_baml tree_sitter_{language}\n#include "parser.c"\n',
-            encoding="utf-8",
-        )
+        unit.write_text(renamed_grammar_unit(language), encoding="utf-8")
         sources.append(unit)
     library = _compile_probe_fixture(directory, sources)
     return library.replace(directory / f"{name}{library.suffix}")

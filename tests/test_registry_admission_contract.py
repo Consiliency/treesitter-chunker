@@ -41,6 +41,7 @@ from tests.test_compiled_grammar_analysis_contract import (
     FIXTURE,
     SOURCE,
     _compile_probe_fixture,
+    renamed_grammar_unit,
 )
 from tests.native_policy import skip_policy_error, skip_policy_subprocess
 
@@ -76,10 +77,7 @@ def require(condition: object, name: str) -> None:
 
 def _renamed_source(directory: Path, language: str) -> Path:
     unit = directory / f"{language}.c"
-    unit.write_text(
-        f'#define tree_sitter_baml tree_sitter_{language}\n#include "parser.c"\n',
-        encoding="utf-8",
-    )
+    unit.write_text(renamed_grammar_unit(language), encoding="utf-8")
     return unit
 
 

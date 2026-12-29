@@ -32,8 +32,9 @@ can hide that break before `@`. Use BoundaryML's compiler for language validatio
   upcast syntax is `expr.upcast<T>()`.
 - The grammar adds tuple nodes, `raw_quoted_string`, function specialization
   and companion expressions, and `let_type_declaration`. Ordinary bindings
-  named `type` keep their existing tree. Patterns using the contextual
-  `const` can expose an anonymous `const` token under an identifier.
+  named `type` keep their existing tree. A pattern or type that is the name
+  `const` can have an anonymous `const` token under its identifier, and
+  `let const T = a` is one binding instead of two statements.
 - A call argument written as `name = value` consistently uses `named_argument`
   with `name` and `value` fields. Earlier trees could give the first such
   argument an `assignment_expression` with `left` and `right` fields.
