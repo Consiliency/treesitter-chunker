@@ -23,8 +23,6 @@ URLs that contain a comment opener after the scheme.
 An external scanner reads the companion's `@` with optional horizontal space
 while preserving other tokens' exact byte spans. It recognizes `type` in a
 local type binding only when a binding name and `=` or `extends` follow.
-An obviously broken quoted argument in a direct client call leaves recovery
-to the legacy declaration rule so it can find later declarations.
 Like upstream, the grammar treats intervening comments as extras, so a block
 comment after a line break can hide that break before `@`. Use BoundaryML's
 compiler for language validation.

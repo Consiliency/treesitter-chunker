@@ -514,26 +514,6 @@ def test_external_tokens_preserve_declarations_after_an_error(
     assert set(tokens) <= {(node.type, node.text) for node in walk(recovered)}
 
 
-@pytest.mark.parametrize("broken", [b'model = example");', b'model = "unfinished'])
-def test_broken_client_string_does_not_consume_following_functions(broken):
-    source = (
-        b"client Example = vendor.Provider.new(" + broken + b"\n"
-        b"class C { value string }\n"
-        b'function Keep() -> string { "sample" }\n'
-        b'function After() -> string { "safe" }'
-    )
-    root = Parser(Language(language())).parse(source).root_node
-    assert root.has_error
-    functions = [
-        node for node in root.named_children if node.type == "function_declaration"
-    ]
-    assert [node.child_by_field_name("name").text for node in functions] == [
-        b"Keep",
-        b"After",
-    ]
-    assert all(not node.has_error for node in functions)
-
-
 def test_multiline_client_strings_and_expression_initializers_still_parse():
     source = (
         b'client Primary = vendor.Provider.new(model = "first\nsecond", key = "fake");\n'

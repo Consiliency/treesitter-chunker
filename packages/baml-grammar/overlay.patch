@@ -1,48 +1,48 @@
 diff --git a/grammar.js b/grammar.js
 --- a/grammar.js
 +++ b/grammar.js
-@@ -110,0 +111,8 @@
+@@ -110,0 +111,7 @@
 +  externals: ($) => [
 +    $._companion_at,
 +    $._type_binding_keyword,
 +    $.config_url,
-+    $._malformed_client_keyword,
 +    $._error_recovery,
 +  ],
 +
-@@ -121 +129 @@
+@@ -121 +128 @@
 -    [$.upcast_expression, $.upcast_identifier],
 +    [$.upcast_expression, $.member_expression],
-@@ -126 +134 @@
+@@ -126 +133 @@
 -    [$.parameter, $.type_path],
 +    [$.function_type_parameter, $.literal_type],
-@@ -133,2 +141 @@
+@@ -133,2 +140 @@
 -    [$.const_identifier, $.binding_pattern, $.destructure_pattern],
 -    [$.const_identifier, $.array_pattern],
 +    [$.const_identifier, $.type_path],
-@@ -386 +393 @@
+@@ -386 +392 @@
 -        field('name', $.identifier),
 +        field('name', choice($.identifier, alias($.const_identifier, $.identifier))),
-@@ -426,5 +433,16 @@
+@@ -426,5 +432,17 @@
 -      seq(
 -        'client',
 -        optional($.client_type),
 -        field('name', $.identifier),
 -        field('body', $.config_block),
 +      prec.right(
-+        choice(
-+          seq(
-+            choice('client', alias($._malformed_client_keyword, 'client')),
-+            optional($.client_type),
-+            field('name', $.identifier),
-+            field('body', $.config_block),
-+          ),
-+          seq(
-+            'client',
-+            field('name', $.identifier),
-+            '=',
-+            field('value', $._expression),
-+            optional(';'),
++        seq(
++          'client',
++          choice(
++            seq(
++              optional($.client_type),
++              field('name', $.identifier),
++              field('body', $.config_block),
++            ),
++            seq(
++              field('name', $.identifier),
++              '=',
++              field('value', $._expression),
++              optional(';'),
++            ),
 +          ),
 +        ),
 @@ -485,0 +504,2 @@

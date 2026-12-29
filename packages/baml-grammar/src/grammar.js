@@ -112,7 +112,6 @@ module.exports = grammar({
     $._companion_at,
     $._type_binding_keyword,
     $.config_url,
-    $._malformed_client_keyword,
     $._error_recovery,
   ],
 
@@ -431,19 +430,20 @@ module.exports = grammar({
 
     client_declaration: ($) =>
       prec.right(
-        choice(
-          seq(
-            choice('client', alias($._malformed_client_keyword, 'client')),
-            optional($.client_type),
-            field('name', $.identifier),
-            field('body', $.config_block),
-          ),
-          seq(
-            'client',
-            field('name', $.identifier),
-            '=',
-            field('value', $._expression),
-            optional(';'),
+        seq(
+          'client',
+          choice(
+            seq(
+              optional($.client_type),
+              field('name', $.identifier),
+              field('body', $.config_block),
+            ),
+            seq(
+              field('name', $.identifier),
+              '=',
+              field('value', $._expression),
+              optional(';'),
+            ),
           ),
         ),
       ),
