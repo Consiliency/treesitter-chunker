@@ -1,18 +1,19 @@
 {
   "upstream": {
     "repository": "https://github.com/BoundaryML/baml-treesitter",
-    "commit": "276b4d8471f1c2f2ce80f182ab46d171b825f2b7",
-    "grammar_sha256": "68c53e9317282aa413249ee461074ee4b7def16a995ae3898c127501639465d6",
-    "parser_sha256": "f59dfe525992dd7106a46f9d4956a5900c31fb1a6fa554ba7fd441c20fc4b6ff",
-    "node_types_sha256": "2ff3bf962c1490b1c2bdf3fc7e90ce125ecd5437f0cec761f84f15b7c3e12d7f",
+    "commit": "7386a6ad09aa973e407f47df7bc719ff795405a3",
+    "grammar_sha256": "550b096594135d06d36a612a729c25fe7816654457e2a853af6993a238193c23",
+    "parser_sha256": "a28d2a114bb7f7725efddd5615247d587b38f558431aa61e42ce3bd1120ada79",
+    "node_types_sha256": "119ec6a8be54c66009402fdfb8d4f528a8d3ddf43e8e6767598ced3fb343a810",
     "tree_sitter_config_sha256": "54d57c8eafb3ccd982d7f1b7f37b5e43df276bc3e752eca7fd5c2a1da63fa826",
     "parser_header_sha256": "180b893c8734778fd32f372dfbc27bd6ad1cd2221f26150b31256ff6716320d2",
     "license_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
   },
   "overlay": {
-    "description": "Allow backtick_string as a prompt_field value alongside raw_string",
-    "patch_sha256": "d184a5149bc885248b3ce771c98f4aea9eee40764c4eaa02f062e103a64911f9",
-    "grammar_sha256": "ed0f3dc6902c5db774c110d974615511682e38d95168f8f33dd03d93c284a855"
+    "description": "Preserve companion token spans and accept legacy client assignments and unquoted config values",
+    "patch_sha256": "2728491b8d82063d8cc3ae762e3e1d4ce476640f647e32e57d5fe788bff7eccb",
+    "grammar_sha256": "5d470eff1676e4b263b01dd5dbae3b948a460049bfb544a8bc0644daba37fca2",
+    "scanner_sha256": "64edf2456d77ee2b084d365dcd0f3530bfcc2471e645b2f9aa5c4cf3d71d1d99"
   },
   "generator": {
     "npm_package": "tree-sitter-cli",
@@ -22,7 +23,7 @@
   },
   "generated": {
     "abi": 15,
-    "parser_sha256": "8ebd06974ee7e4fcca4d5c15a278fce768bd5c91241edf35483b953c537ffd27",
-    "node_types_sha256": "c6d9116d4ac95c82fe1a929f84ed41631d2c57e927fdb3815b0d5598eede3111"
+    "parser_sha256": "cf27d6890b4b78766888a0fd82da6694ed66bc6820c3b060f44deddfa16007bb",
+    "node_types_sha256": "feb90573e2280c3334b516c4a13527b63ed5827cfb539c136b5ad235e0ed83ee"
   }
 }

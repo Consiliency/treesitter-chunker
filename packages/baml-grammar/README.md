@@ -5,14 +5,19 @@ This optional package provides a pinned Tree-sitter BAML grammar through a Pytho
 wheel so only projects that use BAML install it. To use it with Chunker, run
 `pip install 'treesitter-chunker[baml]'`.
 
-The grammar comes from BoundaryML's read-only `baml-treesitter` mirror at the
-commit recorded in `pin.json`. `overlay.patch` makes one source change:
-`prompt_field` accepts the grammar's existing `backtick_string` production as
-well as `raw_string`. This preserves the original source bytes, including
-interpolation and line endings. The overlay is temporary until the upstream
-BAML grammar accepts this prompt form. The package still needs a separate
-distribution until `treesitter-chunker` deliberately adopts an upstream BAML
-grammar in its pinned language pack.
+Version 0.2.0 pins BoundaryML's read-only `baml-treesitter` mirror at `7386a6a`.
+It handles backtick prompts and function companions such as `Fn@parse(reply)`
+and `Fn@spec(input)`. The newer `320b5f0` pin switches class and enum attributes
+from postfix to prefix syntax and drops `@@` block attributes. The December 4
+pin preserves the attribute syntax of 0.1.0.
+
+`overlay.patch` adds assignment-style client declarations used by BAML 0.20.1
+and unquoted model names with numeric dot segments and HTTP(S) endpoints used by
+BAML v0. An external scanner reads the companion's `@` with optional horizontal
+space while preserving other tokens' exact byte spans. Like upstream, the
+grammar treats intervening comments as extras, so a block comment after a line
+break can hide that break before `@`. This parser is for source structure.
+Use BoundaryML's compiler for language validation.
 
 ```python
 from tree_sitter import Language, Parser
@@ -28,13 +33,12 @@ x86_64/aarch64, macOS x86_64/arm64, and Windows x86_64. Other platforms use the
 source distribution, which needs a C compiler at installation time. The `baml`
 extra pins this version.
 
-The source in this folder is not released yet. It requires Python >=3.12 and needs
-a new version number before a release. The wheel workflow builds `cp312-abi3`
-wheels for the same five targets, tests each one during the Python 3.12 build, and
-installs and tests it outside the checkout on Python 3.14.
+The 0.2.0 source requires Python >=3.12. The wheel workflow builds `cp312-abi3`
+wheels for the same five targets, tests each one during the Python 3.12 build,
+and installs and tests it outside the checkout on Python 3.14.
 
 ```bash
-# Offline: check the recorded hashes
+# Offline: check the recorded hashes and reverse the overlay with Git
 python scripts/check_baml_grammar.py
 
 # Linux x86_64: also regenerate the parser and compare it byte for byte
@@ -44,16 +48,17 @@ python scripts/check_baml_grammar.py --regenerate --cli node_modules/tree-sitter
 
 ## Feasibility evidence
 
-At the pinned mirror commit, the unmodified grammar rejected the BAML 0.20.1
-backtick `prompt:` form. The one-rule overlay generated an ABI-15 parser with
-Tree-sitter CLI 0.25.10 without a conflict or warning. All 65 upstream corpus
-cases passed. The focused fixtures cover the release example, old raw prompts,
-multiline and block interpolation, adjacent declarations, bigints, generics,
-Unicode, CRLF, and the 12 declaration kinds that `treesitter-chunker` chunks, but
-not a top-level `let`. They parse without `ERROR` or `MISSING` nodes. Tests check
-original byte spans for prompt delimiters, interpolations, and CRLF declarations.
-`pin.json` records the upstream source, overlay, generator executable, and
-generated output SHA-256 values.
+The unmodified 0.2.0 pin accepts backtick `prompt:` values, including
+interpolation. Tree-sitter CLI 0.25.10 generates an ABI-15 parser without a
+conflict or warning. All 76 upstream corpus cases pass with the overlay. The
+generated `src/parser.c` includes `scanner.c` so it can be compiled on its own.
+`pin.json` records SHA-256 values for the upstream source, overlay, scanner,
+generator executable, and generated output.
+
+The fixtures check field names and original byte spans for prompts, companions,
+client assignments, unquoted options, and multiline function types. The new
+examples pass BoundaryML's BAML 0.28.0 compiler for companions and function
+types, BAML 0.20.1 for client assignments, and BAML v0 0.226.3 for legacy options.
 
 `implements_for_declaration` exposes `interface` and `target` fields but no
 `name` field. `treesitter-chunker` builds the chunk name from those fields;

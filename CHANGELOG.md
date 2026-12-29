@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- BAML grammar companion 0.2.0 reads `Fn@parse(...)` and `Fn@spec(...)` calls,
+  assignment-style clients, and legacy unquoted model names and HTTP(S) URLs
+  in options (Consiliency/treesitter-chunker#1023).
+
 ## [10.0.0] - 2026-12-29
 
 This major release fixes silent wrong results: missing functions and calls, IDs that

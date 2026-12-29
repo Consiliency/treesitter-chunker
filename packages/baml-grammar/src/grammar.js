@@ -2,9 +2,9 @@
  * Tree-sitter grammar for BAML (Boundary Markup Language).
  *
  * Source of truth for the language shape:
- *   - baml_language/crates/baml_compiler_lexer/src/tokens.rs   (token forms)
- *   - baml_language/crates/baml_compiler_syntax/src/syntax_kind.rs (node taxonomy)
- *   - baml_language/crates/baml_compiler_parser/src/parser.rs  (precedence table)
+ *   - baml_language/crates/baml_syntax/src/token.rs   (token forms)
+ *   - baml_language/crates/baml_syntax/src/nodes/     (node taxonomy)
+ *   - baml_language/crates/baml_syntax/src/ops.rs     (precedence table)
  *   - typescript2/pkg-grammar/tests/fixtures/*.baml            (the quality bar)
  *
  * Design notes:
@@ -38,7 +38,7 @@ const PREC = {
   MUL: 12, //      * / %
   UNARY: 13, //    ! - ~ await
   CALL: 14, //     f(x)  x[i]
-  MEMBER: 15, //   a.b  a?.b  a.as<T>
+  MEMBER: 15, //   a.b  a?.b  a.upcast<T>()
 };
 
 // Matches the lexer's Word token: hyphens allowed inside, `$`-joined segments,
@@ -48,6 +48,11 @@ const IDENT_REGEX =
 
 function commaSep1(rule) {
   return seq(rule, repeat(seq(',', rule)), optional(','));
+}
+
+// `(a,)` `(a, b)` `(a, b,)`: a group with at least one comma.
+function tuple($, rule) {
+  return seq('(', rule, ',', optional(commaSep1(rule)), ')');
 }
 
 function commaSep(rule) {
@@ -103,6 +108,8 @@ module.exports = grammar({
 
   extras: ($) => [/\s/, $.comment, $.block_comment],
 
+  externals: ($) => [$._companion_at],
+
   supertypes: ($) => [$._expression, $._type, $._pattern, $._statement],
 
   conflicts: ($) => [
@@ -110,19 +117,41 @@ module.exports = grammar({
     // of `if`, match block, test body, ...). GLR forks; the constructor wins
     // via dynamic precedence only when both parses complete.
     [$.constructor_expression, $._expression],
+    // `x.upcast <` — the type arguments of an upcast vs. a comparison of a
+    // member named `upcast`. GLR forks; the member reading has the lower
+    // dynamic precedence, so it wins only when the upcast does not complete.
+    [$.upcast_expression, $.upcast_identifier],
     // `(x` — lambda parameter list vs. parenthesized expression.
     [$.parameter, $._expression],
     [$.function_type_parameters, $.lambda_parameters],
     [$.function_type_parameter, $.parameter],
-    [$.parameter, $.type_path],
     [$.parameter, $.type_path, $._expression],
     // `(int` in type position — function-type params vs parenthesized type.
     [$.function_type_parameter, $.parenthesized_type],
     [$.function_type_parameter, $.parenthesized_type, $.type_pattern],
-    // `f <` — explicit call type arguments vs. less-than comparison.
-    [$.call_expression, $.binary_expression, $.unary_expression],
-    [$.call_expression, $.binary_expression],
-    [$.call_expression, $.binary_expression, $.await_expression],
+    // `(int,` — function-type params vs tuple type; `->` decides.
+    [$.function_type_parameter, $.tuple_type],
+    [$.const_identifier, $.binding_pattern, $.destructure_pattern],
+    [$.const_identifier, $.array_pattern],
+    [$.function_type_parameter, $.tuple_type, $.type_pattern],
+    // `f <` — explicit type arguments (a call, or a specialized function
+    // value) vs. less-than comparison.
+    [
+      $.call_expression,
+      $.specialized_expression,
+      $.binary_expression,
+      $.unary_expression,
+    ],
+    [$.call_expression, $.specialized_expression, $.binary_expression],
+    [
+      $.call_expression,
+      $.specialized_expression,
+      $.binary_expression,
+      $.await_expression,
+    ],
+    // `f<int>(` — a call with type arguments vs. a call of a specialized
+    // value; the call wins by dynamic precedence.
+    [$.call_expression, $.specialized_expression],
     // Pattern space: `Foo` may open a destructure, a type path, or a plain
     // binding-ish name; `(` may open a paren pattern or a parenthesized type.
     [$.binding_pattern, $.destructure_pattern],
@@ -152,6 +181,12 @@ module.exports = grammar({
     [$.while_statement, $.const_identifier],
     [$.if_expression, $.const_identifier],
     [$._for_in_header, $.template_for_open],
+    // `spawn { .. }`: a block is an expression, so it could read as the
+    // task's name with the body still to come. The body is required, so
+    // the name-first parse only completes when a second block follows;
+    // the negative dynamic precedence on the name settles that tie the
+    // way the real parser's condition position does.
+    [$._expression, $.spawn_expression],
   ],
 
   rules: {
@@ -191,8 +226,7 @@ module.exports = grammar({
         field('body', $.class_body),
       ),
 
-    class_body: ($) =>
-      seq('{', repeat($._class_member), '}'),
+    class_body: ($) => seq('{', repeat($._class_member), '}'),
 
     _class_member: ($) =>
       choice(
@@ -376,12 +410,12 @@ module.exports = grammar({
         optional(','),
       ),
 
-    // `prompt #"..."#` | `prompt: #"..."#,`
+    // `prompt: \`...\`` | legacy `prompt #"..."#` / `prompt: #"..."#,`
     prompt_field: ($) =>
       seq(
         alias('prompt', $.property_identifier),
         optional(':'),
-        field('value', choice($.raw_string, $.backtick_string)),
+        field('value', choice($.backtick_string, $.raw_string)),
         optional(','),
       ),
 
@@ -390,20 +424,40 @@ module.exports = grammar({
     // ==========================================================================
 
     client_declaration: ($) =>
-      seq(
-        'client',
-        optional($.client_type),
-        field('name', $.identifier),
-        field('body', $.config_block),
+      prec.right(
+        seq(
+          'client',
+          choice(
+            seq(
+              optional($.client_type),
+              field('name', $.identifier),
+              field('body', $.config_block),
+            ),
+            seq(
+              field('name', $.identifier),
+              '=',
+              field('value', $._expression),
+              optional(';'),
+            ),
+          ),
+        ),
       ),
 
     client_type: ($) => seq('<', field('kind', $.identifier), '>'),
 
     generator_declaration: ($) =>
-      seq('generator', field('name', $.identifier), field('body', $.config_block)),
+      seq(
+        'generator',
+        field('name', $.identifier),
+        field('body', $.config_block),
+      ),
 
     retry_policy_declaration: ($) =>
-      seq('retry_policy', field('name', $.identifier), field('body', $.config_block)),
+      seq(
+        'retry_policy',
+        field('name', $.identifier),
+        field('body', $.config_block),
+      ),
 
     config_block: ($) =>
       seq('{', repeat(choice($.config_entry, $.empty_statement)), '}'),
@@ -417,7 +471,14 @@ module.exports = grammar({
         2,
         prec.right(
           seq(
-            field('key', choice($.identifier, $.string, alias('retry_policy', $.identifier))),
+            field(
+              'key',
+              choice(
+                $.identifier,
+                $.string,
+                alias('retry_policy', $.identifier),
+              ),
+            ),
             optional(':'),
             field('value', $._config_value),
             optional(choice(',', ';')),
@@ -435,6 +496,7 @@ module.exports = grammar({
         $.config_block,
         $.config_array,
         $.config_value_path,
+        $.config_url,
       ),
 
     config_array: ($) =>
@@ -442,19 +504,29 @@ module.exports = grammar({
 
     // Unquoted config values: `openai`, `gpt-4o`, `env.OPENAI_API_KEY`,
     // `openai/gpt-4o-mini`. Slash segments are lexed immediately so that a
-    // following `//` comment still wins by longest match.
+    // following `//` comment still wins by longest match. A dot segment can
+    // also start with a digit in an unquoted model name such as `gpt-3.5-turbo`.
     config_value_path: ($) =>
       prec.right(
         seq(
           $.identifier,
           repeat(
             choice(
-              seq('.', $.identifier),
+              seq(
+                '.',
+                choice(
+                  $.identifier,
+                  alias(token.immediate(/[0-9][a-zA-Z0-9_-]*/), $.identifier),
+                ),
+              ),
               seq('/', alias(token.immediate(/[a-zA-Z0-9_.-]+/), $.identifier)),
             ),
           ),
         ),
       ),
+
+    // Legacy unquoted HTTP(S) endpoints in configuration values.
+    config_url: (_) => /https?:\/\/[^\s#@{}()\[\]<>,'";]+/,
 
     // ==========================================================================
     // template_string
@@ -499,13 +571,7 @@ module.exports = grammar({
     test_body: ($) =>
       seq(
         '{',
-        repeat(
-          choice(
-            $.type_builder_block,
-            $.config_entry,
-            $._statement,
-          ),
-        ),
+        repeat(choice($.type_builder_block, $.config_entry, $._statement)),
         '}',
       ),
 
@@ -560,7 +626,12 @@ module.exports = grammar({
     generic_parameter: ($) =>
       seq(
         field('name', $.identifier),
-        optional(seq('extends', field('bound', seq($._type, repeat(seq('&', $._type)))))),
+        optional(
+          seq(
+            'extends',
+            field('bound', seq($._type, repeat(seq('&', $._type)))),
+          ),
+        ),
       ),
 
     // ==========================================================================
@@ -602,6 +673,7 @@ module.exports = grammar({
         $.type_path,
         $.function_type,
         $.parenthesized_type,
+        $.tuple_type,
         $.literal_type,
       ),
 
@@ -655,8 +727,11 @@ module.exports = grammar({
 
     parenthesized_type: ($) => seq('(', $._type, ')'),
 
+    // `(int,)` `(int, string)`; the comma is what makes it a tuple.
+    tuple_type: ($) => tuple($, $._type),
+
     // Literal types: `"user" | "assistant"`, `2 | 3`, `true | false`
-    literal_type: ($) => choice($.string, $.number, $.boolean),
+    literal_type: ($) => choice($.string, $.number, $.boolean, $.null),
 
     // ==========================================================================
     // Statements
@@ -664,6 +739,7 @@ module.exports = grammar({
 
     _statement: ($) =>
       choice(
+        $.let_type_declaration,
         $.let_declaration,
         $.expression_statement,
         $.while_statement,
@@ -686,13 +762,34 @@ module.exports = grammar({
         prec.dynamic(
           1,
           seq(
-          optional('watch'),
-          choice('let', 'const'),
-          field('pattern', $._pattern),
+            optional('watch'),
+            choice('let', 'const'),
+            field('pattern', $._pattern),
             optional(seq('=', field('value', $._expression))),
             optional(field('else', $.else_clause)),
             optional(';'),
           ),
+        ),
+      ),
+
+    // `let type T = t;` `let type U extends Named & Tagged = t else { return null };`
+    // binds a type parameter for the rest of the block.
+    let_type_declaration: ($) =>
+      prec.right(
+        seq(
+          'let',
+          'type',
+          field('name', $.identifier),
+          optional(
+            seq(
+              'extends',
+              field('bound', seq($._type, repeat(seq('&', $._type)))),
+            ),
+          ),
+          '=',
+          field('value', $._expression),
+          optional(field('else', $.else_clause)),
+          optional(';'),
         ),
       ),
 
@@ -720,10 +817,7 @@ module.exports = grammar({
       prec.right(
         seq(
           'for',
-          choice(
-            seq('(', $._for_header, ')'),
-            $._for_in_header,
-          ),
+          choice(seq('(', $._for_header, ')'), $._for_in_header),
           field('body', $.block),
           optional(';'),
         ),
@@ -763,15 +857,20 @@ module.exports = grammar({
         $.null,
         $.string,
         $.byte_string,
+        $.raw_quoted_string,
         $.raw_string,
         $.backtick_string,
         $.member_expression,
+        $.tuple_field_expression,
         $.upcast_expression,
         $.index_expression,
         $.call_expression,
         $.optional_call_expression,
+        $.specialized_expression,
+        $.companion_expression,
         $.constructor_expression,
         $.parenthesized_expression,
+        $.tuple_expression,
         $.array_expression,
         $.map_expression,
         $.lambda_expression,
@@ -802,21 +901,71 @@ module.exports = grammar({
         seq(
           field('object', $._expression),
           field('operator', choice('.', '?.')),
-          field('property', alias($.identifier, $.property_identifier)),
+          field(
+            'property',
+            alias(
+              choice($.identifier, $.upcast_identifier),
+              $.property_identifier,
+            ),
+          ),
         ),
       ),
 
-    // `expr.as<Iface>` — explicit interface upcast (BEP-044).
+    // `upcast` is contextual: `x.upcast` and `x.upcast()` name a member, and
+    // only `.upcast<T>()` is an upcast.
+    upcast_identifier: (_) => prec.dynamic(-1, prec(PREC.MEMBER, 'upcast')),
+
+    // `t.0`, `t?.1`; `t.0.1` nests, with each slot its own index token.
+    tuple_field_expression: ($) =>
+      prec(
+        PREC.MEMBER,
+        seq(
+          field('object', $._expression),
+          field('operator', choice('.', '?.')),
+          field('field', $.tuple_index),
+        ),
+      ),
+
+    // `expr.upcast<Iface>()` — explicit interface upcast (BEP-044). Written
+    // like a call; the parentheses are part of the expression and hold nothing.
     upcast_expression: ($) =>
       prec(
         PREC.MEMBER,
         seq(
           field('object', $._expression),
           '.',
-          'as',
+          'upcast',
           '<',
           field('type', $._type),
           '>',
+          '(',
+          ')',
+        ),
+      ),
+
+    // `Extract@spec(raw)`, `Extract @parse(reply)`: a function's companion.
+    // The real parser accepts exactly these names, with spaces but no newline
+    // before `@`. The external token skips horizontal space without crossing
+    // a newline or pulling whitespace into the spans of other tokens.
+    companion_expression: ($) =>
+      prec(
+        PREC.MEMBER,
+        seq(
+          field('function', $._expression),
+          $._companion_at,
+          field(
+            'companion',
+            alias(
+              choice(
+                'spec',
+                'stream',
+                'render_prompt',
+                'build_request',
+                'parse',
+              ),
+              $.property_identifier,
+            ),
+          ),
         ),
       ),
 
@@ -842,6 +991,22 @@ module.exports = grammar({
         ),
       ),
 
+    // `same<int>`: a generic function specialized as a value, with no call
+    // (`let g = same<int>;`). A `(` after the type arguments makes it a call
+    // instead, and a comparison (`a < b`) reads as one, as the real parser
+    // decides both.
+    specialized_expression: ($) =>
+      prec.dynamic(
+        -1,
+        prec(
+          PREC.CALL,
+          seq(
+            field('function', $._expression),
+            field('type_arguments', $.type_arguments),
+          ),
+        ),
+      ),
+
     // `callback?.(42)`
     optional_call_expression: ($) =>
       prec(
@@ -853,9 +1018,10 @@ module.exports = grammar({
         ),
       ),
 
-    arguments: ($) => seq('(', commaSep(choice($._expression, $.named_argument)), ')'),
+    arguments: ($) =>
+      seq('(', commaSep(choice($._expression, $.named_argument)), ')'),
 
-    // `baml.spawn.options(cancel = tok)`
+    // `f(limit = 2)`
     named_argument: ($) =>
       seq(field('name', $.identifier), '=', field('value', $._expression)),
 
@@ -885,12 +1051,15 @@ module.exports = grammar({
 
     parenthesized_expression: ($) => seq('(', $._expression, ')'),
 
+    tuple_expression: ($) => tuple($, $._expression),
+
     array_expression: ($) =>
       seq('[', commaSep(choice($._expression, $.spread_element)), ']'),
 
-    // `{ "a": 1, "b": [2] }` — JSON-ish map literal (keys are strings).
+    // `{ "a": 1, "b": [2] }` — JSON-ish map literal (keys are strings). A
+    // `...m` member copies another map's entries in: `{ ...m, "a": 1 }`.
     map_expression: ($) =>
-      seq('{', commaSep1($.map_entry), '}'),
+      seq('{', commaSep1(choice($.map_entry, $.spread_element)), '}'),
 
     map_entry: ($) =>
       seq(field('key', $.string), ':', field('value', $._expression)),
@@ -925,16 +1094,22 @@ module.exports = grammar({
             ),
           ),
           field('consequence', $.block),
-          optional(seq('else', field('alternative', choice($.block, $.if_expression)))),
+          optional(
+            seq('else', field('alternative', choice($.block, $.if_expression))),
+          ),
         ),
       ),
 
     match_expression: ($) =>
       seq(
         'match',
-        field('value', $._expression),
+        field('value', choice($._expression, $.match_ascription)),
         field('body', $.match_body),
       ),
+
+    // `match ((a, b): (int, string?)) { .. }` types the scrutinee.
+    match_ascription: ($) =>
+      seq('(', $._expression, ':', field('type', $._type), ')'),
 
     match_body: ($) => seq('{', repeat($.match_arm), '}'),
 
@@ -978,7 +1153,11 @@ module.exports = grammar({
     is_expression: ($) =>
       prec.left(
         PREC.COMPARE,
-        seq(field('value', $._expression), 'is', field('pattern', $._is_pattern)),
+        seq(
+          field('value', $._expression),
+          'is',
+          field('pattern', $._is_pattern),
+        ),
       ),
 
     _is_pattern: ($) =>
@@ -998,6 +1177,7 @@ module.exports = grammar({
         $.wildcard_pattern,
         $.array_pattern,
         $.paren_pattern,
+        $.tuple_pattern,
         $.type_pattern,
       ),
 
@@ -1047,7 +1227,10 @@ module.exports = grammar({
     unary_expression: ($) =>
       prec(
         PREC.UNARY,
-        seq(field('operator', choice('!', '-', '~', '+')), field('operand', $._expression)),
+        seq(
+          field('operator', choice('!', '-', '~', '+')),
+          field('operand', $._expression),
+        ),
       ),
 
     assignment_expression: ($) =>
@@ -1057,7 +1240,19 @@ module.exports = grammar({
           field('left', $._expression),
           field(
             'operator',
-            choice('=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>='),
+            choice(
+              '=',
+              '+=',
+              '-=',
+              '*=',
+              '/=',
+              '%=',
+              '&=',
+              '|=',
+              '^=',
+              '<<=',
+              '>>=',
+            ),
           ),
           field('right', $._expression),
         ),
@@ -1066,15 +1261,24 @@ module.exports = grammar({
     await_expression: ($) =>
       prec(PREC.UNARY, seq('await', field('value', $._expression))),
 
-    // `spawn { ... }` | `spawn with baml.spawn.options(...) { ... }`
+    // `spawn { ... }` | `spawn NAME { ... }` |
+    // `spawn NAME? with MODIFIER, MODIFIER { ... }`
+    //
+    // The name labels the task and the modifiers transform its plan; both are
+    // ordinary expressions, so the `{` that opens the body is what ends the
+    // list. As in a condition position, a name that could also read as a
+    // constructor (`spawn Foo { .. }`) parses as the name plus the body: the
+    // other split leaves the body missing, so GLR discards it.
     spawn_expression: ($) =>
       seq(
         'spawn',
-        optional(seq('with', field('options', $._expression))),
+        optional(field('name', prec.dynamic(-1, $._expression))),
+        optional(seq('with', commaSep1(field('modifier', $._expression)))),
         field('body', $.block),
       ),
 
-    throw_expression: ($) => prec.right(seq('throw', field('value', $._expression))),
+    throw_expression: ($) =>
+      prec.right(seq('throw', field('value', $._expression))),
 
     return_expression: ($) =>
       prec.right(seq('return', optional(field('value', $._expression)))),
@@ -1087,7 +1291,7 @@ module.exports = grammar({
     // Patterns (let / match arms / catch arms / is)
     //   PATTERN := UNION (':' UNION)*     (chain narrows)
     //   UNION   := ATOM ('|' ATOM)*
-    //   ATOM    := 'let' name | '_' | destructure | array | '(' PATTERN ')' | type
+    //   ATOM    := ('let'|'const') name | '_' | destructure | array | '(' PATTERN ')' | type
     // ==========================================================================
 
     _pattern: ($) => choice($.chain_pattern, $._pattern_union),
@@ -1107,11 +1311,19 @@ module.exports = grammar({
         $.destructure_pattern,
         $.array_pattern,
         $.paren_pattern,
+        $.tuple_pattern,
         $.type_pattern,
+        alias($.const_type_pattern, $.type_pattern),
       ),
 
+    // `const` is contextual: `let const = x` binds a pattern named `const`.
+    const_type_pattern: ($) => alias($.const_type_path, $.type_path),
+
+    const_type_path: ($) => alias($.const_identifier, $.identifier),
+
     // `let x` (also the leading name of `let x: int = ...` via chain).
-    binding_pattern: ($) => seq('let', field('name', choice($.identifier, '_'))),
+    binding_pattern: ($) =>
+      seq(choice('let', 'const'), field('name', choice($.identifier, '_'))),
 
     wildcard_pattern: (_) => '_',
 
@@ -1119,7 +1331,7 @@ module.exports = grammar({
     // `name.space.Type { field }`
     destructure_pattern: ($) =>
       seq(
-        optional('let'),
+        optional(choice('let', 'const')),
         field('type', seq($.identifier, repeat(seq('.', $.identifier)))),
         '{',
         commaSep($.field_pattern),
@@ -1135,7 +1347,7 @@ module.exports = grammar({
     // `[let first, string, ..let rest]` | `[..]` | `let [let head, ..let tail]`
     array_pattern: ($) =>
       seq(
-        optional('let'),
+        optional(choice('let', 'const')),
         '[',
         commaSep(choice($._pattern, $.rest_pattern)),
         ']',
@@ -1145,9 +1357,12 @@ module.exports = grammar({
 
     paren_pattern: ($) => prec.dynamic(-1, seq('(', $._pattern, ')')),
 
+    // `(let a, let b)` `(0, _)` `(let only,)`
+    tuple_pattern: ($) => tuple($, $._pattern),
+
     // Bare type as a pattern: `int`, `Status.Active`, `map<string, T[]>`,
     // `(int) -> int`, `"accept"`, `0`, `null`, `PatternRecord?`
-    type_pattern: ($) => choice($._type, $.null),
+    type_pattern: ($) => $._type,
 
     // ==========================================================================
     // Terminals
@@ -1165,6 +1380,9 @@ module.exports = grammar({
         ),
       ),
 
+    // Digits only, so `t.0.1` lexes as two slots rather than the float `0.1`.
+    tuple_index: (_) => /[0-9]+/,
+
     boolean: (_) => choice('true', 'false'),
 
     null: (_) => 'null',
@@ -1172,6 +1390,11 @@ module.exports = grammar({
     string: (_) => token(seq('"', repeat(choice(/[^"\\]/, /\\./)), '"')),
 
     byte_string: (_) => token(seq('b"', repeat(choice(/[^"\\]/, /\\./)), '"')),
+
+    // Raw string `r"..."`: the body is verbatim, but a backslash keeps the
+    // next character (including `"`) from closing the literal.
+    raw_quoted_string: (_) =>
+      token(seq('r"', repeat(choice(/[^"\\]/, /\\./)), '"')),
 
     // Raw strings: hash levels 1..MAX_RAW_STRING_HASHES are enumerated
     // explicitly (same longest-match close-delimiter approach per level).
@@ -1184,8 +1407,7 @@ module.exports = grammar({
         ),
       ),
 
-    raw_string_content: ($) =>
-      repeat1(choice(RAW_CHUNK, alias('"', $.quote))),
+    raw_string_content: ($) => repeat1(choice(RAW_CHUNK, alias('"', $.quote))),
 
     // Backtick strings (BEP-049), 1–3 tick ladders with `${}` interpolation.
     backtick_string: ($) =>
@@ -1221,7 +1443,8 @@ module.exports = grammar({
         ')',
       ),
 
-    template_if_open: ($) => seq('if', field('condition', $.parenthesized_expression)),
+    template_if_open: ($) =>
+      seq('if', field('condition', $.parenthesized_expression)),
 
     template_else_if: ($) =>
       seq('else', 'if', field('condition', $.parenthesized_expression)),

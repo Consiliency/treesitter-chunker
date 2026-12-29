@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -30,6 +31,7 @@ def verify() -> dict:
     checks = {
         ROOT / "src/grammar.js": pin["overlay"]["grammar_sha256"],
         ROOT / "overlay.patch": pin["overlay"]["patch_sha256"],
+        ROOT / "scanner.c": pin["overlay"]["scanner_sha256"],
         ROOT / "src/parser.c": pin["generated"]["parser_sha256"],
         ROOT / "src/node-types.json": pin["generated"]["node_types_sha256"],
         ROOT / "src/tree_sitter/parser.h": pin["upstream"]["parser_header_sha256"],
@@ -41,16 +43,27 @@ def verify() -> dict:
         if actual != expected:
             raise SystemExit(f"hash mismatch: {path.relative_to(ROOT)}")
 
-    patched = (ROOT / "src/grammar.js").read_bytes()
-    before = b"field('value', $.raw_string)"
-    after = b"field('value', choice($.raw_string, $.backtick_string))"
-    if patched.count(after) != 1:
-        raise SystemExit("overlay is absent or appears more than once")
-    original = patched.replace(after, before, 1)
-    if hashlib.sha256(original).hexdigest() != pin["upstream"]["grammar_sha256"]:
-        raise SystemExit(
-            "vendored grammar differs from the pinned source plus one-rule overlay"
+    with tempfile.TemporaryDirectory() as temp:
+        grammar = Path(temp) / "grammar.js"
+        shutil.copy2(ROOT / "src/grammar.js", grammar)
+        result = subprocess.run(
+            [
+                "git",
+                "apply",
+                "--reverse",
+                "--unidiff-zero",
+                str(ROOT / "overlay.patch"),
+            ],
+            cwd=temp,
+            env={**os.environ, "GIT_CEILING_DIRECTORIES": str(grammar.parent.parent)},
+            capture_output=True,
+            text=True,
+            check=False,
         )
+        if result.returncode:
+            raise SystemExit(f"overlay.patch does not reverse: {result.stderr.strip()}")
+        if sha256(grammar) != pin["upstream"]["grammar_sha256"]:
+            raise SystemExit("grammar without the overlay differs from pinned upstream")
     return pin
 
 
@@ -78,9 +91,16 @@ def regenerate(pin: dict, cli: Path) -> None:
             check=True,
         )
         if result.stdout.strip() or result.stderr.strip():
-            raise SystemExit("grammar generation emitted a conflict or warning")
+            raise SystemExit(
+                "grammar generation emitted a conflict or warning:\n"
+                f"{result.stdout}{result.stderr}"
+            )
         for name in ("parser.c", "node-types.json", "tree_sitter/parser.h"):
-            if (work / "src" / name).read_bytes() != (ROOT / "src" / name).read_bytes():
+            generated = (work / "src" / name).read_bytes()
+            if name == "parser.c":
+                # Keep parser.c usable on its own by native grammar consumers.
+                generated += b"\n" + (ROOT / "scanner.c").read_bytes()
+            if generated != (ROOT / "src" / name).read_bytes():
                 raise SystemExit(f"regenerated {name} differs from vendored output")
 
 
