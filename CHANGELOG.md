@@ -21,7 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Chunk again:** TypeScript and TSX use grammar 0.2.0. Affected files can
   gain declarations and calls when they use arrays or other types built from
   `import("x").T`, type-only star re-exports, or bare ampersands in TSX text
-  and attributes. Line breaks in comments keep comparisons from being read
+  and attributes. They can also lose false ones: after such a syntax error,
+  function types were recorded as functions and some declarations as calls.
+  Line breaks in comments keep comparisons from being read
   as calls with import type arguments. Calls such as `new a!.b(x)` now report
   the full constructor reference and byte span in call lists and Boundary IR
   edges (Consiliency/treesitter-chunker#1092, Consiliency/treesitter-chunker#1077).
