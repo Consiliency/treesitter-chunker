@@ -6,7 +6,13 @@ import pytest
 from chunker import chunk_text
 from chunker.boundary import adapter, dumps_boundary_ir, extract_boundary_ir
 from chunker.boundary.cache import load_cache_index
-from chunker.symbol_graph import SKIP_PARTS
+from chunker.symbol_graph import (
+    SKIP_PARTS,
+    assemble_symbol_graph,
+    collect_source_files,
+    has_directory_symlink,
+    module_layout,
+)
 from chunker.types import compute_file_id
 
 
@@ -257,8 +263,9 @@ def test_included_js_dependency_and_link_change_test_scope_on_warm_run(tmp_path:
     for linked in (False, True):
         if linked:
             try:
+                # Windows does not follow a link target with forward slashes.
                 (root / "build" / "alias").symlink_to(
-                    "../tests", target_is_directory=True
+                    Path("..", "tests"), target_is_directory=True
                 )
             except (NotImplementedError, OSError) as exc:
                 pytest.skip(f"directory symlinks unavailable: {exc}")
@@ -275,23 +282,74 @@ def test_included_js_dependency_and_link_change_test_scope_on_warm_run(tmp_path:
 
 
 @pytest.mark.parametrize("incremental", [False, True])
-def test_sql_configuration_inside_included_directory(tmp_path: Path, incremental: bool):
+def test_sql_configuration_inside_included_directory(
+    tmp_path: Path, incremental: bool, monkeypatch: pytest.MonkeyPatch
+):
     root = tmp_path / "source"
     _write(root, "dist/.chunkerrc", '[sql]\ndialect = "postgres"\n')
     _write(root, "dist/schema.sql", "CREATE TABLE inventory (id integer);\n")
     baseline = extract_boundary_ir(root)
     assert not baseline["files"]
     assert "sql" not in baseline["run"]
-    ir = extract_boundary_ir(
-        root,
-        include_dirs=("dist",),
-        incremental=incremental,
-        cache_dir=tmp_path / "cache",
+    for second in range(1 + incremental):
+        if second:
+            monkeypatch.setattr(
+                adapter,
+                "_extract_file_cache_record",
+                lambda *a, **kw: pytest.fail("cache miss"),
+            )
+        ir = extract_boundary_ir(
+            root,
+            include_dirs=("dist",),
+            incremental=incremental,
+            cache_dir=tmp_path / "cache",
+        )
+        (file,) = ir["files"]
+        assert (file["path"], file["language"], file["status"]) == (
+            "dist/schema.sql",
+            "postgres",
+            "parsed",
+        )
+        assert ir["run"]["sql"] == {"source": "config", "files": ["dist/.chunkerrc"]}
+
+
+@pytest.mark.parametrize("names", ["", "build", b"build"])
+def test_include_dirs_rejects_a_single_string(tmp_path: Path, names: object):
+    with pytest.raises(TypeError, match="sequence of directory names"):
+        extract_boundary_ir(tmp_path, include_dirs=names)
+
+
+def test_include_dirs_accepts_a_generator(tmp_path: Path):
+    _write(tmp_path, "build/unit.py", "def run(): pass\n")
+    ir = extract_boundary_ir(tmp_path, include_dirs=(name for name in ["build"]))
+    assert [file["path"] for file in ir["files"]] == ["build/unit.py"]
+    assert ir["run"]["options"]["include_dirs"] == ["build"]
+
+
+@pytest.mark.parametrize(
+    "function",
+    [
+        module_layout,
+        has_directory_symlink,
+        collect_source_files,
+        lambda root, include_dirs: assemble_symbol_graph([], include_dirs=include_dirs),
+    ],
+)
+def test_functions_below_boundary_ir_check_include_dirs(tmp_path: Path, function):
+    with pytest.raises(TypeError, match="sequence of directory names"):
+        function(tmp_path, include_dirs="build")
+    with pytest.raises(ValueError, match=r"Invalid include_dirs name '\.git'"):
+        function(tmp_path, include_dirs=(".git",))
+
+
+def test_collecting_files_reads_a_generator_once(tmp_path: Path):
+    for name in ("build/a.py", "dist/b.py", "dist/c.py"):
+        _write(tmp_path, name, "")
+    found = collect_source_files(
+        tmp_path, include_dirs=(name for name in ("dist", "build"))
     )
-    (file,) = ir["files"]
-    assert (file["path"], file["language"], file["status"]) == (
-        "dist/schema.sql",
-        "postgres",
-        "parsed",
-    )
-    assert ir["run"]["sql"] == {"source": "config", "files": ["dist/.chunkerrc"]}
+    assert [file.relative_to(tmp_path).as_posix() for file in found] == [
+        "build/a.py",
+        "dist/b.py",
+        "dist/c.py",
+    ]

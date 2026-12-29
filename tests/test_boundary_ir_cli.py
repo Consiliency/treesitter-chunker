@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import click
 import pytest
 from typer.testing import CliRunner
 
@@ -73,9 +74,11 @@ def test_boundary_command_accepts_repeatable_include_dir(tmp_path: Path):
 def test_boundary_command_rejects_invalid_include_dir(tmp_path: Path, name: str):
     result = runner.invoke(app, ["boundary", str(tmp_path), "--include-dir", name])
     assert result.exit_code == 2
-    assert "--include-dir" in result.stderr
-    assert name in result.stderr
-    assert "archive, build, dist" in result.stderr
+    # GitHub Actions forces colour, which splits the option name.
+    error = click.unstyle(result.stderr)
+    assert "--include-dir" in error
+    assert name in error
+    assert "archive, build, dist" in error
     assert result.stdout == ""
 
 
