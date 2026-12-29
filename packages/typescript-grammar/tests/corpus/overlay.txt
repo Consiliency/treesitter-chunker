@@ -1,0 +1,120 @@
+==================
+Import types as array elements and operands
+==================
+
+type Values = import("store").Item[][number] | keyof import("store").Item;
+
+---
+
+(program
+  (type_alias_declaration
+    name: (type_identifier)
+    value: (union_type
+      (lookup_type
+        (array_type
+          (member_expression
+            object: (call_expression
+              function: (import)
+              arguments: (arguments
+                (string
+                  (string_fragment))))
+            property: (property_identifier)))
+        (predefined_type))
+      (index_type_query
+        (member_expression
+          object: (call_expression
+            function: (import)
+            arguments: (arguments
+              (string
+                (string_fragment))))
+          property: (property_identifier))))))
+
+==================
+Import type arguments in defaults and type queries
+==================
+
+type Value<T = import("store").Item<string>> = [item?: typeof import("store").Item<T>];
+
+---
+
+(program
+  (type_alias_declaration
+    name: (type_identifier)
+    type_parameters: (type_parameters
+      (type_parameter
+        name: (type_identifier)
+        value: (default_type
+          (generic_type
+            name: (member_expression
+              object: (call_expression
+                function: (import)
+                arguments: (arguments
+                  (string
+                    (string_fragment))))
+              property: (property_identifier))
+            type_arguments: (type_arguments
+              (predefined_type))))))
+    value: (tuple_type
+      (optional_parameter
+        name: (identifier)
+        type: (type_annotation
+          (type_query
+            (instantiation_expression
+              function: (member_expression
+                object: (call_expression
+                  function: (import)
+                  arguments: (arguments
+                    (string
+                      (string_fragment))))
+                property: (property_identifier))
+              type_arguments: (type_arguments
+                (type_identifier)))))))))
+
+==================
+Type-only star re-exports
+==================
+
+export type * from "./types";
+export type * as Types from "./types";
+
+---
+
+(program
+  (export_statement
+    source: (string
+      (string_fragment)))
+  (export_statement
+    (namespace_export
+      (identifier))
+    source: (string
+      (string_fragment))))
+
+==================
+Bare ampersands and character references in JSX
+:language(tsx)
+==================
+
+<b query="?q=part&view=list" title='R &amp; D'>A & B &#38; C</b>
+
+---
+
+(program
+  (expression_statement
+    (jsx_element
+      open_tag: (jsx_opening_element
+        name: (identifier)
+        attribute: (jsx_attribute
+          (property_identifier)
+          (string
+            (string_fragment)))
+        attribute: (jsx_attribute
+          (property_identifier)
+          (string
+            (string_fragment)
+            (html_character_reference)
+            (string_fragment))))
+      (jsx_text)
+      (html_character_reference)
+      (jsx_text)
+      close_tag: (jsx_closing_element
+        name: (identifier)))))

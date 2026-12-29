@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- TypeScript grammar 0.2.0 reads arrays and other types built from `import("x").T`,
+  type-only star re-exports, and bare ampersands in TSX text and attributes.
+  **Chunk again:** affected TypeScript and TSX files can now yield declarations and
+  calls that were missed before (Consiliency/treesitter-chunker#1092).
+
 ## [10.0.0] - 2026-12-29
 
 This major release fixes silent wrong results: missing functions and calls, IDs that

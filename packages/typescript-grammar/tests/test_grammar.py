@@ -70,7 +70,7 @@ def test_abi_matches_the_language_pack(dialect):
 def test_corpus_is_complete():
     cases = list(_corpus())
     titles = {case.id.rsplit("-", 1)[0] for case in cases}
-    assert (len(titles), len(cases)) == (123, 244)
+    assert (len(titles), len(cases)) == (127, 251)
 
 
 @pytest.mark.parametrize(("dialect", "source", "expected"), _corpus())
@@ -100,6 +100,10 @@ def test_upstream_corpus(dialect, source, expected):
         'const a = f<T | import("x").T>(y);',
         'const a = f<() => import("x").T>(y);',
         'const a = new C<import("x").T>(y);',
+        'const a = f<import("x").T<U>>(y);',
+        'const a = f<import("x").T[]>(y);',
+        'const a = f<import("x").T[0]>(y);',
+        'const a = f<typeof import("x")<U>>(y);',
     ],
 )
 def test_import_type_is_the_first_type_argument(dialect, source):
@@ -157,6 +161,139 @@ def test_neighbouring_forms_keep_their_meaning(dialect, source, kind):
     root = _parse(dialect, source)
     assert not root.has_error
     assert root.named_children[0].named_children[0].type == kind
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+@pytest.mark.parametrize(
+    ("type_text", "kind", "children"),
+    [
+        ('import("m")[]', "array_type", ["call_expression"]),
+        ('import("m").T[][]', "array_type", ["array_type"]),
+        ('import("m")<U>', "generic_type", ["call_expression", "type_arguments"]),
+        ('import("m").T<U>', "generic_type", ["member_expression", "type_arguments"]),
+        ('keyof import("m").T[]', "index_type_query", ["array_type"]),
+        ('import("m").T[] | U', "union_type", ["array_type", "type_identifier"]),
+        ('U | import("m").T[]', "union_type", ["type_identifier", "array_type"]),
+        ('[import("m").T<U>?]', "tuple_type", ["optional_type"]),
+        ('[item?: import("m").T[]]', "tuple_type", ["optional_parameter"]),
+        ('import("m").T["key"]', "lookup_type", ["member_expression", "literal_type"]),
+        ('typeof import("m").T<U>[]', "array_type", ["type_query"]),
+        ('typeof import("m").T[U]', "lookup_type", ["type_query", "type_identifier"]),
+        ('import("m", { with: {} }).T[]', "array_type", ["member_expression"]),
+        ('import("m", { assert: {} }).T[]', "array_type", ["member_expression"]),
+    ],
+)
+def test_import_type_operands(dialect, type_text, kind, children):
+    root = _parse(dialect, f"type Result = {type_text};")
+    assert not root.has_error
+    value = root.named_children[0].child_by_field_name("value")
+    assert value.type == kind
+    assert [child.type for child in value.named_children] == children
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+@pytest.mark.parametrize(
+    "source",
+    [
+        "type T = keyof import(getPath()).Value;",
+        'type T = import("m").load(0).Value[];',
+        'type T = import("m").Value<U>.Other;',
+        'type T = import("m").Value<>;',
+        'type T = import("m")?.Value[];',
+        'type T = import("m", { other: { type: "json" } }).Value[];',
+        'type T = import("m", { with: { type: 123 } }).Value[];',
+        'type T = import("m",).Value[];',
+        'type T = import("m", { with: {} },).Value[];',
+        "export type *;",
+        "export type * as Name;",
+        'export type * from "m" with { type: "json" };',
+    ],
+)
+def test_new_forms_do_not_admit_invalid_syntax(dialect, source):
+    assert _parse(dialect, source).has_error
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+def test_generic_import_type_arguments_cannot_start_on_the_next_line(dialect):
+    root = _parse(dialect, 'f<import("m").T\n<U>>(x);')
+    assert not root.has_error
+    assert root.named_children[0].named_children[0].type == "binary_expression"
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+@pytest.mark.parametrize(
+    ("declaration", "following", "kinds"),
+    [
+        ('type T = import("m").T', "   \nlet x = 1;", ["type_alias_declaration"]),
+        ('type T = import("m").T', " \t\r\nlet x;", ["type_alias_declaration"]),
+        ('type T = import("m").T /* note */', " \nlet x;", ["type_alias_declaration"]),
+        ('type T = typeof import("m")', "   \nlet x;", ["type_alias_declaration"]),
+        ('type T = import("m").T', "   ", ["type_alias_declaration"]),
+        ('let x: import("m")', "   \nread();", ["lexical_declaration"]),
+        ('let x = y as import("m").T', "   \nread();", ["lexical_declaration"]),
+        (
+            'function f(): import("m").T',
+            "   \nfunction f() {}",
+            ["function_signature"],
+        ),
+        (
+            'declare function f(): import("m").T',
+            "   \nlet x;",
+            ["ambient_declaration", "function_signature"],
+        ),
+    ],
+)
+def test_import_type_declaration_ends_before_trailing_whitespace(
+    dialect, declaration, following, kinds
+):
+    root = _parse(dialect, declaration + following)
+    assert not root.has_error
+    expected_end = len(declaration.encode())
+    for kind in kinds:
+        (node,) = [node for node in _descendants(root) if node.type == kind]
+        assert node.end_byte == expected_end
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+@pytest.mark.parametrize(
+    "clause",
+    ["*", "* as Name", '* as "quoted-name"', "{ Value }", "{ Value as Other }"],
+)
+def test_type_only_exports_keep_the_type_token_and_source(dialect, clause):
+    root = _parse(dialect, f'export type {clause} from "m";')
+    assert not root.has_error
+    (statement,) = root.named_children
+    assert statement.type == "export_statement"
+    assert "type" in [child.type for child in statement.children]
+    assert statement.child_by_field_name("source").text == b'"m"'
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_jsx_attribute_ampersands_do_not_eat_entities_or_quotes(quote):
+    text = "p&view=x &&amp; &#38; &#x26; &unfinished&"
+    root = _parse("tsx", f"<b title={quote}{text}{quote} flag />")
+    assert not root.has_error
+    attributes = [n for n in _descendants(root) if n.type == "jsx_attribute"]
+    assert attributes[-1].text == b"flag"
+    fragments = attributes[0].named_children[1].named_children
+    assert b"".join(n.text for n in fragments) == text.encode()
+    assert [
+        n.text.strip() for n in fragments if n.type == "html_character_reference"
+    ] == [b"&amp;", b"&#38;", b"&#x26;"]
+
+
+def test_jsx_text_ampersands_do_not_eat_entities_or_delimiters():
+    root = _parse("tsx", "<b>&amp; A&B &#x; &#123456; &{read()}<i />&#X26;&</b>")
+    assert not root.has_error
+    element = root.named_children[0].named_children[0]
+    assert [(node.type, node.text) for node in element.named_children[1:-1]] == [
+        ("html_character_reference", b"&amp;"),
+        ("jsx_text", b" A&B &#x; &#123456; &"),
+        ("jsx_expression", b"{read()}"),
+        ("jsx_self_closing_element", b"<i />"),
+        ("html_character_reference", b"&#X26;"),
+        ("jsx_text", b"&"),
+    ]
 
 
 def test_the_dialects_stay_distinct():
