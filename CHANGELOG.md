@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Boundary IR can scan directories named `archive`, `build` and `dist` with
+  `include_dirs` in Python or repeatable `--include-dir` flags on the CLI. The
+  scan includes them in call resolution and records the selection in its output
+  (Consiliency/treesitter-chunker#1094).
+
 ### Fixed
 
 - **Chunk again:** PostgreSQL reads more `ANY`, `ALL` and `SOME` subqueries,

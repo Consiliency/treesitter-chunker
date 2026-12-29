@@ -424,6 +424,13 @@
               "description": "Experimental opt-in call resolution mode (treesitter-chunker#682). Omitted for the default name-only resolution.",
               "type": "string",
               "enum": ["structural", "imports"]
+            },
+            "include_dirs": {
+              "description": "Sorted directory names included by request below the source root.",
+              "type": "array",
+              "items": { "enum": ["archive", "build", "dist"] },
+              "minItems": 1,
+              "uniqueItems": true
             }
           }
         },

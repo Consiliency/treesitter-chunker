@@ -220,8 +220,10 @@ These functions can be imported from `chunker`:
   `count_chunk_tokens(chunk, model="gpt-4")` work with token budgets. The variant
   for files is `chunker.chunker.chunk_file_with_token_limit`. See
   [token limits](token_limits.md).
-- `extract_boundary_ir(path, language=None)` returns the Boundary IR of a file or
-  repository as a dictionary. See the
+- `extract_boundary_ir(path, language=None, *, include_dirs=())` returns the Boundary
+  IR of a file or repository as a dictionary. Use `include_dirs=("build",)` to scan
+  matching directories below the selected root. Accepted names are `archive`,
+  `build` and `dist`. Other names and paths raise `ValueError`. See the
   [Boundary IR specification](interface-boundary-spec.md).
 
 ### Python symbol lookup

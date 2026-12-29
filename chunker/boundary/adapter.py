@@ -43,6 +43,7 @@ from chunker.symbol_graph import (
     extract_symbol_facts_for_file,
     extract_symbol_graph,
     module_layout,
+    normalize_include_dirs,
     validate_call_resolution,
 )
 from chunker.types import (
@@ -720,9 +721,10 @@ def _cache_key_payload(
     semantic_min_confidence: float = 0.0,
     call_resolution: CallResolution = "name",
     symlink: bool = False,
+    include_dirs: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     semantic_requested = semantic_resolvers is not None
-    payload = {
+    payload: dict[str, Any] = {
         "path": normalize_boundary_path(display_path),
         "content_hash": content_hash,
         "language": language,
@@ -756,6 +758,8 @@ def _cache_key_payload(
         payload["postgres_record_version"] = 3
     if call_resolution != "name":
         payload["call_resolution"] = call_resolution
+    if include_dirs:
+        payload["include_dirs"] = list(include_dirs)
     if fact_version(language) is not None or call_resolution != "name":
         payload["call_resolution_version"] = fact_version(language)
         if symlink:
@@ -1212,11 +1216,14 @@ def _assemble_boundary_ir(
     timing_spans: dict[str, float],
     total_started_at: float,
     sql: SqlSetting,
+    include_dirs: tuple[str, ...],
     call_resolution: CallResolution = "name",
     exclude_dir: Path | None = None,
 ) -> dict[str, Any]:
     started_at = time.perf_counter()
-    links, variants = module_layout(root, exclude_dir=exclude_dir)
+    links, variants = module_layout(
+        root, exclude_dir=exclude_dir, include_dirs=include_dirs
+    )
     graph = assemble_symbol_graph(
         symbol_facts,
         total_files=len(file_records),
@@ -1231,6 +1238,7 @@ def _assemble_boundary_ir(
         extensionless_paths=extensionless_siblings(
             root, files, exclude_dir=exclude_dir
         ),
+        include_dirs=include_dirs,
     )
     _add_duration(timing_spans, "graph_assembly_ms", started_at)
     diagnostics.extend(
@@ -1304,7 +1312,7 @@ def _assemble_boundary_ir(
     )
     graph_failures = len(graph.get("errors", []))
     semantic_requested = semantic_resolvers is not None
-    run_options = {
+    run_options: dict[str, Any] = {
         "include_retrieval_metadata": True,
         "language": language,
         "resolution_mode": resolution_mode,
@@ -1313,6 +1321,8 @@ def _assemble_boundary_ir(
     }
     if call_resolution != "name":
         run_options["call_resolution"] = call_resolution
+    if include_dirs:
+        run_options["include_dirs"] = list(include_dirs)
     if semantic_requested:
         run_options["semantic_min_confidence"] = semantic_min_confidence
         run_options["semantic_resolvers"] = list(
@@ -1415,6 +1425,7 @@ def extract_boundary_ir(
     semantic_min_confidence: float = 0.0,
     call_resolution: CallResolution = "name",
     sql_dialect: Literal["postgres", "generic"] | None = None,
+    include_dirs: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Extract Boundary IR for a source file or repository.
 
@@ -1427,11 +1438,15 @@ def extract_boundary_ir(
     ``sql_dialect`` says what dialect all ``.sql`` files have. With ``None``, the
     ``[sql]`` table of a ``.chunkerrc`` in ``path`` can say so. Neither has an effect if
     ``language`` is given. A wrong table raises ``ConfigurationError``.
+
+    ``include_dirs`` opts into scanning directories named ``archive``, ``build``
+    or ``dist`` below the selected root. Other names raise ``ValueError``.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"
         raise ValueError(msg)
     validate_call_resolution(call_resolution)
+    include_dirs = normalize_include_dirs(include_dirs)
     _validate_semantic_min_confidence(semantic_min_confidence)
     semantic_resolvers = (
         None if semantic_resolvers is None else tuple(semantic_resolvers)
@@ -1457,6 +1472,7 @@ def extract_boundary_ir(
             total_started_at=total_started_at,
             call_resolution=call_resolution,
             sql=sql,
+            include_dirs=include_dirs,
         )
     return _extract_boundary_ir_cold(
         root,
@@ -1472,6 +1488,7 @@ def extract_boundary_ir(
         total_started_at=total_started_at,
         call_resolution=call_resolution,
         sql=sql,
+        include_dirs=include_dirs,
     )
 
 
@@ -1490,10 +1507,13 @@ def _extract_boundary_ir_cold(
     total_started_at: float,
     call_resolution: CallResolution,
     sql: SqlSetting,
+    include_dirs: tuple[str, ...],
     exclude_dir: Path | None = None,
 ) -> dict[str, Any]:
     started_at = time.perf_counter()
-    files = collect_source_files(root, language, exclude_dir=exclude_dir)
+    files = collect_source_files(
+        root, language, exclude_dir=exclude_dir, include_dirs=include_dirs
+    )
     _add_duration(timing_spans, "parse_ms", started_at)
     started_at = time.perf_counter()
     graph: dict[str, Any] = {}
@@ -1508,6 +1528,7 @@ def _extract_boundary_ir_cold(
             call_resolution=call_resolution,
             exclude_dir=exclude_dir,
             _boundary_sql=sql,
+            _include_dirs=include_dirs,
         )
     _add_duration(timing_spans, "graph_assembly_ms", started_at)
     file_records: list[dict[str, Any]] = []
@@ -1689,7 +1710,7 @@ def _extract_boundary_ir_cold(
     graph_failures = len(graph.get("errors", []))
     failure_buckets = _failure_buckets(diagnostics)
     semantic_requested = semantic_resolvers is not None
-    run_options = {
+    run_options: dict[str, Any] = {
         "include_retrieval_metadata": True,
         "language": language,
         "resolution_mode": resolution_mode,
@@ -1698,6 +1719,8 @@ def _extract_boundary_ir_cold(
     }
     if call_resolution != "name":
         run_options["call_resolution"] = call_resolution
+    if include_dirs:
+        run_options["include_dirs"] = list(include_dirs)
     if semantic_requested:
         run_options["semantic_min_confidence"] = semantic_min_confidence
         run_options["semantic_resolvers"] = list(
@@ -1809,12 +1832,15 @@ def _extract_boundary_ir_incremental(
     timing_spans: dict[str, float],
     total_started_at: float,
     sql: SqlSetting,
+    include_dirs: tuple[str, ...],
     call_resolution: CallResolution = "name",
 ) -> dict[str, Any]:
     cache_root = _cache_dir_for(root, cache_dir)
     exclude_dir = _incremental_cache_exclusion(root, cache_root)
     started_at = time.perf_counter()
-    files = collect_source_files(root, language, exclude_dir=exclude_dir)
+    files = collect_source_files(
+        root, language, exclude_dir=exclude_dir, include_dirs=include_dirs
+    )
     _add_duration(timing_spans, "parse_ms", started_at)
     index = load_cache_index(cache_root)
     current_payloads: dict[str, dict[str, Any]] = {}
@@ -1854,6 +1880,7 @@ def _extract_boundary_ir_incremental(
                 semantic_min_confidence=semantic_min_confidence,
                 call_resolution=call_resolution,
                 symlink=_collected_through_symlink(file_path, root),
+                include_dirs=include_dirs,
             )
         except ParserInitError:
             if fail_fast:
@@ -1873,6 +1900,7 @@ def _extract_boundary_ir_incremental(
                 call_resolution=call_resolution,
                 exclude_dir=exclude_dir,
                 sql=sql,
+                include_dirs=include_dirs,
             )
         if physical_rows:
             payload["physical_row_version"] = 1
@@ -2030,4 +2058,5 @@ def _extract_boundary_ir_incremental(
         call_resolution=call_resolution,
         exclude_dir=exclude_dir,
         sql=sql,
+        include_dirs=include_dirs,
     )

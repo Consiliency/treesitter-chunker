@@ -183,6 +183,7 @@ def build_run_context(
     directory_symlinks: bool | None = None,
     variant_paths: Sequence[str] | None = None,
     extensionless_paths: Sequence[str] | None = None,
+    include_dirs: tuple[str, ...] = (),
 ) -> RunContext:
     """Index every file's scope facts by its display path."""
     facts = list(facts)
@@ -226,6 +227,7 @@ def build_run_context(
             directory_symlinks,
             variant_paths,
             extensionless_paths,
+            include_dirs=include_dirs,
         )
         if any(language_family(f.language) == "js" for f in files.values())
         else None
@@ -247,7 +249,9 @@ def build_run_context(
         unknown_globals=frozenset(unknown),
         modules=modules,
         py_modules=(
-            py_modules.build_py_module_run(facts, directory_symlinks)
+            py_modules.build_py_module_run(
+                facts, directory_symlinks, include_dirs=include_dirs
+            )
             if any(f.language == "python" for f in files.values())
             else None
         ),

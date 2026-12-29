@@ -49,6 +49,7 @@ SKIP_PARTS = {
     ".eggs",
     "archive",
 }
+_INCLUDABLE_DIRECTORIES = ("archive", "build", "dist")
 
 CLASS_KINDS = {"class", "interface", "struct", "enum", "trait", "type"}
 FUNCTION_KINDS = {"function", "method", "constructor"}
@@ -87,8 +88,20 @@ def validate_call_resolution(call_resolution: object) -> None:
         raise ValueError(msg)
 
 
-def _should_skip_path(relative_path: Path) -> bool:
-    return any(part in SKIP_PARTS for part in relative_path.parts)
+def normalize_include_dirs(include_dirs: Sequence[str]) -> tuple[str, ...]:
+    """Validate and order Boundary IR's skipped-directory overrides."""
+    for name in include_dirs:
+        if name not in _INCLUDABLE_DIRECTORIES:
+            allowed = ", ".join(_INCLUDABLE_DIRECTORIES)
+            msg = f"Invalid include_dirs name {name!r}. Choose from {allowed}."
+            raise ValueError(msg)
+    return tuple(sorted(set(include_dirs)))
+
+
+def _should_skip_path(relative_path: Path, include_dirs: tuple[str, ...]) -> bool:
+    return any(
+        part in SKIP_PARTS and part not in include_dirs for part in relative_path.parts
+    )
 
 
 def _within_excluded_dir(path: Path, exclude_dir: Path | None) -> bool:
@@ -119,7 +132,10 @@ def _unsafe_alias_file(path: Path) -> bool:
 
 
 def module_layout(
-    path: str | Path, *, exclude_dir: Path | None = None
+    path: str | Path,
+    *,
+    exclude_dir: Path | None = None,
+    include_dirs: tuple[str, ...] = (),
 ) -> tuple[bool, tuple[str, ...] | None]:
     """Return the ordinary link flag and a fresh inventory for JS alias lookup.
 
@@ -128,7 +144,9 @@ def module_layout(
     for extensionless files uses extensionless_siblings().
     """
     root = Path(path)
-    linked = has_directory_symlink(root, exclude_dir=exclude_dir)
+    linked = has_directory_symlink(
+        root, exclude_dir=exclude_dir, include_dirs=include_dirs
+    )
     if linked or not root.is_dir() or _within_excluded_dir(root, exclude_dir):
         return linked, None
 
@@ -229,7 +247,12 @@ def extensionless_siblings(
     return tuple(sorted(blocked))
 
 
-def has_directory_symlink(path: str | Path, *, exclude_dir: Path | None = None) -> bool:
+def has_directory_symlink(
+    path: str | Path,
+    *,
+    exclude_dir: Path | None = None,
+    include_dirs: tuple[str, ...] = (),
+) -> bool:
     """Whether a directory symlink lies under ``path`` outside the skipped
     directories (P5-2). Collection never follows one, so Tier 2's O-2
     promotion cannot see what it reaches."""
@@ -240,7 +263,7 @@ def has_directory_symlink(path: str | Path, *, exclude_dir: Path | None = None) 
         for current, directories, _ in os.walk(root, followlinks=False):
             kept = []
             for name in directories:
-                if name in SKIP_PARTS:
+                if name in SKIP_PARTS and name not in include_dirs:
                     continue
                 entry = Path(current) / name
                 if _within_excluded_dir(entry, exclude_dir):
@@ -256,7 +279,11 @@ def has_directory_symlink(path: str | Path, *, exclude_dir: Path | None = None) 
 
 
 def collect_source_files(
-    path: str | Path, language: str | None = None, *, exclude_dir: Path | None = None
+    path: str | Path,
+    language: str | None = None,
+    *,
+    exclude_dir: Path | None = None,
+    include_dirs: tuple[str, ...] = (),
 ) -> list[Path]:
     """Collect files in case-sensitive component order, excluding a resolved directory."""
     root = Path(path)
@@ -273,7 +300,7 @@ def collect_source_files(
         file_path
         for file_path in root.rglob("*")
         if file_path.is_file()
-        and not _should_skip_path(file_path.relative_to(root))
+        and not _should_skip_path(file_path.relative_to(root), include_dirs)
         and file_path.suffix.lower() in extensions
         and not _within_excluded_dir(file_path, exclude_dir)
     ]
@@ -904,6 +931,7 @@ def assemble_symbol_graph(
     directory_symlinks: bool | None = None,
     variant_paths: Sequence[str] | None = None,
     extensionless_paths: Sequence[str] | None = None,
+    include_dirs: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Assemble public symbol graph output from per-file facts.
 
@@ -993,6 +1021,7 @@ def assemble_symbol_graph(
         directory_symlinks=directory_symlinks,
         variant_paths=variant_paths,
         extensionless_paths=extensionless_paths,
+        include_dirs=include_dirs,
     )
 
     def dependency_candidates(file_name: str, owner: str, reference: str) -> list[str]:
@@ -1176,6 +1205,7 @@ def extract_symbol_graph(
     call_resolution: CallResolution = "name",
     exclude_dir: Path | None = None,
     _boundary_sql: SqlSetting | None = None,
+    _include_dirs: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Extract a language-agnostic symbol graph from chunk metadata.
 
@@ -1190,7 +1220,9 @@ def extract_symbol_graph(
         raise ValueError(msg)
     validate_call_resolution(call_resolution)
     root = Path(path)
-    files = collect_source_files(root, language, exclude_dir=exclude_dir)
+    files = collect_source_files(
+        root, language, exclude_dir=exclude_dir, include_dirs=_include_dirs
+    )
     if not files:
         no_files_metadata: dict[str, Any] = {
             "files_processed": 0,
@@ -1231,7 +1263,9 @@ def extract_symbol_graph(
                 call_resolution=call_resolution,
             )
         )
-    links, variants = module_layout(root, exclude_dir=exclude_dir)
+    links, variants = module_layout(
+        root, exclude_dir=exclude_dir, include_dirs=_include_dirs
+    )
     return assemble_symbol_graph(
         facts,
         total_files=len(files),
@@ -1243,6 +1277,7 @@ def extract_symbol_graph(
         extensionless_paths=extensionless_siblings(
             root, files, exclude_dir=exclude_dir
         ),
+        include_dirs=_include_dirs,
     )
 
 

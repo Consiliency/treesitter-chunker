@@ -29,6 +29,7 @@ from chunker.exceptions import (
 )
 from chunker.export import write_boundary_ir
 from chunker.parser import list_languages
+from chunker.symbol_graph import normalize_include_dirs
 
 # Import debug commands conditionally
 try:
@@ -94,6 +95,15 @@ app.add_typer(repo_app, name="repo", help="Repository processing commands")
 app.add_typer(setup_app, name="setup", help="Grammar setup and management")
 
 
+def _validate_boundary_include_dirs(names: list[str] | None) -> list[str]:
+    names = names or []
+    try:
+        normalize_include_dirs(names)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    return names
+
+
 @app.command("boundary")
 def boundary(
     path: Path = typer.Argument(..., exists=True, readable=True),
@@ -148,6 +158,13 @@ def boundary(
         "--include-timings",
         help="Include measured stage timings in Boundary IR JSON",
     ),
+    include_dir: list[str] | None = typer.Option(
+        None,
+        "--include-dir",
+        metavar="NAME",
+        callback=_validate_boundary_include_dirs,
+        help="Read directories named archive, build, or dist (repeatable)",
+    ),
     incremental: bool = typer.Option(
         False,
         "--incremental",
@@ -189,6 +206,7 @@ def boundary(
             incremental=incremental,
             cache_dir=cache_dir,
             force_rebuild=force_rebuild,
+            include_dirs=tuple(include_dir or ()),
         )
     except (ConfigurationError, IncrementalCachePlacementError) as exc:
         # Escape controls before Click can strip ANSI sequences from a path.
