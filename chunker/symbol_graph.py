@@ -90,6 +90,13 @@ def validate_call_resolution(call_resolution: object) -> None:
 
 def normalize_include_dirs(include_dirs: Sequence[str]) -> tuple[str, ...]:
     """Validate and order Boundary IR's skipped-directory overrides."""
+    if isinstance(include_dirs, str | bytes):
+        msg = (
+            "include_dirs takes a sequence of directory names, such as "
+            f'("build",), not {include_dirs!r}.'
+        )
+        raise TypeError(msg)
+    include_dirs = tuple(include_dirs)
     for name in include_dirs:
         if name not in _INCLUDABLE_DIRECTORIES:
             allowed = ", ".join(_INCLUDABLE_DIRECTORIES)

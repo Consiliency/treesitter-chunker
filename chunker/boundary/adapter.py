@@ -1440,7 +1440,8 @@ def extract_boundary_ir(
     ``language`` is given. A wrong table raises ``ConfigurationError``.
 
     ``include_dirs`` opts into scanning directories named ``archive``, ``build``
-    or ``dist`` below the selected root. Other names raise ``ValueError``.
+    or ``dist`` below the selected root. Other names raise ``ValueError``, and a
+    single string raises ``TypeError``.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"

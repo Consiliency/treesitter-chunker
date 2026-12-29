@@ -282,16 +282,31 @@ def test_sql_configuration_inside_included_directory(tmp_path: Path, incremental
     baseline = extract_boundary_ir(root)
     assert not baseline["files"]
     assert "sql" not in baseline["run"]
-    ir = extract_boundary_ir(
-        root,
-        include_dirs=("dist",),
-        incremental=incremental,
-        cache_dir=tmp_path / "cache",
-    )
-    (file,) = ir["files"]
-    assert (file["path"], file["language"], file["status"]) == (
-        "dist/schema.sql",
-        "postgres",
-        "parsed",
-    )
-    assert ir["run"]["sql"] == {"source": "config", "files": ["dist/.chunkerrc"]}
+    # The second incremental run answers from the cache.
+    for _ in range(1 + incremental):
+        ir = extract_boundary_ir(
+            root,
+            include_dirs=("dist",),
+            incremental=incremental,
+            cache_dir=tmp_path / "cache",
+        )
+        (file,) = ir["files"]
+        assert (file["path"], file["language"], file["status"]) == (
+            "dist/schema.sql",
+            "postgres",
+            "parsed",
+        )
+        assert ir["run"]["sql"] == {"source": "config", "files": ["dist/.chunkerrc"]}
+
+
+@pytest.mark.parametrize("names", ["", "build", b"build"])
+def test_include_dirs_rejects_a_single_string(tmp_path: Path, names: object):
+    with pytest.raises(TypeError, match="sequence of directory names"):
+        extract_boundary_ir(tmp_path, include_dirs=names)
+
+
+def test_include_dirs_accepts_a_generator(tmp_path: Path):
+    _write(tmp_path, "build/unit.py", "def run(): pass\n")
+    ir = extract_boundary_ir(tmp_path, include_dirs=(name for name in ["build"]))
+    assert [file["path"] for file in ir["files"]] == ["build/unit.py"]
+    assert ir["run"]["options"]["include_dirs"] == ["build"]
