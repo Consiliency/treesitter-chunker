@@ -1198,20 +1198,28 @@ def dot_literal_entity_graph(
     }
 
 
-def test_dot_literal_entities_visible(dot_literal_entity_graph):
+def test_dot_literal_entities(dot_literal_entity_graph):
+    """Compile each graph once; a failure shows both the SVG text and the JSON."""
     result = dot_literal_entity_graph
     target = result["target"]
-    assert result["visible"][target] == result["expected_visible"][target]
-    assert result["visible"] == result["expected_visible"]
-    assert result["second_visible"] == result["expected_second_visible"]
-
-
-def test_dot_literal_entities_json(dot_literal_entity_graph):
-    result = dot_literal_entity_graph
-    target = result["target"]
-    assert result["compiled"][target] == result["expected_compiled"][target]
-    assert result["compiled"] == result["expected_compiled"]
-    assert result["second_json"] == result["expected_second_json"]
+    assert {
+        "visible": result["visible"][target],
+        "json": result["compiled"][target],
+    } == {
+        "visible": result["expected_visible"][target],
+        "json": result["expected_compiled"][target],
+    }
+    assert {
+        "visible": result["visible"],
+        "json": result["compiled"],
+        "second_visible": result["second_visible"],
+        "second_json": result["second_json"],
+    } == {
+        "visible": result["expected_visible"],
+        "json": result["expected_compiled"],
+        "second_visible": result["expected_second_visible"],
+        "second_json": result["expected_second_json"],
+    }
 
 
 @pytest.mark.parametrize(
