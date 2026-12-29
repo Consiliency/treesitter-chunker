@@ -31,6 +31,7 @@ from chunker._internal.postgres.structure import (
     _options,
     read_structure,
 )
+from chunker._internal.postgres.syntax import parse_sql, parse_tree
 from chunker.parser import acquire_parser
 
 if TYPE_CHECKING:
@@ -155,10 +156,6 @@ class PgReferences:
     unread: tuple[PgUnread, ...]
 
 
-# After a syntax error, the time to parse can grow with the square of the length.
-# So the parse of a text at least this long stops at the first one. That is not
-# done for a shorter text, because it makes the parse of valid text slower.
-_STOP_AT_ERROR_FROM = 4096
 # How deep bodies, and strings for EXECUTE, may lie in each other. The innermost
 # text is prepared and parsed again on every level.
 _MAX_LEVEL = 8
@@ -218,14 +215,6 @@ _CALLED_BY_NAME = {"kw_overlay": "overlay_list", "kw_substring": "substr_list"}
 # The grammar takes ``= ANY (array)`` for a call, and ``SELECT (a)`` in it too. A real
 # function with one of these names needs quotes.
 _NOT_FUNCTIONS = frozenset({b"any", b"all", b"some", b"select", b"values", b"with"})
-# The grammar does not know these words before a subquery. Without the word, the rest
-# has the same names. The group is for other uses of the word: as a name after a
-# dot, and in GRANT ALL (column).
-_ARRAY_QUERY = re.compile(
-    rb"(\.\s*+\w++|\b(?:grant|revoke|for)\s++all\b)|(?<![\w$\x80-\xff])(?:any|all|some)"
-    rb"(?=\s*+\([\s(]*+(?:select|table|values|with)\b)",
-    re.IGNORECASE,
-)
 # An any_name after one of these is a relation, and after the last two a column.
 _COLUMN_WORDS = frozenset({"kw_column", "kw_by"})
 _RELATION_WORDS = _COLUMN_WORDS | {
@@ -435,12 +424,12 @@ class _Reader:
     def read_plpgsql(self, text: _Text) -> None:
         assert self.plpgsql_parser is not None
         code = _simplify(text.prepared)
-        root = _parse(self.plpgsql_parser, code)
-        if root is None:
+        tree = parse_tree(self.plpgsql_parser, code, stop_at_error=True)
+        if tree is None or tree.root_node.has_error:
             self.skip(text.span(0, len(code)), text.reason)
             return
         text = text._replace(reason="embedded_sql_error")
-        nodes = [root]
+        nodes = [tree.root_node]
         while nodes:
             node = nodes.pop()
             self.read_pieces(text, code, node)
@@ -508,16 +497,13 @@ class _Reader:
         With `one`, it must be one statement. Return whether a form does.
         """
 
-        def blank(match: re.Match[bytes]) -> bytes:
-            return match.group(1) or b" " * len(match.group())
-
-        # The second is for the few statements that need the word to parse.
-        for code in dict.fromkeys((_ARRAY_QUERY.sub(blank, sql), sql)):
-            for form in forms:
-                root = _parse(self.sql_parser, form.before + code + form.after)
-                if root and not (one and _statement_count(root) != 1):
-                    self.walk(root, text, start - len(form.before), form)
-                    return True
+        for form in forms:
+            root = parse_sql(
+                self.sql_parser, form.before + sql + form.after, stop_at_error=True
+            )
+            if root and not root.has_error and (not one or _statement_count(root) == 1):
+                self.walk(root, text, start - len(form.before), form)
+                return True
         self.skip(text.span(start, start + len(sql)), text.reason)
         return False
 
@@ -620,35 +606,6 @@ class _Reader:
                 add("write", parts, naming)
             kind = _kind_below(node, kind)
             todo.extend(reversed(_steps(node, kind, naming, key)))
-
-
-def _parse(parser: Parser, code: bytes) -> Node | None:
-    """Return the root of the tree, or None if the text has a syntax error."""
-    if len(code) < _STOP_AT_ERROR_FROM:
-        root = parser.parse(code).root_node
-        return None if root.has_error else root
-
-    failed = False
-
-    def log(_kind: object, message: str) -> None:
-        # Logged when no way to go on without an error is left. Nothing else tells
-        # this before the end of the parse.
-        nonlocal failed
-        failed = failed or message.startswith("resume")
-
-    parser.logger = log
-    try:
-        root = parser.parse(
-            lambda offset, _position: code[offset : offset + 1024],
-            progress_callback=lambda _offset, _has_error: failed,
-        ).root_node
-    except ValueError:
-        # Stopped by the callback.
-        parser.reset()
-        return None
-    finally:
-        del parser.logger
-    return None if root.has_error else root
 
 
 def _value(prepared: PreparedSql, content_start: int) -> bytes | None:
