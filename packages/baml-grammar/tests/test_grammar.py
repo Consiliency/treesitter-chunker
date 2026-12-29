@@ -120,7 +120,9 @@ def test_companions_and_multiline_return_type_have_exact_spans():
     ]
     return_type = factory.child_by_field_name("return_type")
     assert return_type.type == "function_type"
-    assert return_type.text == b"(\n  left: int,\n  right: int,\n) -> int throws never"
+    # A checkout on Windows can have CRLF line ends in the fixture.
+    text = return_type.text.replace(b"\r\n", b"\n")
+    assert text == b"(\n  left: int,\n  right: int,\n) -> int throws never"
 
 
 def test_client_assignment_uses_the_existing_declaration_kind_and_name_field():
