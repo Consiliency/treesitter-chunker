@@ -1,8 +1,10 @@
 """Release hygiene policy checks for warnings and tracked skip markers."""
 
 import itertools
+import json
 import operator
 import re
+import runpy
 import shlex
 import subprocess
 import sys
@@ -194,6 +196,25 @@ def _baml_companion_floor() -> tuple[int, int]:
     match = re.fullmatch(r">=\s*3\.(\d+)", project["requires-python"])
     assert match, "the companion requires-python must be a simple '>=3.X' floor"
     return (3, int(match.group(1)))
+
+
+def test_baml_companion_pinned_files_disable_line_ending_conversion():
+    package = ROOT / "packages/baml-grammar"
+    pin = json.loads((package / "pin.json").read_text(encoding="utf-8"))
+    checker = runpy.run_path(str(package / "scripts/check_baml_grammar.py"))
+    paths = [
+        path.relative_to(ROOT).as_posix() for path in checker["pinned_file_hashes"](pin)
+    ]
+    result = subprocess.run(
+        ["git", "check-attr", "-z", "text", "--", *paths],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout.split("\0")[:-1] == [
+        field for path in paths for field in (path, "text", "unset")
+    ]
 
 
 def test_python_floor_declarations_agree():

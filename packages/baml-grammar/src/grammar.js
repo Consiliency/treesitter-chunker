@@ -120,7 +120,7 @@ module.exports = grammar({
     // `x.upcast <` — the type arguments of an upcast vs. a comparison of a
     // member named `upcast`. GLR forks; the member reading has the lower
     // dynamic precedence, so it wins only when the upcast does not complete.
-    [$.upcast_expression, $.upcast_identifier],
+    [$.upcast_expression, $.member_expression],
     // `(x` — lambda parameter list vs. parenthesized expression.
     [$.parameter, $._expression],
     [$.function_type_parameters, $.lambda_parameters],
@@ -497,6 +497,7 @@ module.exports = grammar({
         $.config_array,
         $.config_value_path,
         $.config_url,
+        $.config_tagged_value,
       ),
 
     config_array: ($) =>
@@ -525,8 +526,12 @@ module.exports = grammar({
         ),
       ),
 
+    // A colon tag is one legacy config value, even after numeric dot segments.
+    config_tagged_value: (_) =>
+      /[a-zA-Z_][a-zA-Z0-9_./-]*:[a-zA-Z0-9_][a-zA-Z0-9_./:-]*/,
+
     // Legacy unquoted HTTP(S) endpoints in configuration values.
-    config_url: (_) => /https?:\/\/[^\s#@{}()\[\]<>,'";]+/,
+    config_url: (_) => /[hH][tT][tT][pP][sS]?:\/\/[^\s#@{}()\[\]<>,'";]+/,
 
     // ==========================================================================
     // template_string
@@ -691,7 +696,8 @@ module.exports = grammar({
     type_path: ($) =>
       prec.right(
         seq(
-          $.identifier,
+          // `type` introduces a type binding only when another name follows it.
+          choice($.identifier, alias('type', $.identifier)),
           repeat(seq('.', $.identifier)),
           optional(field('type_arguments', $.type_arguments)),
         ),
@@ -890,11 +896,14 @@ module.exports = grammar({
         $.break_expression,
         $.continue_expression,
         alias($.const_identifier, $.identifier),
+        alias('type', $.identifier),
       ),
 
-    // The real lexer has no `const` keyword; `let const = x; const` is legal.
+    // Keep the contextual identifier used by older sources.
     const_identifier: (_) => prec.dynamic(-1, 'const'),
 
+    // `upcast` is contextual: `x.upcast` and `x.upcast()` name a member, and
+    // only `.upcast<T>()` is an upcast.
     member_expression: ($) =>
       prec(
         PREC.MEMBER,
@@ -903,17 +912,13 @@ module.exports = grammar({
           field('operator', choice('.', '?.')),
           field(
             'property',
-            alias(
-              choice($.identifier, $.upcast_identifier),
-              $.property_identifier,
+            choice(
+              alias($.identifier, $.property_identifier),
+              prec.dynamic(-1, alias('upcast', $.property_identifier)),
             ),
           ),
         ),
       ),
-
-    // `upcast` is contextual: `x.upcast` and `x.upcast()` name a member, and
-    // only `.upcast<T>()` is an upcast.
-    upcast_identifier: (_) => prec.dynamic(-1, prec(PREC.MEMBER, 'upcast')),
 
     // `t.0`, `t?.1`; `t.0.1` nests, with each slot its own index token.
     tuple_field_expression: ($) =>
@@ -1021,9 +1026,25 @@ module.exports = grammar({
     arguments: ($) =>
       seq('(', commaSep(choice($._expression, $.named_argument)), ')'),
 
-    // `f(limit = 2)`
+    // Prefer `f(limit = 2)` as a named argument when both parses complete.
     named_argument: ($) =>
-      seq(field('name', $.identifier), '=', field('value', $._expression)),
+      prec.dynamic(
+        1,
+        seq(
+          field(
+            'name',
+            choice(
+              $.identifier,
+              alias('type', $.identifier),
+              alias($.const_identifier, $.identifier),
+              alias($.null, $.identifier),
+              alias($.boolean, $.identifier),
+            ),
+          ),
+          '=',
+          field('value', $._expression),
+        ),
+      ),
 
     // `User { name: "x", ...rest }` — fields require `:` (or spread), which
     // is what lets GLR discard bogus constructor parses of `if x {` blocks.

@@ -11,13 +11,32 @@ and `Fn@spec(input)`. The newer `320b5f0` pin switches class and enum attributes
 from postfix to prefix syntax and drops `@@` block attributes. The December 4
 pin preserves the attribute syntax of 0.1.0.
 
-`overlay.patch` adds assignment-style client declarations used by BAML 0.20.1
-and unquoted model names with numeric dot segments and HTTP(S) endpoints used by
-BAML v0. An external scanner reads the companion's `@` with optional horizontal
-space while preserving other tokens' exact byte spans. Like upstream, the
-grammar treats intervening comments as extras, so a block comment after a line
-break can hide that break before `@`. This parser is for source structure.
-Use BoundaryML's compiler for language validation.
+`overlay.patch` adds assignment-style client declarations used by BAML 0.20.1.
+For BAML v0 options, it reads unquoted model names with numeric dot segments
+or colon tags (such as `llama3.2:3b` and `provider/model:preview`) and HTTP(S)
+URLs with any scheme casing. A tagged model name starts with a letter or
+underscore and has a letter, digit or underscore immediately after the colon.
+Option values with `@` or model names that begin with digits need quotes.
+
+An external scanner reads the companion's `@` with optional horizontal space
+while preserving other tokens' exact byte spans. Like upstream, the grammar
+treats intervening comments as extras, so a block comment after a line break
+can hide that break before `@`. Use BoundaryML's compiler for language validation.
+
+### Tree changes since 0.1.0
+
+- `spawn_expression` now exposes `modifier` in place of `options` and can have a
+  task `name`. A call can have multiple spawn modifiers.
+- A `null` in a type or pattern is wrapped in `literal_type`. An older
+  `expr.as<T>` is a `specialized_expression` on a member expression. The new
+  upcast syntax is `expr.upcast<T>()`.
+- The grammar adds tuple nodes, `raw_quoted_string`, function specialization
+  and companion expressions, and `let_type_declaration`. Ordinary bindings
+  named `type` keep their existing tree. Patterns using the contextual
+  `const` can expose an anonymous `const` token under an identifier.
+- A call argument written as `name = value` consistently uses `named_argument`
+  with `name` and `value` fields. Earlier trees could give the first such
+  argument an `assignment_expression` with `left` and `right` fields.
 
 ```python
 from tree_sitter import Language, Parser
@@ -50,8 +69,9 @@ python scripts/check_baml_grammar.py --regenerate --cli node_modules/tree-sitter
 
 The unmodified 0.2.0 pin accepts backtick `prompt:` values, including
 interpolation. Tree-sitter CLI 0.25.10 generates an ABI-15 parser without a
-conflict or warning. All 76 upstream corpus cases pass with the overlay. The
-generated `src/parser.c` includes `scanner.c` so it can be compiled on its own.
+conflict or warning. The 76 upstream corpus cases pass with two expected trees
+updated locally for the named argument correction. The generated `src/parser.c`
+includes `scanner.c` so it can be compiled on its own.
 `pin.json` records SHA-256 values for the upstream source, overlay, scanner,
 generator executable, and generated output.
 

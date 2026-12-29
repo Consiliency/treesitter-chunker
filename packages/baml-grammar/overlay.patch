@@ -4,6 +4,9 @@ diff --git a/grammar.js b/grammar.js
 @@ -110,0 +111,2 @@
 +  externals: ($) => [$._companion_at],
 +
+@@ -121 +123 @@
+-    [$.upcast_expression, $.upcast_identifier],
++    [$.upcast_expression, $.member_expression],
 @@ -126 +127,0 @@
 -    [$.parameter, $.type_path],
 @@ -426,5 +427,17 @@
@@ -29,13 +32,14 @@ diff --git a/grammar.js b/grammar.js
 +            ),
 +          ),
 +        ),
-@@ -485,0 +499 @@
+@@ -485,0 +499,2 @@
 +        $.config_url,
-@@ -493 +507,2 @@
++        $.config_tagged_value,
+@@ -493 +508,2 @@
 -    // following `//` comment still wins by longest match.
 +    // following `//` comment still wins by longest match. A dot segment can
 +    // also start with a digit in an unquoted model name such as `gpt-3.5-turbo`.
-@@ -500 +515,7 @@
+@@ -500 +516,7 @@
 -              seq('.', $.identifier),
 +              seq(
 +                '.',
@@ -44,14 +48,64 @@ diff --git a/grammar.js b/grammar.js
 +                  alias(token.immediate(/[0-9][a-zA-Z0-9_-]*/), $.identifier),
 +                ),
 +              ),
-@@ -506,0 +528,3 @@
-+    // Legacy unquoted HTTP(S) endpoints in configuration values.
-+    config_url: (_) => /https?:\/\/[^\s#@{}()\[\]<>,'";]+/,
+@@ -506,0 +529,7 @@
++    // A colon tag is one legacy config value, even after numeric dot segments.
++    config_tagged_value: (_) =>
++      /[a-zA-Z_][a-zA-Z0-9_./-]*:[a-zA-Z0-9_][a-zA-Z0-9_./:-]*/,
 +
-@@ -924 +948,2 @@
++    // Legacy unquoted HTTP(S) endpoints in configuration values.
++    config_url: (_) => /[hH][tT][tT][pP][sS]?:\/\/[^\s#@{}()\[\]<>,'";]+/,
++
+@@ -670 +699,2 @@
+-          $.identifier,
++          // `type` introduces a type binding only when another name follows it.
++          choice($.identifier, alias('type', $.identifier)),
+@@ -868,0 +899 @@
++        alias('type', $.identifier),
+@@ -871 +902 @@
+-    // The real lexer has no `const` keyword; `let const = x; const` is legal.
++    // Keep the contextual identifier used by older sources.
+@@ -873,0 +905,2 @@
++    // `upcast` is contextual: `x.upcast` and `x.upcast()` name a member, and
++    // only `.upcast<T>()` is an upcast.
+@@ -882,3 +915,3 @@
+-            alias(
+-              choice($.identifier, $.upcast_identifier),
+-              $.property_identifier,
++            choice(
++              alias($.identifier, $.property_identifier),
++              prec.dynamic(-1, alias('upcast', $.property_identifier)),
+@@ -890,4 +922,0 @@
+-    // `upcast` is contextual: `x.upcast` and `x.upcast()` name a member, and
+-    // only `.upcast<T>()` is an upcast.
+-    upcast_identifier: (_) => prec.dynamic(-1, prec(PREC.MEMBER, 'upcast')),
+-
+@@ -924 +953,2 @@
 -    // before `@`; the immediate token skips no extras, so it can't cross one.
 +    // before `@`. The external token skips horizontal space without crossing
 +    // a newline or pulling whitespace into the spans of other tokens.
-@@ -930 +955 @@
+@@ -930 +960 @@
 -          token.immediate(/[ \t]*@/),
 +          $._companion_at,
+@@ -999 +1029 @@
+-    // `f(limit = 2)`
++    // Prefer `f(limit = 2)` as a named argument when both parses complete.
+@@ -1001 +1031,17 @@
+-      seq(field('name', $.identifier), '=', field('value', $._expression)),
++      prec.dynamic(
++        1,
++        seq(
++          field(
++            'name',
++            choice(
++              $.identifier,
++              alias('type', $.identifier),
++              alias($.const_identifier, $.identifier),
++              alias($.null, $.identifier),
++              alias($.boolean, $.identifier),
++            ),
++          ),
++          '=',
++          field('value', $._expression),
++        ),
++      ),

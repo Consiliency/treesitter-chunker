@@ -19,16 +19,8 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def verify() -> dict:
-    pin = json.loads((ROOT / "pin.json").read_text(encoding="utf-8"))
-    locked = json.loads((ROOT / "package-lock.json").read_text(encoding="utf-8"))
-    cli = locked["packages"]["node_modules/tree-sitter-cli"]
-    if cli["version"] != pin["generator"]["version"]:
-        raise SystemExit("locked Tree-sitter CLI version differs from pin.json")
-    if cli["integrity"] != pin["generator"]["npm_integrity"]:
-        raise SystemExit("locked Tree-sitter CLI integrity differs from pin.json")
-
-    checks = {
+def pinned_file_hashes(pin: dict) -> dict[Path, str]:
+    return {
         ROOT / "src/grammar.js": pin["overlay"]["grammar_sha256"],
         ROOT / "overlay.patch": pin["overlay"]["patch_sha256"],
         ROOT / "scanner.c": pin["overlay"]["scanner_sha256"],
@@ -38,7 +30,18 @@ def verify() -> dict:
         ROOT / "tree-sitter.json": pin["upstream"]["tree_sitter_config_sha256"],
         ROOT / "LICENSE": pin["upstream"]["license_sha256"],
     }
-    for path, expected in checks.items():
+
+
+def verify() -> dict:
+    pin = json.loads((ROOT / "pin.json").read_text(encoding="utf-8"))
+    locked = json.loads((ROOT / "package-lock.json").read_text(encoding="utf-8"))
+    cli = locked["packages"]["node_modules/tree-sitter-cli"]
+    if cli["version"] != pin["generator"]["version"]:
+        raise SystemExit("locked Tree-sitter CLI version differs from pin.json")
+    if cli["integrity"] != pin["generator"]["npm_integrity"]:
+        raise SystemExit("locked Tree-sitter CLI integrity differs from pin.json")
+
+    for path, expected in pinned_file_hashes(pin).items():
         actual = sha256(path)
         if actual != expected:
             raise SystemExit(f"hash mismatch: {path.relative_to(ROOT)}")

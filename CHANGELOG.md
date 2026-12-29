@@ -21,8 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Affected files can have new statement chunks and more Boundary IR edges in
   routine bodies (Consiliency/treesitter-chunker#1093).
 - BAML grammar companion 0.2.0 reads `Fn@parse(...)` and `Fn@spec(...)` calls,
-  assignment-style clients, and legacy unquoted model names and HTTP(S) URLs
-  in options (Consiliency/treesitter-chunker#1023).
+  assignment-style clients, unquoted model names with numeric dot segments or
+  colon tags, and unquoted HTTP(S) URLs with any scheme casing. It preserves
+  bindings named `type` and recognizes every named call argument
+  (Consiliency/treesitter-chunker#1023).
 
 ## [10.0.0] - 2026-12-29
 

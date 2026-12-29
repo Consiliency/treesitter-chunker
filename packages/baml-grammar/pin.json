@@ -10,9 +10,9 @@
     "license_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
   },
   "overlay": {
-    "description": "Preserve companion token spans and accept legacy client assignments and unquoted config values",
-    "patch_sha256": "2728491b8d82063d8cc3ae762e3e1d4ce476640f647e32e57d5fe788bff7eccb",
-    "grammar_sha256": "5d470eff1676e4b263b01dd5dbae3b948a460049bfb544a8bc0644daba37fca2",
+    "description": "Preserve companion and contextual identifier spans, classify named arguments, and accept legacy client and option values",
+    "patch_sha256": "2212148d449570349ab6a98cf4bcebabc39398cebb031e9b553fbf9e072d960f",
+    "grammar_sha256": "2d6a077878872f958954e5fe4ad1ceab7396a7f1f21ff3b0da669fb4ddba2ca7",
     "scanner_sha256": "64edf2456d77ee2b084d365dcd0f3530bfcc2471e645b2f9aa5c4cf3d71d1d99"
   },
   "generator": {
@@ -23,7 +23,7 @@
   },
   "generated": {
     "abi": 15,
-    "parser_sha256": "cf27d6890b4b78766888a0fd82da6694ed66bc6820c3b060f44deddfa16007bb",
-    "node_types_sha256": "feb90573e2280c3334b516c4a13527b63ed5827cfb539c136b5ad235e0ed83ee"
+    "parser_sha256": "9c07097e4f5b99f21e1f56844440c11fbf0576ed5676ffb322ed50dbca1453de",
+    "node_types_sha256": "42efdeab44c748920e9c04bef670de723d629d27f654a24b8ae165d612a8d8ca"
   }
 }

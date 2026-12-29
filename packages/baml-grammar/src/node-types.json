@@ -1098,6 +1098,10 @@
           "named": true
         },
         {
+          "type": "config_tagged_value",
+          "named": true
+        },
+        {
           "type": "config_url",
           "named": true
         },
@@ -1175,6 +1179,10 @@
           },
           {
             "type": "config_block",
+            "named": true
+          },
+          {
+            "type": "config_tagged_value",
             "named": true
           },
           {
@@ -2845,11 +2853,6 @@
     }
   },
   {
-    "type": "property_identifier",
-    "named": true,
-    "fields": {}
-  },
-  {
     "type": "raw_string",
     "named": true,
     "fields": {},
@@ -4004,6 +4007,10 @@
     "extra": true
   },
   {
+    "type": "config_tagged_value",
+    "named": true
+  },
+  {
     "type": "config_url",
     "named": true
   },
@@ -4097,6 +4104,10 @@
   },
   {
     "type": "number",
+    "named": true
+  },
+  {
+    "type": "property_identifier",
     "named": true
   },
   {
