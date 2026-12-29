@@ -459,3 +459,91 @@ def test_option_value_stops_at_a_touching_comment(
 )
 def test_malformed_new_forms_report_a_parse_error(source):
     assert Parser(Language(language())).parse(source).root_node.has_error
+
+
+@pytest.mark.parametrize("stray", [b"}", b"@@@", b"let ="])
+@pytest.mark.parametrize("surround", [False, True])
+@pytest.mark.parametrize(
+    ("declaration", "kind", "name", "tokens"),
+    [
+        (b"type T = int", "type_alias_declaration", b"T", ()),
+        (
+            b'class C { value string @alias("x") @@dynamic }',
+            "class_declaration",
+            b"C",
+            (("attribute", b'@alias("x")'), ("block_attribute", b"@@dynamic")),
+        ),
+        (
+            b"client<llm> Endpoint { provider openai options { "
+            b'base_url https://example.org/v1 api_key "fake" } }',
+            "client_declaration",
+            b"Endpoint",
+            (("config_url", b"https://example.org/v1"),),
+        ),
+        (
+            b"function Check(reply: string) -> string { Label@parse(reply) }",
+            "function_declaration",
+            b"Check",
+            (("companion_expression", b"Label@parse"),),
+        ),
+    ],
+)
+def test_external_tokens_preserve_declarations_after_an_error(
+    stray, surround, declaration, kind, name, tokens
+):
+    prefix = (b"class Before {}\n" if surround else b"") + stray + b"\n"
+    suffix = b"\nclass After {}" if surround else b""
+    source = prefix + declaration + suffix
+    root = Parser(Language(language())).parse(source).root_node
+    assert root.has_error
+    if surround:
+        before, error, recovered, after = root.named_children
+        assert before.child_by_field_name("name").text == b"Before"
+        assert after.child_by_field_name("name").text == b"After"
+    else:
+        error, recovered = root.named_children
+    assert error.is_error
+    assert error.end_byte <= len(prefix)
+    assert recovered.type == kind
+    assert not recovered.has_error
+    assert recovered.child_by_field_name("name").text == name
+    assert (recovered.start_byte, recovered.end_byte) == (
+        len(prefix),
+        len(prefix) + len(declaration),
+    )
+    assert set(tokens) <= {(node.type, node.text) for node in walk(recovered)}
+
+
+@pytest.mark.parametrize("broken", [b'model = example");', b'model = "unfinished'])
+def test_broken_client_string_does_not_consume_following_functions(broken):
+    source = (
+        b"client Example = vendor.Provider.new(" + broken + b"\n"
+        b"class C { value string }\n"
+        b'function Keep() -> string { "sample" }\n'
+        b'function After() -> string { "safe" }'
+    )
+    root = Parser(Language(language())).parse(source).root_node
+    assert root.has_error
+    functions = [
+        node for node in root.named_children if node.type == "function_declaration"
+    ]
+    assert [node.child_by_field_name("name").text for node in functions] == [
+        b"Keep",
+        b"After",
+    ]
+    assert all(not node.has_error for node in functions)
+
+
+def test_multiline_client_strings_and_expression_initializers_still_parse():
+    source = (
+        b'client Primary = vendor.Provider.new(model = "first\nsecond", key = "fake");\n'
+        b"client Secondary = if true { Primary } else { Primary };"
+    )
+    root = Parser(Language(language())).parse(source).root_node
+    assert not root.has_error
+    primary, secondary = root.named_children
+    call = primary.child_by_field_name("value")
+    assert call.type == "call_expression"
+    arg = call.child_by_field_name("arguments").named_children[0]
+    assert arg.child_by_field_name("value").text == b'"first\nsecond"'
+    assert secondary.child_by_field_name("value").type == "if_expression"

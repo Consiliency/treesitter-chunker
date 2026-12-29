@@ -23,6 +23,8 @@ URLs that contain a comment opener after the scheme.
 An external scanner reads the companion's `@` with optional horizontal space
 while preserving other tokens' exact byte spans. It recognizes `type` in a
 local type binding only when a binding name and `=` or `extends` follow.
+An obviously broken quoted argument in a direct client call leaves recovery
+to the legacy declaration rule so it can find later declarations.
 Like upstream, the grammar treats intervening comments as extras, so a block
 comment after a line break can hide that break before `@`. Use BoundaryML's
 compiler for language validation.
@@ -43,6 +45,8 @@ compiler for language validation.
   argument names `true` and `false`. `let const T = a` is one binding in the
   newer tree. A generic call with a type named `const` can now have a
   `call_expression` tree where the earlier grammar chose comparisons.
+  A match arm written as `let const =>` now raises a parse error because
+  BoundaryML reserves `const` as a binding name.
 - A call argument written as `name = value` consistently uses `named_argument`
   with `name` and `value` fields. Earlier trees could give the first such
   argument an `assignment_expression` with `left` and `right` fields.
