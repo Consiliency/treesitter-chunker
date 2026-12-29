@@ -23,10 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `import("x").T`, type-only star re-exports, or bare ampersands in TSX text
   and attributes. They can also lose false ones: after such a syntax error,
   function types were recorded as functions and some declarations as calls.
-  Line breaks in comments keep comparisons from being read
-  as calls with import type arguments. Calls such as `new a!.b(x)` now report
+  A line break before `[0]` in `f<import("x").T[0]>(b)` keeps the comparison
+  from being reported as a call. Calls such as `new a!.b(x)` now report
   the full constructor reference and byte span in call lists and Boundary IR
-  edges (Consiliency/treesitter-chunker#1092, Consiliency/treesitter-chunker#1077).
+  edges. A line break before `!` ends the constructor, and a method after
+  completed nested constructors is reported as a method
+  (Consiliency/treesitter-chunker#1092, Consiliency/treesitter-chunker#1077).
 - **Chunk again:** PostgreSQL reads more `ANY`, `ALL` and `SOME` subqueries,
   `MERGE` branches without a condition, and comparisons with `= NOT`.
   Affected files can have new statement chunks and more Boundary IR edges in
@@ -34,10 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Chunk again:** the BAML extra uses grammar 0.2.0. Files that previously
   gave text or a parse error can now yield chunks when they use
   `Fn@parse(...)` or `Fn@spec(...)`, assignment-style clients, unquoted model
-  names with numeric dot segments or colon tags, or unquoted HTTP(S) URLs.
+  names with numbers after dots or with colon tags, or unquoted HTTP(S) URLs.
   The grammar keeps identifiers named `type` and comments next to unquoted
   values, handles named arguments consistently, and reads `Id<int>(1)` as a
   call (Consiliency/treesitter-chunker#1023).
+- The persistent incremental chunk cache misses after a Chunker, Tree-sitter,
+  language-pack or grammar package version changes. Older cache entries are
+  recomputed on request.
 
 ## [10.0.0] - 2026-12-29
 

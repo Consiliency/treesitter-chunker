@@ -37,8 +37,9 @@ def test_parser_point_reads_beyond_small_integer_range():
             "from chunker import get_parser\n"
             "root = get_parser('python').parse(b'\\n' * 300 + b' ' * 300 + b'x').root_node\n"
             "point = root.named_children[0].start_point\n"
-            "assert point.row == 300\n"
-            "assert point.column == 300\n",
+            "for _ in range(1_000):\n"
+            "    assert point.row == 300\n"
+            "    assert point.column == 300\n",
         ],
         capture_output=True,
         text=True,
