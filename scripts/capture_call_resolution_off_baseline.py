@@ -262,8 +262,7 @@ def compare_cache_keys(recorded: dict[str, Any], current: dict[str, Any]) -> lis
         if build_boundary_cache_key(new_payload) != new[path]["cache_key"]:
             problems.append(f"{path}: current key does not derive from its payload")
         versions_same = all(
-            old_payload.get(field) == new_payload.get(field)
-            for field in version_fields
+            old_payload.get(field) == new_payload.get(field) for field in version_fields
         )
         if versions_same and old[path]["cache_key"] != new[path]["cache_key"]:
             problems.append(f"{path}: cache key differs at unchanged versions")

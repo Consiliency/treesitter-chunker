@@ -317,9 +317,9 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "702-evaluator-import-equals",
         JSM,
-        "                        self._mark_node_builtin_load(specifier)\n"
+        "                    self._mark_node_builtin_load(specifier)\n"
         "                    self.taints.add(specifier)",
-        "                        pass\n                    self.taints.add(specifier)",
+        "                    self.taints.add(specifier)",
     ),
     (
         "702-evaluator-create-require",
@@ -619,20 +619,20 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "r699-7-global-require-import-equals",
         JSM,
-        "                        # a global lookup in an ES module (R-699-7).\n"
+        "                    # ``--module preserve`` emits a free ``require`` call.\n"
+        "                    self._mark_node_builtin_load(specifier)\n",
+        "                    if specifier in _PROCESS_SPECIFIERS:\n"
+        "                        self._mark_process_load(\n"
+        "                            source_node,\n"
+        "                            [\n"
+        "                                c\n"
+        "                                for c in node.named_children\n"
+        '                                if c.type == "identifier"\n'
+        "                            ][:1],\n"
+        "                            handled,\n"
+        "                        )\n"
+        "                    else:\n"
         "                        self._mark_node_builtin_load(specifier)\n",
-        "                        if specifier in _PROCESS_SPECIFIERS:\n"
-        "                            self._mark_process_load(\n"
-        "                                source_node,\n"
-        "                                [\n"
-        "                                    c\n"
-        "                                    for c in node.named_children\n"
-        '                                    if c.type == "identifier"\n'
-        "                                ][:1],\n"
-        "                                handled,\n"
-        "                            )\n"
-        "                        else:\n"
-        "                            self._mark_node_builtin_load(specifier)\n",
     ),
     (
         "702-process-jsx-text-entities",
@@ -1573,7 +1573,7 @@ MUTATIONS: tuple[tuple[str, str, str, str], ...] = (
     (
         "type-position-import",
         JSM,
-        '        if function.type == "import" and _in_type_position(node):\n'
+        '        if function.type == "import" and _in_type_position(node, self.source):\n'
         "            # ``typeof import('./x')`` is erased at emit.\n            return\n",
         "",
     ),
