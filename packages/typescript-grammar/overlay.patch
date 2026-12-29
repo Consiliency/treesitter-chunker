@@ -1,5 +1,5 @@
 diff --git a/grammar/common/define-grammar.js b/grammar/common/define-grammar.js
-index efb0b76..784e687 100644
+index efb0b76..0550e53 100644
 --- a/grammar/common/define-grammar.js
 +++ b/grammar/common/define-grammar.js
 @@ -7,7 +7,11 @@ module.exports = function defineGrammar(dialect) {
@@ -15,18 +15,22 @@ index efb0b76..784e687 100644
  
      supertypes: ($, previous) => previous.concat([
        $.type,
-@@ -63,14 +67,19 @@ module.exports = function defineGrammar(dialect) {
+@@ -63,14 +67,23 @@ module.exports = function defineGrammar(dialect) {
        [$.decorator_call_expression, $.decorator],
        [$.literal_type, $.pattern],
        [$.predefined_type, $.pattern],
 -      [$.call_expression, $._type_query_call_expression],
 -      [$.call_expression, $._type_query_call_expression_in_type_annotation],
        [$.new_expression, $.primary_expression],
++      ['member', 'template_call', 'new_without_arguments', 'call'],
++      ['non_null_new_operand', $.expression],
        [$.meta_property, $.primary_expression],
        [$.construct_signature, $._property_name],
      ]),
  
      conflicts: ($, previous) => previous.concat([
++      // Without arguments, `new a` can keep reading its constructor past `!`.
++      [$.new_expression, $.expression],
 +      // The type-side call pairs are conflicts, not precedences: a reduce/reduce conflict is
 +      // settled by precedence first, which discarded the type reading of
 +      // `import(...)` as the first type argument of a call.
@@ -37,7 +41,7 @@ index efb0b76..784e687 100644
        [$.call_expression, $.instantiation_expression, $.binary_expression],
        [$.call_expression, $.instantiation_expression, $.binary_expression, $.unary_expression],
        [$.call_expression, $.instantiation_expression, $.binary_expression, $.update_expression],
-@@ -171,15 +180,16 @@ module.exports = function defineGrammar(dialect) {
+@@ -171,15 +184,16 @@ module.exports = function defineGrammar(dialect) {
        ),
  
        call_expression: $ => choice(
@@ -56,10 +60,15 @@ index efb0b76..784e687 100644
          prec('member', seq(
            field('function', $.primary_expression),
            '?.',
-@@ -188,6 +198,20 @@ module.exports = function defineGrammar(dialect) {
+@@ -188,13 +202,33 @@ module.exports = function defineGrammar(dialect) {
          )),
        ),
  
+-      new_expression: $ => prec.right('new', seq(
+-        'new',
+-        field('constructor', $.primary_expression),
+-        field('type_arguments', optional($.type_arguments)),
+-        field('arguments', optional($.arguments)),
 +      // A tagged template with type arguments, `sql<{ a: string }>`x``. The callee
 +      // is a primary_expression, as for the template above, so a prefix, binary or
 +      // update operator in front binds to the whole tagged template, as in tsc
@@ -72,12 +81,25 @@ index efb0b76..784e687 100644
 +        field('function', choice($.primary_expression, $.new_expression)),
 +        field('type_arguments', $.type_arguments),
 +        field('arguments', $.template_string),
-+      )),
+       )),
+ 
++      new_expression: $ => {
++        const constructor = seq(
++          'new',
++          field('constructor', $.primary_expression),
++          field('type_arguments', optional($.type_arguments)),
++        );
++        return choice(
++          prec.right('new', seq(constructor, field('arguments', $.arguments))),
++          // If both readings finish, prefer giving the arguments to `new`.
++          prec.dynamic(-3, prec.right('new_without_arguments', constructor)),
++        );
++      },
 +
-       new_expression: $ => prec.right('new', seq(
-         'new',
-         field('constructor', $.primary_expression),
-@@ -258,17 +282,38 @@ module.exports = function defineGrammar(dialect) {
+       assignment_expression: $ => prec.right('assign', seq(
+         optional('using'),
+         field('left', choice($.parenthesized_expression, $._lhs_expression)),
+@@ -258,17 +292,38 @@ module.exports = function defineGrammar(dialect) {
        ),
  
        // This rule is only referenced by expression when the dialect is 'tsx'
@@ -118,7 +140,7 @@ index efb0b76..784e687 100644
        export_specifier: (_, previous) => seq(
          optional(choice('type', 'typeof')),
          previous,
-@@ -322,8 +367,10 @@ module.exports = function defineGrammar(dialect) {
+@@ -322,17 +377,21 @@ module.exports = function defineGrammar(dialect) {
          seq(
            'export',
            'type',
@@ -131,7 +153,21 @@ index efb0b76..784e687 100644
            $._semicolon,
          ),
          seq('export', '=', $.expression, $._semicolon),
-@@ -495,10 +542,12 @@ module.exports = function defineGrammar(dialect) {
+         seq('export', 'as', 'namespace', $.identifier, $._semicolon),
+       ),
+ 
+-      non_null_expression: $ => prec.left('unary', seq(
+-        $.expression, '!',
+-      )),
++      non_null_expression: $ => choice(
++        prec.left('unary', seq($.expression, '!')),
++        // Prefer `new (a!)` over `(new a)!` in the absence of parentheses.
++        prec.dynamic(-3, prec.left('non_null_new_operand', seq($.new_expression, '!'))),
++      ),
+ 
+       variable_declarator: $ => choice(
+         seq(
+@@ -495,10 +554,12 @@ module.exports = function defineGrammar(dialect) {
          $.type,
        )),
  
@@ -146,7 +182,7 @@ index efb0b76..784e687 100644
  
        class_heritage: $ => choice(
          seq($.extends_clause, optional($.implements_clause)),
-@@ -703,13 +752,72 @@ module.exports = function defineGrammar(dialect) {
+@@ -703,13 +764,72 @@ module.exports = function defineGrammar(dialect) {
            alias($.identifier, $.property_identifier),
          )),
        ),
@@ -221,7 +257,7 @@ index efb0b76..784e687 100644
  
        asserts: $ => seq(
          'asserts',
-@@ -782,6 +890,9 @@ module.exports = function defineGrammar(dialect) {
+@@ -782,6 +902,9 @@ module.exports = function defineGrammar(dialect) {
          $.intersection_type,
          $.union_type,
          'const',
@@ -231,7 +267,7 @@ index efb0b76..784e687 100644
        ),
  
        template_type: $ => seq('${', choice($.primary_type, $.infer_type), '}'),
-@@ -842,32 +953,38 @@ module.exports = function defineGrammar(dialect) {
+@@ -842,32 +965,38 @@ module.exports = function defineGrammar(dialect) {
        ),
  
        // Type query expressions are more restrictive than regular expressions
@@ -284,7 +320,7 @@ index efb0b76..784e687 100644
          field('function', choice(
            $.import,
            $.identifier,
-@@ -875,7 +992,7 @@ module.exports = function defineGrammar(dialect) {
+@@ -875,7 +1004,7 @@ module.exports = function defineGrammar(dialect) {
            alias($._type_query_subscript_expression, $.subscript_expression),
          )),
          field('arguments', $.arguments),
@@ -293,7 +329,7 @@ index efb0b76..784e687 100644
        _type_query_instantiation_expression: $ => seq(
          field('function', choice(
            $.import,
-@@ -891,6 +1008,8 @@ module.exports = function defineGrammar(dialect) {
+@@ -891,6 +1020,8 @@ module.exports = function defineGrammar(dialect) {
            alias($._type_query_subscript_expression, $.subscript_expression),
            alias($._type_query_member_expression, $.member_expression),
            alias($._type_query_call_expression, $.call_expression),
@@ -302,7 +338,7 @@ index efb0b76..784e687 100644
            alias($._type_query_instantiation_expression, $.instantiation_expression),
            $.identifier,
            $.this,
-@@ -1061,8 +1180,15 @@ module.exports = function defineGrammar(dialect) {
+@@ -1061,8 +1192,15 @@ module.exports = function defineGrammar(dialect) {
        ),
        readonly_type: $ => seq('readonly', $.type),
  

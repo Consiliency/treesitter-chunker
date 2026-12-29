@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   type-only star re-exports, and bare ampersands in TSX text and attributes.
   **Chunk again:** affected TypeScript and TSX files can now yield declarations and
   calls that were missed before (Consiliency/treesitter-chunker#1092).
+- TypeScript and TSX keep non-null assertions inside constructors such as
+  `new f!(x)` and `new a!.b(x)`. **Chunk again:** the affected constructor
+  calls have corrected references and spans (Consiliency/treesitter-chunker#1077).
 
 ## [10.0.0] - 2026-12-29
 

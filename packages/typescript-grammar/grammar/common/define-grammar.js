@@ -68,11 +68,15 @@ module.exports = function defineGrammar(dialect) {
       [$.literal_type, $.pattern],
       [$.predefined_type, $.pattern],
       [$.new_expression, $.primary_expression],
+      ['member', 'template_call', 'new_without_arguments', 'call'],
+      ['non_null_new_operand', $.expression],
       [$.meta_property, $.primary_expression],
       [$.construct_signature, $._property_name],
     ]),
 
     conflicts: ($, previous) => previous.concat([
+      // Without arguments, `new a` can keep reading its constructor past `!`.
+      [$.new_expression, $.expression],
       // The type-side call pairs are conflicts, not precedences: a reduce/reduce conflict is
       // settled by precedence first, which discarded the type reading of
       // `import(...)` as the first type argument of a call.
@@ -212,12 +216,18 @@ module.exports = function defineGrammar(dialect) {
         field('arguments', $.template_string),
       )),
 
-      new_expression: $ => prec.right('new', seq(
-        'new',
-        field('constructor', $.primary_expression),
-        field('type_arguments', optional($.type_arguments)),
-        field('arguments', optional($.arguments)),
-      )),
+      new_expression: $ => {
+        const constructor = seq(
+          'new',
+          field('constructor', $.primary_expression),
+          field('type_arguments', optional($.type_arguments)),
+        );
+        return choice(
+          prec.right('new', seq(constructor, field('arguments', $.arguments))),
+          // If both readings finish, prefer giving the arguments to `new`.
+          prec.dynamic(-3, prec.right('new_without_arguments', constructor)),
+        );
+      },
 
       assignment_expression: $ => prec.right('assign', seq(
         optional('using'),
@@ -377,9 +387,11 @@ module.exports = function defineGrammar(dialect) {
         seq('export', 'as', 'namespace', $.identifier, $._semicolon),
       ),
 
-      non_null_expression: $ => prec.left('unary', seq(
-        $.expression, '!',
-      )),
+      non_null_expression: $ => choice(
+        prec.left('unary', seq($.expression, '!')),
+        // Prefer `new (a!)` over `(new a)!` in the absence of parentheses.
+        prec.dynamic(-3, prec.left('non_null_new_operand', seq($.new_expression, '!'))),
+      ),
 
       variable_declarator: $ => choice(
         seq(

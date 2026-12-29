@@ -118,3 +118,45 @@ Bare ampersands and character references in JSX
       (jsx_text)
       close_tag: (jsx_closing_element
         name: (identifier)))))
+
+==================
+Non-null assertions before and after constructor arguments
+==================
+
+new a!.b<T>(x);
+new a.b!(x);
+new a.b(x)!.c();
+
+---
+
+(program
+  (expression_statement
+    (new_expression
+      constructor: (member_expression
+        object: (non_null_expression
+          (identifier))
+        property: (property_identifier))
+      type_arguments: (type_arguments
+        (type_identifier))
+      arguments: (arguments
+        (identifier))))
+  (expression_statement
+    (new_expression
+      constructor: (non_null_expression
+        (member_expression
+          object: (identifier)
+          property: (property_identifier)))
+      arguments: (arguments
+        (identifier))))
+  (expression_statement
+    (call_expression
+      function: (member_expression
+        object: (non_null_expression
+          (new_expression
+            constructor: (member_expression
+              object: (identifier)
+              property: (property_identifier))
+            arguments: (arguments
+              (identifier))))
+        property: (property_identifier))
+      arguments: (arguments))))

@@ -56,6 +56,10 @@ assert not tree.root_node.has_error
   `html_character_reference` nodes. Chunker uses the separate
   `tree-sitter-javascript` 0.25.0 grammar for JSX in JavaScript, where both bare
   ampersand cases still produce errors.
+- **Non-null assertions in constructors.** `new f!(x)` constructs `f!`, and
+  `new a!.b(x)` constructs `a!.b`. A non-null assertion after a complete
+  constructor call, as in `new f(x)!`, still applies to the result
+  (Consiliency/treesitter-chunker#1077).
 
 Some forms parse without an error but are misread. Upstream misreads these too:
 
@@ -89,6 +93,11 @@ This package also misreads some code that upstream reads correctly. Known kinds:
 - **Type arguments without a call, before `/` or before `[` on the next line.**
   `f<T> / b / (c);` reads as a comparison with a regular expression, and `f<T>`
   followed by a line that starts with `[` reads as a comparison with an array.
+- **A non-null assertion after a line break inside a comment.** An expression
+  such as `new a /* … */ !(x)` can still be read as one constructor when a
+  line break inside the comment makes `!(x)` a separate expression.
+- **Nested constructors.** `new new a()(x)` can still assign the last
+  arguments to the wrong expression, including in some forms that use `!`.
 
 The shared expression and type rules can also build instantiations in
 syntactically invalid expressions such as `f<import("x").T[]> - b`. The compiler

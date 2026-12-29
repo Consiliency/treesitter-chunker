@@ -70,7 +70,7 @@ def test_abi_matches_the_language_pack(dialect):
 def test_corpus_is_complete():
     cases = list(_corpus())
     titles = {case.id.rsplit("-", 1)[0] for case in cases}
-    assert (len(titles), len(cases)) == (127, 251)
+    assert (len(titles), len(cases)) == (128, 253)
 
 
 @pytest.mark.parametrize(("dialect", "source", "expected"), _corpus())
@@ -252,6 +252,78 @@ def test_import_type_declaration_ends_before_trailing_whitespace(
     for kind in kinds:
         (node,) = [node for node in _descendants(root) if node.type == kind]
         assert node.end_byte == expected_end
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+@pytest.mark.parametrize(
+    ("source", "constructor", "arguments", "types"),
+    [
+        ("new f!(x)", b"f!", b"(x)", None),
+        ("new a.b!(x)", b"a.b!", b"(x)", None),
+        ("new a!.b(x)", b"a!.b", b"(x)", None),
+        ("new a!.b!.c<T>(x)", b"a!.b!.c", b"(x)", b"<T>"),
+        ("new a![k](x)", b"a![k]", b"(x)", None),
+        ("new a!", b"a!", None, None),
+        ("new a!.b", b"a!.b", None, None),
+        ("new a!\n(b)", b"a!", b"(b)", None),
+    ],
+)
+def test_non_null_assertion_stays_in_the_constructor(
+    dialect, source, constructor, arguments, types
+):
+    prefix = "/* π */ "
+    root = _parse(dialect, prefix + source)
+    assert not root.has_error
+    (new,) = [n for n in _descendants(root) if n.type == "new_expression"]
+    assert new.parent.type == "expression_statement"
+    assert (new.start_byte, new.end_byte) == (
+        len(prefix.encode()),
+        len((prefix + source).encode()),
+    )
+    for field, expected in (
+        ("constructor", constructor),
+        ("arguments", arguments),
+        ("type_arguments", types),
+    ):
+        child = new.child_by_field_name(field)
+        if expected is None:
+            assert child is None
+        else:
+            start = len(prefix.encode()) + source.encode().index(expected)
+            assert (child.text, child.start_byte, child.end_byte) == (
+                expected,
+                start,
+                start + len(expected),
+            )
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+@pytest.mark.parametrize(
+    ("source", "expressions", "constructors"),
+    [
+        ("new f(x)!", ["non_null_expression"], [(b"new f(x)", b"f")]),
+        ("new f(x)!.b()", ["call_expression"], [(b"new f(x)", b"f")]),
+        ("new f()!.b!()", ["call_expression"], [(b"new f()", b"f")]),
+        ("(new a)!.b()", ["call_expression"], [(b"new a", b"a")]),
+        ("new a.b(x)", ["new_expression"], [(b"new a.b(x)", b"a.b")]),
+        ("a!.b()", ["call_expression"], []),
+        (
+            "new new a()(x)",
+            ["new_expression"],
+            [(b"new new a()(x)", b"new a()(x)"), (b"new a()", b"a")],
+        ),
+        ("new a\n!(b)", ["new_expression", "unary_expression"], [(b"new a", b"a")]),
+    ],
+)
+def test_non_null_constructor_neighbours(dialect, source, expressions, constructors):
+    root = _parse(dialect, source)
+    assert not root.has_error
+    assert [stmt.named_children[0].type for stmt in root.named_children] == expressions
+    assert [
+        (n.text, n.child_by_field_name("constructor").text)
+        for n in _descendants(root)
+        if n.type == "new_expression"
+    ] == constructors
 
 
 @pytest.mark.parametrize("dialect", DIALECTS)
