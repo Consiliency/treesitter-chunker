@@ -9,7 +9,7 @@ import re
 import stat
 from bisect import bisect_left
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from fnmatch import fnmatchcase
 from heapq import heappop, heappush
 from pathlib import Path
@@ -88,8 +88,15 @@ def validate_call_resolution(call_resolution: object) -> None:
         raise ValueError(msg)
 
 
-def normalize_include_dirs(include_dirs: Sequence[str]) -> tuple[str, ...]:
+def normalize_include_dirs(include_dirs: Iterable[str]) -> tuple[str, ...]:
     """Validate and order Boundary IR's skipped-directory overrides."""
+    if isinstance(include_dirs, str | bytes):
+        msg = (
+            "include_dirs takes a sequence of directory names, such as "
+            f'("build",), not {include_dirs!r}.'
+        )
+        raise TypeError(msg)
+    include_dirs = tuple(include_dirs)
     for name in include_dirs:
         if name not in _INCLUDABLE_DIRECTORIES:
             allowed = ", ".join(_INCLUDABLE_DIRECTORIES)
@@ -135,7 +142,7 @@ def module_layout(
     path: str | Path,
     *,
     exclude_dir: Path | None = None,
-    include_dirs: tuple[str, ...] = (),
+    include_dirs: Iterable[str] = (),
 ) -> tuple[bool, tuple[str, ...] | None]:
     """Return the ordinary link flag and a fresh inventory for JS alias lookup.
 
@@ -143,6 +150,7 @@ def module_layout(
     ordinary named imports when ``module-system`` is the only cause. The check
     for extensionless files uses extensionless_siblings().
     """
+    include_dirs = normalize_include_dirs(include_dirs)
     root = Path(path)
     linked = has_directory_symlink(
         root, exclude_dir=exclude_dir, include_dirs=include_dirs
@@ -251,11 +259,12 @@ def has_directory_symlink(
     path: str | Path,
     *,
     exclude_dir: Path | None = None,
-    include_dirs: tuple[str, ...] = (),
+    include_dirs: Iterable[str] = (),
 ) -> bool:
     """Whether a directory symlink lies under ``path`` outside the skipped
     directories (P5-2). Collection never follows one, so Tier 2's O-2
     promotion cannot see what it reaches."""
+    include_dirs = normalize_include_dirs(include_dirs)
     root = Path(path)
     if not root.is_dir() or _within_excluded_dir(root, exclude_dir):
         return False
@@ -283,9 +292,10 @@ def collect_source_files(
     language: str | None = None,
     *,
     exclude_dir: Path | None = None,
-    include_dirs: tuple[str, ...] = (),
+    include_dirs: Iterable[str] = (),
 ) -> list[Path]:
     """Collect files in case-sensitive component order, excluding a resolved directory."""
+    include_dirs = normalize_include_dirs(include_dirs)
     root = Path(path)
     if not root.exists() or _within_excluded_dir(root, exclude_dir):
         return []
@@ -931,7 +941,7 @@ def assemble_symbol_graph(
     directory_symlinks: bool | None = None,
     variant_paths: Sequence[str] | None = None,
     extensionless_paths: Sequence[str] | None = None,
-    include_dirs: tuple[str, ...] = (),
+    include_dirs: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Assemble public symbol graph output from per-file facts.
 
@@ -952,6 +962,7 @@ def assemble_symbol_graph(
     ``extensionless_paths``, only ``variant_paths`` is used; if both are None,
     extensionless proofs are withheld.
     """
+    include_dirs = normalize_include_dirs(include_dirs)
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"
         raise ValueError(msg)

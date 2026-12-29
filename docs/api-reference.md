@@ -223,7 +223,8 @@ These functions can be imported from `chunker`:
 - `extract_boundary_ir(path, language=None, *, include_dirs=())` returns the Boundary
   IR of a file or repository as a dictionary. Use `include_dirs=("build",)` to scan
   matching directories below the selected root. Accepted names are `archive`,
-  `build` and `dist`. Other names and paths raise `ValueError`. See the
+  `build` and `dist`. Other names and paths raise `ValueError`,
+  and a single string raises `TypeError`. See the
   [Boundary IR specification](interface-boundary-spec.md).
 
 ### Python symbol lookup

@@ -6,6 +6,7 @@ import math
 import hashlib
 import json
 import time
+from collections.abc import Iterable
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Literal
@@ -1425,7 +1426,7 @@ def extract_boundary_ir(
     semantic_min_confidence: float = 0.0,
     call_resolution: CallResolution = "name",
     sql_dialect: Literal["postgres", "generic"] | None = None,
-    include_dirs: tuple[str, ...] = (),
+    include_dirs: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Extract Boundary IR for a source file or repository.
 
@@ -1440,7 +1441,8 @@ def extract_boundary_ir(
     ``language`` is given. A wrong table raises ``ConfigurationError``.
 
     ``include_dirs`` opts into scanning directories named ``archive``, ``build``
-    or ``dist`` below the selected root. Other names raise ``ValueError``.
+    or ``dist`` below the selected root. Other names raise ``ValueError``, and a
+    single string raises ``TypeError``.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"
