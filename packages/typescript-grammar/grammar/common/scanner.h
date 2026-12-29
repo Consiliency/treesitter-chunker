@@ -397,6 +397,14 @@ static bool is_js_space(int32_t c) {
            c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF;
 }
 
+static bool scan_import_type_angle(TSLexer *lexer) {
+    if (lexer->lookahead != '<') {
+        return false;
+    }
+    advance(lexer);
+    return lexer->lookahead != '=';
+}
+
 // Look through horizontal space and block comments without consuming them in
 // the returned token. A line comment always rules out a following angle.
 static bool same_line_import_angle(TSLexer *lexer) {
@@ -405,7 +413,7 @@ static bool same_line_import_angle(TSLexer *lexer) {
             advance(lexer);
         }
         if (lexer->lookahead != '/') {
-            return lexer->lookahead == '<';
+            return scan_import_type_angle(lexer);
         }
         advance(lexer);
         if (lexer->lookahead != '*') {
@@ -471,8 +479,11 @@ static inline bool external_scanner_scan(void *payload, TSLexer *lexer, const bo
             skip(lexer);
         }
         if (lexer->lookahead == '<') {
+            if (!scan_import_type_angle(lexer)) {
+                // Let the internal lexer read the whole <= operator.
+                return false;
+            }
             lexer->result_symbol = IMPORT_TYPE_OPEN_ANGLE;
-            advance(lexer);
             lexer->mark_end(lexer);
             return true;
         }

@@ -1,8 +1,9 @@
 # TypeScript grammar companion for treesitter-chunker
 
 This package provides pinned Tree-sitter grammars for TypeScript and TSX. It adds
-fixes to the upstream grammars for Consiliency/treesitter-chunker#1017 and
-Consiliency/treesitter-chunker#1092. It is separate from the universal
+fixes to the upstream grammars for Consiliency/treesitter-chunker#1017,
+Consiliency/treesitter-chunker#1092 and Consiliency/treesitter-chunker#1077.
+It is separate from the universal
 `treesitter-chunker` wheel because it is a native extension.
 
 Versions of `treesitter-chunker` after 8.0.0 require this package and load both

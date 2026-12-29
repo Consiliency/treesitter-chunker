@@ -396,7 +396,7 @@ index efb0b76..b314394 100644
        function_type: $ => prec.left(seq(
          field('type_parameters', optional($.type_parameters)),
 diff --git a/grammar/common/scanner.h b/grammar/common/scanner.h
-index 23b78b5..37bbbb2 100644
+index 23b78b5..c204c21 100644
 --- a/grammar/common/scanner.h
 +++ b/grammar/common/scanner.h
 @@ -13,6 +13,11 @@ enum TokenType {
@@ -505,7 +505,7 @@ index 23b78b5..37bbbb2 100644
          bool is_wspace = iswspace(lexer->lookahead);
          if (lexer->lookahead == '\n') {
              at_newline = true;
-@@ -310,11 +384,52 @@ static bool scan_jsx_text(TSLexer *lexer) {
+@@ -310,11 +384,60 @@ static bool scan_jsx_text(TSLexer *lexer) {
          advance(lexer);
      }
  
@@ -524,6 +524,14 @@ index 23b78b5..37bbbb2 100644
 +           c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF;
 +}
 +
++static bool scan_import_type_angle(TSLexer *lexer) {
++    if (lexer->lookahead != '<') {
++        return false;
++    }
++    advance(lexer);
++    return lexer->lookahead != '=';
++}
++
 +// Look through horizontal space and block comments without consuming them in
 +// the returned token. A line comment always rules out a following angle.
 +static bool same_line_import_angle(TSLexer *lexer) {
@@ -532,7 +540,7 @@ index 23b78b5..37bbbb2 100644
 +            advance(lexer);
 +        }
 +        if (lexer->lookahead != '/') {
-+            return lexer->lookahead == '<';
++            return scan_import_type_angle(lexer);
 +        }
 +        advance(lexer);
 +        if (lexer->lookahead != '*') {
@@ -560,7 +568,7 @@ index 23b78b5..37bbbb2 100644
      if (valid_symbols[TEMPLATE_CHARS]) {
          if (valid_symbols[AUTOMATIC_SEMICOLON]) {
              return false;
-@@ -322,11 +437,47 @@ static inline bool external_scanner_scan(void *payload, TSLexer *lexer, const bo
+@@ -322,11 +445,50 @@ static inline bool external_scanner_scan(void *payload, TSLexer *lexer, const bo
          return scan_template_chars(lexer);
      }
  
@@ -599,8 +607,11 @@ index 23b78b5..37bbbb2 100644
 +            skip(lexer);
 +        }
 +        if (lexer->lookahead == '<') {
++            if (!scan_import_type_angle(lexer)) {
++                // Let the internal lexer read the whole <= operator.
++                return false;
++            }
 +            lexer->result_symbol = IMPORT_TYPE_OPEN_ANGLE;
-+            advance(lexer);
 +            lexer->mark_end(lexer);
 +            return true;
 +        }

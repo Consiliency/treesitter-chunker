@@ -11,7 +11,7 @@
     }
   },
   "overlay": {
-    "description": "Parse import types in primary positions and in generic calls, type arguments on tagged templates, type-only star re-exports, and bare ampersands in TSX text and quoted attributes. The import type precedence, restricted operands and attribute scanner are local changes.",
+    "description": "Parse import types in primary positions and in generic calls, type arguments on tagged templates, type-only star re-exports, bare ampersands in TSX text and quoted attributes, and non-null assertions inside constructors (Consiliency/treesitter-chunker#1077). The import type precedence, restricted operands and attribute scanner are local changes.",
     "sources": [
       {
         "pull_request": "https://github.com/tree-sitter/tree-sitter-typescript/pull/382",
@@ -36,10 +36,10 @@
     ],
     "files": {
       "grammar/common/define-grammar.js": "b9c2eead1993dd9e67d8d7cd7cc3ef82e4bda6801ea5e9ab203401a11ebe4af2",
-      "grammar/common/scanner.h": "755050824a715541fc0678a0b61f408d9e52cf14ad7d537bb482bbb55a697143",
+      "grammar/common/scanner.h": "c657b6a9b0e39fdbfc93ef258a9768d815f8432b7635bc8f669cdb6bf366af3c",
       "grammar/tsx/src/scanner.c": "f53858bd3377cce7fda3cd6eeb1f357409cd34af31e25e5f47479eaaf8014332",
       "grammar/typescript/src/scanner.c": "6aba08a59b819b49bf11b4d415f73642d72a815488aac859d3be73cb72453e8e",
-      "overlay.patch": "9416857295a00892c98958cbf781128387bccce4ef36d7c0a80ff9bd1328c6a8",
+      "overlay.patch": "c8e9326f46f4808bb6048ccfd2600832b93f2a9a423e52b2f550600c71513be0",
       "tests/corpus/expressions.txt": "4b3782991bd4f055d557381c3889d946789aac4a53c475e4efed32e8972df670",
       "tests/corpus/overlay.txt": "cb875316086a03affc6e62a390b3a709c3d85d2f9c4d20c93602e06c6386fd46",
       "tests/corpus/types.txt": "659a0e54bdd407b653ff769259c62335cad89600b1fff9d653ae78cd7668cf78"

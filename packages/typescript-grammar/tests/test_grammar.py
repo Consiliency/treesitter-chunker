@@ -22,7 +22,7 @@ DIVIDER = re.compile(r"^-{3,}\n", re.MULTILINE)
 
 
 def _corpus():
-    """Yield (id, dialect, source, expected tree) for every upstream corpus case."""
+    """Yield (id, dialect, source, expected tree) for every corpus case."""
     for path in sorted(CORPUS.glob("*.txt")):
         text = path.read_text(encoding="utf-8")
         headers = list(CASE.finditer(text))
@@ -74,7 +74,7 @@ def test_corpus_is_complete():
 
 
 @pytest.mark.parametrize(("dialect", "source", "expected"), _corpus())
-def test_upstream_corpus(dialect, source, expected):
+def test_grammar_corpus(dialect, source, expected):
     actual = str(_parse(dialect, source))
     expected = re.sub(r"^\s*;.*$", "", expected, flags=re.MULTILINE)
     if not re.search(r"\w+: \(", expected):
@@ -252,6 +252,25 @@ def test_import_type_angle_after_trivia_with_a_line_break_is_a_comparison(
     assert left.child_by_field_name("operator").text == b"<"
     cast = left.child_by_field_name("left")
     assert cast.text == f'x as {query}import("m").T'.encode()
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+@pytest.mark.parametrize("operator", ["as", "satisfies"])
+@pytest.mark.parametrize("prefix", ["", "keyof ", "typeof "])
+@pytest.mark.parametrize("qualifier", ["", ".T"])
+@pytest.mark.parametrize("tail", ["<= 5", "<=5", "<= b > c"])
+def test_less_than_or_equal_after_an_import_type_is_a_comparison(
+    dialect, operator, prefix, qualifier, tail
+):
+    cast = f'a {operator} {prefix}import("m"){qualifier}'
+    root = _parse(dialect, f"const x = {cast} {tail};")
+    assert not root.has_error
+    value = root.named_children[0].named_children[0].child_by_field_name("value")
+    if tail.endswith("> c"):
+        assert value.child_by_field_name("operator").text == b">"
+        value = value.child_by_field_name("left")
+    assert value.child_by_field_name("operator").text == b"<="
+    assert value.child_by_field_name("left").text == cast.encode()
 
 
 @pytest.mark.parametrize("dialect", DIALECTS)
