@@ -148,7 +148,7 @@ def _extension(path: str) -> str:
     return posixpath.splitext(path)[1].lower()
 
 
-def _fold(path: str) -> str:
+def fold_path(path: str) -> str:
     return unicodedata.normalize("NFC", path).casefold()
 
 
@@ -174,6 +174,7 @@ class ModuleIndex:
     # module-system exception. Only alias substitution adds emit vetoes.
     disk_paths: Mapping[str, frozenset[str]] | None = None
     alias_blocked: frozenset[str] | None = None
+    include_dirs: tuple[str, ...] = ()
 
     @classmethod
     def build(
@@ -182,12 +183,14 @@ class ModuleIndex:
         language_filter: str | None,
         run_paths: Sequence[str] = (),
         symlinks: Sequence[str] | set[str] = (),
+        *,
+        include_dirs: tuple[str, ...] = (),
     ) -> ModuleIndex:
         folded: dict[str, set[str]] = {}
         names: dict[str, set[str]] = {}
         for path in paths:
-            folded.setdefault(_fold(path), set()).add(path)
-            directory, _, name = _fold(path).rpartition("/")
+            folded.setdefault(fold_path(path), set()).add(path)
+            directory, _, name = fold_path(path).rpartition("/")
             names.setdefault(directory, set()).add(name)
         return cls(
             paths=frozenset(paths),
@@ -196,17 +199,18 @@ class ModuleIndex:
             run_paths=frozenset(run_paths) | frozenset(paths),
             names={key: frozenset(value) for key, value in names.items()},
             symlinks=frozenset(symlinks),
+            include_dirs=include_dirs,
         )
 
     def suffixed_sibling(self, candidates: Sequence[str]) -> bool:
         """Whether a run file ``<stem>.<segment>.<ext>`` may shadow a
         candidate ``<stem>.<ext>`` under a platform or module suffix."""
-        known = {_fold(candidate) for candidate in candidates}
+        known = {fold_path(candidate) for candidate in candidates}
         for candidate in candidates:
             stem = _stem(candidate)
             if stem is None:
                 continue
-            directory, _, base = _fold(stem).rpartition("/")
+            directory, _, base = fold_path(stem).rpartition("/")
             for name in self.names.get(directory, ()):
                 if (
                     not name.startswith(base + ".")
@@ -342,8 +346,8 @@ def lenient_targets(
         )
         if base == ".." or base.startswith(("../", "/")):
             return None
-        if any(_skipped(part) for part in base.split("/")):
-            # P5-14: the path crosses a directory the run never collects (or
+        if any(_skipped(part, index.include_dirs) for part in base.split("/")):
+            # P5-14: the path crosses a directory the run does not collect (or
             # scans for links), so a symlink there may reach any file.
             return None
         bases = [] if directory_only else [base]
@@ -358,18 +362,22 @@ def lenient_targets(
         if stem is not None:
             candidates.extend(f"{stem}/index{ext}" for ext in _EXTENSIONS)
         for candidate in candidates:
-            for path in sorted(index.folded.get(_fold(candidate), ())):
+            for path in sorted(index.folded.get(fold_path(candidate), ())):
                 if path not in found:
                     found.append(path)
     return tuple(found)
 
 
-def _skipped(part: str) -> bool:
+def _skipped(part: str, include_dirs: tuple[str, ...]) -> bool:
     """P5-21/P5-32: a path segment that may name a skipped directory: after
     case folding (and upper-casing, for case mappings that fold apart) and
     after Win32 strips a trailing dot or space; any segment with ``:`` (an
     NTFS stream such as ``build::$INDEX_ALLOCATION``); and any 8.3 short
     name (``BUILD~1``), which may alias any directory."""
+    # Collection matches exact names. Keep vetoing any alternate spelling
+    # that could select a directory the run did not see.
+    if part in include_dirs:
+        return False
     base = part.rstrip(". ")
     return (
         base.casefold() in SKIPPED_DIRECTORIES
@@ -402,7 +410,7 @@ def existing_candidates(
     candidates, _ = candidate_list(specifier, importer, language)
     found: list[str] = []
     for candidate in candidates:
-        for path in sorted(index.folded.get(_fold(candidate), ())):
+        for path in sorted(index.folded.get(fold_path(candidate), ())):
             if path not in found:
                 found.append(path)
     return tuple(found)
@@ -432,9 +440,11 @@ def resolve_specifier(
     for candidate in candidates:
         if not index.collected(candidate):
             return None, "unknown-variant"
-        if any(_skipped(part) for part in candidate.split("/")):
+        if any(_skipped(part, index.include_dirs) for part in candidate.split("/")):
             return None, "unknown-variant"
-        if any(path != candidate for path in index.folded.get(_fold(candidate), ())):
+        if any(
+            path != candidate for path in index.folded.get(fold_path(candidate), ())
+        ):
             # A case-insensitive file system would find this file too.
             return None, "unknown-variant"
     existing = [candidate for candidate in candidates if candidate in index.paths]
@@ -470,7 +480,7 @@ def resolve_specifier(
             return None, "unknown-variant"
         if index.extensionless_paths is None:
             return None, "unknown-variant"
-        if _fold(requested) in index.extensionless_paths:
+        if fold_path(requested) in index.extensionless_paths:
             return None, "ambiguous-extension"
     return target, None
 
@@ -543,7 +553,7 @@ def alias_module_run(run: ModuleRun, variant_paths: Sequence[str]) -> ModuleRun 
             module = run.files.get(path)
             if module is None or not module.supported:
                 return None
-        folded = _fold(path)
+        folded = fold_path(path)
         if folded.endswith(_ALIAS_EXTENSIONS):
             directory, _, name = folded.rpartition("/")
             disk_names.setdefault(directory, set()).add(name)
@@ -565,7 +575,7 @@ def alias_module_run(run: ModuleRun, variant_paths: Sequence[str]) -> ModuleRun 
 
 def _unique_alias_prefix(index: ModuleIndex, target: str) -> bool:
     """Renamed substitution also excludes any sibling with the target stem as a prefix."""
-    directory, _, selected = _fold(target).rpartition("/")
+    directory, _, selected = fold_path(target).rpartition("/")
     prefix = posixpath.splitext(selected)[0]
     return not any(
         name != selected and name.startswith(prefix)
@@ -576,7 +586,7 @@ def _unique_alias_prefix(index: ModuleIndex, target: str) -> bool:
 def _disk_path_index(paths: Sequence[str]) -> Mapping[str, frozenset[str]]:
     by_spelling: dict[str, set[str]] = {}
     for path in paths:
-        by_spelling.setdefault(_fold(path), set()).add(path)
+        by_spelling.setdefault(fold_path(path), set()).add(path)
     return {key: frozenset(files) for key, files in by_spelling.items()}
 
 
@@ -584,7 +594,7 @@ def _unique_disk_target(
     disk_paths: Mapping[str, frozenset[str]], requested: str, target: str
 ) -> bool:
     """Require one physical implementation across Node and TypeScript lookups."""
-    base = _fold(requested)
+    base = fold_path(requested)
     # Node's CommonJS loader also probes JSON and native addons.
     extensions = (*_ALIAS_EXTENSIONS, ".json", ".node")
     paths = {base}
@@ -612,6 +622,8 @@ def build_module_run(
     directory_symlinks: bool | None = None,
     disk_paths: Sequence[str] | None = None,
     extensionless_paths: Sequence[str] | None = None,
+    *,
+    include_dirs: tuple[str, ...] = (),
 ) -> ModuleRun:
     """Index the run's JS/TS files, the tainted modules and the run-wide
     causes (E5-1, E5-3, E5-4), scoped by the caller (O-2)."""
@@ -696,7 +708,9 @@ def build_module_run(
         else:
             taints.append((path, specifier))
     run_paths = sorted(str(item.get("path") or "") for item in facts)
-    index = ModuleIndex.build(sorted(files), language_filter, run_paths, symlinks)
+    index = ModuleIndex.build(
+        sorted(files), language_filter, run_paths, symlinks, include_dirs=include_dirs
+    )
     if directory_symlinks is not False:
         # P5-2: a directory symlink under the root (or not knowing) means a
         # production import may reach a test file through a path the run
@@ -754,9 +768,18 @@ def build_module_run(
             )
     # An uncertain call target does not imply a new write to a known export.
     # Keep namespace safety verification above on the original candidate index.
-    snapshot = disk_paths if disk_paths is not None else extensionless_paths
+    # The alias inventory can be missing for reasons that say nothing about
+    # these files, so the caller's own list decides whether the proof is possible.
+    snapshot = disk_paths
+    if extensionless_paths is not None:
+        snapshot = [
+            *extensionless_paths,
+            *(path for path in disk_paths or () if "\\" not in path),
+        ]
     extensionless = (
-        frozenset(_fold(path) for path in snapshot if not posixpath.splitext(path)[1])
+        frozenset(
+            fold_path(path) for path in snapshot if not posixpath.splitext(path)[1]
+        )
         if snapshot is not None and not any("\\" in path for path in snapshot)
         else None
     )

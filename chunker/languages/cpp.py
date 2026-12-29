@@ -143,7 +143,7 @@ class CppPlugin(CPlugin):
 
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
-        name = self.get_node_name(node, chunk.content.encode("utf-8"))
+        name = self.get_node_name(node, self._node_source(node, chunk))
         if not name:
             return chunk.parent_context
         if node.type in {"class_specifier", "namespace_definition"}:

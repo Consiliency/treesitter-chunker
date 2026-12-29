@@ -1,0 +1,207 @@
+"""Calls with type arguments after an operator (Consiliency/treesitter-chunker#1068).
+
+The grammar reads ``await ns.f<T>(x)`` as ``(await ns.f)<T>(x)``. The scope facts
+must treat it as a call, like ``await ns.f(x)``. The grammar reads ``!ns.f!(x)`` as
+``((!ns.f)!)(x)`` (Consiliency/treesitter-chunker#1075).
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from chunker.call_resolution.js_scope import analyze
+from chunker.metadata.languages.javascript import JavaScriptMetadataExtractor
+from chunker.parser import get_parser
+from chunker.symbol_graph import extract_symbol_graph
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+IMPORTS = """import * as ns from "./one";
+import { createRequire } from "module";
+const r = createRequire(import.meta.url);
+"""
+OPERATORS = [
+    "await ",
+    "!",
+    "typeof ",
+    "void ",
+    "a + ",
+    "a === ",
+    "null == ",
+    "a && ",
+    "!await ",
+    "a + !",
+]
+
+
+def _facts(source: str) -> dict[str, Any]:
+    facts = _facts_in("typescript", source)
+    assert _facts_in("tsx", source) == facts
+    return facts
+
+
+def _facts_in(language: str, source: str) -> dict[str, Any]:
+    data = source.encode()
+    root = get_parser(language).parse(data).root_node
+    assert not root.has_error
+    calls = JavaScriptMetadataExtractor(language).extract_calls(root, data)
+    facts = analyze(
+        root,
+        data,
+        language,
+        [
+            {
+                "callee_byte_start": call["callee_start"],
+                "callee_byte_end": call["callee_end"],
+            }
+            for call in calls
+        ],
+    )
+    facts["bindings"] = [
+        (outcome["outcome"], outcome.get("binding", {}).get("member"))
+        for outcome in facts["bindings"].values()
+    ]
+    return facts
+
+
+@pytest.mark.parametrize("head", [IMPORTS, ""], ids=["module", "script"])
+@pytest.mark.parametrize(
+    "call",
+    [
+        "ns.f<T>(x)",
+        "(ns.f)<T>(x)",
+        "eval<T>(x)",
+        "(eval)<T>(x)",
+        "window<T>(x)",
+        "document.defaultView<T>(x)",
+        "setTimeout<T>('x')",
+        "setTimeout<T>(() => 1)",
+        "window.setTimeout<T>(x)",
+        "x.constructor<T>('s')",
+        "Object.keys<T>(x)",
+        "Object.assign<T>(window, x)",
+        "Object.assign.call<T>(null, window, x)",
+        "Reflect.apply<T>(Object.assign, null, [window])",
+        "require<T>('./three')",
+        "require<T>(x)",
+        "require.resolve<T>('./three')",
+        "process<T>(1)",
+        "module<T>(x)",
+        "require.main<T>(x)",
+        "r<T>('./four')",
+        "r.resolve<T>('./four')",
+        "jest.mock<T>('./five')",
+    ],
+)
+def test_the_facts_do_not_depend_on_type_arguments(call: str, head: str) -> None:
+    for operator in ("<any>", "!<any>"):
+        # In TSX, ``<any>`` starts an element.
+        typed = f"{head}async function run(x, a) {{ return {operator}{call}; }}\n"
+        facts = _facts_in("typescript", typed.replace("<T>", ""))
+        for ending in ("<T>", "!", "!<T>"):
+            source = typed.replace("<T>", ending)
+            assert _facts_in("typescript", source) == facts, (operator, ending)
+    for operator in OPERATORS:
+        typed = f"{head}async function run(x, a) {{ return {operator}{call}; }}\n"
+        facts = _facts(typed.replace("<T>", ""))
+        assert _facts(typed) == facts, operator
+        assert _facts(typed.replace("<T>", "!")) == facts, operator
+        assert _facts(typed.replace("<T>", "!<T>")) == facts, operator
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "h<T>()",
+        "ns.f<T>(x)",
+        "window.f<T>(x)",
+        "exports.f<T>(x)",
+        "process.cwd<T>()",
+        "import.meta.f<T>()",
+        "f<T>()",
+    ],
+)
+@pytest.mark.parametrize("operator", ["++", "--", "delete ", "typeof ++"])
+def test_a_change_of_a_result_does_not_change_the_function(
+    operator: str, call: str
+) -> None:
+    # The path from ``import.meta`` is only used if the file does not change it.
+    head = f'{IMPORTS}import {{ f }} from "./six";\nr("./four");\n'
+    for start in (head, ""):
+        typed = f"{start}function h() {{}}\nfunction run(x) {{ {operator}{call}.n; }}\n"
+        facts = _facts(typed.replace("<T>", ""))
+        assert _facts(typed) == _facts(typed.replace("<T>", "!")) == facts
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "Object.assign<T>(this, x)",
+        "Object.assign.call<T>(/* c */ null, this, x)",
+        "Object.assign.call<T>(/* c */ this, {}, x)",
+        "Object.assign.bind<T>(null)<T>(this, x)",
+        "Object.assign.bind<T>(null)[x](this, x)",
+    ],
+)
+def test_a_property_writer_is_found(call: str) -> None:
+    # Only the check of the writer finds this ``this``.
+    for operator in OPERATORS:
+        source = f"class K {{ m(x, a) {{ return {operator}{call}; }} }}\n"
+        assert _facts(source)["script_globals"] == ["*", "K"], operator
+    assert _facts("class K { m(x) { return x(this, x); } }\n")["script_globals"] == [
+        "K"
+    ]
+
+
+@pytest.mark.parametrize("mode", ["structural", "imports"])
+@pytest.mark.parametrize("ext", ["ts", "tsx"])
+@pytest.mark.parametrize("name", ["h", "h!", "(window as any).h", "(window as any).h!"])
+def test_a_comparison_does_not_hide_an_update(
+    tmp_path: Path, name: str, ext: str, mode: str
+) -> None:
+    # The grammar reads ``++h < +1 > (x)`` as ``(++h)<+1>(x)``.
+    (tmp_path / f"use.{ext}").write_text(
+        f"function h() {{}}\nfunction run(x) {{ ++{name} < +1 > (x); h(); }}\n"
+    )
+    (tmp_path / f"other.{ext}").write_text("export function h() { return 0; }\n")
+    graph = extract_symbol_graph(tmp_path, call_resolution=mode)
+    assert [
+        (edge["reference"], edge["resolution"])
+        for edge in graph["relationships"]
+        if edge["type"] == "calls"
+    ] == [("h", "ambiguous")]
+
+
+@pytest.mark.parametrize("ending", ["", "!", "!!", "!<T>"])
+@pytest.mark.parametrize("operator", ["new ", "!new ", "x + new "])
+def test_a_template_after_new_calls_the_function(operator: str, ending: str) -> None:
+    source = f"{IMPORTS}function run(x) {{ return {operator}ns.f{ending}`x`; }}\n"
+    assert _facts(source)["module_bindings"]["ns_uses"] == [["./one", "f", "call"]]
+
+
+@pytest.mark.parametrize("type_arguments", ["", "<T>", "!", "!<T>"])
+@pytest.mark.parametrize("operator", ["", "await ", "!"])
+def test_a_namespace_call_keeps_the_check_of_this(
+    tmp_path: Path, operator: str, type_arguments: str
+) -> None:
+    files = {
+        "one.ts": "export function f(x) { return this; }\n"
+        "export function g(x) { return x; }\n",
+        "two.ts": "export function f(x) { return x; }\n"
+        "export function g(x) { return x; }\n",
+        "use.ts": 'import * as ns from "./one";\nimport { g } from "./one";\n'
+        "export async function run(x) "
+        f"{{ g(x); return {operator}ns.f{type_arguments}(x); }}\n",
+    }
+    for name, source in files.items():
+        (tmp_path / name).write_text(source, encoding="utf-8")
+    graph = extract_symbol_graph(tmp_path, call_resolution="imports")
+    calls = {
+        edge["reference"]: edge["resolution"]
+        for edge in graph["relationships"]
+        if edge["type"] == "calls"
+    }
+    assert calls == {"g": "ambiguous", "ns.f": "unresolved"}

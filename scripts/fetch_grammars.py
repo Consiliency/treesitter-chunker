@@ -3,6 +3,8 @@
 
 import os
 import sys
+import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from chunker.grammar import manager as grammar_manager
@@ -12,6 +14,20 @@ REPOSITORIES = {
     "javascript": "https://github.com/tree-sitter/tree-sitter-javascript",
     "rust": "https://github.com/tree-sitter/tree-sitter-rust",
 }
+FETCH_MAX_ATTEMPTS = 3
+FETCH_BACKOFF_DELAYS = (1.0, 2.0)
+# Recognised Git messages, in lowercase, for failures not worth retrying.
+PERMANENT_GIT_ERRORS = (
+    "repository not found",
+    "could not read username",
+    "authentication failed",
+    "permission denied",
+    "no space left on device",
+    "read-only file system",
+    "not possible to fast-forward",
+    "divergent branches",
+    "would be overwritten by merge",
+)
 
 
 def grammar_request() -> tuple[grammar_manager.TreeSitterGrammarManager, list[str]]:
@@ -26,9 +42,29 @@ def grammar_request() -> tuple[grammar_manager.TreeSitterGrammarManager, list[st
     return manager, languages
 
 
+def _last_error(
+    manager: grammar_manager.TreeSitterGrammarManager, language: str
+) -> str:
+    info = manager.get_grammar_info(language)
+    return (info.error if info else None) or ""
+
+
+def _may_recover(error: str) -> bool:
+    """Return whether a fetch failed in a way worth retrying."""
+    return error.startswith(("Git clone failed:", "Git pull failed:")) and not any(
+        message in error.lower() for message in PERMANENT_GIT_ERRORS
+    )
+
+
 def fetch_grammars(
-    manager: grammar_manager.TreeSitterGrammarManager, languages: list[str]
+    manager: grammar_manager.TreeSitterGrammarManager,
+    languages: list[str],
+    *,
+    backoff_delays: Sequence[float] = FETCH_BACKOFF_DELAYS,
+    sleep: Callable[[float], None] | None = None,
 ) -> list[str]:
+    """Fetch each language, retrying after each delay up to the attempt limit."""
+    delays = backoff_delays[: FETCH_MAX_ATTEMPTS - 1]
     fetched = []
     for language in languages:
         url = REPOSITORIES.get(language)
@@ -36,10 +72,34 @@ def fetch_grammars(
             print(f"Unknown grammar language: {language!r}", file=sys.stderr)
             continue
         manager.add_grammar(language, url)
-        if manager.fetch_grammar(language, strict_pull=True):
+        attempt = 1
+        allow_existing = True
+        while not (
+            success := manager.fetch_grammar(
+                language, strict_pull=True, allow_existing=allow_existing
+            )
+        ):
+            error = _last_error(manager, language)
+            if attempt > len(delays) or not _may_recover(error):
+                break
+            delay = delays[attempt - 1]
+            print(
+                f"Fetch attempt {attempt} failed for grammar {language!r}; "
+                f"retrying in {delay:g}s",
+                file=sys.stderr,
+            )
+            (sleep or time.sleep)(delay)
+            # A failed clone leaves nothing behind, so a checkout that appears
+            # before the next attempt belongs to another process.
+            allow_existing = not error.startswith("Git clone failed:")
+            attempt += 1
+        if success:
             fetched.append(language)
         else:
-            print(f"Failed to fetch grammar {language!r}", file=sys.stderr)
+            print(
+                f"Failed to fetch grammar {language!r} (attempts: {attempt})",
+                file=sys.stderr,
+            )
     return fetched
 
 

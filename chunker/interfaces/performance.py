@@ -151,6 +151,9 @@ class CacheManager(ABC):
         """
 
 
+_EditRange = tuple[int, int, int, tuple[int, int]]
+
+
 class IncrementalParser(ABC):
     """Support for incremental parsing of file changes."""
 
@@ -159,14 +162,14 @@ class IncrementalParser(ABC):
     def parse_incremental(
         old_tree: Node,
         source: bytes,
-        changed_ranges: list[tuple[int, int, int, int]],
+        changed_ranges: list[_EditRange],
     ) -> Node:
         """Parse incrementally based on changes.
 
         Args:
             old_tree: Previous parse tree
             source: New source code
-            changed_ranges: List of (start_byte, old_end_byte, new_end_byte, start_point)
+            changed_ranges: Edits from detect_changes, in old-source coordinates
 
         Returns:
             New parse tree
@@ -177,7 +180,7 @@ class IncrementalParser(ABC):
     def detect_changes(
         old_source: bytes,
         new_source: bytes,
-    ) -> list[tuple[int, int, int, int]]:
+    ) -> list[_EditRange]:
         """Detect changed ranges between sources.
 
         Args:
@@ -185,7 +188,8 @@ class IncrementalParser(ABC):
             new_source: New source code
 
         Returns:
-            List of changed ranges
+            Edits ordered by start_byte. Each contains (start_byte, old_end_byte,
+            start_byte + replacement length in bytes, start_point).
         """
 
     @staticmethod
@@ -194,7 +198,7 @@ class IncrementalParser(ABC):
         old_chunks: list[CodeChunk],
         old_tree: Node,
         new_tree: Node,
-        changed_ranges: list[tuple[int, int, int, int]],
+        changed_ranges: list[_EditRange],
     ) -> list[CodeChunk]:
         """Update chunks based on incremental changes.
 

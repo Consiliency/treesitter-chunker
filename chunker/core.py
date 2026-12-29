@@ -12,8 +12,9 @@ from bisect import bisect_left
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from ._internal.base_types import base_type_names
 from ._internal.chunk_parse import parse_chunk_source
 from ._internal.file_utils import FileMetadata
 from .languages import language_config_registry
@@ -39,6 +40,8 @@ if TYPE_CHECKING:
     import mmap
 
     from tree_sitter import Node
+
+    from .interfaces.metadata import MetadataExtractor, SignatureInfo
 
 # Languages whose source treats a lone CR as a line terminator everywhere, so
 # parsing a CR->LF copy has the same meaning as the raw file. Python's lexical
@@ -144,9 +147,7 @@ def _extract_definition_name(
                 errors="ignore",
             )
 
-    # C/C++ member and out-of-line definitions. The grammar buries the name
-    # under a function_declarator (for methods) or names a data member with a
-    # field_identifier directly, neither of which is exposed as a "name" field.
+    # C++ data members: the grammar has no "name" field for them.
     cpp_name = _extract_c_member_name(node, source)
     if cpp_name is not None:
         return cpp_name
@@ -154,22 +155,24 @@ def _extract_definition_name(
     return None
 
 
+def _extract_signature(
+    extractor: MetadataExtractor, node: Node, source: bytes, language: str
+) -> SignatureInfo | None:
+    """Return the signature that a chunk for ``node`` has in its metadata."""
+    # TypeScript method declarations without a body keep their existing chunk
+    # output: adding the signature here would change Boundary IR, symbol IDs and
+    # graph edges (Consiliency/treesitter-chunker#936).
+    if language in {"typescript", "tsx"} and node.type == "method_signature":
+        return None
+    return extractor.extract_signature(node, source)
+
+
 def _extract_c_member_name(node: Node, source: bytes) -> str | None:
-    """Extract a name from C++ member and out-of-line definition nodes.
+    """Extract the name of a C++ data member.
 
-    Handles the C++ declarator shapes the generic ``name``/``identifier`` field
-    lookups miss:
-    - ``field_identifier`` (in-class data members, e.g. ``int total;``, and
-      in-class method declarations whose name sits under a function_declarator)
-    - ``pointer_declarator`` / ``reference_declarator`` wrapping a
-      ``field_identifier`` (pointer/reference data members)
-    - ``qualified_identifier`` under a ``function_declarator`` (out-of-line
-      ``Class::method``), where the last ``identifier`` segment is the name.
-
-    Deliberately does NOT resolve a bare ``identifier`` under a
-    ``function_declarator`` (a C-style free function): the base lookups leave
-    those anonymous, and naming them would rewrite C qualified routes and
-    definition_ids. Returns the unqualified name, or ``None`` if none applies.
+    The ``field_identifier`` is a child of the node (``int total;``) or inside
+    ``pointer_declarator`` / ``reference_declarator`` nodes (``int *next;``).
+    ``CConfig.get_definition_name`` resolves functions and methods.
     """
     for child in getattr(node, "children", []) or []:
         child_type = getattr(child, "type", "")
@@ -184,49 +187,7 @@ def _extract_c_member_name(node: Node, source: bytes) -> str | None:
             name = _extract_c_member_name(child, source)
             if name is not None:
                 return name
-        if child_type == "function_declarator":
-            for sub in getattr(child, "children", []) or []:
-                sub_type = getattr(sub, "type", "")
-                if sub_type == "field_identifier":
-                    return source[sub.start_byte : sub.end_byte].decode(
-                        "utf-8",
-                        errors="ignore",
-                    )
-                if sub_type == "qualified_identifier":
-                    return _last_qualified_segment(sub, source)
-                # NOTE: deliberately do NOT resolve a plain `identifier` here.
-                # That shape is a C-style free function (`int add(){}`) which
-                # the base name lookups intentionally leave anonymous; resolving
-                # it would rewrite C qualified routes and definition_ids and
-                # break C's pinned IR. C++ in-class methods use `field_identifier`
-                # and out-of-line methods use `qualified_identifier` (handled
-                # above), so dropping this case loses nothing for C++. C++ free
-                # functions stay anonymous too, matching the C convention.
     return None
-
-
-def _last_qualified_segment(node: Node, source: bytes) -> str | None:
-    """Return the final unqualified identifier of a C++ qualified_identifier."""
-    current = node
-    # qualified_identifier nests (a::b::c -> a :: (b :: c)); descend to the leaf.
-    while True:
-        nested = None
-        leaf = None
-        for child in getattr(current, "children", []) or []:
-            child_type = getattr(child, "type", "")
-            if child_type == "qualified_identifier":
-                nested = child
-            elif child_type == "identifier":
-                leaf = child
-        if nested is not None:
-            current = nested
-            continue
-        if leaf is not None:
-            return source[leaf.start_byte : leaf.end_byte].decode(
-                "utf-8",
-                errors="ignore",
-            )
-        return None
 
 
 def _parse_route_segment(segment: str) -> tuple[str, str]:
@@ -282,8 +243,14 @@ def _format_signature_text(signature: object) -> str | None:
         return str(signature)
 
     name = signature.get("name")
-    params = []
+    params: list[str] = []
+    kind = None
     for param in signature.get("parameters", []):
+        previous, kind = kind, param.get("kind") if isinstance(param, dict) else None
+        if previous == "positional_only" != kind:
+            params.append("/")
+        if kind == "keyword_only" and not any(text.startswith("*") for text in params):
+            params.append("*")
         if isinstance(param, dict):
             param_text = param.get("name", "?")
             if param.get("type"):
@@ -293,6 +260,8 @@ def _format_signature_text(signature: object) -> str | None:
         else:
             param_text = str(param)
         params.append(param_text)
+    if kind == "positional_only":
+        params.append("/")
 
     signature_text = f"({', '.join(params)})"
     if name:
@@ -513,6 +482,25 @@ _ELIXIR_DECLARATIONS = {
     b"defimpl": "implementation_definition",
     b"defstruct": "struct_definition",
 }
+_SCALA_METHOD_OWNERS = frozenset(
+    {"class_definition", "trait_definition", "object_definition", "template_body"}
+)
+_SQL_STATEMENT_KINDS = frozenset({"insert", "update", "delete", "select"})
+_CLOJURE_DEFINING_FORMS = frozenset(
+    {
+        "defn",
+        "defn-",
+        "def",
+        "defmacro",
+        "defprotocol",
+        "deftype",
+        "defrecord",
+        "defmulti",
+        "defmethod",
+        "defonce",
+        "defstruct",
+    }
+)
 
 
 def _select_declaration(
@@ -560,6 +548,44 @@ def _select_declaration(
             kind = _ELIXIR_DECLARATIONS.get(
                 source[target.start_byte : target.end_byte], kind
             )
+    elif language == "scala":
+        if kind == "class_definition":
+            # A case class starts with the `case` keyword.
+            if node.children and node.children[0].type == "case":
+                kind = "case_class_definition"
+        elif kind == "function_definition":
+            # A function inside a class, trait or object is a method.
+            parent = node.parent
+            while parent is not None:
+                if parent.type in _SCALA_METHOD_OWNERS:
+                    kind = "method_definition"
+                    break
+                parent = parent.parent
+    elif language == "sql":
+        if kind in _SQL_STATEMENT_KINDS or kind.startswith("create_"):
+            kind = f"{kind}_statement"
+        elif kind == "ERROR":
+            # The grammar rejects some CREATE PROCEDURE/FUNCTION dialects.
+            content = (
+                source[node.start_byte : node.end_byte]
+                .decode("utf-8", errors="replace")
+                .lower()
+            )
+            if "create procedure" in content:
+                kind = "create_procedure_statement"
+            elif "create function" in content:
+                kind = "create_function_statement"
+    elif language == "clojure" and kind == "list_lit":
+        # A list form led by a defining symbol takes that symbol as its kind.
+        children = node.named_children
+        if children and children[0].type == "sym_lit":
+            form_name = (
+                source[children[0].start_byte : children[0].end_byte]
+                .decode("utf-8", errors="replace")
+                .strip()
+            )
+            if form_name in _CLOJURE_DEFINING_FORMS:
+                kind = form_name
     return kind, node
 
 
@@ -596,6 +622,8 @@ def resolve_chunk_predicates(
                 "class_definition",
                 "method_definition",
             }
+            if language == "lua":
+                chunk_types.add("function_declaration")
 
         def should_chunk(node_type: str) -> bool:
             return node_type in chunk_types
@@ -666,6 +694,13 @@ def _walk(
     syntax: _MetadataSyntax | None = None,
 ) -> list[CodeChunk]:
     """Walk the AST and extract chunks based on language configuration."""
+    if language == "postgres":
+        from ._internal.postgres.chunks import postgres_chunks
+
+        # Its reader parses the whole file itself, so a part of it cannot work.
+        if node.parent is not None:
+            raise ValueError("PostgreSQL is chunked by file: pass the root node")
+        return postgres_chunks(source, extract_metadata=extractor is not None)
     if depth >= 900:
         raise RecursionError("chunk tree exceeds safe traversal depth")
     # Get language configuration + the chunk/ignore predicates (shared with the
@@ -706,25 +741,6 @@ def _walk(
                 adjusted_node_type = "instance_declaration"
             elif node.type == "header":
                 adjusted_node_type = "module_declaration"
-        elif language == "scala":
-            # Scala: detect case classes and adjust node type
-            if node.type == "class_definition":
-                # Check if this is a case class by examining first child
-                if node.children and node.children[0].type == "case":
-                    adjusted_node_type = "case_class_definition"
-            elif node.type == "function_definition":
-                # Check if this function is inside a class/trait/object (making it a method)
-                parent = getattr(node, "parent", None)
-                while parent:
-                    if parent.type in {
-                        "class_definition",
-                        "trait_definition",
-                        "object_definition",
-                        "template_body",
-                    }:
-                        adjusted_node_type = "method_definition"
-                        break
-                    parent = getattr(parent, "parent", None)
         elif language == "cpp":
             # C++ buries in-class methods inside `field_declaration` (a
             # function_declarator marks a method vs. a data member) and writes
@@ -758,54 +774,6 @@ def _walk(
                 adjusted_node_type = "abstract_type_definition"
             elif node.type == "primitive_definition":
                 adjusted_node_type = "primitive_type_definition"
-        elif language == "sql":
-            # Map tree-sitter SQL node types to expected test node types
-            if node.type in {
-                "insert",
-                "update",
-                "delete",
-                "select",
-            } or node.type.startswith("create_"):
-                adjusted_node_type = f"{node.type}_statement"
-            elif node.type == "ERROR":
-                # Handle ERROR nodes that might be CREATE PROCEDURE/FUNCTION
-                content = (
-                    source[node.start_byte : node.end_byte]
-                    .decode(
-                        "utf-8",
-                        errors="replace",
-                    )
-                    .lower()
-                )
-                if "create procedure" in content:
-                    adjusted_node_type = "create_procedure_statement"
-                elif "create function" in content:
-                    adjusted_node_type = "create_function_statement"
-                # else keep as ERROR (will be filtered out later)
-        # Clojure: reinterpret list forms as their defining form (defn, def, etc.)
-        if language == "clojure" and node.type == "list_lit":
-            # Use named children to skip parentheses and punctuation tokens
-            children = list(getattr(node, "named_children", []) or [])
-            if len(children) >= 1 and children[0].type == "sym_lit":
-                form_name = (
-                    source[children[0].start_byte : children[0].end_byte]
-                    .decode("utf-8", errors="replace")
-                    .strip()
-                )
-                if form_name in {
-                    "defn",
-                    "defn-",
-                    "def",
-                    "defmacro",
-                    "defprotocol",
-                    "deftype",
-                    "defrecord",
-                    "defmulti",
-                    "defmethod",
-                    "defonce",
-                    "defstruct",
-                }:
-                    adjusted_node_type = form_name
         # For R, include the name identifier for assignment-based function defs by
         # expanding the span to include the full assignment expression
         if language == "r" and node.type in {"function_definition"}:
@@ -853,11 +821,10 @@ def _walk(
 
         # Extract metadata if extractors are available
         if extractor or analyzer:
-            metadata = {}
+            metadata: dict[str, Any] = {}
 
             if extractor:
-                # Extract signature
-                signature = extractor.extract_signature(node, source)
+                signature = _extract_signature(extractor, node, source, language)
                 if signature:
                     metadata["signature"] = {
                         "name": signature.name,
@@ -910,6 +877,10 @@ def _walk(
                     "lines_of_code": complexity.lines_of_code,
                     "logical_lines": complexity.logical_lines,
                 }
+
+            base_types = base_type_names(node, source)
+            if base_types:
+                metadata["inherits"] = base_types
 
             # Set metadata type field for all languages when metadata extraction is enabled
             if language in {"typescript", "tsx"}:
@@ -1235,6 +1206,14 @@ def chunk_text(
     Returns:
         List of CodeChunk objects with optional metadata
     """
+    if language == "postgres":
+        # Undoes the decoding in _decode_errors, so offsets fit the file.
+        return _chunk_postgres(
+            text.encode(errors="surrogateescape"),
+            file_path,
+            extract_metadata,
+            include_retrieval_metadata,
+        )
     parser = get_parser(language)
     src = text.encode()
     # Parse a CR->LF copy for CR-only Python; walk and slice the raw bytes.
@@ -1273,6 +1252,33 @@ def chunk_text(
         from .fallback.sliding_window_fallback import SlidingWindowFallback
 
         chunks = SlidingWindowFallback().chunk_text(text, file_path)
+    return _finish_chunks(chunks, language, file_path, include_retrieval_metadata)
+
+
+def _chunk_postgres(
+    source: bytes,
+    file_path: str,
+    extract_metadata: bool = True,
+    include_retrieval_metadata: bool = False,
+) -> list[CodeChunk]:
+    """Return what `chunk_file` returns for a PostgreSQL file with these bytes."""
+    from ._internal.postgres.chunks import postgres_chunks  # it imports this module
+
+    return _finish_chunks(
+        postgres_chunks(source, extract_metadata),
+        "postgres",
+        file_path,
+        include_retrieval_metadata,
+    )
+
+
+def _finish_chunks(
+    chunks: list[CodeChunk],
+    language: str,
+    file_path: str,
+    include_retrieval_metadata: bool,
+) -> list[CodeChunk]:
+    """Give the chunks of one file their path, final IDs and retrieval metadata."""
 
     def _effective_route(c: CodeChunk) -> list[str]:
         # Fallback chunks (line/window/csv) carry NO qualified/parent route, so a
@@ -1336,6 +1342,15 @@ def _non_regular_kind(mode: int) -> str:
     return "special file"
 
 
+def _decode_errors(language: str) -> str:
+    """Return how to decode a file in this language that is not valid UTF-8."""
+    if language == "baml":
+        return "strict"
+    # Replacing a byte moves every offset after it. In PostgreSQL files the
+    # offsets are those of the original bytes.
+    return "surrogateescape" if language == "postgres" else "replace"
+
+
 def ensure_regular_file(path: str | Path) -> None:
     """Reject ``path`` unless it resolves to a regular file, without opening it.
 
@@ -1394,8 +1409,8 @@ def chunk_file(
             with p.open("r", encoding="utf-8", newline="") as file:
                 src = file.read()
         except UnicodeDecodeError:
-            # Fallback: replace invalid bytes to avoid crashing on bad encodings
-            src = p.read_bytes().decode("utf-8", errors="replace")
+            # Fallback: avoid crashing on bad encodings
+            src = p.read_bytes().decode("utf-8", errors=_decode_errors(language))
 
     return _chunk_file_text(
         src,
@@ -1416,9 +1431,13 @@ def _chunk_file_snapshot(
         raw = source.read()
         mtime = os.fstat(source.fileno()).st_mtime
     metadata = FileMetadata(path, len(raw), hashlib.sha256(raw).hexdigest(), mtime)
-    src = raw.decode("utf-8", errors="strict" if language == "baml" else "replace")
+    src = raw.decode("utf-8", errors=_decode_errors(language))
     del raw
     return _chunk_file_text(src, path, language, str(path), True, False), metadata
+
+
+def _is_r_markdown(path: str | Path, language: str) -> bool:
+    return language == "r" and Path(path).suffix.lower() in {".rmd", ".rmarkdown"}
 
 
 def _chunk_file_text(
@@ -1431,7 +1450,7 @@ def _chunk_file_text(
     syntax: _MetadataSyntax | None = None,
 ) -> list[CodeChunk]:
     # Special handling for R Markdown: extract embedded R code blocks
-    if language == "r" and p.suffix.lower() in {".rmd", ".rmarkdown"}:
+    if _is_r_markdown(p, language):
         from .multi_language import (  # local import to avoid cycle
             MultiLanguageProcessorImpl,
         )

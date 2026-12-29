@@ -1,10 +1,69 @@
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from chunker.types import CodeChunk
+
+# Chunks that another type can have as a base
+_BASE_TYPES = frozenset(
+    {
+        "abstract_class_declaration",
+        "class",
+        "class_declaration",
+        "class_definition",
+        "class_specifier",
+        "interface_declaration",
+        "protocol_declaration",
+        "record_declaration",
+        "struct_specifier",
+    }
+)
+# Languages whose types can extend types of each other
+_LANGUAGE_FAMILIES = {
+    "csharp": "c_sharp",
+    "jsx": "javascript",
+    "tsx": "javascript",
+    "typescript": "javascript",
+}
+# JavaScript: const A = class { ... }
+_CLASS_VALUE = re.compile(r"[^=]*=\s*class(?![\w$])")
+# C++ has type arguments in the names Base<int> and Outer<T>::Inner. What can contain
+# another angle bracket goes first: characters, strings, parentheses, << and <=.
+_TYPE_ARGUMENTS = [
+    re.compile(pattern)
+    for pattern in (
+        r"""'(?:\\.|[^'\\])'|"(?:\\.|[^"\\])*\"""",
+        r"\([^()]*\)",
+        r"<[<=]",
+        r"<[^<>]*>",
+    )
+]
+
+
+def _last_name(name: str) -> str:
+    for pattern in _TYPE_ARGUMENTS:
+        count = 1
+        while count:
+            name, count = pattern.subn("", name)
+    return re.split(r"[.:\\]", name)[-1].strip()
+
+
+def _type_name(c: CodeChunk) -> str | None:
+    """Return the name of a class or interface. These chunks have no signature."""
+    if c.node_type == "variable_declarator":
+        if not (c.metadata or {}).get("inherits") and not (
+            _CLASS_VALUE.match(c.content) and c.content.endswith("}")
+        ):
+            return None
+    elif c.node_type not in _BASE_TYPES:
+        return None
+    name = ((c.metadata or {}).get("signature") or {}).get("name")
+    if not name and c.qualified_route:
+        name = c.qualified_route[-1].partition(":")[2]
+    return None if not name or name.startswith("anon@") else _last_name(name)
 
 
 def build_xref(
@@ -142,7 +201,17 @@ def build_xref(
                     1.0,
                 )
 
-    # Inherits (basic heuristic using metadata)
+    # Inherits: by the last part of the name, to each type with this name in the same
+    # language or between JavaScript and TypeScript
+    type_index: dict[str, list[CodeChunk]] = defaultdict(list)
+    for t in chunks:
+        t_name = _type_name(t)
+        if t_name:
+            type_index[t_name].append(t)
+
+    def family(c: CodeChunk) -> str:
+        return _LANGUAGE_FAMILIES.get(c.language, c.language)
+
     for c in chunks:
         inherits: list[str] = []
         if c.metadata and isinstance(c.metadata, dict):
@@ -150,7 +219,9 @@ def build_xref(
         for base in inherits:
             if not base:
                 continue
-            for t in name_index.get(base, ()):
+            for t in type_index.get(_last_name(base), ()):
+                if node_key(t) == node_key(c) or family(t) != family(c):
+                    continue
                 add_edge(
                     node_key(c),
                     node_key(t),

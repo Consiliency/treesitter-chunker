@@ -1616,7 +1616,7 @@ wheels = [
 
 [[package]]
 name = "treesitter-chunker"
-version = "8.0.0"
+version = "10.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "certifi" },
@@ -1641,6 +1641,7 @@ dependencies = [
     { name = "tree-sitter-javascript" },
     { name = "tree-sitter-language-pack" },
     { name = "tree-sitter-python" },
+    { name = "treesitter-chunker-typescript-grammar" },
     { name = "truststore" },
     { name = "typer" },
     { name = "unicodedata2", marker = "python_full_version >= '3.15' or platform_python_implementation != 'CPython'" },
@@ -1718,6 +1719,9 @@ full = [
     { name = "jinja2" },
     { name = "numpy" },
 ]
+postgres = [
+    { name = "treesitter-chunker-plpgsql-grammar" },
+]
 profile = [
     { name = "line-profiler" },
     { name = "memory-profiler" },
@@ -1781,6 +1785,8 @@ requires-dist = [
     { name = "tree-sitter-python", specifier = "==0.25.0" },
     { name = "treesitter-chunker", extras = ["dev", "viz", "docs", "profile", "api", "templates", "advanced"], marker = "extra == 'all'" },
     { name = "treesitter-chunker-baml-grammar", marker = "extra == 'baml'", specifier = "==0.1.0" },
+    { name = "treesitter-chunker-plpgsql-grammar", marker = "extra == 'postgres'", specifier = "==0.1.0" },
+    { name = "treesitter-chunker-typescript-grammar", specifier = "==0.1.0" },
     { name = "truststore", specifier = ">=0.10.4" },
     { name = "twine", marker = "extra == 'dev'" },
     { name = "typer", specifier = ">=0.9.0" },
@@ -1790,7 +1796,7 @@ requires-dist = [
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'api'", specifier = ">=0.23.0" },
     { name = "wheel", marker = "extra == 'dev'" },
 ]
-provides-extras = ["baml", "dev", "viz", "profile", "docs", "api", "templates", "advanced", "full", "all"]
+provides-extras = ["baml", "postgres", "dev", "viz", "profile", "docs", "api", "templates", "advanced", "full", "all"]
 
 [[package]]
 name = "treesitter-chunker-baml-grammar"
@@ -1806,6 +1812,38 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/5d/2a/7d833c0a5c0643836953ae7218df9366da6cce9af20b53ab2740bb5c902a/treesitter_chunker_baml_grammar-0.1.0-cp311-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:ca9781c691c22a8c171aa6df7989aa517e7275e92f718feaaf945a65abf3cb9a", size = 84755, upload-time = "2026-09-29T04:50:41.204Z" },
     { url = "https://files.pythonhosted.org/packages/d2/81/d8f7be8aa1ac092ab7f757ea06107a71cbf025162a59061d40472149bcf0/treesitter_chunker_baml_grammar-0.1.0-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:4c31e016ff1289eaa152ace7bc0469d1363185892765089f110ada0f93717cc4", size = 89698, upload-time = "2026-09-29T04:50:42.345Z" },
     { url = "https://files.pythonhosted.org/packages/1c/62/c7191bd1f99615f192b1a26c9f3ad6d9d2c6d0bd155411477ba3e517b663/treesitter_chunker_baml_grammar-0.1.0-cp311-abi3-win_amd64.whl", hash = "sha256:abc60a2b9d2e4d1e5b17c19ea768c4795b8d854b8aea0c3f78331b5fdb193c9e", size = 66703, upload-time = "2026-09-29T04:50:43.719Z" },
+]
+
+[[package]]
+name = "treesitter-chunker-plpgsql-grammar"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "tree-sitter" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/09/6c/5c176c17703549134beefc9ffaea71f9a04e15109b8265e7b18b853a95da/treesitter_chunker_plpgsql_grammar-0.1.0.tar.gz", hash = "sha256:c4d39c3c48cfd272be18bb03f60021b4c5693a2201a65ff7b7a3435e8c1e7e64", size = 91671, upload-time = "2026-12-26T14:35:45.611Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/61/6b/10a933e6af4c06d68a302e2fbf6bb14eaaa4de7849c2298b7d993a1fcf16/treesitter_chunker_plpgsql_grammar-0.1.0-cp314-abi3-macosx_10_15_x86_64.whl", hash = "sha256:3279dc784bf0d244f2218ff48963007bdbd05996f82806d2c8594d1daface3d7", size = 37263, upload-time = "2026-12-26T14:35:39.733Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/e7/41284a6ea7682f4b14853ed2a3d390b6c46ec8ee277418717694fcb4fcc9/treesitter_chunker_plpgsql_grammar-0.1.0-cp314-abi3-macosx_11_0_arm64.whl", hash = "sha256:e310e3070449836b0d9042d7aada2f92106577ae5233f43f7171f8c4c297a20c", size = 38388, upload-time = "2026-12-26T14:35:40.799Z" },
+    { url = "https://files.pythonhosted.org/packages/17/45/a11169a2c27128f049be5152907a802849c754069c174df595914e4505f7/treesitter_chunker_plpgsql_grammar-0.1.0-cp314-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:fd828182f9d684890d800bbcc440dbb662491f52357f26dd38a0a6230ee99afb", size = 66653, upload-time = "2026-12-26T14:35:41.856Z" },
+    { url = "https://files.pythonhosted.org/packages/34/a2/aa8b7d7ae2bed42af38dec7f5c8328b3c806797b8449782d04486077d408/treesitter_chunker_plpgsql_grammar-0.1.0-cp314-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:6b434088ca96fa9dd04a67a7ac8e1a9e493010172292704605043b69ceef57c8", size = 71016, upload-time = "2026-12-26T14:35:43.184Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/0c/8ba4a761bbe268e5811a556891a19bbc3cb46acbe6d0c36c3b0961098814/treesitter_chunker_plpgsql_grammar-0.1.0-cp314-abi3-win_amd64.whl", hash = "sha256:8be2d0b2ca126e7fe3c15871153daec7fa8aa3d7c0bbaef8c85fd28e4e5a7cf8", size = 49388, upload-time = "2026-12-26T14:35:44.235Z" },
+]
+
+[[package]]
+name = "treesitter-chunker-typescript-grammar"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "tree-sitter" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/5d/f9/db14d61e8dbd5b6505a9882dbb5dac4dbbe6af69b34050f2042d0315dcd6/treesitter_chunker_typescript_grammar-0.1.0.tar.gz", hash = "sha256:aa3784e67e90f9fc3c403720a6a452d44203d947b5c8bdbe15a0e0bbbbdea0e5", size = 824474, upload-time = "2026-12-26T14:32:12.971Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/de/8f/244845c9e3eceda773a94de9310983eb1e276732beb802ef63d5e1d0ab77/treesitter_chunker_typescript_grammar-0.1.0-cp314-abi3-macosx_10_15_x86_64.whl", hash = "sha256:827eed797005afe3d8dfb032aa82954646fff1f88b8c71402451fd87cd06f26d", size = 292168, upload-time = "2026-12-26T14:32:06.431Z" },
+    { url = "https://files.pythonhosted.org/packages/1d/98/9c7aac8e0484277740e3cb719c375778af71324049866469b2eda860b4e3/treesitter_chunker_typescript_grammar-0.1.0-cp314-abi3-macosx_11_0_arm64.whl", hash = "sha256:683d3bd3bec422c69f96a281f8cf8c84a8dbe142a7db40e4ce7e8972cc97c96f", size = 310090, upload-time = "2026-12-26T14:32:07.76Z" },
+    { url = "https://files.pythonhosted.org/packages/63/08/9ab89dc9bb7c92673990e52fd9af7780473c0e9c7202070f46fdd1843977/treesitter_chunker_typescript_grammar-0.1.0-cp314-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:73f4d1549dec8968846d0313d14bdc622755e3b995050fae9a94e1eeb43d6522", size = 352250, upload-time = "2026-12-26T14:32:09.024Z" },
+    { url = "https://files.pythonhosted.org/packages/73/40/fbcc7768cc507ad36f7398ae2976266f4a026cec2c0242b538a0aea6780d/treesitter_chunker_typescript_grammar-0.1.0-cp314-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:aa2818fa753082d0436a49ee6e84f9cb95c960284079ac266c563d39070c82e2", size = 366320, upload-time = "2026-12-26T14:32:10.181Z" },
+    { url = "https://files.pythonhosted.org/packages/a6/ce/703c7cff4b602a07a76773328ce18d33bcab70e50453a667241214de44cb/treesitter_chunker_typescript_grammar-0.1.0-cp314-abi3-win_amd64.whl", hash = "sha256:5ad2ac14b024f2f11ce1dd2158a5bad980d2891d2d1a595effe4e664b97814e2", size = 292343, upload-time = "2026-12-26T14:32:11.517Z" },
 ]
 
 [[package]]

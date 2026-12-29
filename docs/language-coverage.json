@@ -849,10 +849,12 @@
       "load": "loads"
     },
     "lua": {
-      "extraction": "empty",
-      "kinds": [],
+      "extraction": "sparse",
+      "kinds": [
+        "function"
+      ],
       "load": "loads",
-      "node_count": 0,
+      "node_count": 2,
       "sample": "tests/fixtures/language_smoke/samples/sample.lua"
     },
     "luadoc": {
@@ -1079,8 +1081,20 @@
       "load": "loads"
     },
     "postgres": {
-      "extraction": "load_only",
-      "load": "loads"
+      "extraction": "rich",
+      "kinds": [
+        "do_statement",
+        "function",
+        "index",
+        "statement",
+        "table",
+        "trigger",
+        "type",
+        "view"
+      ],
+      "load": "loads",
+      "node_count": 8,
+      "sample": "tests/fixtures/language_smoke/samples/sample.postgres.sql"
     },
     "postscript": {
       "extraction": "load_only",
@@ -1737,11 +1751,11 @@
   "summary": {
     "advertised_no_pack_grammar": 0,
     "extraction": {
-      "empty": 17,
+      "empty": 16,
       "extraction_gap": 1,
-      "load_only": 325,
-      "rich": 20,
-      "sparse": 8
+      "load_only": 324,
+      "rich": 21,
+      "sparse": 9
     },
     "fails_to_load": 1,
     "loads": 370,

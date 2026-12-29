@@ -6,7 +6,7 @@ The IntelligentFallbackChunker provides smart, automatic selection between tree-
 
 The intelligent fallback system automatically chooses the best chunking method by analyzing:
 - Tree-sitter language support availability
-- Parse success/failure
+- Whether Tree-sitter finds chunks
 - Token limits and chunk sizes
 - File type and content characteristics
 - Specialized processor availability
@@ -33,31 +33,36 @@ for chunk in chunks:
 
 ## Decision Logic
 
+For files without a known code extension, the specialized processor (3) is checked
+first. Markdown, log, JSON, YAML, TOML and INI files therefore never give
+Tree-sitter chunks here, not even if you pass `language`. Use
+`chunk_file(path, language)` for that.
+
 ### 1. Tree-sitter (Primary)
 
 Used when:
 - Language is supported by tree-sitter
-- Parsing succeeds
+- Tree-sitter finds chunks
 - All chunks fit within token limits
 
 ```python
 # Automatically uses tree-sitter for supported languages
 chunks = fallback.chunk_text(python_code, "script.py")
-# Decision: TREE_SITTER
+# Decision: tree_sitter
 ```
 
 ### 2. Tree-sitter with Splitting
 
 Used when:
 - Language is supported by tree-sitter
-- Parsing succeeds
+- Tree-sitter finds chunks
 - Some chunks exceed token limits
 
 ```python
 # Large functions/classes are automatically split
 fallback = IntelligentFallbackChunker(token_limit=500)
 chunks = fallback.chunk_text(large_class, "module.py")
-# Decision: TREE_SITTER_WITH_SPLIT
+# Decision: tree_sitter_with_split
 ```
 
 ### 3. Specialized Processor
@@ -67,23 +72,28 @@ Used when:
 - File is not a code file
 
 ```python
-# Automatically uses markdown processor
+# Markdown is recognized by its extension
 chunks = fallback.chunk_text(markdown_content, "README.md")
-# Decision: SPECIALIZED_PROCESSOR
+# Decision: specialized_processor
 ```
 
 ### 4. Sliding Window (Fallback)
 
 Used when:
 - No tree-sitter support for language
-- Parse fails or produces no chunks
+- Tree-sitter finds no chunks
 - Unknown file type
 
 ```python
 # Falls back to sliding window for unknown types
 chunks = fallback.chunk_text(text, "data.xyz")
-# Decision: SLIDING_WINDOW
+# Decision: sliding_window
 ```
+
+This makes blocks of 50 lines without overlap.
+
+A grammar that cannot be loaded (`LanguageNotFoundError`) and a syntax error in
+BAML (`ParsingError`) are raised to the caller and do not start the fallback.
 
 ## Features
 
@@ -99,19 +109,28 @@ content = "#!/usr/bin/env python3\n..."
 fallback.chunk_text(content, "script")       # Detects Python from shebang
 ```
 
+If a file exists at the path and has no extension or a less common one, such as
+`.ex` or `.clj`, its text is checked first. A line that starts with `# ` or a word
+such as `INFO` or `ERROR` then makes it markdown or a log, also with a shebang. For
+such files use `chunk_text(content, "python")` from `chunker`.
+
 ### Token Limit Enforcement
 
 ```python
 # Set token limit for LLM compatibility
 fallback = IntelligentFallbackChunker(
-    token_limit=4000,      # GPT-4 safe limit
-    model="gpt-4"          # Use correct tokenizer
+    token_limit=4000,
+    model="gpt-4"
 )
 
-# Large chunks are automatically split
+# Large Tree-sitter chunks are automatically split
 chunks = fallback.chunk_text(large_file, "big.py")
-# All chunks guaranteed <= 4000 tokens
 ```
+
+The limit applies only to files chunked with Tree-sitter, with the exceptions in
+[Token Limits](token_limits.md#2-automatic-chunk-splitting). Chunks from the sliding
+window and the specialized processors are not split and can be larger; check
+`chunk.metadata["token_count"]`.
 
 ### Decision Transparency
 
@@ -138,18 +157,23 @@ fallback = IntelligentFallbackChunker(
     model="claude"
 )
 
-# With sliding window config
+# With a configuration for the line-based fallback
+from chunker.interfaces.fallback import ChunkingMethod, FallbackConfig
+
 fallback = IntelligentFallbackChunker(
-    sliding_window_config={
-        'window_size': 2000,
-        'overlap': 200
-    }
+    sliding_window_config=FallbackConfig(
+        method=ChunkingMethod.LINE_BASED,
+        chunk_size=40,  # Lines per chunk (default 50)
+        overlap=5       # Lines repeated from the previous chunk (default 0)
+    )
 )
 ```
 
+This configuration does not apply to markdown and log files.
+
 ### Supported Languages
 
-The system automatically detects these languages:
+The system detects these languages from the file extension:
 
 ```python
 # Common languages
@@ -163,22 +187,35 @@ The system automatically detects these languages:
 .rb    → ruby
 .php   → php
 .cs    → csharp
-# ... and many more
+# also C, TSX, Swift, Kotlin, Scala, R, Objective-C, Lua, Julia, OCaml, Elixir,
+# Clojure, Haskell, Perl, Bash, Vim script and Emacs Lisp
+```
+
+For other languages, such as SQL or Dart, pass the language yourself:
+
+```python
+chunks = fallback.chunk_text(content, "schema.sql", language="postgres")
 ```
 
 ## Decision Metrics
 
-The system analyzes multiple metrics:
+`get_decision_info()` returns these metrics. The token values describe the
+Tree-sitter chunks before splitting:
 
 ```python
 metrics = {
     'has_tree_sitter_support': True,    # Language supported?
-    'parse_success': True,              # Parse succeeded?
-    'largest_chunk_tokens': 1234,       # Biggest chunk size
-    'average_chunk_tokens': 567,        # Average size
-    'total_tokens': 5678,               # Total tokens
-    'is_code_file': True,               # Code vs text?
-    'token_limit_exceeded': False,      # Any oversized chunks?
+    'parse_success': True,              # Did Tree-sitter find chunks?
+    'largest_chunk_tokens': 1234,       # Biggest chunk size, 0 without such chunks
+    'average_chunk_tokens': 567,        # Average size, 0 without such chunks
+    'total_tokens': 5678,               # Sum over the chunks, nested ones count again;
+                                        # without such chunks: tokens of the file
+    'file_type': 'text',                # Detected file type
+    'is_code_file': True,               # Known code extension?
+    'has_specialized_processor': False,
+    'specialized_processor_name': None,
+    'token_limit_exceeded': False,      # Any oversized Tree-sitter chunks?
+    'parse_error': None,                # For example 'No chunks produced'
 }
 ```
 
@@ -196,8 +233,9 @@ for file_path in project_files:
     
     chunks = fallback.chunk_text(content, file_path)
     
-    # Each file uses optimal method
-    print(f"{file_path}: {chunks[0].metadata['chunking_decision']}")
+    # An empty file gives no chunks
+    if chunks:
+        print(f"{file_path}: {chunks[0].metadata['chunking_decision']}")
 ```
 
 ### LLM Processing Pipeline
@@ -216,40 +254,42 @@ for file_path in repo.get_files():
         file_path
     )
     
-    # All chunks fit in context window
     for chunk in chunks:
+        # Text, markdown, log and config chunks can be over the limit
+        if chunk.metadata["token_count"] > fallback.token_limit:
+            continue  # Or split it yourself
         response = llm.process(chunk.content)
 ```
 
 ### Fallback Handling
 
 ```python
-# System gracefully handles edge cases
 fallback = IntelligentFallbackChunker()
 
-# Empty file - uses sliding window
+# Empty file - returns an empty list
 chunks = fallback.chunk_text("", "empty.py")
 
-# Binary file - detects and handles
-chunks = fallback.chunk_text(binary_content, "image.png")
-
-# Corrupted code - falls back gracefully
+# Broken code - Tree-sitter keeps the chunks that it recognizes.
+# The sliding window is used only if it finds none
 chunks = fallback.chunk_text(corrupted, "broken.py")
 ```
 
-## Integration with Phase 11 Components
+## Text Files
 
-The intelligent fallback integrates with all Phase 11 processors:
+Markdown, log and config files get the decision `specialized_processor`, but today
+they are chunked in blocks of 50 lines, like other text (treesitter-chunker#1041):
 
 ```python
-# Automatically uses specialized processors
-chunks = fallback.chunk_text(markdown, "README.md")    # MarkdownProcessor
-chunks = fallback.chunk_text(logs, "app.log")          # LogProcessor
-chunks = fallback.chunk_text(config, "config.yaml")    # ConfigProcessor
-
-# Falls back to sliding window when needed
-chunks = fallback.chunk_text(text, "notes.txt")        # SlidingWindowEngine
+chunks = fallback.chunk_text(markdown, "README.md")
+chunks = fallback.chunk_text(logs, "app.log")
+chunks = fallback.chunk_text(config, "config.yaml")
 ```
+
+Config files still go through the `ConfigProcessor` first. A format error, such as
+invalid JSON, can therefore raise an error.
+
+For chunks that follow the structure of the file, call `MarkdownProcessor`,
+`LogProcessor` or `ConfigProcessor` from `chunker.processors` directly.
 
 ## Best Practices
 
@@ -261,11 +301,13 @@ chunks = fallback.chunk_text(text, "notes.txt")        # SlidingWindowEngine
    )
    ```
 
-2. **Use Correct Tokenizer Model**
+2. **Treat Token Counts as Estimates**
    ```python
-   # Match tokenizer to LLM
+   # "claude", "llama" and unknown names use the encoding of gpt-4.
+   # Leave a margin and check with the tokenizer of your provider
    fallback = IntelligentFallbackChunker(
-       model="claude"  # For Claude models
+       token_limit=4000,
+       model="claude"
    )
    ```
 
@@ -292,6 +334,8 @@ chunks = fallback.chunk_text(text, "notes.txt")        # SlidingWindowEngine
 ## Limitations
 
 - Language detection is heuristic-based
-- Token counting requires the tiktoken library
-- Specialized processors must be available in the environment
-- Binary files are detected but not chunked
+- Tokens are always counted, also without a limit: tiktoken downloads its encoding on
+  first use, and a special token such as `<|endoftext|>` in the text that is counted
+  raises `ValueError`
+- Binary files are not skipped: filter them out first. Content must be `str`, not
+  `bytes`

@@ -10,20 +10,40 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Literal
 
-from chunker.auto import ZeroConfigAPI
-from chunker._internal.registry import baml_companion_available
+from chunker._internal.chunk_parse import parse_chunk_source
+from chunker._internal.language_pack import REQUIRED_GRAMMARS
+from chunker._internal.sql_setting import SqlSetting
+from chunker._internal.syntax_errors import first_syntax_error
+from chunker._internal.unread_regex import unread_regexes
 from chunker.call_resolution.facts import fact_version
-from chunker.core import _LONE_CR, chunk_file
-from chunker.exceptions import IncrementalCachePlacementError, ParserInitError
-from chunker.parser import get_language_info
+from chunker.core import (
+    _LONE_CR,
+    _chunk_postgres,
+    _line_ending_offsets,
+    _lone_cr_parse_copy,
+    _physical_row,
+    chunk_file,
+    ensure_regular_file,
+)
+from chunker.exceptions import (
+    IncrementalCachePlacementError,
+    NonRegularFileError,
+    ParserInitError,
+)
+from chunker.parser import get_language_info, get_parser
 from chunker.symbol_graph import (
+    _call_site_id,
     _collected_through_symlink,
+    _detect_language,
+    _sql_setting,
     assemble_symbol_graph,
     collect_source_files,
+    empty_symbol_facts,
     extensionless_siblings,
     extract_symbol_facts_for_file,
     extract_symbol_graph,
     module_layout,
+    normalize_include_dirs,
     validate_call_resolution,
 )
 from chunker.types import (
@@ -85,14 +105,6 @@ def _module_name(display_path: str) -> str:
     return ".".join(parts) if parts else path.stem
 
 
-def _detect_language(file_path: Path, fallback: str | None) -> str | None:
-    if fallback:
-        return fallback.lower()
-    if file_path.suffix.lower() == ".baml" and not baml_companion_available():
-        return None
-    return ZeroConfigAPI.EXTENSION_MAP.get(file_path.suffix.lower())
-
-
 def _content_hash(source: bytes) -> str:
     return "sha1:" + hashlib.sha1(source).hexdigest()
 
@@ -101,6 +113,43 @@ def _cache_source_identity(path: Path, language: str | None) -> tuple[str, bool]
     source = path.read_bytes()
     physical_rows = language not in (None, "python") and bool(_LONE_CR.search(source))
     return _content_hash(source), physical_rows
+
+
+def _read_postgres(path: Path) -> bytes | Exception:
+    """Read a PostgreSQL file, or return the error for `_chunk_source` to raise.
+
+    Its hash, its nodes and its edges all come from these bytes. If the file was read
+    for each of them, a change in between could leave a wrong record in the cache.
+    """
+    try:
+        ensure_regular_file(path)
+        return path.read_bytes()
+    except (OSError, NonRegularFileError) as exc:
+        return exc
+
+
+def _postgres_identity(source: bytes | Exception) -> tuple[str, bool]:
+    """Return what `_cache_source_identity` does. The hash is empty after an error."""
+    if isinstance(source, Exception):
+        return "", False
+    return _content_hash(source), bool(_LONE_CR.search(source))
+
+
+def _chunk_source(
+    path: Path, language: str, display_path: str, source: bytes | Exception | None
+) -> list[CodeChunk]:
+    """Return the chunks of a file, from `source` if it is a PostgreSQL file."""
+    if isinstance(source, Exception):
+        raise source
+    if source is not None:
+        return _chunk_postgres(source, display_path, include_retrieval_metadata=True)
+    return chunk_file(
+        path,
+        language,
+        extract_metadata=True,
+        include_retrieval_metadata=True,
+        identity_path=display_path,
+    )
 
 
 def _stable_hash(*values: object) -> str:
@@ -201,6 +250,145 @@ def _node_record(
             "metadata": "retrieval",
         },
     }
+
+
+def _add_postgres_report(
+    file_record: dict[str, Any],
+    node_records: list[dict[str, Any]],
+    source: bytes | Exception | None,
+    *,
+    resolution_mode: ResolutionMode,
+    fail_fast: bool,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Add to a PostgreSQL file and its nodes what its SQL says.
+
+    Takes the nodes of this file, with their final ids. Returns the edges and the
+    diagnostics of the file.
+    """
+    from chunker._internal.postgres.report import postgres_report
+
+    path = file_record["path"]
+    for node in node_records:
+        node["metadata"]["sql"] = {"references_read": False}
+    if file_record["status"] == "error" or not isinstance(source, bytes):
+        return [], []
+    edges: list[dict[str, Any]] = []
+    diagnostics: list[dict[str, Any]] = []
+    try:
+        report = postgres_report(source, fail_fast=fail_fast)
+        for node, statement in zip(node_records, report["statements"], strict=True):
+            span = node["span"]
+            if [span["byte_start"], span["byte_end"]] != statement["span"]:
+                msg = "The nodes do not fit the report"
+                raise RuntimeError(msg)
+            node["kind"] = statement["kind"]
+            node["metadata"]["sql"] = _stable_value(statement["sql"])
+        edges = [
+            _postgres_edge_record(
+                reference,
+                str(node_records[reference["statement"]]["id"]),
+                path,
+                resolution_mode,
+            )
+            for reference in report["references"]
+        ]
+        file_record["skipped_spans"] = report["skipped"]
+        for item in report["unread"]:
+            details = {
+                key: item[key]
+                for key in ("reason", "language", "exception")
+                if key in item
+            }
+            if "statement" in item:
+                details["owner"] = node_records[item["statement"]]["id"]
+            message = f"SQL was not read: {item['reason']}"
+            if item["reason"] == "grammar_missing":
+                # Single quotes, because JSON puts a backslash before double ones.
+                message += (
+                    ". To read it, run: pip install 'treesitter-chunker[postgres]'"
+                )
+            diagnostics.append(
+                _diagnostic(
+                    message,
+                    stage="parse",
+                    code="boundary.sql_unread",
+                    path=path,
+                    location=item.get("location"),
+                    details=details,
+                    severity="warning",
+                )
+            )
+    except Exception as exc:
+        if fail_fast:
+            raise
+        for node in node_records:
+            node["metadata"]["sql"]["references_read"] = False
+        file_record["status"] = "error"
+        edges = []
+        diagnostics = [
+            _diagnostic(
+                str(exc),
+                stage="parse",
+                code="boundary.parse_error",
+                path=path,
+                details={"exception": type(exc).__name__},
+            )
+        ]
+    # Two syntax errors can have the same place, and then the same id.
+    unique = {str(diagnostic["id"]): diagnostic for diagnostic in diagnostics}
+    file_record["diagnostics"] = sorted({*file_record["diagnostics"], *unique})
+    return edges, list(unique.values())
+
+
+def _add_postgres_edges(
+    edges: list[dict[str, Any]],
+    edge_records: list[dict[str, Any]],
+    relationships_by_source: dict[str, list[str]],
+) -> None:
+    for edge in {str(edge["id"]): edge for edge in edges}.values():
+        edge_records.append(edge)
+        relationships_by_source.setdefault(str(edge["source"]), []).append(
+            str(edge["id"])
+        )
+
+
+def _postgres_edge_record(
+    reference: dict[str, Any],
+    source: str,
+    path: str,
+    resolution_mode: ResolutionMode,
+) -> dict[str, Any]:
+    """Make the edge for one place in a routine body, always unresolved."""
+    location, name = reference["location"], reference["reference"]
+    start, end = location["byte_start"], location["byte_end"]
+    # The formula of the call sites in other languages. Its offsets tell apart two
+    # uses of a table on one line.
+    site = _call_site_id(source, path, start, end, start, end, name)
+    is_call = reference["type"] == "calls"
+    metadata = {"file": path, "is_internal": False}
+    if "sql" in reference:
+        metadata["sql"] = reference["sql"]
+    record = {
+        "id": site if is_call else f"edge:{_stable_hash(reference['type'], site)[:16]}",
+        "source": source,
+        "target": name,
+        "type": reference["type"],
+        "resolution": "unresolved",
+        "reference": name,
+        "candidates": [],
+        "location": location,
+        "provenance": {
+            "resolver": "extract_symbol_graph",
+            "source": "syntax",
+            "resolution_mode": resolution_mode,
+            **({"enforcement_grade": "strict"} if resolution_mode == "strict" else {}),
+        },
+        "metadata": metadata,
+    }
+    if is_call:
+        record["call_site_id"] = site
+        record["file"] = path
+    return record
 
 
 def _add_symbol_indexes(
@@ -376,6 +564,60 @@ def _diagnostic(
     }
 
 
+def _unread_code(
+    path: Path, language: str | None, display_path: str
+) -> list[dict[str, Any]]:
+    """Return a warning for each part of a file that may hide code.
+
+    For a file with syntax errors, that is one warning, at the first of them.
+    PostgreSQL files have a report of their own, and BAML files with syntax errors do
+    not get here.
+    """
+    if language is None or language in {"postgres", "baml"}:
+        return []
+    # The same bytes as in chunk_file(), so that the location fits the nodes
+    source = path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")
+    copy = _lone_cr_parse_copy(source, language)
+    root = parse_chunk_source(
+        get_parser(language), source if copy is None else copy, language
+    ).root_node
+    diagnostics = []
+    error = first_syntax_error(root)
+    if error is not None:
+        line_ends = _line_ending_offsets(source)
+        diagnostics.append(
+            _diagnostic(
+                "The file has a syntax error for the parser, so code can be missing",
+                stage="parse",
+                code="boundary.syntax_error",
+                path=display_path,
+                location={
+                    "byte_end": error.end_byte,
+                    "byte_start": error.start_byte,
+                    "end_line": _physical_row(
+                        line_ends, max(error.start_byte, error.end_byte - 1)
+                    ),
+                    "start_line": _physical_row(line_ends, error.start_byte),
+                },
+                severity="warning",
+            )
+        )
+    diagnostics.extend(
+        _diagnostic(
+            "The parser may have mistaken a division after type arguments for a "
+            "regular expression",
+            stage="parse",
+            code="boundary.code_unread",
+            path=display_path,
+            location=location,
+            details={"reason": "regex_after_type_arguments"},
+            severity="warning",
+        )
+        for location in unread_regexes(source, language, root)
+    )
+    return diagnostics
+
+
 def _timings(include_timings: bool, spans: dict[str, float]) -> dict[str, float | None]:
     if not include_timings:
         return dict.fromkeys(TIMING_KEYS)
@@ -399,14 +641,25 @@ def _grammar_version(language: str | None) -> str | None:
     if not language:
         return None
     source = ""
-    if language in {"python", "javascript"}:
+    if language in REQUIRED_GRAMMARS:
         source = f"source={get_language_info(language).capabilities['grammar_source']}:"
+    elif language == "postgres":
+        from chunker._internal.postgres.report import postgres_grammar_versions
+
+        source = f"{postgres_grammar_versions()}:"
     return (
         f"tree-sitter-{language}:"
         f"{source}"
         f"pack={_distribution_version('tree-sitter-language-pack')}:"
         f"runtime={_distribution_version('tree-sitter')}"
     )
+
+
+def _run_grammars(file_records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the `run` field that names the grammars of PostgreSQL files."""
+    if any(record["language"] == "postgres" for record in file_records):
+        return {"grammars": {"postgres": _grammar_version("postgres")}}
+    return {}
 
 
 def _distribution_version(distribution: str) -> str | None:
@@ -468,9 +721,10 @@ def _cache_key_payload(
     semantic_min_confidence: float = 0.0,
     call_resolution: CallResolution = "name",
     symlink: bool = False,
+    include_dirs: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     semantic_requested = semantic_resolvers is not None
-    payload = {
+    payload: dict[str, Any] = {
         "path": normalize_boundary_path(display_path),
         "content_hash": content_hash,
         "language": language,
@@ -497,8 +751,15 @@ def _cache_key_payload(
             semantic_min_confidence if semantic_requested else None
         ),
     }
+    if language == "postgres":
+        # Raise this when the same file gives other records. 1: named_only on edges.
+        # 2: the message of grammar_missing says how to install the grammar.
+        # 3: read more MERGE branches, quantified subqueries and comparisons.
+        payload["postgres_record_version"] = 3
     if call_resolution != "name":
         payload["call_resolution"] = call_resolution
+    if include_dirs:
+        payload["include_dirs"] = list(include_dirs)
     if fact_version(language) is not None or call_resolution != "name":
         payload["call_resolution_version"] = fact_version(language)
         if symlink:
@@ -755,7 +1016,7 @@ def _dependency_summary(
 def _extract_file_cache_record(
     file_path: Path,
     root: Path,
-    language: str | None,
+    detected_language: str | None,
     *,
     resolution_mode: ResolutionMode,
     fail_fast: bool,
@@ -763,33 +1024,35 @@ def _extract_file_cache_record(
     key_payload: dict[str, Any],
     timing_spans: dict[str, float],
     call_resolution: CallResolution = "name",
+    source: bytes | Exception | None = None,
 ) -> tuple[BoundaryCacheRecord, int, int]:
     display_path = normalize_boundary_path(_display_path(file_path, root))
-    detected_language = _detect_language(file_path, language)
     file_id = compute_file_id(display_path)
     file_diagnostics: list[str] = []
     diagnostics: list[dict[str, Any]] = []
     status = "parsed"
     chunks: list[CodeChunk] = []
+    unread_code: list[dict[str, Any]] = []
     parse_failures = 0
     metadata_failures = 0
-    symbol_facts = extract_symbol_facts_for_file(
-        file_path,
-        root,
-        language,
-        fail_fast=fail_fast,
-        call_resolution=call_resolution,
-    )
+    if detected_language == "postgres":
+        # As in extract_symbol_graph.
+        symbol_facts = empty_symbol_facts(
+            file_path, root, detected_language, call_resolution
+        )
+    else:
+        symbol_facts = extract_symbol_facts_for_file(
+            file_path,
+            root,
+            detected_language,
+            fail_fast=fail_fast,
+            call_resolution=call_resolution,
+        )
     if detected_language:
         try:
             started_at = time.perf_counter()
-            chunks = chunk_file(
-                file_path,
-                detected_language,
-                extract_metadata=True,
-                include_retrieval_metadata=True,
-                identity_path=display_path,
-            )
+            chunks = _chunk_source(file_path, detected_language, display_path, source)
+            unread_code = _unread_code(file_path, detected_language, display_path)
             _add_duration(timing_spans, "parse_ms", started_at)
         except Exception as exc:  # pragma: no cover - parser dependent
             _add_duration(timing_spans, "parse_ms", started_at)
@@ -808,6 +1071,8 @@ def _extract_file_cache_record(
             file_diagnostics.append(str(diagnostic["id"]))
     else:
         status = "skipped"
+    diagnostics.extend(unread_code)
+    file_diagnostics.extend(str(item["id"]) for item in unread_code)
 
     module = _module_name(display_path)
     node_records: list[dict[str, Any]] = []
@@ -852,6 +1117,17 @@ def _extract_file_cache_record(
         "status": status,
         "diagnostics": sorted(dict.fromkeys(file_diagnostics)),
     }
+    if detected_language == "postgres":
+        started_at = time.perf_counter()
+        symbol_facts["postgres_edges"], unread = _add_postgres_report(
+            file_record,
+            node_records,
+            source,
+            resolution_mode=resolution_mode,
+            fail_fast=fail_fast,
+        )
+        _add_duration(timing_spans, "parse_ms", started_at)
+        diagnostics.extend(unread)
     record = BoundaryCacheRecord(
         path=display_path,
         content_hash=str(key_payload["content_hash"]),
@@ -872,9 +1148,9 @@ def _dedupe_node_identities(node_records: list[dict[str, Any]]) -> None:
     Same-name overloads share a ``definition_id`` because ``qualified_route``
     cannot express the signature, so ``select_node_identity`` would give them the
     same Boundary node id and the id-keyed ``symbol_indexes`` would collapse them
-    (dropping one). When two nodes carry the same ``id`` we append the
-    collision-free ``node_id`` (IDENTITY phase) to make them distinct, in stable
-    input order, without making non-colliding ids position-sensitive.
+    (dropping one). When several nodes carry the same ``id``, the first keeps it and
+    the others get an ordinal (``#1``, ``#2``) in stable input order. Unlike the
+    ``node_id``, it does not depend on a position.
     """
     seen: dict[str, int] = {}
     for node in node_records:
@@ -908,8 +1184,8 @@ def _node_symbol_indexes(node_records: list[dict[str, Any]]) -> dict[str, str]:
             value = node.get(key)
             if value:
                 # first-wins: do NOT let a later same-name overload
-                # silently steal edges from the first (COREFIX owns signature-aware
-                # overload edge disambiguation).
+                # silently steal edges from the first. Edges are not matched to
+                # overloads by signature.
                 indexes.setdefault(str(value), node_id)
         module_name = _module_name(str(node.get("path") or ""))
         for key in ("qualified_name", "symbol"):
@@ -939,11 +1215,15 @@ def _assemble_boundary_ir(
     semantic_min_confidence: float,
     timing_spans: dict[str, float],
     total_started_at: float,
+    sql: SqlSetting,
+    include_dirs: tuple[str, ...],
     call_resolution: CallResolution = "name",
     exclude_dir: Path | None = None,
 ) -> dict[str, Any]:
     started_at = time.perf_counter()
-    links, variants = module_layout(root, exclude_dir=exclude_dir)
+    links, variants = module_layout(
+        root, exclude_dir=exclude_dir, include_dirs=include_dirs
+    )
     graph = assemble_symbol_graph(
         symbol_facts,
         total_files=len(file_records),
@@ -955,9 +1235,10 @@ def _assemble_boundary_ir(
         language_filter=language,
         directory_symlinks=links,
         variant_paths=variants,
-        extensionless_paths=(
-            extensionless_siblings(root, files) if variants is None else None
+        extensionless_paths=extensionless_siblings(
+            root, files, exclude_dir=exclude_dir
         ),
+        include_dirs=include_dirs,
     )
     _add_duration(timing_spans, "graph_assembly_ms", started_at)
     diagnostics.extend(
@@ -998,6 +1279,11 @@ def _assemble_boundary_ir(
         relationships_by_source.setdefault(str(edge["source"]), []).append(
             str(edge["id"])
         )
+    _add_postgres_edges(
+        [edge for facts in symbol_facts for edge in facts.get("postgres_edges", [])],
+        edge_records,
+        relationships_by_source,
+    )
     _merge_semantic_edges(
         root=root,
         language=language,
@@ -1026,7 +1312,7 @@ def _assemble_boundary_ir(
     )
     graph_failures = len(graph.get("errors", []))
     semantic_requested = semantic_resolvers is not None
-    run_options = {
+    run_options: dict[str, Any] = {
         "include_retrieval_metadata": True,
         "language": language,
         "resolution_mode": resolution_mode,
@@ -1035,6 +1321,8 @@ def _assemble_boundary_ir(
     }
     if call_resolution != "name":
         run_options["call_resolution"] = call_resolution
+    if include_dirs:
+        run_options["include_dirs"] = list(include_dirs)
     if semantic_requested:
         run_options["semantic_min_confidence"] = semantic_min_confidence
         run_options["semantic_resolvers"] = list(
@@ -1086,6 +1374,8 @@ def _assemble_boundary_ir(
             "canonical": canonical,
             "options": run_options,
             "timings": {},
+            **_run_grammars(file_records),
+            **({} if language else sql.run_field()),
         },
     }
     timing_spans["total_ms"] = (time.perf_counter() - total_started_at) * 1000
@@ -1134,6 +1424,8 @@ def extract_boundary_ir(
     semantic_resolvers: tuple[SemanticResolver, ...] | None = None,
     semantic_min_confidence: float = 0.0,
     call_resolution: CallResolution = "name",
+    sql_dialect: Literal["postgres", "generic"] | None = None,
+    include_dirs: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Extract Boundary IR for a source file or repository.
 
@@ -1142,11 +1434,19 @@ def extract_boundary_ir(
     Import statements are unresolved observations in every language. Bare-name
     matching is heuristic. The experimental structural and imports modes add
     lexical and import proofs for bare calls. See docs/call-resolution.md.
+
+    ``sql_dialect`` says what dialect all ``.sql`` files have. With ``None``, the
+    ``[sql]`` table of a ``.chunkerrc`` in ``path`` can say so. Neither has an effect if
+    ``language`` is given. A wrong table raises ``ConfigurationError``.
+
+    ``include_dirs`` opts into scanning directories named ``archive``, ``build``
+    or ``dist`` below the selected root. Other names raise ``ValueError``.
     """
     if resolution_mode not in RESOLUTION_MODES:
         msg = f"Unsupported resolution_mode: {resolution_mode}"
         raise ValueError(msg)
     validate_call_resolution(call_resolution)
+    include_dirs = normalize_include_dirs(include_dirs)
     _validate_semantic_min_confidence(semantic_min_confidence)
     semantic_resolvers = (
         None if semantic_resolvers is None else tuple(semantic_resolvers)
@@ -1154,6 +1454,7 @@ def extract_boundary_ir(
     total_started_at = time.perf_counter()
     timing_spans: dict[str, float] = {}
     root = Path(path)
+    sql = _sql_setting(root, sql_dialect)
     if incremental:
         return _extract_boundary_ir_incremental(
             root,
@@ -1170,6 +1471,8 @@ def extract_boundary_ir(
             timing_spans=timing_spans,
             total_started_at=total_started_at,
             call_resolution=call_resolution,
+            sql=sql,
+            include_dirs=include_dirs,
         )
     return _extract_boundary_ir_cold(
         root,
@@ -1184,6 +1487,8 @@ def extract_boundary_ir(
         timing_spans=timing_spans,
         total_started_at=total_started_at,
         call_resolution=call_resolution,
+        sql=sql,
+        include_dirs=include_dirs,
     )
 
 
@@ -1201,20 +1506,30 @@ def _extract_boundary_ir_cold(
     timing_spans: dict[str, float],
     total_started_at: float,
     call_resolution: CallResolution,
+    sql: SqlSetting,
+    include_dirs: tuple[str, ...],
     exclude_dir: Path | None = None,
 ) -> dict[str, Any]:
     started_at = time.perf_counter()
-    files = collect_source_files(root, language, exclude_dir=exclude_dir)
+    files = collect_source_files(
+        root, language, exclude_dir=exclude_dir, include_dirs=include_dirs
+    )
     _add_duration(timing_spans, "parse_ms", started_at)
     started_at = time.perf_counter()
-    graph = extract_symbol_graph(
-        root,
-        language,
-        resolution_mode=resolution_mode,
-        fail_fast=fail_fast,
-        call_resolution=call_resolution,
-        exclude_dir=exclude_dir,
-    )
+    graph: dict[str, Any] = {}
+    languages = [_detect_language(path, language, root, sql) for path in files]
+    # The graph has nothing about PostgreSQL files, but would open them.
+    if not files or any(name != "postgres" for name in languages):
+        graph = extract_symbol_graph(
+            root,
+            language,
+            resolution_mode=resolution_mode,
+            fail_fast=fail_fast,
+            call_resolution=call_resolution,
+            exclude_dir=exclude_dir,
+            _boundary_sql=sql,
+            _include_dirs=include_dirs,
+        )
     _add_duration(timing_spans, "graph_assembly_ms", started_at)
     file_records: list[dict[str, Any]] = []
     node_records: list[dict[str, Any]] = []
@@ -1228,30 +1543,31 @@ def _extract_boundary_ir_cold(
         )
         for message in graph.get("errors", [])
     ]
+    postgres_edges: list[dict[str, Any]] = []
     symbol_indexes: dict[str, str] = {}
     parse_failures = 0
     metadata_failures = 0
     serialization_failures = 0
 
-    for file_path in files:
+    for file_path, detected_language in zip(files, languages, strict=True):
         # BUG-4: normalize on the cold path too, so cold and incremental funnel
         # every path through the same total normalization before any ID.
         display_path = normalize_boundary_path(_display_path(file_path, root))
-        detected_language = _detect_language(file_path, language)
         file_id = compute_file_id(display_path)
         file_diagnostics: list[str] = []
         status = "parsed"
         chunks: list[CodeChunk] = []
+        unread_code: list[dict[str, Any]] = []
+        source: bytes | Exception | None = None
+        if detected_language == "postgres":
+            source = _read_postgres(file_path)
         if detected_language:
             try:
                 started_at = time.perf_counter()
-                chunks = chunk_file(
-                    file_path,
-                    detected_language,
-                    extract_metadata=True,
-                    include_retrieval_metadata=True,
-                    identity_path=display_path,
+                chunks = _chunk_source(
+                    file_path, detected_language, display_path, source
                 )
+                unread_code = _unread_code(file_path, detected_language, display_path)
                 _add_duration(timing_spans, "parse_ms", started_at)
             except Exception as exc:  # pragma: no cover - parser dependent
                 _add_duration(timing_spans, "parse_ms", started_at)
@@ -1270,8 +1586,11 @@ def _extract_boundary_ir_cold(
                 file_diagnostics.append(str(diagnostic["id"]))
         else:
             status = "skipped"
+        diagnostics.extend(unread_code)
+        file_diagnostics.extend(str(item["id"]) for item in unread_code)
 
         module = _module_name(display_path)
+        first_node = len(node_records)
         for chunk in chunks:
             try:
                 started_at = time.perf_counter()
@@ -1308,7 +1627,11 @@ def _extract_boundary_ir_cold(
                 "id": file_id,
                 "path": display_path,
                 "language": detected_language,
-                "content_hash": _content_hash(file_path.read_bytes()),
+                "content_hash": (
+                    _content_hash(file_path.read_bytes())
+                    if source is None
+                    else _postgres_identity(source)[0]
+                ),
                 "parser": (
                     f"tree-sitter-{detected_language}" if detected_language else None
                 ),
@@ -1316,6 +1639,24 @@ def _extract_boundary_ir_cold(
                 "diagnostics": sorted(dict.fromkeys(file_diagnostics)),
             }
         )
+        if detected_language == "postgres":
+            started_at = time.perf_counter()
+            file_nodes = node_records[first_node:]
+            # An id holds the path, so no node of another file can have the same.
+            _dedupe_node_identities(file_nodes)
+            edges, unread = _add_postgres_report(
+                file_records[-1],
+                file_nodes,
+                source,
+                resolution_mode=resolution_mode,
+                fail_fast=fail_fast,
+            )
+            _add_duration(timing_spans, "parse_ms", started_at)
+            postgres_edges.extend(edges)
+            diagnostics.extend(unread)
+            parse_failures += sum(
+                item["code"] == "boundary.parse_error" for item in unread
+            )
 
     # Disambiguate colliding node ids + rebuild the symbol index from the
     # deduped records BEFORE edge resolution, so no chunk is dropped and
@@ -1338,6 +1679,7 @@ def _extract_boundary_ir_cold(
         relationships_by_source.setdefault(str(edge["source"]), []).append(
             str(edge["id"])
         )
+    _add_postgres_edges(postgres_edges, edge_records, relationships_by_source)
     _merge_semantic_edges(
         root=root,
         language=language,
@@ -1368,7 +1710,7 @@ def _extract_boundary_ir_cold(
     graph_failures = len(graph.get("errors", []))
     failure_buckets = _failure_buckets(diagnostics)
     semantic_requested = semantic_resolvers is not None
-    run_options = {
+    run_options: dict[str, Any] = {
         "include_retrieval_metadata": True,
         "language": language,
         "resolution_mode": resolution_mode,
@@ -1377,6 +1719,8 @@ def _extract_boundary_ir_cold(
     }
     if call_resolution != "name":
         run_options["call_resolution"] = call_resolution
+    if include_dirs:
+        run_options["include_dirs"] = list(include_dirs)
     if semantic_requested:
         run_options["semantic_min_confidence"] = semantic_min_confidence
         run_options["semantic_resolvers"] = list(
@@ -1428,6 +1772,8 @@ def _extract_boundary_ir_cold(
             "canonical": canonical,
             "options": run_options,
             "timings": {},
+            **_run_grammars(file_records),
+            **({} if language else sql.run_field()),
         },
     }
     timing_spans["total_ms"] = (time.perf_counter() - total_started_at) * 1000
@@ -1462,6 +1808,14 @@ def _extract_boundary_ir_cold(
     return ir
 
 
+def _reader_failed(record: BoundaryCacheRecord) -> bool:
+    """Say whether an error hid what a PostgreSQL file uses. It may not come again."""
+    return any(
+        (diagnostic.get("details") or {}).get("reason") == "reader_failed"
+        for diagnostic in record.diagnostics
+    )
+
+
 def _extract_boundary_ir_incremental(
     root: Path,
     language: str | None,
@@ -1477,26 +1831,44 @@ def _extract_boundary_ir_incremental(
     semantic_min_confidence: float,
     timing_spans: dict[str, float],
     total_started_at: float,
+    sql: SqlSetting,
+    include_dirs: tuple[str, ...],
     call_resolution: CallResolution = "name",
 ) -> dict[str, Any]:
     cache_root = _cache_dir_for(root, cache_dir)
     exclude_dir = _incremental_cache_exclusion(root, cache_root)
     started_at = time.perf_counter()
-    files = collect_source_files(root, language, exclude_dir=exclude_dir)
+    files = collect_source_files(
+        root, language, exclude_dir=exclude_dir, include_dirs=include_dirs
+    )
     _add_duration(timing_spans, "parse_ms", started_at)
     index = load_cache_index(cache_root)
     current_payloads: dict[str, dict[str, Any]] = {}
     current_keys: dict[str, str] = {}
     current_hashes: dict[str, str] = {}
+    languages: dict[str, str | None] = {}
     invalid_paths: set[str] = set()
     cached_records: dict[str, BoundaryCacheRecord] = {}
+    recomputed: dict[str, BoundaryCacheRecord] = {}
 
+    # Of two files with one path, as `a/b` and `a\b` have, only the last one counts. To
+    # look at both would let each run replace the record of the run before. But the
+    # language is found for both, so that a wrong `[sql]` table is always an error.
+    path_by_display: dict[str, Path] = {}
     for file_path in files:
         display_path = normalize_boundary_path(_display_path(file_path, root))
-        detected_language = _detect_language(file_path, language)
-        content_hash, physical_rows = _cache_source_identity(
-            file_path, detected_language
-        )
+        path_by_display[display_path] = file_path
+        languages[display_path] = _detect_language(file_path, language, root, sql)
+    for display_path, file_path in path_by_display.items():
+        detected_language = languages[display_path]
+        source: bytes | Exception | None = None
+        if detected_language == "postgres":
+            source = _read_postgres(file_path)
+            content_hash, physical_rows = _postgres_identity(source)
+        else:
+            content_hash, physical_rows = _cache_source_identity(
+                file_path, detected_language
+            )
         try:
             payload = _cache_key_payload(
                 display_path=display_path,
@@ -1508,6 +1880,7 @@ def _extract_boundary_ir_incremental(
                 semantic_min_confidence=semantic_min_confidence,
                 call_resolution=call_resolution,
                 symlink=_collected_through_symlink(file_path, root),
+                include_dirs=include_dirs,
             )
         except ParserInitError:
             if fail_fast:
@@ -1526,6 +1899,8 @@ def _extract_boundary_ir_incremental(
                 total_started_at=time.perf_counter(),
                 call_resolution=call_resolution,
                 exclude_dir=exclude_dir,
+                sql=sql,
+                include_dirs=include_dirs,
             )
         if physical_rows:
             payload["physical_row_version"] = 1
@@ -1539,6 +1914,7 @@ def _extract_boundary_ir_incremental(
             if (
                 record is None
                 or record.file_record.get("status") == "error"
+                or _reader_failed(record)
                 or record.key_payload != payload
                 or record.path != display_path
                 or record.content_hash != content_hash
@@ -1549,6 +1925,24 @@ def _extract_boundary_ir_incremental(
                 cached_records[display_path] = record
         else:
             invalid_paths.add(display_path)
+        if source is not None and display_path in cached_records:
+            # The key covers all that this record depends on, so no other file and no
+            # damaged index can make it out of date.
+            index.content_hashes[display_path] = content_hash
+        elif source is not None:
+            # Now, so that the bytes of only one file are kept.
+            recomputed[display_path], _, _ = _extract_file_cache_record(
+                file_path,
+                root,
+                detected_language,
+                resolution_mode=resolution_mode,
+                fail_fast=fail_fast,
+                cache_key=cache_key,
+                key_payload=payload,
+                timing_spans=timing_spans,
+                call_resolution=call_resolution,
+                source=source,
+            )
 
     changed_paths, deleted_paths = detect_changed_paths(
         current_hashes,
@@ -1562,22 +1956,17 @@ def _extract_boundary_ir_incremental(
         if old_key:
             prune_cache_record(cache_root, old_key)
 
-    recomputed: dict[str, BoundaryCacheRecord] = {}
     current_summaries: dict[str, dict[str, Any]] = {}
     parse_failures = 0
     metadata_failures = 0
-    path_by_display = {
-        normalize_boundary_path(_display_path(file_path, root)): file_path
-        for file_path in files
-    }
     for display_path in changed_paths:
         file_path = path_by_display.get(display_path)
-        if file_path is None:
+        if file_path is None or display_path in recomputed:
             continue
         record, parse_count, metadata_count = _extract_file_cache_record(
             file_path,
             root,
-            language,
+            languages[display_path],
             resolution_mode=resolution_mode,
             fail_fast=fail_fast,
             cache_key=current_keys[display_path],
@@ -1598,7 +1987,7 @@ def _extract_boundary_ir_incremental(
         current_summaries=current_summaries,
     )
     for display_path in impacted_paths:
-        if display_path in recomputed:
+        if display_path in recomputed or languages.get(display_path) == "postgres":
             continue
         file_path = path_by_display.get(display_path)
         if file_path is None:
@@ -1606,7 +1995,7 @@ def _extract_boundary_ir_incremental(
         record, parse_count, metadata_count = _extract_file_cache_record(
             file_path,
             root,
-            language,
+            languages[display_path],
             resolution_mode=resolution_mode,
             fail_fast=fail_fast,
             cache_key=current_keys[display_path],
@@ -1626,7 +2015,7 @@ def _extract_boundary_ir_incremental(
             record, parse_count, metadata_count = _extract_file_cache_record(
                 file_path,
                 root,
-                language,
+                languages[display_path],
                 resolution_mode=resolution_mode,
                 fail_fast=fail_fast,
                 cache_key=current_keys[display_path],
@@ -1668,4 +2057,6 @@ def _extract_boundary_ir_incremental(
         total_started_at=total_started_at,
         call_resolution=call_resolution,
         exclude_dir=exclude_dir,
+        sql=sql,
+        include_dirs=include_dirs,
     )

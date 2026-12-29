@@ -2,7 +2,18 @@
 
 This directory contains advanced chunking strategies that go beyond basic function/class extraction. Each strategy uses Tree-sitter's full AST capabilities to create intelligent, semantically-aware chunks.
 
+`chunk_file`, `chunk_text` and the `tsc` command don't use these strategies. Call them directly, as shown below.
+
 ## Available Strategies
+
+| Strategy | Languages |
+|----------|-----------|
+| SemanticChunker | python, javascript, typescript, java, c, cpp, rust, go, ruby, php |
+| HierarchicalChunker | python, javascript, java, c, rust |
+| AdaptiveChunker | Any language with a grammar |
+| CompositeChunker | Any language with a grammar; uses the strategies that support it |
+
+`chunk()` does not check the language. Call `can_handle(file_path, language)` first.
 
 ### 1. SemanticChunker
 Uses AST semantics for intelligent chunk boundaries based on code meaning and relationships.
@@ -42,7 +53,7 @@ Dynamically adjusts chunk size based on code complexity and other metrics.
 - Smaller chunks for complex code
 - Larger chunks for simple, cohesive code
 - Considers complexity, coupling, and density
-- Balances chunk sizes
+- Merges very small neighboring chunks
 - Respects natural boundaries
 
 **Best for:**
@@ -54,11 +65,13 @@ Dynamically adjusts chunk size based on code complexity and other metrics.
 Combines multiple strategies using configurable fusion methods.
 
 **Features:**
-- Runs multiple strategies in parallel
+- Runs multiple strategies one after another and combines their results
 - Fusion methods: union, intersection, consensus, weighted
 - Handles overlapping chunks
 - Quality-based filtering
 - Strategy weighting
+
+The default fusion method, `consensus`, looks for at least two chunks with the same node type that start in the same block of five lines and end in the same block of five lines, and keeps one of them. Usually they come from different strategies, but two short neighboring functions from one strategy count too, and then one of the functions is missing. The result can also be empty, in any language (treesitter-chunker#1043). Set `fusion_method` to `union` to combine the chunks of all strategies.
 
 **Best for:**
 - Production systems needing robustness
@@ -94,12 +107,19 @@ chunks = chunker.chunk(tree.root_node, source_code.encode(), "file.py", "python"
 from chunker.strategies import CompositeChunker
 from chunker.config import get_profile
 
-# Load a predefined profile
+# Load a predefined profile (list_profiles() returns all names)
 profile = get_profile('code_review')
 
 # Create chunker with profile
 chunker = CompositeChunker()
-chunker.configure(profile.config.composite)
+chunker.configure({
+    **profile.config.composite,
+    # Settings for the individual strategies
+    'strategy_configs': {
+        name: profile.config.get_strategy_config(name)
+        for name in ('semantic', 'hierarchical', 'adaptive')
+    }
+})
 
 # Chunk your code
 chunks = chunker.chunk(tree.root_node, source_code.encode(), "file.py", "python")
@@ -109,6 +129,7 @@ chunks = chunker.chunk(tree.root_node, source_code.encode(), "file.py", "python"
 
 ```python
 from chunker.config import StrategyConfig
+from chunker.strategies import AdaptiveChunker
 
 # Create custom configuration
 config = StrategyConfig(
@@ -129,15 +150,19 @@ chunker = AdaptiveChunker()
 chunker.configure(config.get_strategy_config('adaptive'))
 ```
 
+`save_strategy_config(config, path)` and `load_strategy_config(path)` in `chunker.config` write and read a configuration as JSON or YAML.
+
 ## Configuration Options
 
 ### Common Options
-- `min_chunk_size`: Minimum chunk size in lines
-- `max_chunk_size`: Maximum chunk size in lines
+- `min_chunk_size`: Target minimum chunk size in lines (default 10; HierarchicalChunker 5)
+- `max_chunk_size`: Target maximum chunk size in lines (default 200; HierarchicalChunker 100)
+
+These guide merging and splitting but are not hard limits: smaller and larger chunks can occur. CompositeChunker has neither option; set them for each strategy in `strategy_configs`.
 
 ### Strategy-Specific Options
 
-See each strategy's class documentation for detailed configuration options.
+See `StrategyConfig` in `chunker/config/strategy_config.py` for the options of each strategy and their defaults.
 
 ## Analysis Tools
 
@@ -149,28 +174,33 @@ The strategies use advanced AST analysis tools:
 
 ## Performance Considerations
 
-- SemanticChunker: Higher overhead due to deep analysis
-- HierarchicalChunker: Efficient for navigation-focused use cases
-- AdaptiveChunker: Good balance of quality and performance
-- CompositeChunker: Overhead depends on enabled strategies
+- HierarchicalChunker: No code analysis, only the structure of the AST
+- SemanticChunker: Analyzes the semantics and complexity of every AST node
+- AdaptiveChunker: Analyzes the complexity, coupling and semantics of every AST node it visits
+- CompositeChunker: Runs every strategy that supports the language, so their costs add up
 
 ## Extending Strategies
 
 All strategies implement the `ChunkingStrategy` interface:
 
 ```python
+from typing import Any
+
+from tree_sitter import Node
+
 from chunker.interfaces.base import ChunkingStrategy
+from chunker.types import CodeChunk
 
 class CustomChunker(ChunkingStrategy):
     def can_handle(self, file_path: str, language: str) -> bool:
         # Return True if this strategy can handle the file
         pass
     
-    def chunk(self, ast: Node, source: bytes, file_path: str, language: str) -> List[CodeChunk]:
+    def chunk(self, ast: Node, source: bytes, file_path: str, language: str) -> list[CodeChunk]:
         # Implement chunking logic
         pass
     
-    def configure(self, config: Dict[str, Any]) -> None:
+    def configure(self, config: dict[str, Any]) -> None:
         # Handle configuration updates
         pass
 ```

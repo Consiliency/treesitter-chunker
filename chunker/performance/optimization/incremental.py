@@ -2,12 +2,14 @@
 
 import difflib
 import logging
+from copy import copy
 
 from tree_sitter import Parser, Tree
 
 from chunker.interfaces.performance import (
     IncrementalParser as IncrementalParserInterface,
 )
+from chunker.interfaces.performance import _EditRange
 from chunker.parser import get_parser, list_languages
 from chunker.types import CodeChunk
 
@@ -32,7 +34,7 @@ class IncrementalParser(IncrementalParserInterface):
         self,
         old_tree: Tree,
         source: bytes,
-        changed_ranges: list[tuple[int, int, int, int]],
+        changed_ranges: list[_EditRange],
         language: str | None = None,
     ) -> Tree:
         """Parse incrementally based on changes.
@@ -43,7 +45,7 @@ class IncrementalParser(IncrementalParserInterface):
         Args:
             old_tree: Previous parse tree
             source: New source code
-            changed_ranges: List of (start_byte, old_end_byte, new_end_byte, start_point)
+            changed_ranges: Edits from detect_changes, in old-source coordinates
             language: Optional language name. When omitted the language is
                 detected from ``old_tree`` so the re-parse uses the tree's REAL
                 grammar (never a hardcoded default).
@@ -54,18 +56,34 @@ class IncrementalParser(IncrementalParserInterface):
         if not old_tree or not hasattr(old_tree, "root_node"):
             raise ValueError("Invalid old_tree provided")
         parser = self._get_parser_for_tree(old_tree, language)
-        # Capture the OLD source before any edits so ``old_end_point`` is
-        # computed in the pre-edit coordinate space.
-        # Node.text is Optional in the tree-sitter stubs; coerce to bytes.
-        old_source = old_tree.root_node.text or b""
-        for start_byte, old_end_byte, new_end_byte, start_point in changed_ranges:
+        old_root = old_tree.root_node
+        old_source = old_root.text
+        if old_source is None or any(
+            start < old_root.start_byte or end > old_root.end_byte
+            for start, end, _, _ in changed_ranges
+        ):
+            # The root can omit leading whitespace. Without the replaced bytes
+            # we cannot compute the old end point for an edit in that prefix.
+            return parser.parse(source)
+
+        # Edit right to left to keep earlier old-source coordinates valid.
+        # Only the slice in the final source needs the shift from earlier edits.
+        shift = sum(new_end - old_end for _, old_end, new_end, _ in changed_ranges)
+        for start_byte, old_end_byte, new_end_byte, start_point in reversed(
+            changed_ranges
+        ):
+            shift -= new_end_byte - old_end_byte
+            removed = old_source[
+                start_byte - old_root.start_byte : old_end_byte - old_root.start_byte
+            ]
+            inserted = source[start_byte + shift : new_end_byte + shift]
             old_tree.edit(
                 start_byte=start_byte,
                 old_end_byte=old_end_byte,
                 new_end_byte=new_end_byte,
                 start_point=start_point,
-                old_end_point=self._calculate_point(old_source, old_end_byte),
-                new_end_point=self._calculate_point(source, new_end_byte),
+                old_end_point=self._point_after(start_point, removed),
+                new_end_point=self._point_after(start_point, inserted),
             )
         new_tree = parser.parse(source, old_tree)
         logger.debug("Incremental parse completed. Changes: %s", len(changed_ranges))
@@ -75,7 +93,7 @@ class IncrementalParser(IncrementalParserInterface):
         self,
         old_source: bytes,
         new_source: bytes,
-    ) -> list[tuple[int, int, int, int]]:
+    ) -> list[_EditRange]:
         """Detect changed ranges between sources.
 
         Uses difflib to find the differences and converts them to Tree-sitter
@@ -86,32 +104,21 @@ class IncrementalParser(IncrementalParserInterface):
             new_source: New source code
 
         Returns:
-            List of changed ranges in Tree-sitter format
+            Edits ordered by start_byte. Each contains (start_byte, old_end_byte,
+            start_byte + replacement length in bytes, start_point).
         """
-        old_lines = old_source.decode("utf-8", errors="replace").splitlines(
-            keepends=True,
-        )
-        new_lines = new_source.decode("utf-8", errors="replace").splitlines(
-            keepends=True,
-        )
+        old_lines = old_source.splitlines(keepends=True)
+        new_lines = new_source.splitlines(keepends=True)
         matcher = difflib.SequenceMatcher(None, old_lines, new_lines)
         changes = []
+        start_byte = 0
         for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
-            if tag == "equal":
-                sum(len(line.encode("utf-8")) for line in old_lines[old_start:old_end])
-                sum(len(line.encode("utf-8")) for line in new_lines[new_start:new_end])
-            else:
-                start_byte = sum(
-                    len(line.encode("utf-8")) for line in old_lines[:old_start]
-                )
-                old_end_byte = sum(
-                    len(line.encode("utf-8")) for line in old_lines[:old_end]
-                )
-                new_end_byte = start_byte + sum(
-                    len(line.encode("utf-8")) for line in new_lines[new_start:new_end]
-                )
+            old_end_byte = start_byte + sum(map(len, old_lines[old_start:old_end]))
+            if tag != "equal":
+                new_end_byte = start_byte + sum(map(len, new_lines[new_start:new_end]))
                 start_point = self._calculate_point(old_source, start_byte)
                 changes.append((start_byte, old_end_byte, new_end_byte, start_point))
+            start_byte = old_end_byte
         logger.debug("Detected %s change ranges", len(changes))
         return changes
 
@@ -120,17 +127,18 @@ class IncrementalParser(IncrementalParserInterface):
         old_chunks: list[CodeChunk],
         _old_tree: Tree,
         _new_tree: Tree,
-        changed_ranges: list[tuple[int, int, int, int]],
+        changed_ranges: list[_EditRange],
     ) -> list[CodeChunk]:
         """Update chunks based on incremental changes.
 
-        This method efficiently updates only the chunks that were affected
-        by the changes.
+        Returns chunks outside the changed byte ranges, with shifted byte
+        offsets. Line numbers and chunk IDs are carried over. A complete
+        result requires extracting chunks from the new tree.
 
         Args:
             old_chunks: Previous chunks
-            old_tree: Previous parse tree
-            new_tree: New parse tree
+            _old_tree: Previous parse tree
+            _new_tree: New parse tree
             changed_ranges: Ranges that changed
 
         Returns:
@@ -138,9 +146,6 @@ class IncrementalParser(IncrementalParserInterface):
         """
         if not changed_ranges:
             return old_chunks
-        affected_ranges = set()
-        for start_byte, old_end_byte, _new_end_byte, _ in changed_ranges:
-            affected_ranges.add((start_byte, old_end_byte))
         affected_chunk_ids = set()
         for chunk in old_chunks:
             for start_byte, old_end_byte, _new_end_byte, _ in changed_ranges:
@@ -154,13 +159,6 @@ class IncrementalParser(IncrementalParserInterface):
             len(old_chunks),
         )
 
-        # For now, we'll need to re-chunk the affected areas
-        # In a full implementation, we would:
-        # 1. Keep unaffected chunks
-        # 2. Re-parse only affected areas
-        # 3. Merge the results
-
-        # This is a simplified version that marks which chunks need updating
         updated_chunks = []
         for chunk in old_chunks:
             if chunk.chunk_id not in affected_chunk_ids:
@@ -230,17 +228,22 @@ class IncrementalParser(IncrementalParserInterface):
         """
         if byte_offset <= 0:
             return 0, 0
-        text = source[:byte_offset].decode("utf-8", errors="replace")
-        lines = text.splitlines()
-        row = len(lines) - 1
-        column = len(lines[-1]) if lines else 0
-        return row, column
+        return (
+            source.count(b"\n", 0, byte_offset),
+            min(byte_offset, len(source)) - (source.rfind(b"\n", 0, byte_offset) + 1),
+        )
+
+    @classmethod
+    def _point_after(cls, start_point: tuple[int, int], text: bytes) -> tuple[int, int]:
+        row, column = cls._calculate_point(text, len(text))
+        start_row, start_column = start_point
+        return start_row + row, column if row else start_column + column
 
     @classmethod
     def _adjust_chunk_offsets(
         cls,
         chunk: CodeChunk,
-        changed_ranges: list[tuple[int, int, int, int]],
+        changed_ranges: list[_EditRange],
     ) -> CodeChunk:
         """Adjust chunk byte offsets based on changes.
 
@@ -253,22 +256,12 @@ class IncrementalParser(IncrementalParserInterface):
         """
         byte_adjustment = 0
         for start_byte, old_end_byte, new_end_byte, _ in changed_ranges:
-            if start_byte < chunk.byte_start:
+            if start_byte <= chunk.byte_start:
                 byte_adjustment += new_end_byte - old_end_byte
         if byte_adjustment != 0:
-            return CodeChunk(
-                language=chunk.language,
-                file_path=chunk.file_path,
-                node_type=chunk.node_type,
-                start_line=chunk.start_line,
-                end_line=chunk.end_line,
-                byte_start=chunk.byte_start + byte_adjustment,
-                byte_end=chunk.byte_end + byte_adjustment,
-                parent_context=chunk.parent_context,
-                content=chunk.content,
-                chunk_id=chunk.chunk_id,
-                parent_chunk_id=chunk.parent_chunk_id,
-                references=chunk.references,
-                dependencies=chunk.dependencies,
-            )
+            # replace() would run __post_init__ and fill empty IDs.
+            moved = copy(chunk)
+            moved.byte_start += byte_adjustment
+            moved.byte_end += byte_adjustment
+            return moved
         return chunk

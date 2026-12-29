@@ -1,10 +1,13 @@
 """Tests for the template generator implementation."""
 
+import importlib.util
 import tempfile
 from pathlib import Path
 
 import pytest
 
+from chunker import template_generator
+from chunker.parser import get_parser
 from chunker.template_generator import TemplateGenerator
 
 
@@ -256,3 +259,51 @@ class TestPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
         template = generator._env.get_template("language_plugin.py.j2")
         content = template.render(**template_vars)
         assert "class CssPlugin" in content
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "prefix",
+        ["", "# note\n", "# café 日本語 🎉\n"],
+        ids=["none", "ascii", "multibyte"],
+    )
+    def test_generated_plugin_reads_parent_name_anywhere(
+        generator, temp_dir, monkeypatch, prefix
+    ):
+        """Text above a parent does not change its children's context."""
+        # `generate_plugin` writes next to its own module, so point that elsewhere.
+        package = temp_dir / "chunker"
+        package.mkdir()
+        monkeypatch.setattr(
+            template_generator, "__file__", str(package / "template_generator.py")
+        )
+        success, path = generator.generate_plugin(
+            "python",
+            {
+                "node_types": ["class_definition", "function_definition"],
+                "file_extensions": [".py"],
+            },
+        )
+        assert success
+        assert path.is_relative_to(temp_dir)
+        spec = importlib.util.spec_from_file_location(
+            "chunker.languages.generated_python", path
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        plugin = module.PythonPlugin()
+        parser = get_parser("python")
+        plugin.set_parser(parser)
+
+        source = (
+            f"{prefix}class Outer:\n"
+            "    class Inner:\n"
+            "        def method(self):\n"
+            "            return 1\n"
+        ).encode()
+        chunks = plugin.walk_tree(parser.parse(source).root_node, source, "example.py")
+
+        assert [(chunk.node_type, chunk.parent_context) for chunk in chunks] == [
+            ("class_definition", ""),
+            ("class_definition", "Outer"),
+            ("function_definition", "Outer.Inner"),
+        ]

@@ -10,10 +10,13 @@ formats (syslog, apache, custom) with features like:
 """
 
 import re
-from collections import OrderedDict, deque
+from collections import OrderedDict
 from collections.abc import Iterator
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from io import StringIO
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -32,10 +35,10 @@ LOG_PATTERNS = {
         r'^(?P<ip>\S+)\s+\S+\s+\S+\s+\[(?P<timestamp>[^\]]+)\]\s+"(?P<request>[^"]+)"\s+(?P<status>\d+)\s+(?P<size>\S+)(?:\s+"(?P<referer>[^"]+)"\s+"(?P<agent>[^"]+)")?',
     ),
     "iso_timestamp": re.compile(
-        r"^(?P<timestamp>\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:[,\.]\d{3})?(?:Z|[+-]\d{2}:?\d{2})?)\s*(?:\[(?P<level>\w+)\])?\s*(?P<message>.*?)$",
+        r"^(?P<timestamp>\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}:\d{2}(?:[,\.]\d+)?(?:Z|[+-]\d{2}:?\d{2}|[+-](?:[01]\d|2[0-3])(?![\w.:-]))?)\s*(?:\[(?P<level>\w+)\])?\s*(?P<message>.*?)$",
     ),
     "generic_timestamp": re.compile(
-        r"^(?P<timestamp>(?:\d{4}[-/]\d{2}[-/]\d{2}|\w{3}\s+\d{1,2})\s+\d{2}:\d{2}:\d{2}(?:[,\.]\d{3})?)\s+",
+        r"^(?P<timestamp>(?:\d{4}[-/]\d{2}[-/]\d{2}|\w{3}\s+\d{1,2})\s+\d{2}:\d{2}:\d{2}(?:[,\.]\d+)?)\s+",
     ),
 }
 LOG_LEVELS = {
@@ -77,6 +80,7 @@ class LogEntry:
     byte_offsets: tuple[int, int] = (0, 0)
     metadata: dict[str, Any] = field(default_factory=dict)
     is_continuation: bool = False
+    line_ending: str = ""
 
 
 class LogProcessor(SpecializedProcessor):
@@ -85,15 +89,17 @@ class LogProcessor(SpecializedProcessor):
     def __init__(self, config: dict[str, Any] | None = None):
         """Initialize log processor.
 
+        Timestamps without an offset use UTC.
+
         Config options:
             chunk_by: 'time' | 'lines' | 'session' | 'level' (default: 'time')
             time_window: seconds for time-based chunking (default: 300)
-            max_chunk_lines: maximum lines per chunk (default: 1000)
-            context_lines: lines to include for error context (default: 5)
+            max_chunk_lines: maximum entries per chunk, or lines when streaming
+                by lines (default: 1000)
+            context_lines: lines around errors within a chunk (default: 5)
             detect_sessions: enable session detection (default: True)
-            group_errors: group error messages with context (default: True)
+            group_errors: split out error context and keep surrounding entries (default: True)
             patterns: additional custom patterns
-            timezone: timezone for parsing (default: UTC)
         """
         super().__init__(config)
         if isinstance(self.config, dict):
@@ -120,7 +126,6 @@ class LogProcessor(SpecializedProcessor):
             self.group_errors = self.config.format_specific.get("group_errors", True)
         self._validate_config()
         self._init_patterns()
-        self._buffer: deque[LogEntry] = deque()
         self._current_session_id: str | None = None
         self._session_counter = 0
 
@@ -151,10 +156,11 @@ class LogProcessor(SpecializedProcessor):
 
     def can_handle(self, file_path: str, content: str | None = None) -> bool:
         """Check if this processor can handle the file."""
-        return self.can_process(Path(file_path), content)
+        return self.can_process(file_path, content)
 
-    def can_process(self, file_path: Path, content: str | None = None) -> bool:
+    def can_process(self, file_path: str | Path, content: str | None = None) -> bool:
         """Check if this processor can handle the given file."""
+        file_path = Path(file_path)
         log_extensions = {".log", ".txt", ".out"}
         if file_path.suffix.lower() in log_extensions:
             return True
@@ -174,7 +180,7 @@ class LogProcessor(SpecializedProcessor):
         _config: dict[str, Any] | None = None,
     ) -> list[TextChunk]:
         """Process a log file and return text chunks."""
-        with Path(file_path).open(encoding="utf-8") as f:
+        with Path(file_path).open(encoding="utf-8", newline="") as f:
             content = f.read()
         return self.process(content, Path(file_path))
 
@@ -183,8 +189,7 @@ class LogProcessor(SpecializedProcessor):
         if not content or not content.strip():
             return []
         chunks = []
-        lines = content.split("\n")
-        entries = self._parse_entries(lines)
+        entries = self._parse_entries(StringIO(content, newline=""))
         if self.chunk_by == "time":
             chunks = self._chunk_by_time(entries)
         elif self.chunk_by == "lines":
@@ -193,8 +198,6 @@ class LogProcessor(SpecializedProcessor):
             chunks = self._chunk_by_session(entries)
         elif self.chunk_by == "level":
             chunks = self._chunk_by_level(entries)
-        if self.group_errors:
-            chunks = self._group_error_contexts(chunks, entries)
         return chunks
 
     def process_stream(
@@ -203,47 +206,70 @@ class LogProcessor(SpecializedProcessor):
         _file_path: Path | None = None,
     ) -> Iterator[TextChunk]:
         """Process log content from a stream."""
+        # Local, so that streams of one processor cannot mix.
+        entries: list[LogEntry] = []
+        window_start: datetime | None = None
         byte_offset = 0
         for line_number, line in enumerate(stream, 1):
-            line_bytes = len(line.encode("utf-8"))
-            entry = self._parse_line(line, line_number, byte_offset)
-            byte_offset += line_bytes
-            self._buffer.append(entry)
-            chunk = self._check_emit_chunk()
-            if chunk:
-                yield chunk
-        if self._buffer:
-            chunk = self._create_chunk_from_buffer()
-            if chunk:
-                yield chunk
+            entry = self._parse_line(line.rstrip("\r\n"), line_number, byte_offset)
+            entry.content = line
+            end_byte = byte_offset + len(line.encode("utf-8"))
+            entry.byte_offsets = (byte_offset, end_byte)
+            if not line.endswith(("\n", "\r")):
+                entry.line_ending = "\n"
+            byte_offset = end_byte + len(entry.line_ending)
+            if (
+                self.chunk_by == "time"
+                and window_start
+                and entry.timestamp
+                and entry.timestamp - window_start > self.time_window
+            ):
+                # As in process(), this entry starts the next window.
+                yield self._create_chunk(entries)
+                entries, window_start = [], None
+            entries.append(entry)
+            window_start = window_start or entry.timestamp
+            if (self.chunk_by == "lines" and len(entries) >= self.max_chunk_lines) or (
+                self.chunk_by == "session" and self._is_session_end(entry)
+            ):
+                yield self._create_chunk(entries)
+                entries, window_start = [], None
+        if entries:
+            yield self._create_chunk(entries)
 
-    def _parse_entries(self, lines: list[str]) -> list[LogEntry]:
+    def _parse_entries(self, lines: Iterator[str]) -> list[LogEntry]:
         """Parse all log entries from lines."""
         entries = []
         current_entry = None
         byte_offset = 0
-        for i, line in enumerate(lines):
-            line_bytes = len(line.encode("utf-8"))
+        for line_number, raw_line in enumerate(lines, 1):
+            line = raw_line.rstrip("\r\n")
+            line_ending = raw_line[len(line) :]
+            end_byte = byte_offset + len(line.encode("utf-8"))
             if self._is_new_entry(line):
                 if current_entry:
                     entries.append(current_entry)
-                current_entry = self._parse_line(line, i + 1, byte_offset)
+                current_entry = self._parse_line(line, line_number, byte_offset)
             elif current_entry:
-                current_entry.content += "\n" + line
-                current_entry.line_numbers.append(i + 1)
+                current_entry.content += current_entry.line_ending + line
+                current_entry.line_numbers.append(line_number)
                 current_entry.byte_offsets = (
                     current_entry.byte_offsets[0],
-                    byte_offset + line_bytes,
+                    end_byte,
                 )
             else:
                 current_entry = LogEntry(
                     content=line,
-                    line_numbers=[i + 1],
-                    byte_offsets=(byte_offset, byte_offset + line_bytes),
+                    line_numbers=[line_number],
+                    byte_offsets=(byte_offset, end_byte),
                     is_continuation=True,
                 )
-            byte_offset += line_bytes
+            current_entry.line_ending = line_ending
+            byte_offset = end_byte + len(line_ending)
         if current_entry:
+            current_entry.content += current_entry.line_ending
+            current_entry.line_ending = ""
+            current_entry.byte_offsets = (current_entry.byte_offsets[0], byte_offset)
             entries.append(current_entry)
         return entries
 
@@ -266,10 +292,16 @@ class LogProcessor(SpecializedProcessor):
                 groups = match.groupdict()
                 entry.metadata["format"] = format_name
                 if "timestamp" in groups:
-                    entry.timestamp = self._parse_timestamp(
-                        groups["timestamp"],
-                        format_name,
-                    )
+                    try:
+                        entry.timestamp = self._parse_timestamp(
+                            groups["timestamp"],
+                            format_name,
+                        )
+                    except (ValueError, OverflowError):
+                        # A text such as ``JOB 42 12:00:00`` only looks like a
+                        # timestamp. A custom pattern must match a valid one.
+                        if pattern is not LOG_PATTERNS.get(format_name):
+                            raise
                 if groups.get("level"):
                     entry.level = groups["level"].upper()
                 else:
@@ -322,6 +354,10 @@ class LogProcessor(SpecializedProcessor):
                 return dt.replace(tzinfo=UTC)
             if format_name == "apache":
                 return datetime.strptime(timestamp_str, "%d/%b/%Y:%H:%M:%S %z")
+            if format_name == "iso_timestamp":
+                with suppress(ValueError):
+                    dt = datetime.fromisoformat(timestamp_str)
+                    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
             if format_name in {"iso_timestamp", "log4j"}:
                 formats = [
                     "%Y-%m-%d %H:%M:%S,%f",
@@ -355,7 +391,7 @@ class LogProcessor(SpecializedProcessor):
         """Create chunks based on time windows."""
         if not entries:
             return []
-        chunks = []
+        chunks: list[TextChunk] = []
         current_chunk_entries = []
         chunk_start_time = None
         for entry in entries:
@@ -366,9 +402,7 @@ class LogProcessor(SpecializedProcessor):
                     chunk_start_time
                     and entry.timestamp - chunk_start_time > self.time_window
                 ):
-                    if current_chunk_entries:
-                        chunk = self._create_chunk(current_chunk_entries)
-                        chunks.append(chunk)
+                    self._append_chunks(chunks, current_chunk_entries)
                     current_chunk_entries = [entry]
                     chunk_start_time = entry.timestamp
                 else:
@@ -376,112 +410,111 @@ class LogProcessor(SpecializedProcessor):
             else:
                 current_chunk_entries.append(entry)
             if len(current_chunk_entries) >= self.max_chunk_lines:
-                chunk = self._create_chunk(current_chunk_entries)
-                chunks.append(chunk)
+                self._append_chunks(chunks, current_chunk_entries)
                 current_chunk_entries = []
                 chunk_start_time = None
-        if current_chunk_entries:
-            chunk = self._create_chunk(current_chunk_entries)
-            chunks.append(chunk)
+        self._append_chunks(chunks, current_chunk_entries)
         return chunks
 
     def _chunk_by_lines(self, entries: list[LogEntry]) -> list[TextChunk]:
         """Create chunks based on line count."""
-        chunks = []
+        chunks: list[TextChunk] = []
         for i in range(0, len(entries), self.max_chunk_lines):
-            chunk_entries = entries[i : i + self.max_chunk_lines]
-            chunk = self._create_chunk(chunk_entries)
-            chunks.append(chunk)
+            self._append_chunks(chunks, entries[i : i + self.max_chunk_lines])
         return chunks
 
     def _chunk_by_session(self, entries: list[LogEntry]) -> list[TextChunk]:
         """Create chunks based on session boundaries."""
         if not self.detect_sessions:
             return self._chunk_by_time(entries)
-        chunks = []
+        chunks: list[TextChunk] = []
         current_session_entries = []
         for entry in entries:
             if self._is_session_start(entry):
                 if current_session_entries:
-                    chunk = self._create_chunk(current_session_entries)
-                    chunk.metadata["session_id"] = self._get_session_id()
-                    chunks.append(chunk)
+                    self._append_chunks(
+                        chunks,
+                        current_session_entries,
+                        session_id=self._get_session_id(),
+                    )
                 self._session_counter += 1
                 current_session_entries = [entry]
             elif self._is_session_end(entry):
                 current_session_entries.append(entry)
-                chunk = self._create_chunk(current_session_entries)
-                chunk.metadata["session_id"] = self._get_session_id()
-                chunks.append(chunk)
+                self._append_chunks(
+                    chunks,
+                    current_session_entries,
+                    session_id=self._get_session_id(),
+                )
                 current_session_entries = []
             else:
                 current_session_entries.append(entry)
             if len(current_session_entries) >= self.max_chunk_lines:
-                chunk = self._create_chunk(current_session_entries)
-                chunk.metadata["session_id"] = self._get_session_id()
-                chunks.append(chunk)
+                self._append_chunks(
+                    chunks,
+                    current_session_entries,
+                    session_id=self._get_session_id(),
+                )
                 current_session_entries = []
         if current_session_entries:
-            chunk = self._create_chunk(current_session_entries)
-            chunk.metadata["session_id"] = self._get_session_id()
-            chunks.append(chunk)
+            self._append_chunks(
+                chunks,
+                current_session_entries,
+                session_id=self._get_session_id(),
+            )
         return chunks
 
     def _chunk_by_level(self, entries: list[LogEntry]) -> list[TextChunk]:
-        """Create chunks grouped by log level."""
-        level_groups = {}
-        for entry in entries:
-            level = entry.level or "UNKNOWN"
-            if level not in level_groups:
-                level_groups[level] = []
-            level_groups[level].append(entry)
-        chunks = []
-        for level, level_entries in level_groups.items():
+        """Create chunks from consecutive entries at the same log level."""
+        chunks: list[TextChunk] = []
+        for level, group in groupby(
+            entries, key=lambda entry: entry.level or "UNKNOWN"
+        ):
+            level_entries = list(group)
             for i in range(0, len(level_entries), self.max_chunk_lines):
                 chunk_entries = level_entries[i : i + self.max_chunk_lines]
-                chunk = self._create_chunk(chunk_entries)
-                chunk.metadata["log_level"] = level
-                chunks.append(chunk)
-        chunks.sort(key=lambda c: c.start_line)
+                self._append_chunks(chunks, chunk_entries, log_level=level)
         return chunks
 
-    def _group_error_contexts(
+    def _append_chunks(
         self,
         chunks: list[TextChunk],
-        all_entries: list[LogEntry],
-    ) -> list[TextChunk]:
-        """Group error messages with surrounding context."""
-        if not self.group_errors:
-            return chunks
-        entry_by_line = {}
-        for entry in all_entries:
-            for line_num in entry.line_numbers:
-                entry_by_line[line_num] = entry
-        enhanced_chunks = []
-        for chunk in chunks:
-            error_lines = []
-            for line_num in range(chunk.start_line, chunk.end_line + 1):
-                entry = entry_by_line.get(line_num)
-                if entry and entry.level in {"ERROR", "CRITICAL"}:
-                    error_lines.append(line_num)
-            if error_lines:
-                context_start = max(1, min(error_lines) - self.context_lines)
-                context_end = max(error_lines) + self.context_lines
-                context_entries = []
-                for line_num in range(context_start, context_end + 1):
-                    if line_num in entry_by_line:
-                        entry = entry_by_line[line_num]
-                        if entry not in context_entries:
-                            context_entries.append(entry)
-                if context_entries:
-                    enhanced_chunk = self._create_chunk(context_entries)
-                    enhanced_chunk.metadata.update(chunk.metadata)
-                    enhanced_chunk.metadata["has_errors"] = True
-                    enhanced_chunk.metadata["error_count"] = len(error_lines)
-                    enhanced_chunks.append(enhanced_chunk)
-            else:
-                enhanced_chunks.append(chunk)
-        return enhanced_chunks
+        entries: list[LogEntry],
+        **metadata: Any,
+    ) -> None:
+        """Append error context and any surrounding entries in source order."""
+        if self.group_errors:
+            errors = [
+                i
+                for i, entry in enumerate(entries)
+                if entry.level in {"ERROR", "CRITICAL"}
+            ]
+            if errors:
+                first, last = errors[0], errors[-1]
+                context_start = entries[first].line_numbers[0] - self.context_lines
+                context_end = entries[last].line_numbers[-1] + self.context_lines
+                while (
+                    first > 0 and entries[first - 1].line_numbers[-1] >= context_start
+                ):
+                    first -= 1
+                while (
+                    last + 1 < len(entries)
+                    and entries[last + 1].line_numbers[0] <= context_end
+                ):
+                    last += 1
+                if first:
+                    chunks.append(self._create_chunk(entries[:first], **metadata))
+                chunks.append(
+                    self._create_chunk(
+                        entries[first : last + 1],
+                        has_errors=True,
+                        error_count=sum(len(entries[i].line_numbers) for i in errors),
+                        **metadata,
+                    ),
+                )
+                entries = entries[last + 1 :]
+        if entries:
+            chunks.append(self._create_chunk(entries, **metadata))
 
     @staticmethod
     def _is_session_start(entry: LogEntry) -> bool:
@@ -501,11 +534,10 @@ class LogProcessor(SpecializedProcessor):
         return f"session_{self._session_counter}"
 
     @classmethod
-    def _create_chunk(cls, entries: list[LogEntry]) -> TextChunk:
+    def _create_chunk(cls, entries: list[LogEntry], **extra_metadata: Any) -> TextChunk:
         """Create a TextChunk from a list of LogEntry objects."""
-        if not entries:
-            return None
-        content = "\n".join(entry.content for entry in entries)
+        content = "".join(entry.content + entry.line_ending for entry in entries[:-1])
+        content += entries[-1].content
         all_lines = [item for entry in entries for item in entry.line_numbers]
         start_line = min(all_lines)
         end_line = max(all_lines)
@@ -517,6 +549,7 @@ class LogProcessor(SpecializedProcessor):
                 {e.metadata.get("format") for e in entries if e.metadata.get("format")},
             ),
             "levels": list({e.level for e in entries if e.level}),
+            **extra_metadata,
         }
         timestamps = [e.timestamp for e in entries if e.timestamp]
         if timestamps:
@@ -531,41 +564,6 @@ class LogProcessor(SpecializedProcessor):
             metadata=metadata,
             chunk_type="log",
         )
-
-    def _check_emit_chunk(self) -> TextChunk | None:
-        """Check if buffer should be emitted as a chunk."""
-        if not self._buffer:
-            return None
-        should_emit = False
-        if (
-            self.chunk_by == "lines"
-            and len(
-                self._buffer,
-            )
-            >= self.max_chunk_lines
-        ):
-            should_emit = True
-        elif self.chunk_by == "time" and len(self._buffer) > 1:
-            first_ts = self._buffer[0].timestamp
-            last_ts = self._buffer[-1].timestamp
-            if first_ts and last_ts and last_ts - first_ts > self.time_window:
-                should_emit = True
-        elif self.chunk_by == "session":
-            for entry in self._buffer:
-                if self._is_session_end(entry):
-                    should_emit = True
-                    break
-        if should_emit:
-            return self._create_chunk_from_buffer()
-        return None
-
-    def _create_chunk_from_buffer(self) -> TextChunk | None:
-        """Create chunk from current buffer and clear it."""
-        if not self._buffer:
-            return None
-        entries = list(self._buffer)
-        self._buffer.clear()
-        return self._create_chunk(entries)
 
     @staticmethod
     def get_supported_formats() -> list[str]:

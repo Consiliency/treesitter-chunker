@@ -48,11 +48,13 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         params_node = self._find_child_by_type(node, "formal_parameters")
         if params_node:
             parameters = self._extract_parameters(params_node, source)
+        elif single := node.child_by_field_name("parameter"):
+            # ``x => x`` has no parentheses.
+            if self._has_name(single):
+                parameters = [self._parse_parameter(single, source)]
         return_type = None
-        type_annotation_node = self._find_child_by_type(
-            node,
-            "type_annotation",
-        )
+        # The field also covers ``x is T`` and ``asserts x`` annotations.
+        type_annotation_node = node.child_by_field_name("return_type")
         if type_annotation_node:
             return_type = (
                 self._get_node_text(
@@ -234,109 +236,53 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         source: bytes,
     ) -> list[dict[str, Any]]:
         """Extract parameter information from formal_parameters node."""
-        parameters = []
-        for child in params_node.children:
-            if child.type in {
-                "identifier",
-                "required_parameter",
-                "optional_parameter",
-                "rest_parameter",
-                "object_pattern",
-                "array_pattern",
-                "assignment_pattern",
-            }:
-                param = self._parse_parameter(child, source)
-                if param:
-                    parameters.append(param)
-        return parameters
+        # ``ERROR`` and a missing name come from the recovery after a syntax error.
+        return [
+            self._parse_parameter(child, source)
+            for child in params_node.named_children
+            if child.type not in {"comment", "html_comment", "ERROR"}
+            and self._has_name(child)
+        ]
 
-    def _safe_get_child(
-        self,
-        node: Node,
-        index: int,
-        default: Node | None = None,
-    ) -> Node | None:
-        """Safely get child node by index.
+    @classmethod
+    def _has_name(cls, param_node: Node) -> bool:
+        """Whether a parameter has a name, which can be missing after an error."""
+        node = cls._parameter_name(param_node)
+        while node.type == "rest_pattern":
+            # ``...: T`` has an ``ERROR`` before its type.
+            for child in node.named_children:
+                if child.type not in {"comment", "html_comment"}:
+                    node = child
+                    break
+            else:
+                return False
+        return node.type != "ERROR" and node.end_byte > node.start_byte
 
-        Args:
-            node: Parent node.
-            index: Child index (supports negative indexing).
-            default: Value to return if index out of bounds.
+    @staticmethod
+    def _parameter_name(param_node: Node) -> Node:
+        """Return the name or pattern: ``pattern`` or, in JavaScript, ``left``."""
+        field = param_node.child_by_field_name
+        return field("pattern") or field("left") or param_node
 
-        Returns:
-            Child node at index, or default if not found.
-        """
-        children = getattr(node, "children", [])
-        if not children:
-            return default
-        try:
-            return children[index]
-        except IndexError:
-            return default
-
-    def _parse_parameter(
-        self,
-        param_node: Node,
-        source: bytes,
-    ) -> dict[str, Any] | None:
+    def _parse_parameter(self, param_node: Node, source: bytes) -> dict[str, Any]:
         """Parse a single parameter node."""
-        param_info = {"name": None, "type": None, "default": None}
-        if param_node.type == "identifier":
-            param_info["name"] = self._get_node_text(param_node, source)
-        elif param_node.type == "required_parameter":
-            pattern_node = self._find_child_by_type(param_node, "identifier")
-            if pattern_node:
-                param_info["name"] = self._get_node_text(pattern_node, source)
-            type_node = self._find_child_by_type(param_node, "type_annotation")
-            if type_node:
-                param_info["type"] = (
-                    self._get_node_text(
-                        type_node,
-                        source,
-                    )
-                    .strip(":")
-                    .strip()
-                )
-        elif param_node.type == "optional_parameter":
-            pattern_node = self._find_child_by_type(param_node, "identifier")
-            if pattern_node:
-                param_info["name"] = self._get_node_text(pattern_node, source)
-                text = self._get_node_text(param_node, source)
-                if "?" in text:
-                    param_info["name"] += "?"
-            type_node = self._find_child_by_type(param_node, "type_annotation")
-            if type_node:
-                param_info["type"] = (
-                    self._get_node_text(
-                        type_node,
-                        source,
-                    )
-                    .strip(":")
-                    .strip()
-                )
-            for i, child in enumerate(param_node.children):
-                if child.type == "=":
-                    next_child = self._safe_get_child(param_node, i + 1)
-                    if next_child:
-                        param_info["default"] = self._get_node_text(
-                            next_child,
-                            source,
-                        )
-        elif param_node.type == "rest_parameter":
-            identifier = self._find_child_by_type(param_node, "identifier")
-            if identifier:
-                param_info["name"] = "..." + self._get_node_text(identifier, source)
-        elif param_node.type in {"object_pattern", "array_pattern"}:
-            param_info["name"] = self._get_node_text(param_node, source)
-        elif param_node.type == "assignment_pattern":
-            # Safe access with bounds check
-            first_child = self._safe_get_child(param_node, 0)
-            third_child = self._safe_get_child(param_node, 2)
-            if first_child:
-                param_info["name"] = self._get_node_text(first_child, source)
-            if third_child:
-                param_info["default"] = self._get_node_text(third_child, source)
-        return param_info if param_info["name"] else None
+        name = self._get_node_text(self._parameter_name(param_node), source)
+        if param_node.type == "optional_parameter":
+            name += "?"
+        field = param_node.child_by_field_name
+        type_node = field("type")
+        default_node = field("value") or field("right")
+        return {
+            "name": name,
+            "type": (
+                self._get_node_text(type_node, source).strip(":").strip()
+                if type_node
+                else None
+            ),
+            "default": (
+                self._get_node_text(default_node, source) if default_node else None
+            ),
+        }
 
     def _has_async_modifier(self, node: Node, source: bytes) -> bool:
         """Check if function has async modifier."""
@@ -449,10 +395,19 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
         return calls
 
-    def _extract_calls_recursive(self, node: Node, source: bytes, calls: list) -> None:
-        """Recursively extract calls from the AST."""
+    def _extract_calls_recursive(
+        self,
+        node: Node,
+        source: bytes,
+        calls: list,
+        outer_new: tuple[int, ...] = (),
+    ) -> None:
+        """Recursively extract calls from the AST.
+
+        ``outer_new`` has the start of each ``new`` directly before ``node``.
+        """
         if node.type == "call_expression":
-            call_info = self._extract_js_call_info(node, source)
+            call_info = self._extract_js_call_info(node, source, outer_new)
             if call_info:
                 calls.append(call_info)
 
@@ -497,18 +452,30 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                     )
 
         # Recurse into children
+        if node.type == "new_expression":
+            first = node.child_by_field_name("constructor")
+            outer_new = (*outer_new, node.start_byte)
+        else:
+            first = node.children[0] if node.type in self._CHAIN else None
         for child in node.children:
-            self._extract_calls_recursive(child, source, calls)
+            self._extract_calls_recursive(
+                child, source, calls, outer_new if child == first else ()
+            )
 
     def _extract_js_call_info(
         self,
         call_node: Node,
         source: bytes,
+        outer_new: tuple[int, ...] = (),
     ) -> dict[str, Any] | None:
         """Extract information from a JavaScript call expression."""
-        func_node = call_node.children[0] if call_node.children else None
-        if not func_node:
+        if not call_node.children:
             return None
+        start, is_constructor = self._callee_start(call_node, outer_new)
+        if is_constructor:
+            return None
+        func_node, skipped_new = self._callee(call_node)
+        reference = source[start : func_node.end_byte].decode("utf-8")
 
         # Extract the function name
         name = None
@@ -519,16 +486,14 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         elif func_node.type == "member_expression":
             name = self._extract_member_name(func_node, source)
             call_type = "method"
-        elif self._is_call_result(
-            func_node
-        ) and func_node == call_node.child_by_field_name("function"):
+        elif self._is_call_result(func_node, (*outer_new, *skipped_new)):
             # Keep the full callee spelling, including parentheses and comments.
-            name = self._get_node_text(func_node, source)
+            name = reference
         elif func_node.type == "super":
             name = "super"
             call_type = "super"
 
-        if any(child.type == "template_string" for child in call_node.children[1:]):
+        if self._is_template_call(call_node):
             call_type = "tagged_template"
 
         if not name:
@@ -536,16 +501,182 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
         return {
             "name": name,
-            "start": call_node.start_byte,
+            "start": start,
             "end": call_node.end_byte,
             "type": call_type,
-            "raw_reference": self._get_node_text(func_node, source),
-            "callee_start": func_node.start_byte,
+            "raw_reference": reference,
+            "callee_start": start,
             "callee_end": func_node.end_byte,
         }
 
+    # What can follow a callee: a call, a member, or ``!``.
+    _CHAIN = frozenset(
+        {
+            "call_expression",
+            "member_expression",
+            "non_null_expression",
+            "subscript_expression",
+        }
+    )
+
+    @classmethod
+    def called_node(cls, call_node: Node) -> Node:
+        """Return the callee of a call as TypeScript reads it.
+
+        The grammar reads ``await f<T>(x)`` as ``(await f)<T>(x)``, and
+        ``a + f<T>(x)`` as ``(a + f)<T>(x)``. TypeScript calls ``f`` first.
+        The callee of ``f!(x)`` is ``f``, and the grammar reads ``!f!(x)`` as
+        ``((!f)!)(x)``. ``new f!`x``` calls ``f`` and constructs the result.
+        """
+        return cls._callee(call_node)[0]
+
+    @classmethod
+    def _callee(cls, call_node: Node) -> tuple[Node, list[int]]:
+        """Return the callee, and the start of each ``new`` between it and the call."""
+        node = cls._without_operators(call_node)
+        skipped_new = []
+        if cls._is_template_call(call_node):
+            while (constructor := cls._constructor(node)) is not None:
+                skipped_new.append(node.start_byte)
+                node = cls._asserted(constructor)
+        return node, skipped_new
+
     @staticmethod
-    def _is_call_result(node: Node) -> bool:
+    def _constructor(node: Node) -> Node | None:
+        """Return what ``new`` without arguments constructs."""
+        if node.type != "new_expression" or node.child_by_field_name("arguments"):
+            return None
+        return node.child_by_field_name("constructor")
+
+    @classmethod
+    def _without_operators(cls, call_node: Node) -> Node:
+        """Return the callee of a call without an operator or ``!`` around it."""
+        node = call_node.children[0]
+        type_arguments = call_node.child_by_field_name("type_arguments")
+        if type_arguments:
+            is_call = not cls._is_no_type(type_arguments)
+        else:
+            is_call = node.type == "non_null_expression"
+        return cls._asserted(node) if is_call else node
+
+    @staticmethod
+    def _is_template_call(call_node: Node) -> bool:
+        return any(child.type == "template_string" for child in call_node.children[1:])
+
+    @classmethod
+    def call_of(cls, node: Node) -> Node | None:
+        """Return the call whose callee is ``node``, as TypeScript reads it."""
+        outer = node
+        # The scope analysis passes ``<T>f!`` for ``f``.
+        while node.type in {"non_null_expression", "type_assertion"}:
+            node = cls._operand(node) or node.children[0]
+        while (parent := outer.parent) is not None:
+            if parent.type == "call_expression":
+                return parent if cls.called_node(parent) == node else None
+            if parent.type != "non_null_expression" and outer not in {
+                cls._operand(parent),
+                cls._constructor(parent),
+            }:
+                return None
+            outer = parent
+        return None
+
+    @classmethod
+    def _asserted(cls, node: Node) -> Node:
+        """Return what ``!`` after an expression, or a call with types, applies to."""
+        while True:
+            if node.type == "non_null_expression":
+                node = node.children[0]
+            elif (operand := cls._operand(node)) is not None:
+                node = operand
+            else:
+                return node
+
+    @staticmethod
+    def _operand(node: Node) -> Node | None:
+        """Return the last operand if an operator or ``<T>`` stands before it."""
+        if node.type == "binary_expression":
+            return node.child_by_field_name("right")
+        if node.type in {
+            "await_expression",
+            "type_assertion",
+            "unary_expression",
+        } or (
+            # Not ``a++``.
+            node.type == "update_expression"
+            and not node.children[0].is_named
+        ):
+            for child in reversed(node.named_children):
+                if child.type not in {"comment", "html_comment"}:
+                    return child
+        return None
+
+    @staticmethod
+    def _is_no_type(type_arguments: Node) -> bool:
+        """Whether apparent type arguments contain what TypeScript has in no type.
+
+        The grammar also accepts a call other than an import, an optional chain and
+        a unary plus. So ``a < typeof f(x) > (b)`` and ``a < +1 > (b)`` compare.
+        A computed property name in a type can contain any expression.
+        """
+        # A long union is a deep tree, so do not recurse.
+        nodes = [type_arguments]
+        while nodes:
+            node = nodes.pop()
+            if node.type == "?.":
+                return True
+            children = node.children
+            if children:
+                first = children[0].type
+                if (node.type == "call_expression" and first != "import") or (
+                    node.type == "unary_expression" and first == "+"
+                ):
+                    return True
+                nodes.extend(
+                    child
+                    for child in children
+                    if child.type != "computed_property_name"
+                )
+        return False
+
+    @classmethod
+    def _callee_start(
+        cls, call_node: Node, outer_new: tuple[int, ...]
+    ) -> tuple[int, bool]:
+        """Find where a callee starts, and whether ``new`` constructs it.
+
+        An operator before the first call is not part of the callee. Arguments belong
+        to the last ``new`` that has none yet. So ``new a!.b(x)``, which the grammar
+        reads as ``((new a)!).b(x)``, constructs ``a!.b`` and calls no method. But a
+        template belongs to the callee: ``new a!.b`x`(y)`` calls ``a!.b`` with it.
+        """
+        starts = list(outer_new)
+        arguments = 0
+        node = cls._without_operators(call_node)
+        while node.children:
+            if node.type == "call_expression":
+                arguments += not cls._is_template_call(node)
+                node = cls._without_operators(node)
+            elif node.type == "new_expression":
+                starts.append(node.start_byte)
+                arguments += node.child_by_field_name("arguments") is not None
+                node = node.child_by_field_name("constructor") or node.children[0]
+            elif node.type in {"non_null_expression", "type_assertion"}:
+                node = cls._asserted(node)
+            elif node.type in cls._CHAIN:
+                node = node.children[0]
+            else:
+                break
+        starts.append(node.start_byte)
+        without_arguments = max(0, len(starts) - 1 - arguments)
+        return (
+            starts[without_arguments],
+            without_arguments > 0 and not cls._is_template_call(call_node),
+        )
+
+    @classmethod
+    def _is_call_result(cls, node: Node, outer_new: tuple[int, ...]) -> bool:
+        parenthesized = node.type == "parenthesized_expression"
         while node.type == "parenthesized_expression":
             expressions = [
                 child
@@ -555,7 +686,15 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             if len(expressions) != 1:
                 return False
             node = expressions[0]
-        return node.type == "call_expression"
+        if node.type != "call_expression":
+            return False
+        start, is_constructor = cls._callee_start(
+            node, () if parenthesized else outer_new
+        )
+        if is_constructor:
+            return False
+        # ``(await f<T>())`` is the result of ``await``, not of the call.
+        return not parenthesized or start == node.start_byte
 
     def _extract_member_name(self, member_node: Node, source: bytes) -> str | None:
         """Extract the full name from a member expression."""

@@ -30,7 +30,8 @@ class ExamplePythonPlugin(LanguagePlugin):
     @staticmethod
     def get_node_name(node, source):
         name = node.child_by_field_name("name")
-        return source[name.start_byte:name.end_byte].decode("utf-8") if name else None
+        # `source` can be the whole file or one chunk, so don't slice it.
+        return name.text.decode("utf-8") if name else None
 
     def process_node(self, node, source, file_path, parent_context=None):
         chunk = super().process_node(node, source, file_path, parent_context)
@@ -45,6 +46,9 @@ The base implementation selects node types, creates `CodeChunk`, and applies
 size filtering. `PluginConfig.max_chunk_size` defaults to `None`; call the
 base `should_include_chunk()` before adding filters, rather than comparing a
 line count to `None`. Override `create_chunk()` to customize chunk construction.
+By default, a nested chunk's `parent_context` is the node type of the enclosing
+chunk, such as `class_definition`, not the result of `get_node_name()`. Override
+`get_context_for_children(node, chunk)` to return a name instead.
 
 ## Register and Use
 
@@ -68,12 +72,32 @@ Loading a custom plugin directory imports and executes its Python modules;
 use trusted plugin code.
 
 Load built-ins with `manager.load_builtin_plugins()` and custom directories
-with `manager.load_plugins_from_directory(Path(...))`. Register a replacement
-after built-ins when overriding a language. Successful registration evicts that
-language's cached instance, so subsequent manager calls use the replacement.
-Previously returned instances and calls already in progress are not migrated.
-Inspect registered languages
-with `manager.registry.list_languages()`.
+with `manager.load_plugins_from_directory(Path(...))`, which returns the number
+of classes it registered. It reads the `*.py` files directly in that directory,
+except `base.py` and names that start with `_`, in no fixed order. Every concrete
+plugin class visible in a file is registered, including imported ones, in
+alphabetical order of the names they have in that file, and the last one for a
+language wins. To subclass a built-in there, import its module
+(`from chunker.languages import python as builtin_python`), not the class.
+
+A file that fails to import is logged and skipped. Known limit
+(treesitter-chunker#1048): if the directory has an `__init__.py`, some import errors,
+such as a missing module or a syntax error, in a file named `<language>_plugin.py`
+register an unusable plugin for that language, or raise `KeyError` if the language
+already has one. Leave out the `__init__.py` to avoid this.
+
+Register a replacement after built-ins when overriding a language. Successful
+registration evicts that language's cached instance, so subsequent manager calls
+use the replacement. Previously returned instances and calls already in progress
+are not migrated.
+
+Inspect registered languages with `manager.registry.list_languages()`. The
+built-ins include no plugin for Go, Java, Ruby or TSX; use top-level
+`chunk_file()` for these. Pass `"typescript"` explicitly for `.ts` files: both the
+JavaScript and the TypeScript plugin claim them, and without a language the one
+registered last gets them. With `load_builtin_plugins()` that can be either
+(treesitter-chunker#1048). Without a language, `.tsx` files always go to the
+JavaScript plugin.
 
 ## Configuration
 
@@ -105,13 +129,24 @@ assert all(c.metadata["example_label"] == "from-file" for c in chunks)
 Supported overrides include `CHUNKER_LANGUAGES_PYTHON_MIN_CHUNK_SIZE` and
 `CHUNKER_LANGUAGES_PYTHON_EXAMPLE_LABEL`. They are applied while loading a file;
 custom values remain strings. The application must explicitly apply plugin
-directories and enabled-language selection. See [configuration](configuration.md)
-and [environment variables](environment_variables.md).
+directories and enabled-language selection. The manager does not enforce
+`enabled` either: check `config.get_plugin_config("python").enabled` before you
+call `chunk_file()`. See [configuration](configuration.md) and
+[environment variables](environment_variables.md).
+
+In the JavaScript and TypeScript plugins, an export with an immediate child
+selected by `chunk_types` emits that child once, subject to the usual size
+filters. The child's ID and span are preserved. Its `parent_context` comes from
+the enclosing chunk, as determined by the tree walk. With the default chunk
+types, top-level exports have an empty `parent_context`, and
+`export const f = () => 42` still produces three distinct chunks for the export
+statement, the variable declarator, and the arrow function.
 
 ## Test with Real Parsing
 
 Save as `test_example_plugin.py` beside the plugin. Run using the locked
-project environment (`uv run --locked pytest test_example_plugin.py`).
+project environment
+(`uv run --locked --all-extras pytest test_example_plugin.py`).
 
 ```python
 from chunker import PluginManager
@@ -146,6 +181,12 @@ tests; follow [CONTRIBUTING.md](https://github.com/Consiliency/treesitter-chunke
 
 `ChunkRule` accepts `node_types`, `include_children`, `priority` and `metadata`;
 it has no regex `pattern` or metadata-extractor callback. Implement application
-classification in a hook or after extraction. Optional Boundary IR semantic
-resolvers must preserve syntax-only operation without new mandatory services;
-see [Boundary IR](interface-boundary-spec.md).
+classification in a hook or after extraction.
+
+A plugin can offer optional Boundary IR semantic resolvers by overriding
+`semantic_resolvers()` to return a tuple of `chunker.boundary.SemanticResolver`
+objects. Registering the plugin does not apply them: pass
+`manager.registry.get_semantic_resolvers("python")` to
+`extract_boundary_ir(..., semantic_resolvers=...)`. The output then has schema
+`3.1`, even if the tuple is empty. Resolvers must preserve syntax-only operation
+without new mandatory services; see [Boundary IR](interface-boundary-spec.md).

@@ -29,7 +29,7 @@ from chunker.contracts.build_contract import BuildSystemContract
 from .platform import PlatformSupport
 
 
-_WHEEL_PAYLOAD_VERSION = "8.0.0"
+_WHEEL_PAYLOAD_VERSION = "10.0.0"
 # Shared by both wheel-building paths; keep in step with pyproject requires-python.
 _WHEEL_REQUIRES_PYTHON = ">=3.14"
 _REQUIRED_WHEEL_PAYLOAD = frozenset(
@@ -37,6 +37,7 @@ _REQUIRED_WHEEL_PAYLOAD = frozenset(
         "chunker/__init__.py",
         "chunker/_internal/__init__.py",
         "chunker/_internal/cache.py",
+        "chunker/_internal/base_types.py",
         "chunker/_internal/chunk_parse.py",
         "chunker/_internal/error_handling.py",
         "chunker/_internal/factory.py",
@@ -49,10 +50,21 @@ _REQUIRED_WHEEL_PAYLOAD = frozenset(
         "chunker/_internal/pack_pin.py",
         "chunker/_internal/package_supplier.py",
         "chunker/_internal/path_confinement.py",
+        "chunker/_internal/postgres/__init__.py",
+        "chunker/_internal/postgres/bodies.py",
+        "chunker/_internal/postgres/chunks.py",
+        "chunker/_internal/postgres/prepare.py",
+        "chunker/_internal/postgres/report.py",
+        "chunker/_internal/postgres/structure.py",
+        "chunker/_internal/postgres/syntax.py",
+        "chunker/_internal/postgres_literal.py",
         "chunker/_internal/prewarm_cache.py",
         "chunker/_internal/prewarm_transport.py",
         "chunker/_internal/registry.py",
+        "chunker/_internal/sql_setting.py",
+        "chunker/_internal/syntax_errors.py",
         "chunker/_internal/trusted_artifacts.py",
+        "chunker/_internal/unread_regex.py",
         "chunker/_internal/user_grammar_tools.py",
         "chunker/_internal/vfs.py",
         "chunker/_version.py",
@@ -1088,6 +1100,7 @@ Requires-Python: {_WHEEL_REQUIRES_PYTHON}
                     tree_sitter_runtime_dependency=False,
                     python_grammar_dependency=False,
                     javascript_grammar_dependency=False,
+                    typescript_grammar_dependency=False,
                     python_requirement=False,
                     payload_contract=False,
                 )
@@ -1226,6 +1239,11 @@ Requires-Python: {_WHEEL_REQUIRES_PYTHON}
                             "javascript_grammar_dependency",
                             "tree-sitter-javascript",
                             "==0.25.0",
+                        ),
+                        (
+                            "typescript_grammar_dependency",
+                            "treesitter-chunker-typescript-grammar",
+                            "==0.1.0",
                         ),
                     ):
                         matches = [

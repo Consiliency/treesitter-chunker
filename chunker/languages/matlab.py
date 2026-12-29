@@ -270,7 +270,7 @@ class MATLABPlugin(LanguagePlugin, ExtendedLanguagePluginContract):
     def get_context_for_children(self, node: Node, chunk) -> str:
         """Build context string for nested definitions."""
         if node.type in {"classdef", "class_definition"}:
-            name = self.get_node_name(node, chunk.content.encode("utf-8"))
+            name = self.get_node_name(node, self._node_source(node, chunk))
             if name:
                 return f"class:{name}"
         if node.type in {"methods"} and chunk.parent_context:

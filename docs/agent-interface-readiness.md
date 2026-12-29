@@ -12,7 +12,7 @@ boundaries**.
 
 ## Bottom line
 
-This repository is a strong foundation for an AST-first ownership system, but it is currently optimized for chunking, metadata enrichment, and relationship inference rather than strict policy enforcement. The primitives you need already exist (stable IDs, symbol extraction, relationship graphs, multi-language adapters), while policy/runtime guardrails are still missing.
+This repository is a strong foundation for an AST-first ownership system, but it is currently optimized for chunking, metadata enrichment, and relationship inference rather than strict policy enforcement. The primitives you need already exist (stable IDs, symbol extraction, relationship graphs, a versioned Boundary IR, multi-language adapters), while policy/runtime guardrails are still missing.
 
 ## Should this live in this repo or above it?
 
@@ -26,7 +26,7 @@ Why:
 
 Reasonable split:
 
-- `treesitter-chunker` owns AST parsing, symbol extraction, metadata normalization, and graph export.
+- `treesitter-chunker` owns AST parsing, symbol extraction, metadata normalization, Boundary IR, and graph export.
 - The orchestrator owns agent manifests, policy evaluation, patch validation, and allow/reject enforcement.
 
 ## What is already in place
@@ -53,25 +53,29 @@ to test whether *this occurrence* of a definition matches a stored snapshot, but
 you cannot rely on them to follow a definition across a rename or move. Durable
 rename/move continuity (Tier-1) must be owned by the consuming orchestrator
 (`spec`), which maintains a correspondence map on top of these Tier-2 IDs. See
-the identity model in `idmodel` (`_SPINE.md` S2).
+the identity model below and [Chunk identity](chunk-identity.md).
 
 #### Identity model: precedence and occurrence-vs-logical
 
 All five Boundary-IR identity fields — `definition_id`, `node_id`, `file_id`,
 `symbol_id`, and the composed `module + qualified_name` key — are **Tier-2
-occurrence fingerprints**. Each is a deterministic hash of content and/or
-location; none of them is a refactor-stable Tier-1 logical-entity identity. A
-rename, a move, or a file-path change produces a *different* fingerprint for what
-is logically the same entity. Treat them as evidence that two occurrences are the
+occurrence fingerprints**. The first four are deterministic hashes of content
+and/or location, and the composed key is the text `<module>:<qualified_name>`.
+None of them is a refactor-stable Tier-1 logical-entity identity. A rename, a
+move, or a file-path change produces a *different* fingerprint for what is
+logically the same entity. Treat them as evidence that two occurrences are the
 same snapshot, not as proof that two snapshots are the same logical entity.
 
-**Node identity precedence.** `chunker.boundary.identity.select_node_identity()`
+**Node identity precedence.** `chunker.boundary.select_node_identity()`
 picks `node.id` and records the chosen source in `node.identity.source` in this
 frozen order:
 
 1. `definition_id` (when present on the chunk);
-2. `module + qualified_name` (when both metadata fields are present);
+2. `module + qualified_name` (when both are known);
 3. `node_id` (fallback).
+
+If several nodes select the same ID, the first keeps it and the later ones get a
+`#1`, `#2`, … suffix in `node.id`.
 
 This is a precedence among Tier-2 fingerprints — choosing an earlier source does
 not upgrade the result to Tier-1. The same precedence is frozen in
@@ -83,38 +87,36 @@ not upgrade the result to Tier-1. The same precedence is frozen in
   Body-stable, but breaks on rename, move, or file-path change — its own
   docstring states this, and `tests/test_definition_id.py` locks the behavior in.
   For anonymous definitions the `qualified_route` element falls back to a
-  line-brittle `"<kind>:anon@<start_line>"` form (`chunker/core.py:562`,
-  `chunker/streaming.py:111`), so inserting a line above an anonymous definition
-  changes its `definition_id`.
-- `node_id = sha1(file_path + "|" + language + "|" + route + "|" + text_hash16(content))`.
-  Content-sensitive. Because the key is `(file_path, language, route,
-  content-hash)` with no positional disambiguator, two sibling nodes that share a
-  parent route and have byte-identical content (e.g. two anonymous siblings with
-  the same body) hash to the **same** `node_id` — a latent collision. Consumers
-  that need to distinguish such siblings must not rely on `node_id` alone.
+  line-brittle `"<kind>:anon@<start_line>"` form (in `chunker/core.py` and
+  `chunker/streaming.py`), so inserting a line above an anonymous definition
+  changes its `definition_id`. C and C++ templates, typedefs, unnamed namespaces and members
+  that only declare a class have no line there; see [C and C++](chunk-identity.md#c-and-c). It is not unique: definitions with the same route,
+  such as overloads or two arrow functions on one line, share it.
+- `node_id = sha1(file_path + "|" + language + "|" + qualified_route + "|" + byte_start + "|" + text_hash16(content))`.
+  Sensitive to content and position. `byte_start` keeps siblings with the same
+  route and byte-identical content distinct, but inserting text before a
+  definition changes its `node_id`.
 - `file_id = sha1("file:" + file_path)` and
   `symbol_id = sha1("sym:" + language + ":" + file_path + ":" + symbol_name)` are
   location/name fingerprints with the same Tier-2 caveats.
 
-**Hash-width recommendation (MEDIUM).** All of the above use SHA-1, and
-`compute_text_hash16` (`chunker/types.py:32`) further truncates SHA-1 to 16 hex
-characters (64 bits) before folding it into `node_id`. SHA-1 is collision-prone
-and 64 bits is well within practical collision range for large corpora. The
-recommended content-identity primitive is an **untruncated SHA-256**, which
-aligns with the spine's single-hash decision (`_SPINE.md`). This is a
-content-identity hardening recommendation, not a Phase 0 blocker, but it should
-land with the MAJOR identity revision.
+**Hash-width recommendation (MEDIUM, open).** All four hashes above use SHA-1, and
+`compute_text_hash16` (`chunker/types.py`) further truncates SHA-1 to 16 hex
+characters (64 bits) before folding it into `node_id`. Collisions can be
+constructed on purpose, so do not use these IDs as proof that content is
+unchanged. The recommended content-identity primitive is an **untruncated
+SHA-256**. It would change every ID and therefore needs a major version.
 
 ### 3) Language-agnostic retrieval metadata normalization
 
 - The core metadata pipeline normalizes kind/symbol/qualified_name/semantic_path and dependency-style fields in a language-agnostic shape.
 
-**Implication for ownership model:** This is already a near-IR substrate. You can promote this retrieval metadata into a formal ownership IR with fewer transformations.
+**Implication for ownership model:** [Boundary IR](interface-boundary-spec.md) already turns this metadata into a versioned IR. Build an ownership model on it instead of transforming the metadata yourself.
 
 ### 4) Existing symbol graph extraction
 
 - `extract_symbol_graph()` already builds a graph-like structure with symbols, internal/external relationships, imports/dependencies/calls, and per-symbol lookup records.
-- Symbol IDs currently combine module and qualified names where available.
+- Symbol IDs are the `definition_id`, or the `node_id` if there is none, with the `#1`, `#2`, … suffix for repeated IDs. They match the Boundary IR node IDs for the same root.
 
 **Implication for ownership model:** The repo already has an initial “program graph projection” that can seed ownership checks and policy evaluation.
 
@@ -136,11 +138,16 @@ There is no built-in concept of:
 
 ### 2) Relationship inference has heuristic edges
 
-Current relationship resolution includes tokenized candidate matching and unique-name heuristics. That is useful for discovery, but policy enforcement should avoid heuristic ambiguity at decision time.
+A bare name that matches one definition in the run is `resolved`, even if the code means something else: after `from os import remove`, a call to `remove()` can resolve to an unrelated `remove` in the project. By default, the edge does not say whether it was proven or matched by name. That is useful for discovery, but policy enforcement should avoid heuristic matches at decision time.
 
 ### 3) Limited semantic guarantees
 
 Tree-sitter coverage is strong, but this repo does not currently provide full type/binding resolution for authoritative call-target disambiguation in all languages.
+
+- Python and JavaScript/TypeScript member calls resolve only with evidence for the receiver. In other languages, calls qualified with `.`, `::` or `->` stay unresolved.
+- The experimental option `call_resolution="structural"` (`--call-resolution` in the CLI) adds lexical proofs for bare calls in Python and JavaScript/TypeScript; `"imports"` also follows supported imports. Bare names without such a proof keep the heuristic match.
+
+See [Call resolution](call-resolution.md).
 
 ### 4) No patch-to-IR validator workflow
 
@@ -155,14 +162,16 @@ There is no built-in gate that:
 
 Use `treesitter-chunker` as the **front-end extractor dependency**, then add a slim policy service layer:
 
-1. **Ingest** with `chunk_file(..., extract_metadata=True, include_retrieval_metadata=True)` and/or `extract_symbol_graph()`.
-2. **Normalize to ownership IR** using the structural fingerprints
-   (`definition_id` preferred, fallback to module+qualified_name). These are
+1. **Ingest** with `chunker.boundary.extract_boundary_ir(root)` or the `boundary`
+   command. To join its nodes with chunks from `chunk_file()`, pass
+   `identity_path=<path relative to root, with "/">` there; otherwise the
+   `definition_id` values differ.
+2. **Key the ownership data** by the Boundary IR `node.id`. These IDs are
    Tier-2 occurrence identities (content/location fingerprints), **not**
    refactor-stable logical identities — the orchestrator owns rename/move
    continuity on top of them (a Tier-1 correspondence map), since
-   `definition_id` breaks on rename/move (see "Stable identity primitives" above
-   and the identity-precedence notes below).
+   `definition_id` breaks on rename/move (see "Stable identity primitives"
+   above).
 3. **Attach policy** via a separate manifest (e.g., `agent_policy.yaml`) mapping agent scopes and allowed edge types.
 4. **Validate edits** by parsing changed files and reconciling changed definitions against policy.
 5. **Fail closed** for unresolved symbol mappings in enforcement mode (log separately for triage).
@@ -171,8 +180,8 @@ Use `treesitter-chunker` as the **front-end extractor dependency**, then add a s
 
 ### Phase 1: Deterministic ownership MVP
 
-- Define ownership IR schema from existing chunk metadata + symbol graph output.
-- Use `definition_id` and `qualified_name` as canonical node keys.
+- Define the ownership layer (agents, scopes, allowed edges) on top of Boundary IR.
+- Use the Boundary IR `node.id` as the node key. Neither `definition_id` nor `qualified_name` is unique.
 - Implement read-only report mode (`violations` list only).
 
 ### Phase 2: Pre-merge enforcement mode
@@ -190,7 +199,7 @@ Use `treesitter-chunker` as the **front-end extractor dependency**, then add a s
 ## Practical readiness score
 
 - **Extractor readiness:** High
-- **IR readiness:** Medium-high (close, not formalized)
+- **IR readiness:** High (versioned Boundary IR with a packaged JSON Schema)
 - **Policy enforcement readiness:** Low-medium (needs new module)
 - **Cross-language viability:** Medium-high (with per-language adapters)
 
@@ -206,6 +215,17 @@ If the goal is to make this package maximally ready as a dependency for determin
 - Emit explicit resolution status (`resolved`, `ambiguous`, `unresolved`) for every edge candidate.
 - Support fail-closed exports for downstream policy engines.
 
+Status: partly implemented. Every edge has a resolution status, and an ambiguous
+or unresolved edge keeps its reference as target instead of a guess. Open: a bare
+name with one match still counts as `resolved`, also with
+`resolution_mode="strict"`, and there is no fail-closed export. Consumers must
+reject `ambiguous` and `unresolved` edges themselves. `fail_fast` only stops on
+extraction failures. A file with syntax errors still counts as `parsed` and has a
+`boundary.syntax_error` warning, or `boundary.sql_unread` warnings for PostgreSQL. In
+BAML, a syntax error is an extraction failure. When Chunker
+detects TypeScript code that the parser probably takes for a regular expression, it adds a
+`boundary.code_unread` warning.
+
 ### 2) First-class IR export mode
 
 - Promote current normalized metadata + symbol graph into the documented,
@@ -215,6 +235,13 @@ If the goal is to make this package maximally ready as a dependency for determin
 - Add schema versioning and compatibility checks for downstream consumers.
 - Guarantee canonical ordering of nodes/edges in output for reproducible diffs.
 
+Status: implemented. `extract_boundary_ir()` and the `boundary` command emit
+schema `3.0` in canonical order (`3.1` if you pass semantic resolvers to the
+function).
+`load_boundary_ir_schema()` returns the JSON Schema for validation, and
+`parity_digest()` hashes a document without its volatile fields. All are exported
+from `chunker.boundary`.
+
 ### 3) Incremental graph recomputation
 
 - Recompute symbols/relationships only for changed files + impacted neighbors.
@@ -222,8 +249,9 @@ If the goal is to make this package maximally ready as a dependency for determin
 - Add a “cold vs warm graph build” benchmark target in CI smoke tooling.
 
 Status: implemented for Boundary IR incremental mode. Cache keys include path,
-content hash, language, grammar/tool/schema versions, resolution mode,
-`fail_fast`, and retrieval metadata mode. Warm runs reuse valid per-file records,
+content hash, language, grammar/runtime/tool/schema versions, resolution mode,
+`fail_fast`, and retrieval metadata mode, plus call-resolution and semantic
+resolver inputs where they apply. Warm runs reuse valid per-file records,
 recompute changed files and impacted neighbors, and preserve canonical stdout
 JSON byte identity when timings are disabled.
 
@@ -232,6 +260,13 @@ JSON byte identity when timings are disabled.
 - Tighten per-language conformance tests for `kind`, `qualified_name`, signatures, imports/dependencies/calls.
 - Require extractor contract fixtures for new languages before merge.
 - Add parity score reporting to prevent regressions in less-common grammars.
+
+Status: partly implemented. Tests check these fields for Python, JavaScript,
+TypeScript and Go, and golden snapshots cover 12 languages.
+[Language coverage](language-coverage.md) records for each language of the pack
+whether it loads and extracts chunks, and CI checks its JSON version. Open: field
+checks for the other languages, a required fixture for new languages, and parity
+scores.
 
 ### 5) Better observability for large-repo runs
 

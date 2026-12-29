@@ -1,0 +1,48 @@
+{
+  "upstream": {
+    "repository": "https://github.com/gmr/tree-sitter-postgres",
+    "tag": "v19.0.0",
+    "commit": "83c0cc2f4401d5e5944834a09d3f8c24184398fa",
+    "files": {
+      "LICENSE.tree-sitter-postgres": "b336477d5469bf335e7d173814e1da57d4f13c23968959a71523668ac4a9a6c2",
+      "grammar/tree-sitter.json": "e879bc7ef96a0953c72e88671643be7991476489b0f7130d439dc1fffcfd18cb",
+      "grammar/plpgsql/grammar.js": "eb7a0e2ccca056de041890bf38f0af81eae80830231fceabac711389f6e6fa9e",
+      "grammar/plpgsql/src/scanner.c": "d9d77aee3ac73319066b322dfd3c0a8e34fe86332ac7a9e92552e74cefe49513",
+      "tests/corpus/blocks.txt": "4d61e04128ac09a4a437126148340b28ed8107203575ec8c424ef3fecd6a9112",
+      "tests/corpus/control_flow.txt": "e2677c935679131fbabf87429ddc4fcc0153c1235da7141fb1e373f5d01c06e4",
+      "tests/corpus/cursors.txt": "356321141e2ca8537b75d250fe42ae98b948b1d4af7b15f8ea9d303ef4ed019f",
+      "tests/corpus/declarations.txt": "80e5ae153289943e21984691bd4ca7b42f27ee144edbac18fd13d6df2e6793c7",
+      "tests/corpus/diagnostics.txt": "61f7051bb57c6a24fe4200cd4563e3100cd5ba1e2f68f045ea296f7be157055a",
+      "tests/corpus/dynamic_sql.txt": "a49c5fea8fa7981ae095c876b8b292f9bf6ae88abe76bea46ac8ad1f91a6be96",
+      "tests/corpus/exceptions.txt": "80e22d23e883de2a89c6273fb48e312be5e2321a716756dba5567ab75c28d78a",
+      "tests/corpus/loops.txt": "b23d68cd877bf835ed971b44e2308bfb7099ec9566ff02fa19d5d1df981384fd",
+      "tests/corpus/statements.txt": "07a0d5716b542609b61cbe4f68ef8899babdbedf3c8feded68a2e84205d6aa0f"
+    }
+  },
+  "postgresql": {
+    "repository": "https://github.com/postgres/postgres",
+    "tag": "REL_19_0",
+    "commit": "5c839a2a08b9b87a349be97371fac6c5a2873b10",
+    "files": {
+      "LICENSE.postgresql": "3d6af92ff8a4c2cdf69afb1cf44edea727922f5cd0cf8b5f72b11cdecac8fdfd"
+    }
+  },
+  "tree_sitter_cli": {
+    "version": "0.27.2",
+    "integrity": "sha512-uuqW/tbzkGaV5pJeNYI0OwixzpXg3Ozx3XH3DXhnSz8DCrvQp5JACLr4/0y9C5AfmL6irfLoTkvN1338m8UGYw==",
+    "linux_x64_sha256": "a658dfc7704d6595a3d2f50eba2590f5919ecd54beedf978ba9888ec914fec1f",
+    "files": {
+      "LICENSE.tree-sitter": "c5cfb43042b6b72045f4ba997834d0a7786d2793d91680868b5815b39f14fc78"
+    }
+  },
+  "generated": {
+    "abi": 15,
+    "files": {
+      "grammar/plpgsql/src/node-types.json": "121aec73f1c4819c12b3688608c423f5bb5615cdcdba26731cdf04f7a67f0e0f",
+      "grammar/plpgsql/src/parser.c": "d6d434009c77a894f2ddc355adc3ba522b6ee968810ad1ceb90620b518908bf0",
+      "grammar/plpgsql/src/tree_sitter/alloc.h": "b29c1c9fb7cc82f58c84b376df1297d6e2737a1d655fd356db0859e3c29c2fea",
+      "grammar/plpgsql/src/tree_sitter/array.h": "20e6ba85abb9d5b7e2e6dedf675c9424a057a06feee03aa3e2dd48a1cb4bf8a2",
+      "grammar/plpgsql/src/tree_sitter/parser.h": "180b893c8734778fd32f372dfbc27bd6ad1cd2221f26150b31256ff6716320d2"
+    }
+  }
+}

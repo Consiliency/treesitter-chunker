@@ -374,7 +374,7 @@ def generate_performance_report():
         print("\n4. Pool Statistics:")
         pool_stats = stats["pool"]
         for resource_type, resource_stats in pool_stats.items():
-            if resource_stats["acquired"] > 0:
+            if resource_stats["created"] > 0:
                 reuse_rate = resource_stats["acquired"] / resource_stats["created"]
                 print(f"   {resource_type}:")
                 print(f"     Reuse rate: {reuse_rate:.2f}x")

@@ -111,6 +111,8 @@ def _base_key_fields(payload: dict[str, Any]) -> dict[str, Any]:
         "call_resolution",
         "call_resolution_version",
         "call_resolution_symlink",
+        "postgres_record_version",
+        "include_dirs",
     ):
         if field_name in payload:
             fields[field_name] = payload[field_name]
@@ -131,6 +133,11 @@ def build_boundary_cache_key(payload: dict[str, Any]) -> str:
 
 def _record_filename(cache_key: str) -> str:
     return cache_key.replace(":", "_") + ".json"
+
+
+# Raise this when the same version of Chunker gives the same file another record, and
+# the cache key stays the same. 1: boundary.syntax_error.
+_RECORD_VERSION = 1
 
 
 @dataclass
@@ -158,6 +165,7 @@ class BoundaryCacheRecord:
             "key_payload": self.key_payload,
             "node_records": self.node_records,
             "path": self.path,
+            "record_version": _RECORD_VERSION,
             "schema_version": self.schema_version,
             "symbol_facts": self.symbol_facts,
         }
@@ -166,6 +174,9 @@ class BoundaryCacheRecord:
     def from_json(cls, data: dict[str, Any]) -> "BoundaryCacheRecord":
         if data.get("cache_version") != BOUNDARY_CACHE_VERSION:
             msg = "Boundary cache record version mismatch"
+            raise ValueError(msg)
+        if data.get("record_version") != _RECORD_VERSION:
+            msg = "Boundary cache record content version mismatch"
             raise ValueError(msg)
         if data.get("schema_version") != BOUNDARY_IR_SCHEMA_VERSION:
             msg = "Boundary cache record schema mismatch"

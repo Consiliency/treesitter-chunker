@@ -1,6 +1,8 @@
 """Verify implementations match contracts exactly."""
 
 import inspect
+import tempfile
+from pathlib import Path
 
 from chunker.contracts.auto_contract import ZeroConfigContract
 from chunker.contracts.auto_stub import ZeroConfigStub
@@ -24,6 +26,8 @@ def verify_contract_compliance(contract_class, implementation_class):
             and method.__isabstractmethod__
         ):
             abstract_methods.append(name)
+    # hasattr below also accepts an inherited abstract method.
+    assert not inspect.isabstract(implementation_class)
     for method_name in abstract_methods:
         assert hasattr(
             implementation_class,
@@ -160,3 +164,17 @@ class TestCrossContractCompliance:
         assert result.language == "python"
         result = auto.ensure_language("python", version="0.20.0")
         assert isinstance(result, bool)
+
+    def test_text_chunk_keys(self):
+        """Chunks from text carry the same keys as chunks from a file"""
+        chunk = ZeroConfigStub().chunk_text("def hello(): pass", "python").chunks[0]
+        assert {"content", "type"} <= chunk.keys()
+
+    def test_download_fills_the_cache(self, monkeypatch, tmp_path):
+        """A downloaded grammar is reported as cached and lives in the cache"""
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        download = GrammarDownloadStub()
+        assert download.is_grammar_cached("rust", "0.20.0") is False
+        _success, path = download.download_and_compile("rust", "0.20.0")
+        assert Path(path).is_relative_to(download.get_grammar_cache_dir())
+        assert download.is_grammar_cached("rust", "0.20.0") is True

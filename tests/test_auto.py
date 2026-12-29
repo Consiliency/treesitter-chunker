@@ -469,21 +469,36 @@ def test_unruled_grammar(real_api, tmp_path, name, language, source):
 
 
 @pytest.mark.parametrize(
-    ("language", "source", "contents"),
+    ("language", "source", "expected_chunks"),
     [
         ("python", "# comment\nx = 1\n", []),
-        ("python", "def f():\n    pass\n", ["def f():\n    pass"]),
+        (
+            "python",
+            "def f():\n    pass\n",
+            [("function_definition", "def f():\n    pass")],
+        ),
         ("lua", "local x = 1\n", []),
-        ("lua", "function f() return 2 end\n", []),
-        ("lua", "local f = function() return 1 end\n", ["function() return 1 end"]),
+        (
+            "lua",
+            "function f() return 2 end\n",
+            [("function_declaration", "function f() return 2 end")],
+        ),
+        (
+            "lua",
+            "local f = function() return 1 end\n",
+            [("function_definition", "function() return 1 end")],
+        ),
         (
             "lua",
             "function f() return 2 end\nlocal g = function() return 1 end\n",
-            ["function() return 1 end"],
+            [
+                ("function_declaration", "function f() return 2 end"),
+                ("function_definition", "function() return 1 end"),
+            ],
         ),
     ],
 )
-def test_ruled_extraction(real_api, tmp_path, language, source, contents):
+def test_ruled_extraction(real_api, tmp_path, language, source, expected_chunks):
     assert not parser.get_parser(language).parse(source.encode()).root_node.has_error
     path = tmp_path / ("example.py" if language == "python" else "example.lua")
     path.write_bytes(source.encode())
@@ -493,9 +508,7 @@ def test_ruled_extraction(real_api, tmp_path, language, source, contents):
     ):
         assert not result.fallback_used
         assert "fallback_reason" not in result.metadata
-        assert [(c["type"], c["content"]) for c in result.chunks] == [
-            ("function_definition", content) for content in contents
-        ]
+        assert [(c["type"], c["content"]) for c in result.chunks] == expected_chunks
 
 
 @pytest.mark.parametrize("source", ["", " \t\r\n", "\u2003", '{"x":"\0"}'])

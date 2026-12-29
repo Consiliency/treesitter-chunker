@@ -34,7 +34,7 @@ from chunker.streaming import (
 )
 from chunker.types import CodeChunk
 from chunker.parser import get_parser
-from chunker.vfs import InMemoryFileSystem
+from chunker.vfs import InMemoryFileSystem, LocalFileSystem
 from chunker.vfs_chunker import VFSChunker
 
 
@@ -1010,3 +1010,40 @@ def temp_directory_with_files():
         file_path.write_text(generate_large_python_code(num_functions=50))
     yield temp_dir
     shutil.rmtree(temp_dir)
+
+
+@pytest.mark.parametrize("suffix", [".Rmd", ".rmarkdown"])
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_streaming_reads_the_code_blocks_of_r_markdown(tmp_path, suffix, newline):
+    path = tmp_path / f"report{suffix}"
+    source = (
+        "# Títle\n\n```{r one}\nf <- function(x) x\n```\n"
+        "\ntext (\n\n```{r}\ng <- function(y) y\n```\n"
+    )
+    path.write_bytes(source.replace("\n", newline).encode())
+    expected = chunk_file(path, "r")
+    assert [chunk.content for chunk in expected] == [
+        "f <- function(x) x",
+        "g <- function(y) y",
+    ]
+
+    def facts(chunks):
+        return [
+            (
+                chunk.chunk_id,
+                chunk.file_path,
+                chunk.content,
+                chunk.start_line,
+                chunk.byte_start,
+                chunk.byte_end,
+            )
+            for chunk in chunks
+        ]
+
+    assert facts(chunk_file_streaming(path, "r")) == facts(expected)
+    virtual = VFSChunker(LocalFileSystem(tmp_path))
+    for streaming in (False, True):
+        chunks = list(virtual.chunk_file(path.name, "r", streaming=streaming))
+        assert [chunk.content for chunk in chunks] == [
+            chunk.content for chunk in expected
+        ]

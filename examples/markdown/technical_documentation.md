@@ -7,6 +7,9 @@ authors:
     email: eng@example.com
 ---
 
+> Sample input for `demo_processor.py`, not a manual. For the real features see
+> [Markdown Processor](../../docs/markdown_processor.md).
+
 # Tree-Sitter Chunker Technical Documentation
 
 ## Overview
@@ -169,8 +172,8 @@ from chunker.processors import ProcessorConfig
 
 # Create processor with custom config
 config = ProcessorConfig(
-    max_chunk_size=1000,
-    overlap_size=50
+    chunk_size=200,   # Target words per chunk
+    overlap_size=20,  # Words repeated from the previous chunk
 )
 processor = MarkdownProcessor(config)
 
@@ -182,9 +185,8 @@ chunks = processor.process(content, 'document.md')
 
 # Examine chunks
 for i, chunk in enumerate(chunks):
-    print(f"Chunk {i}: {chunk.chunk_type}")
+    print(f"Chunk {i}: {chunk.node_type}")
     print(f"Lines: {chunk.start_line}-{chunk.end_line}")
-    print(f"Tokens: {chunk.tokens}")
 ```
 
 ### Advanced Features

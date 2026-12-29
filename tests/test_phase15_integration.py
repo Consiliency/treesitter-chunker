@@ -1,7 +1,11 @@
 """Integration tests for Phase 15: Production Readiness & Developer Experience."""
 
 import contextlib
+import subprocess
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from chunker.contracts.build_stub import BuildSystemStub, PlatformSupportStub
 from chunker.contracts.cicd_stub import CICDPipelineStub
@@ -12,11 +16,41 @@ from chunker.tooling.developer import DeveloperToolingImpl
 with contextlib.suppress(ImportError):
     pass
 
+# An excerpt of what mypy prints for chunker/parser.py. Some lines have no column.
+MYPY_OUTPUT = """\
+chunker/contracts/__init__.py:30: note: In module imported here:
+chunker/contracts/template_generator_contract.py: note: In member "generate_plugin" of class "TemplateGeneratorContract":
+chunker/contracts/template_generator_contract.py:12:27: error: Function
+"builtins.any" is not valid as a type  [valid-type]
+            config: dict[str, any],
+                              ^
+chunker/contracts/template_generator_contract.py:12:27: note: Perhaps you meant "typing.Any" instead of "any"?
+"""
+
+
+@pytest.fixture
+def recorded_tools(monkeypatch):
+    """Replay the output of Black, Ruff and mypy instead of running them.
+
+    A real run takes over a minute here; tests/test_developer_tooling.py runs the
+    real tools on small files.
+    """
+    replies = {"black": (0, ""), "ruff": (0, "[]"), "mypy": (1, MYPY_OUTPUT)}
+
+    def run(cmd, **_kwargs):
+        returncode, stdout = replies[Path(cmd[0]).stem]
+        return subprocess.CompletedProcess(cmd, returncode, stdout, "")
+
+    monkeypatch.setattr(
+        "chunker.tooling.developer.subprocess", SimpleNamespace(run=run)
+    )
+
 
 class TestPhase15Integration:
     """Integration tests between Phase 15 components"""
 
     @classmethod
+    @pytest.mark.usefixtures("recorded_tools")
     def test_pre_commit_before_ci_push(cls):
         """Test that pre-commit checks run before CI/CD pipeline"""
         tooling = DeveloperToolingImpl()
@@ -65,6 +99,7 @@ class TestPhase15Integration:
         assert "memory_usage" in profile_data
 
     @classmethod
+    @pytest.mark.usefixtures("recorded_tools")
     def test_full_release_pipeline(cls):
         """Test complete release pipeline from checks to distribution"""
         tooling = DeveloperToolingImpl()
@@ -179,6 +214,7 @@ class TestPhase15Integration:
         assert "uploaded_artifacts" in release_data
 
     @classmethod
+    @pytest.mark.usefixtures("recorded_tools")
     def test_linting_before_type_checking(cls):
         """Test proper ordering of quality checks"""
         tooling = DeveloperToolingImpl()

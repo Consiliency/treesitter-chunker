@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -1007,3 +1009,86 @@ def test_oversize_file_invalidates_alias_inventory(tmp_path: Path) -> None:
     with (tmp_path / "build-options").open("wb") as stream:
         stream.truncate(4 * 1024 * 1024 + 1)
     assert module_layout(tmp_path) == (False, None)
+
+
+_NAMESPACE_FILES = {
+    "a.ts": 'import * as sdk from "./sdk";\nexport function run(x) { return sdk.bad(x); }',
+    "sdk.ts": "export function bad(x) { return x; }",
+}
+_UNRELATED = {
+    "hello": {".chunkerrc": "# hello"},
+    "token": {"notes": "# rootDirs"},
+    "oversize": {"data.bin": "x" * (4 * 1024 * 1024 + 1)},
+    "types": {"node_modules/@types/x/index.d.ts": ""},
+    "skipped": {".venv/rootDirs": "moduleSuffixes"},
+    "backslash": {"x\\y": ""},
+    "venv-backslash": {".venv/x\\y": ""},
+    "dist-backslash": {"dist/x\\y": ""},
+    "python-backslash": {"x\\z.py": ""},
+}
+
+
+def _assert_namespace_call(root: Path, expected: tuple[str, str | None]) -> None:
+    for mode in ("name", "structural", "imports"):
+        graph = extract_symbol_graph(root, call_resolution=mode)
+        edge = _site(graph["relationships"], "sdk.bad")
+        target = graph["symbol_lookup"].get(edge["to"], {}).get("file")
+        assert (edge["resolution"], target) == expected
+        boundary = extract_boundary_ir(root, call_resolution=mode)
+        boundary_edge = _site(boundary["edges"], "sdk.bad")
+        assert (boundary_edge["resolution"], boundary_edge["target"]) == (
+            expected[0],
+            edge["to"],
+        )
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [(), *combinations(_UNRELATED, 1), *combinations(_UNRELATED, 2)],
+    ids="+".join,
+)
+def test_unrelated_files_keep_namespace_result(
+    tmp_path: Path, entries: tuple[str, ...]
+) -> None:
+    """#1064: only a file that ``./sdk`` can name changes the result."""
+    if os.name == "nt" and any("backslash" in entry for entry in entries):
+        pytest.skip("a filename cannot contain a backslash on Windows")
+    _write(tmp_path, _NAMESPACE_FILES)
+    for entry in entries:
+        _write(tmp_path, _UNRELATED[entry])
+    _assert_namespace_call(tmp_path, ("resolved", "sdk.ts"))
+    (tmp_path / "SDK").write_text("ok", encoding="utf-8")
+    _assert_namespace_call(tmp_path, ("unresolved", None))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="needs case-sensitive folders")
+@pytest.mark.parametrize("extra", [{}, {"notes": "rootDirs"}])
+@pytest.mark.parametrize("folder", ["SRC", "Src"])
+def test_folder_that_differs_in_case(
+    tmp_path: Path, folder: str, extra: dict[str, str]
+) -> None:
+    files = {f"src/{name}": text for name, text in _NAMESPACE_FILES.items()}
+    _write(tmp_path, {**files, **extra, f"{folder}/other": ""})
+    _assert_namespace_call(tmp_path, ("resolved", "src/sdk.ts"))
+    _write(tmp_path, {f"{folder}/sdk": ""})
+    _assert_namespace_call(tmp_path, ("unresolved", None))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="needs case-sensitive folders")
+def test_excluded_folder_holds_no_shadow(tmp_path: Path) -> None:
+    files = {f"src/{name}": text for name, text in _NAMESPACE_FILES.items()}
+    _write(tmp_path, {**files, "SRC/sdk": "ok"})
+    cache = tmp_path / "SRC"
+    for mode in ("name", "structural", "imports"):
+        graph = extract_symbol_graph(tmp_path, call_resolution=mode, exclude_dir=cache)
+        assert _site(graph["relationships"], "sdk.bad")["resolution"] == "resolved"
+        boundary = extract_boundary_ir(
+            tmp_path, call_resolution=mode, incremental=True, cache_dir=cache
+        )
+        assert _site(boundary["edges"], "sdk.bad")["resolution"] == "resolved"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such filename")
+def test_js_name_with_backslash_withholds_extensionless_imports(tmp_path: Path) -> None:
+    _write(tmp_path, {**_NAMESPACE_FILES, "x\\y.ts": ""})
+    _assert_namespace_call(tmp_path, ("unresolved", None))
