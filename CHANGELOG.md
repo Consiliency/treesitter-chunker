@@ -13,14 +13,20 @@ functions, such as `const A = make(1)`.
 Before upgrading, note these changes:
 
 - **Extract stored graphs again:** symbol graphs and Boundary IR of Python, JavaScript,
-  TypeScript, C, C++, Rust and Go have more calls, and one more node for each file with
-  code. The nodes and calls from before keep their IDs. Totals, clusters and digests
-  that you computed from them change. The Boundary IR schema versions do not change.
+  TypeScript, TSX, C, C++, Rust and Go have more calls, and a new node `<module>` for each
+  parsed file with code. In symbol graphs, `symbol_lookup` also has new entries for other
+  chunks that own calls, such as variables. None of the new entries is in `symbols` or in
+  the result of `find_symbols`. The nodes and calls from before keep their IDs. Totals,
+  clusters and digests that you computed from them change. The Boundary IR schema versions
+  do not change.
 - **A name no longer means a function in another language:** if your graphs hold more
   than one language, some calls and dependencies become `unresolved`, get fewer
   candidates, or resolve to a function in their own language instead. In Boundary IR,
   the ID of a dependency contains its target, so the ID of such a dependency changes too.
-  If the only candidate that is left is the symbol itself, the dependency is gone.
+  If the only candidate that is left is the symbol itself, the dependency is gone. With
+  `call_resolution` `structural` or `imports`, the provenance of a call no longer has the
+  rule `t1.family`. If that was its only rule, the call has no `call_rules` and no
+  `call_resolution` there, even if its candidates are the same.
 - **Chunk again** if you store `calls` or `call_spans` of chunks: they have more entries,
   and a call of a private method such as `obj.#load()` has the name `obj.#load`, not `obj`.
   Chunks and their IDs do not change.
@@ -28,10 +34,11 @@ Before upgrading, note these changes:
 
 ### Added
 
-- Calls outside functions and classes have an edge. Its source is the smallest chunk
-  around the call, such as the variable, or else the new node of the file. That node has
-  the name `<module>`, and every parsed file with code has one, whether it owns a call or
-  not. Its ID depends only on the path and the language. See
+- Calls outside functions and classes have an edge. Its source is the innermost type or
+  namespace around the call, or else the smallest chunk, such as the variable, or else the
+  new node of the file. That node has the name `<module>`. In the languages above, every
+  parsed file with code has one, whether it owns a call or not. Its ID depends only on the
+  path and the language. See
   [Owners of calls](docs/interface-boundary-spec.md#owners-of-calls-and-the-node-of-a-file).
   (Consiliency/treesitter-chunker#1025)
 - More forms of calls are read. The
@@ -42,7 +49,8 @@ Before upgrading, note these changes:
   - JavaScript and TypeScript: `this.#load()`.
   - TypeScript: `(make as any)(3)`, `(make<string>)(3)` and other type syntax around the
     name.
-  - C++: `make<int>()`, and `new X()`, `new X` and `X{1}` with the kind `constructor`.
+  - C++: `make<int>()`, `obj.template make<int>()`, and `new X()`, `new X` and `X{1}` with
+    the kind `constructor`.
   - Rust: `make::<i32>(1)`, `(self.callback)(1)`, and calls in the arguments of macros of
     the standard library, such as `println!("{}", make())`.
   - Go: `F[int](1)`, if `F` is a generic function of the file, or if the index can only be
@@ -52,12 +60,17 @@ Before upgrading, note these changes:
 
 - A call or a dependency such as `load` in a TypeScript or Go file no longer links to a
   Python function with the same name. Bare names are looked up only in the same language,
-  or in a related one: JavaScript with TypeScript, and C with C++. A Rust call of a C
-  function through a foreign interface is therefore `unresolved` now.
+  or in a related one: JavaScript with TypeScript, and C with C++. This also applies to
+  languages that are made to be called from others: a Rust call of a C function through a
+  foreign interface is `unresolved` now, and so is a Python or TypeScript call of a bare
+  name that is only a BAML function. A call through the generated BAML client, such as
+  `b.Pick(x)`, had no link before either.
   (Consiliency/treesitter-chunker#1113)
-- With `call_resolution` `structural` or `imports`, an assignment in a decorator of a
-  JavaScript or TypeScript class counts for the name outside of the class. Before, calls of
-  that name could resolve to a function that it no longer means.
+- With `call_resolution` `structural` or `imports`, the names in a decorator of a
+  JavaScript or TypeScript class are looked up outside of the class, and those in a
+  decorator of a TypeScript parameter outside of the method. A parameter no longer hides
+  the function that decorates it. An assignment in such a decorator can also change which
+  other calls of the name resolve.
   (Consiliency/treesitter-chunker#1025)
 - C and C++ attributes such as `__attribute__((format(printf, 1, 2)))` are no longer calls
   of a function `format`. (Consiliency/treesitter-chunker#1025)

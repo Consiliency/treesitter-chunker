@@ -551,3 +551,48 @@ def test_a_decorator_with_a_syntax_error_has_no_record(tmp_path):
     path.write_text("@a..b\ndef one(): pass\n@a.b\ndef two(): pass\n", encoding="utf-8")
     ir = extract_boundary_ir(path, "python")
     assert [e["reference"] for e in ir["edges"] if e["type"] == "calls"] == ["a.b"]
+
+
+@pytest.mark.parametrize("prefix", ["", "new "])
+def test_an_operation_in_parentheses_is_no_name(tmp_path, prefix):
+    without = ["x && o!.f", "x || o!.a.f", "x ? o : o!.f", "-o!.f", "await o!.f"]
+    without += ["x && o.f", "x && o![0].f", "x = o!.f"]
+    named = ["o!.f", "(x && o)!.f", "o![0].f", "this!.f", "g()!.f"]
+    body = "".join(f"  {prefix}({text})(1);\n" for text in without + named)
+    source = f"async function run(this: any, x: any, o: any) {{\n{body}}}\n"
+    path = write(tmp_path, "ts", source)
+    ir = extract_boundary_ir(path, "typescript")
+    references = [e["reference"] for e in ir["edges"] if e["type"] == "calls"]
+    assert sorted(references) == sorted([*named, "g"])
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("(<any>o!.f)(1);", ["o!.f"]),
+        ("new (<any>o!.C)(1);", ["o!.C"]),
+        ("(<any>o!.tag)`text`;", ["o!.tag"]),
+        ("(<any><T>o!.a.b)(1);", ["o!.a.b"]),
+        ("(<any>/* c */ (x && o)!.f)(1);", ["(x && o)!.f"]),
+        ("(<any>x && o!.f)(1);", []),
+        ("(<any>-o!.f)(1);", []),
+        ("new (<any>await o!.C)(1);", []),
+        ("(<any>o!.a<string>.f)(1);", ["o!.a<string>.f"]),
+        ("(o!.a<string>.f)(1);", ["o!.a<string>.f"]),
+        ("(x && o!.a<string>.f)(1);", []),
+        ("new (x && o!.a<string>.f)(1);", []),
+        ("(x && o!.a<string>.f)`text`;", []),
+        ("(-o!.a<string>.f)(1);", []),
+        ("(<any>x && o!.a<string>.f)(1);", []),
+    ],
+)
+def test_a_type_assertion_before_a_name_is_erased(tmp_path, source, expected):
+    source = f"async function run(x: any, o: any) {{ {source} }}\n"
+    path = write(tmp_path, "ts", source)
+    raw = path.read_bytes()
+    ir = extract_boundary_ir(path, "typescript")
+    assert [e["reference"] for e in ir["edges"] if e["type"] == "calls"] == expected
+    for chunk in chunk_file(path, "typescript"):
+        for span in chunk.metadata.get("call_spans", []):
+            text = raw[span["callee_start"] : span["callee_end"]].decode()
+            assert text == span["raw_reference"]

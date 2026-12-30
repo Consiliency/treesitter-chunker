@@ -373,7 +373,7 @@ class CMetadataExtractor(BaseMetadataExtractor):
             "reinterpret_cast",
         }:
             return None
-        return self._create_call_info(
+        info = self._create_call_info(
             node,
             callee,
             source,
@@ -381,6 +381,17 @@ class CMetadataExtractor(BaseMetadataExtractor):
             callee_end=name.end_byte,
             arguments_start=arguments.start_byte,
         )
+        self._leave_out_template(info, name, source)
+        return info
+
+    @staticmethod
+    def _leave_out_template(info: dict[str, Any], name: Node, source: bytes) -> None:
+        """``o.template make<int>(1)`` calls the same as ``o.make<int>(1)``."""
+        dependent = name.parent.parent if name.parent is not None else None
+        if dependent is not None and dependent.type == "dependent_name":
+            before = source[info["callee_start"] : dependent.start_byte]
+            after = source[name.start_byte : name.end_byte]
+            info["raw_reference"] = (before + after).decode("utf-8")
 
     @staticmethod
     def _cpp_terminal_name(
@@ -394,7 +405,7 @@ class CMetadataExtractor(BaseMetadataExtractor):
             ):
                 node = node.child_by_field_name("name")
             elif node.type in {"dependent_name", "dependent_type"}:
-                node = node.named_child(0)
+                node = next((n for n in node.named_children if not n.is_extra), None)
             else:
                 break
         return node
@@ -440,7 +451,9 @@ class CMetadataExtractor(BaseMetadataExtractor):
             target = node.child_by_field_name("type")
             if target is not None:
                 if target.type == "dependent_type":
-                    target = target.named_child(0)
+                    target = next(
+                        (n for n in target.named_children if not n.is_extra), None
+                    )
                 elif target.type in {
                     "class_specifier",
                     "struct_specifier",
@@ -484,6 +497,7 @@ class CMetadataExtractor(BaseMetadataExtractor):
             ),
         )
         info["type"] = "constructor"
+        self._leave_out_template(info, name, source)
         return info
 
     def _extract_c_call_info(
