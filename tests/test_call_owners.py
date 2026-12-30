@@ -473,3 +473,17 @@ def test_the_owners_of_decorators_are_as_documented(
             for edge in ir["edges"]
             if edge["type"] == "calls"
         } == owners
+
+
+def test_a_namespace_owns_the_decorators_outside_its_classes(tmp_path: Path) -> None:
+    source = (
+        "namespace Space {\n  @dx(1) export class E {}\n  @dc(1) class K {}\n"
+        "  const A = @de(1) class {};\n}\n"
+    )
+    ir = extract_boundary_ir(_write(tmp_path, {"a.ts": source}))
+    nodes = {node["id"]: node["symbol"] for node in ir["nodes"]}
+    assert {
+        edge["reference"]: nodes[edge["source"]]
+        for edge in ir["edges"]
+        if edge["type"] == "calls"
+    } == {"dx": "Space", "dc": "K", "de": "Space"}

@@ -288,8 +288,9 @@ A decorator, and a call in it, belongs to:
 | a class expression, `const A = @make class {}` | | the variable | the variable |
 
 In JavaScript and TypeScript, if the class is inside a function or method, that function
-owns what the table gives to the class or the variable. In Python, a class inside a
-function still owns its own decorators.
+owns what the table gives to the class or the variable. In a TypeScript namespace, the
+namespace owns what the table gives to the `export` statement or the variable. In Python,
+a class inside a function still owns its own decorators.
 
 The owner says where the call is in the source, not when it runs: a class owns the calls
 in the default values of its fields.
