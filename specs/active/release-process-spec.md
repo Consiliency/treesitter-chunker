@@ -39,7 +39,7 @@
   digests, and Boundary IR remain unchanged.
 - Missing artifacts or checksum verification failures stop publication
 - Distribution is PyPI-only (owner decision for v5, 2026-09-11, still in force for
-  10.0.0); Debian/RPM/Homebrew distribution is suspended. `packages.yml` has no
+  10.1.0); Debian/RPM/Homebrew distribution is suspended. `packages.yml` has no
   automatic trigger or publication path, and manual dispatch fails. Re-enablement
   requires the rebuild gates in `docs/packaging.md`.
 

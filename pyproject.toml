@@ -1,6 +1,6 @@
 [project]
 name            = "treesitter-chunker"
-version = "10.0.0"
+version = "10.1.0"
 description     = "Semantic code chunker using Tree-sitter for intelligent code analysis"
 readme          = "README.md"
 requires-python = ">=3.14"
@@ -45,6 +45,8 @@ dependencies = [
     "psutil>=5.9.0",
     "rich>=13.0.0",
     "typer>=0.9.0",
+    "click>=8.1.0",  # Newer typer versions do not install it
+    "requests>=2.32.0",
     "pyarrow>=22.0.0",
     "pyyaml>=6.0.3",
     "pygments>=2.15.0",

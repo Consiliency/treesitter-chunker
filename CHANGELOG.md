@@ -5,7 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [10.1.0] - 2026-12-30
+
+This release reads more valid TypeScript, BAML and PostgreSQL, and Boundary IR can scan
+folders that it normally skips.
+
+Before upgrading, note these changes:
+
+- **Chunk again:** TypeScript, TSX, BAML and PostgreSQL files that use the syntax listed
+  under **Fixed**. The way that IDs are calculated does not change, but a file that had a
+  syntax error can get other chunks.
+- **Extract stored graphs again:** symbol graphs and Boundary IR can have more or
+  corrected calls and edges for these languages. The Boundary IR schema versions do not
+  change.
+- **Dependencies:** the package requires `tree_sitter` 0.26.1 or newer (below 0.27) and
+  version 0.2.0 of its TypeScript grammar. The extra `baml` requires version 0.2.0 of the
+  BAML grammar.
+- **Chunk cache:** `DefaultChunkCache` ignores entries from an earlier version, and cannot
+  import a nonempty backup from one.
 
 ### Added
 
@@ -16,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A new installation includes `click` again. Recent versions of `typer` do not install it,
+  so `import chunker.grammar_management`, `chunker.grammar`, `chunker.build` and
+  `python -m chunker.grammar_management.cli` failed with `ModuleNotFoundError`. `requests`
+  is declared as a dependency too.
 - Tree-sitter 0.26.1 fixes a crash when code reads large row or column numbers
   from a parser's `Point` repeatedly (Consiliency/treesitter-chunker#1104). In a
   file with a syntax error, the chunks next to the error can differ.
@@ -38,9 +59,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gave text or a parse error can now yield chunks when they use
   `Fn@parse(...)` or `Fn@spec(...)`, assignment-style clients, unquoted model
   names with numbers after dots or with colon tags, or unquoted HTTP(S) URLs.
-  The grammar keeps identifiers named `type` and comments next to unquoted
-  values, handles named arguments consistently, and reads `Id<int>(1)` as a
-  call (Consiliency/treesitter-chunker#1023).
+  So can files with tuples, function values such as `let g = Id<int>;`, raw
+  quoted arguments such as `f(r"hi")`, or `spawn` with a name or several
+  modifiers. The grammar keeps identifiers named `type` and comments next to
+  unquoted values, handles named arguments consistently, and reads `Id<int>(1)`
+  as a call. A match arm `let const =>` is now a parse error, because `const`
+  is a reserved name there (Consiliency/treesitter-chunker#1023).
+- **Chunk again:** in TypeScript and TSX, a line that starts with `(` after a line
+  that ends with a cast, as in `const p = a as T`, is a statement of its own. The
+  reference and byte span of a call there no longer start at the cast. A mock of a
+  module there, as in `(jest as any).mock("./one")`, now counts, so calls into that
+  module are no longer linked.
 - Call resolution no longer takes an import type, as in `x is import("./a").T`,
   or an `import type` of a module such as `node:module` for an import that runs.
   More calls in TypeScript projects are linked to their target.
