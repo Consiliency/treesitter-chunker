@@ -60,6 +60,14 @@ eligible reads in that chunk. If a function contains both `env.get()` and a
 bare `get()`, the latter can still supply its dependency on `get`. A chain head is also a bare read. Bare names
 remain heuristic, including `wait_for()` after `from asyncio import wait_for`.
 
+A bare name is only looked up in the language of the file, or in a related one:
+JavaScript, TypeScript and TSX are one group, and C and C++ are another. A Go call
+`load()` is `unresolved` if only a Python file has a function `load`. A Rust call of a C
+function through a foreign interface is therefore `unresolved` as well.
+
+Calls outside functions and classes have edges too. For their owners, see
+[Owners of calls](interface-boundary-spec.md#owners-of-calls-and-the-node-of-a-file).
+
 Common baseline decisions carry syntax provenance. That field alone cannot
 distinguish a receiver proof from a bare-name match. `is_internal`
 (`metadata.is_internal` in Boundary IR) is true exactly when the row
@@ -95,7 +103,7 @@ Ordinary imports follow the Tier 2 rules below.
 | `imports` (experimental, Tier 2) | Also follows supported import bindings, for bare calls, including relative ES imports in JS/TS and `from m import f` in Python. The import must identify one file in the run and lead to one proven definition. |
 
 A binding must prove a target before these modes can resolve an ambiguous
-edge. Family and kind filters can also remove candidates while leaving the
+edge. A filter by the kind of symbol can also remove candidates while leaving the
 edge ambiguous. A changed edge records the mode in `provenance.call_resolution`
 and the applied rules in `provenance.call_rules`.
 

@@ -223,6 +223,8 @@ JS/TS member calls and dependency reads require a proven receiver. Supported
 Python module chains and direct class methods, and relative ES namespace
 members, can select their declaration even when another file defines the same
 name. The owner's other read occurrences may independently supply a dependency.
+A bare name can only mean a declaration in the same language, or in a related one:
+JavaScript, TypeScript and TSX are one group, and C and C++ are another.
 An import statement always has empty candidates and its literal reference as
 target. A call or dependency qualified with `.`, `::` or `->` in a language
 without a qualifier resolver has empty candidates and its original reference
@@ -252,15 +254,69 @@ definition through an incidental name. The inner call's fact is unchanged,
 including its ID. Consumers must recapture graph/IR outputs and the derived
 counts, memberships, aggregates and digests, because one `calls` edge is added
 per outer site. Other complex callees are not emitted as outer sites, for
-example subscript callees (`h['a']()`), parenthesized names (`(f)()`),
-parenthesized `await` or conditional expressions (`(await f())()`,
-`(a() if c else b())()`), and their JavaScript equivalents.
+example subscript callees (`h['a']()`), parenthesized `await` or conditional
+expressions (`(await f())()`, `(a() if c else b())()`), and their JavaScript
+equivalents. A name in parentheses, as in `(f)()`, is a call of `f`.
 
 Per-site calls can increase edge counts, node memberships, clustering weights
 and dependency aggregates. Regenerate affected graph/IR outputs and their
 derived aggregates for 6.0.0. Incremental caches persist the raw facts and
 reassemble resolution annotations on each run, so adding an unrelated callee
 definition can change resolution without changing call-site IDs.
+
+### Owners of calls and the node of a file
+
+Every call that Chunker reads has an owner: the `source` of its edge, or `from` in the
+symbol graph. It is the first of these that contains the whole call:
+
+1. a function, method or constructor. If there are several, the innermost one;
+2. a class or another declaration of a type, or a namespace. The innermost one;
+3. another chunk, such as the variable in `const A = make(1)`, a Rust `static` or
+   `const`, a Go `var` declaration or a TypeScript `export` statement. The innermost one;
+4. the file itself.
+
+A call in a decorator belongs to the function or class that it decorates. In JavaScript
+and TypeScript, a class decorator before `export` belongs to the `export` statement.
+The owner says where the call is in the source, not when it runs: a class owns the calls
+in the default values of its fields.
+
+For the last case, Boundary IR and `symbol_lookup` of the symbol graph have one node for
+the file, whether it owns a call or not. It exists for every file with status `parsed`
+that has code, in the languages whose calls are read: Python, JavaScript, TypeScript,
+TSX, C, C++, Rust and Go. A file that is empty, or has only comments or a `#!` line, has
+no such node.
+
+| Field | Value |
+| --- | --- |
+| `kind` | `module`, as for a namespace |
+| `symbol`, `qualified_name` | `<module>`. No declaration has this name, so test this field to find the node |
+| `id`, `definition_id` | Depend only on the path and the language. They stay the same when the content changes |
+| `node_id` | Changes with the content, as for every node |
+| `span` | The whole file |
+| `parent` | `null`. The node is also not the parent of others |
+| `signature` | Empty |
+| `metadata` | Empty. The text of the file is only in the nodes of its chunks |
+
+`chunk_file` does not return this node, because it is not a chunk.
+
+The owners of cases 3 and 4 are in `symbol_lookup` too, but they are never the target or
+a candidate of an edge. They are also not in `symbols`, and `find_symbols` does not
+return them. If such an owner has no name, `name` is empty in `symbol_lookup` and
+`symbol` is `null` in Boundary IR.
+
+The following calls have no edge:
+
+- calls in other languages than those above;
+- in JavaScript and TypeScript, JSX elements such as `<Button />`: React decides later
+  whether to call the component;
+- in Rust and Go, struct literals such as `Point { x: 1 }`, which call nothing;
+- in Rust, calls in the arguments of macros that are not in the
+  [list of macros](metadata-extraction.md#calls);
+- in Go, `F[a](1)` if `F` can be a map or a slice of functions, or a type;
+- calls whose callee has no name, such as `handlers[0]()`.
+
+In a JavaScript or TypeScript file that is nested so deeply that Chunker cannot split it
+at its declarations, calls can be missing.
 
 ### Call resolution extension (experimental)
 
@@ -281,8 +337,9 @@ With `"structural"`, a per-file scope pass narrows syntax `calls` edges that are
 TSX and the callee is a bare identifier. The rules only remove candidates and
 never empty the set, so an ambiguous edge keeps two or more candidates, all from
 today's set. An edge becomes `resolved` only when its one remaining candidate is
-proven by a lexical binding; filtering by symbol kind (`t1.kind`) or language
-family (`t1.family`) never resolves an edge by itself. Resolved, unresolved and
+proven by a lexical binding; filtering by symbol kind (`t1.kind`) never resolves an
+edge by itself. (The filter by language, `t1.family`, no longer applies to files: other
+languages are never candidates.) Resolved, unresolved and
 member-call edges are never changed. Currently `"structural"` proves
 bindings for JavaScript, TypeScript and TSX callers (`t1.lexical`;
 `t1.ts_overload` for a TS overload set; `t1.js_hoist` for the last of two or

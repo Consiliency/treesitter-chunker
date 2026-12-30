@@ -90,6 +90,37 @@ universal decoded argument list, call-type field or target binding. Nested
 chunks may repeat a call; deduplicate by file and byte span for file counts. See
 the [cookbook](cookbook.md#call-span-extraction-and-metadata-analysis).
 
+### Calls
+
+These forms are calls. The callee is the part of the source that `callee_start` and
+`callee_end` name. The kind is `call_kind` in the symbol graph.
+
+| Language | Form | Callee | Kind |
+| --- | --- | --- | --- |
+| All eight | `make(1)`, `obj.make(1)`, `(make)(1)` | `make`, `obj.make`, `make` | `call` |
+| Python, JavaScript, TypeScript | `@make`, `@a.b` | `make`, `a.b` | `decorator` |
+| JavaScript, TypeScript | `new X(1)`, `new X` | `X` | `constructor` |
+| JavaScript, TypeScript | ``make`text` `` | `make` | `tagged_template` |
+| C++ | `make<int>(1)`, `ns::make<int>(1)` | `make`, `ns::make` | `call` |
+| C++ | `new X(1)`, `new X`, `X{1}` | `X` | `constructor` |
+| Rust | `make::<i32>(1)`, `T::make::<i32>(1)` | `make`, `T::make` | `call` |
+| Rust | `make!(1)` | `make` | `call` |
+| Go | `F[int](1)` | `F` | `call` |
+
+- `@make(1)` is a call of `make`. That the result is called with the function below it
+  has no record.
+- In Rust, the arguments of a macro are not code until the macro says so. Chunker reads
+  the calls in the arguments of these macros of the standard library: `print`, `println`,
+  `eprint`, `eprintln`, `format`, `write`, `writeln`, `panic`, `assert`, `assert_eq`,
+  `assert_ne`, `debug_assert`, `debug_assert_eq`, `debug_assert_ne`, `vec`, `dbg`, `todo`,
+  `unimplemented` and `unreachable`.
+- In Go, `F[a](1)` can also call an element of a map or a slice, or convert to a type. It
+  is a call of `F` only if the file shows it: `F` is a generic function of this file, or
+  `a` can only be a type.
+
+[Owners of calls](interface-boundary-spec.md#owners-of-calls-and-the-node-of-a-file)
+lists the calls that have no edge.
+
 ## Extractors and Complexity Analyzers
 
 The factory has specialized metadata extractors for Python, JavaScript,

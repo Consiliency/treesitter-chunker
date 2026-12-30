@@ -5,6 +5,50 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+The map of calls has the calls that it missed before, most of all those outside
+functions, such as `const A = make(1)`.
+
+Before upgrading, note these changes:
+
+- **Extract stored graphs again:** symbol graphs and Boundary IR of Python, JavaScript,
+  TypeScript, C, C++, Rust and Go have more calls, and one more node for each file with
+  code. The nodes and edges from before keep their IDs. Totals, clusters and digests
+  that you computed from them change. The Boundary IR schema versions do not change.
+- **A name no longer means a function in another language:** if your graphs hold more
+  than one language, some calls and dependencies change from `resolved` or `ambiguous` to
+  `unresolved`, or get fewer candidates.
+- **Chunk again** if you store `calls` or `call_spans` of chunks: they have more entries.
+  Chunks and their IDs do not change.
+- **Boundary IR cache:** the first incremental run after the upgrade reads all files again.
+
+### Added
+
+- Calls outside functions and classes have an edge. Its source is the smallest chunk
+  around the call, such as the variable, or else the new node of the file. That node has
+  the name `<module>`, and every parsed file with code has one, whether it owns a call or
+  not. Its ID depends only on the path and the language. See
+  [Owners of calls](docs/interface-boundary-spec.md#owners-of-calls-and-the-node-of-a-file).
+  (Consiliency/treesitter-chunker#1025)
+- More forms of calls are read. The
+  [list of forms](docs/metadata-extraction.md#calls) names all.
+  (Consiliency/treesitter-chunker#1025)
+  - Python, JavaScript and TypeScript: `(make)(3)`, and decorators without parentheses,
+    such as `@make`, with the kind `decorator`.
+  - C++: `make<int>()`, and `new X()`, `new X` and `X{1}` with the kind `constructor`.
+  - Rust: `make::<i32>(1)`, and calls in the arguments of macros of the standard library,
+    such as `println!("{}", make())`.
+  - Go: `F[int](1)`, if the file shows that `F` is a function.
+
+### Fixed
+
+- A call or a dependency such as `load` in a TypeScript or Go file no longer links to a
+  Python function with the same name. Bare names are looked up only in the same language,
+  or in a related one: JavaScript with TypeScript, and C with C++. A Rust call of a C
+  function through a foreign interface is therefore `unresolved` now.
+  (Consiliency/treesitter-chunker#1113)
+
 ## [10.1.0] - 2026-12-30
 
 This release reads more valid TypeScript, BAML and PostgreSQL, and Boundary IR can scan
