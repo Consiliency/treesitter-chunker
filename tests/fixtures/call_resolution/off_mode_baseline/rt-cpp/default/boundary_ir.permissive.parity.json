@@ -237,7 +237,7 @@
   "files_total": 1,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 5,
+  "nodes_total": 6,
   "parse_failures": 0,
   "resolved_edges": 4,
   "serialization_failures": 0,
@@ -282,6 +282,43 @@
    },
    "symbol": "only_b",
    "symbol_id": "5a2ac6389b0689b482e38e36e5570804dea7f480"
+  },
+  {
+   "definition_id": "a156a15f7ebbb8c3e81f62280a8957f1930039ef",
+   "file_id": "05a128291d2069bcb45d42ec2f60c0b93240094e",
+   "id": "a156a15f7ebbb8c3e81f62280a8957f1930039ef",
+   "identity": {
+    "source": "definition_id",
+    "value": "a156a15f7ebbb8c3e81f62280a8957f1930039ef"
+   },
+   "kind": "module",
+   "language": "cpp",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "118ea109569de671c710ddd494c2fc42cbf74b09",
+   "parent": null,
+   "path": "k.cpp",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "k.cpp::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 158,
+    "byte_start": 0,
+    "end_line": 9,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   },
   {
    "definition_id": "b32f2fab72ed97be75f66597c0c6d6db0ba52d53",

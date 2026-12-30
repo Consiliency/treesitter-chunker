@@ -368,6 +368,21 @@
    "semantic_path": "svc.py::t",
    "signature": "t(v)"
   },
+  "60bdee6f0d988b4cd26555ca2c1a91092a0c7143": {
+   "definition_id": "60bdee6f0d988b4cd26555ca2c1a91092a0c7143",
+   "end_line": 18,
+   "file": "svc.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "svc",
+   "name": "<module>",
+   "node_id": "ea07eda6657b15e9e490e2857df8bd5aa0b7161d",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "svc.py::<module>",
+   "signature": ""
+  },
   "9746a333f37a17780471d5ea852953d0d26ff048": {
    "definition_id": "9746a333f37a17780471d5ea852953d0d26ff048",
    "end_line": 16,

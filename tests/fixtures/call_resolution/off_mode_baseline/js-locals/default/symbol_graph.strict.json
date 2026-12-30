@@ -517,6 +517,21 @@
    "semantic_path": "a.js::mk",
    "signature": "<anonymous>()"
   },
+  "35faa45787383fc89ac771439bed99d80b3c8642": {
+   "definition_id": "35faa45787383fc89ac771439bed99d80b3c8642",
+   "end_line": 7,
+   "file": "a.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "571ebbc59880a170387f296b50e8788ce984d942",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.js::<module>",
+   "signature": ""
+  },
   "5fbd2e65170896256895ccf75fd4d3efa5f5e70c": {
    "definition_id": "5fbd2e65170896256895ccf75fd4d3efa5f5e70c",
    "end_line": 1,
@@ -637,6 +652,36 @@
    "semantic_path": "a.js::c3",
    "signature": "c3({ t })"
   },
+  "ae7c802d2b449dd1b7f4b52f227676e1edb5deb0": {
+   "definition_id": "ae7c802d2b449dd1b7f4b52f227676e1edb5deb0",
+   "end_line": 2,
+   "file": "args.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "args",
+   "name": "<module>",
+   "node_id": "b045b111902bc417e21386dd652e92db7ef86556",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "args.js::<module>",
+   "signature": ""
+  },
+  "b0217b9833c7641db91da4928dc67b8b15c96ba2": {
+   "definition_id": "b0217b9833c7641db91da4928dc67b8b15c96ba2",
+   "end_line": 1,
+   "file": "args2.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "args2",
+   "name": "<module>",
+   "node_id": "9e12bea102186ad293bd299d068b03d60ff44064",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "args2.js::<module>",
+   "signature": ""
+  },
   "dd8fad30aa34b2fe9b8be55f5d18c80043528c8a": {
    "definition_id": "dd8fad30aa34b2fe9b8be55f5d18c80043528c8a",
    "end_line": 1,
@@ -666,6 +711,21 @@
    "qualified_name": "c1",
    "semantic_path": "a.js::c1",
    "signature": "c1()"
+  },
+  "efe0f143ea2be33b74d70cb5b5176dccb56971f1": {
+   "definition_id": "efe0f143ea2be33b74d70cb5b5176dccb56971f1",
+   "end_line": 1,
+   "file": "b.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "3eb6a62ed1cf135c323dfbc8b870e2a3d540cb9b",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.js::<module>",
+   "signature": ""
   }
  },
  "symbols": {

@@ -1,79 +1,79 @@
 {
  "files": {
   "a.ts": {
-   "cache_key": "boundary:v4:5d9756eea762d7f681b9c33b4252869fa13860e151552239fc75ea06402a6ea8",
+   "cache_key": "boundary:v4:74b8c1561bcfa532231db4a27554e425a75090735ccec479539d774a560158ee",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:780e69b2d79bb493b37c8483ed50bdd673747db2",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "a.ts",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "b.ts": {
-   "cache_key": "boundary:v4:8d66d8be392ddc3d1c0898e026395fcecb155b3bf2e6ceffacae99c964447d32",
+   "cache_key": "boundary:v4:d1542b3e34d7b672475507d4608f8d7fb6c1fd4204c8a193a8f3e11d353198ff",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:4bff0a47e9b5bbe39b8e0ee1997c665cb1d6cd6d",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "b.ts",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "svc.tsx": {
-   "cache_key": "boundary:v4:8765ff117ae66f5dc9909b9ff3112921b10ebfdbe4e1059d886036b20d15014d",
+   "cache_key": "boundary:v4:0c64423280da28681d77e5ae886835cf759e8b11ba43170899e8662e5c4a12ca",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:f1ef9f57f71f13cd1dd235eda52d75c0864961f5",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-tsx:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-tsx:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "tsx",
     "path": "svc.tsx",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "use.ts": {
-   "cache_key": "boundary:v4:00b2ffa0b8af15c8a1d173a1ec9924cfef70f0d82cb6a71ac269019653fc3020",
+   "cache_key": "boundary:v4:22124560bfdc2b01dd4ef40f353286cbcb92ef53e637498f9de56abee458503f",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:c24aac93da7fcfc33caa63719fbeacb946f52417",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "use.ts",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

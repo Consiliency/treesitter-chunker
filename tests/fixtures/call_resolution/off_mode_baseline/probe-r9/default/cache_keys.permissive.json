@@ -1,193 +1,193 @@
 {
  "files": {
   "pkg/over.ts": {
-   "cache_key": "boundary:v4:03bca98e394ba2d4253ca4daea9f3e32bc6250ad9a46047f09ab697376ba0e9e",
+   "cache_key": "boundary:v4:66e1cba9fb37d763fe22f5383599661f41d77d3f8926f37e59486b33d6544904",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:47d9d2bfd12941b7b778d96fef1c8c2636902e29",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "pkg/over.ts",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "pkg/svc.ts": {
-   "cache_key": "boundary:v4:eb41c6aeeaeb6d649b2f15869b66bd5334e71ae4ff3e7c8d534b6f7f7f64cdfa",
+   "cache_key": "boundary:v4:56fa55168427b5099f242e01ccdb03496a7572964815139c08bd387aa80a2de8",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:7d235157b0df27c76cd3057f4170e5e6dbff6430",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "pkg/svc.ts",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "pkg/svc.tsx": {
-   "cache_key": "boundary:v4:a0a4f2a9cc75b9de2dacd1110544da7bc2a1a4e8e4629914e425cb95ae8ca239",
+   "cache_key": "boundary:v4:8a8be2ffd7da48ef92e646c95fb8b50cae24148734223c81943029f137845926",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:18e27fec291c10b82007a01f6bec6eac69db07e8",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-tsx:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-tsx:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "tsx",
     "path": "pkg/svc.tsx",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "pkg/use.ts": {
-   "cache_key": "boundary:v4:b154183ca6f6dc706c39bd20c54227420a9863f17cc4c6056c8b71d85cebbc95",
+   "cache_key": "boundary:v4:6f24b2a01f49f6be6d542cffff558df2d8ddb3662a45c3ac0b3c4675428731c5",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:f4c25c9cd2bc1da1edc24d026f5d1a6dc9ac11c6",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "pkg/use.ts",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "py/a.py": {
-   "cache_key": "boundary:v4:e3c1fe7fb3fe3e69db7693d34107f13b9c62a98c5785fd2239aafaabd92bb26c",
+   "cache_key": "boundary:v4:555686968df44b2f5cc59101fc33f4074a0d6894d7749f6bc6649c0b9c5bf387",
    "key_payload": {
-    "call_resolution_version": "49",
+    "call_resolution_version": "50",
     "content_hash": "sha1:d6681868b74db5405c622ffab8246d63c9c62cb1",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "python",
     "path": "py/a.py",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "py/b.py": {
-   "cache_key": "boundary:v4:70c3ff159524f1f01d39e025c9d7f72c32cd8de38c802793ab7492be7300fefc",
+   "cache_key": "boundary:v4:813ba2c7d72fbc6244d83cd261fb653968298ab15efb35d2ee861f36b8b03432",
    "key_payload": {
-    "call_resolution_version": "49",
+    "call_resolution_version": "50",
     "content_hash": "sha1:3c78b1ad29239996a6615d2171455f49e57f6c42",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "python",
     "path": "py/b.py",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "py/c.py": {
-   "cache_key": "boundary:v4:ccf4b2f8df1c3811369e8f883b052426ea86fd6e4aa300fa28459b32e951c1af",
+   "cache_key": "boundary:v4:90b0a94ced44bc598792bc195e5d0097276fbf8b42e2cbe0432d4b2f9e6f3460",
    "key_payload": {
-    "call_resolution_version": "49",
+    "call_resolution_version": "50",
     "content_hash": "sha1:adf29b8de316ec19585ad612c435a227174d9314",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "python",
     "path": "py/c.py",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "py/pkg.py": {
-   "cache_key": "boundary:v4:7531c939b71eadf5fbac4876fefeff0b90d75579d90bce5639538b85aba95a0d",
+   "cache_key": "boundary:v4:0a68eca5a72ea79bd4d3f3c5c24adfd9b00c9d26a0186d1f6de4b9beb29f5b03",
    "key_payload": {
-    "call_resolution_version": "49",
+    "call_resolution_version": "50",
     "content_hash": "sha1:b394cacc2499cacc7dae29efbe2a272e7bd3115d",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "python",
     "path": "py/pkg.py",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "py/pkg/__init__.py": {
-   "cache_key": "boundary:v4:4b54dc2139360e9f500e5c66b4451e4ec7afe5e0544f5667a59e3fc61e13d0c4",
+   "cache_key": "boundary:v4:6209e810c5b9ab1b2542cc92c8f38616bff96e4bb9d243e4885abe0bfc989386",
    "key_payload": {
-    "call_resolution_version": "49",
+    "call_resolution_version": "50",
     "content_hash": "sha1:648bf919af94d0747b7b4b84462560cd76e64a70",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "python",
     "path": "py/pkg/__init__.py",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "py/redef.py": {
-   "cache_key": "boundary:v4:a3f642d282aacfab23add26d80fa56f4538bc63f3cdb9cc1c9eba39659936886",
+   "cache_key": "boundary:v4:2fff55a021a0ab2545b76db95a8f0e8ad06bbb74ec327011c713b040e24036f3",
    "key_payload": {
-    "call_resolution_version": "49",
+    "call_resolution_version": "50",
     "content_hash": "sha1:4e3c8d8cd5789634cf4e21e6e382405d81193a6d",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "python",
     "path": "py/redef.py",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

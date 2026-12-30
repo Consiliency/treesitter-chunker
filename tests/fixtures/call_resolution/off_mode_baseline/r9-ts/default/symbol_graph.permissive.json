@@ -756,6 +756,21 @@
    "semantic_path": "web/svc.ts::A.m2",
    "signature": "m2(v: number) -> number"
   },
+  "3ff82fc8a1618039cbfb73f91ec10281b03d9115": {
+   "definition_id": "3ff82fc8a1618039cbfb73f91ec10281b03d9115",
+   "end_line": 2,
+   "file": "web/svc.tsx",
+   "kind": "module",
+   "language": "tsx",
+   "line": 1,
+   "module": "web.svc",
+   "name": "<module>",
+   "node_id": "d0280348ee4feaf1eb00cf325d8678d1c0def932",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "web/svc.tsx::<module>",
+   "signature": ""
+  },
   "44dbd9950abd55dbc08bd0d20d2a2dd87110dfb4": {
    "definition_id": "44dbd9950abd55dbc08bd0d20d2a2dd87110dfb4",
    "end_line": 1,
@@ -785,6 +800,21 @@
    "qualified_name": "d",
    "semantic_path": "web/svc.ts::d",
    "signature": "d(x: number, y?: number) -> number"
+  },
+  "677e5033bab95fec05c060a9e02086b128ba032d": {
+   "definition_id": "677e5033bab95fec05c060a9e02086b128ba032d",
+   "end_line": 15,
+   "file": "web/svc.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "web.svc",
+   "name": "<module>",
+   "node_id": "6314a5cc153cbf257a71e221eeae20796498837b",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "web/svc.ts::<module>",
+   "signature": ""
   },
   "756d54bbd6c24ce9d8b71ad308c01d93418b4013": {
    "definition_id": "756d54bbd6c24ce9d8b71ad308c01d93418b4013",

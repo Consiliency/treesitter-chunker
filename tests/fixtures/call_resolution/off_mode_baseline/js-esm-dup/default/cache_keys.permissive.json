@@ -1,41 +1,41 @@
 {
  "files": {
   "a.js": {
-   "cache_key": "boundary:v4:d46aaaa4dba197d697e555403a02d1c0313c2da83a35973e91da6574498eb6cf",
+   "cache_key": "boundary:v4:e3c2f49be7adb453f7efde857b9405faf8a5a08d2b7b916c06d0b86f9bd69546",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:c3671a4cccc07707701d6a5b0baed0e2eeb4aa4e",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "javascript",
     "path": "a.js",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "other.js": {
-   "cache_key": "boundary:v4:dc26c8ad090f83476f39515758941dcdec738bcf572a1d241e2f30eb95200f34",
+   "cache_key": "boundary:v4:bd7dd0b9f6bd1db5775af95c5b4c4407666e17244420646b73a721f11d0d561d",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:de0fdf30cd10dc5ea66c41d4b32a369e0e6dacb6",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "javascript",
     "path": "other.js",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

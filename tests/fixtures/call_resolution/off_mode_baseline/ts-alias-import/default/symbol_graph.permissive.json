@@ -107,6 +107,21 @@
    "semantic_path": "h2.ts::helper",
    "signature": "helper()"
   },
+  "474dfc07b3d9383312aae8cd08a435b7eb4482bc": {
+   "definition_id": "474dfc07b3d9383312aae8cd08a435b7eb4482bc",
+   "end_line": 1,
+   "file": "h1.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "h1",
+   "name": "<module>",
+   "node_id": "6a2b6339bb1b09a0c1ac5f0b5e5c041855fba8eb",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "h1.ts::<module>",
+   "signature": ""
+  },
   "ad017b314fd2936de0c1040d1fbd62ecf83c332d": {
    "definition_id": "ad017b314fd2936de0c1040d1fbd62ecf83c332d",
    "end_line": 2,
@@ -121,6 +136,51 @@
    "qualified_name": "u",
    "semantic_path": "use.ts::u",
    "signature": "u()"
+  },
+  "cfc2a2c16982248052f7f4054ea402dbd70b192c": {
+   "definition_id": "cfc2a2c16982248052f7f4054ea402dbd70b192c",
+   "end_line": 1,
+   "file": "svc.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "svc",
+   "name": "<module>",
+   "node_id": "561a4077f77a5d140ecaa5cd3165aaa4185b041d",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "svc.ts::<module>",
+   "signature": ""
+  },
+  "e55623024a735aa07cacb7fa6cbef10d2f683494": {
+   "definition_id": "e55623024a735aa07cacb7fa6cbef10d2f683494",
+   "end_line": 1,
+   "file": "h2.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "h2",
+   "name": "<module>",
+   "node_id": "bd4be47709e07394a67eb021ae630b781fb6c285",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "h2.ts::<module>",
+   "signature": ""
+  },
+  "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a": {
+   "definition_id": "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a",
+   "end_line": 2,
+   "file": "use.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "use",
+   "name": "<module>",
+   "node_id": "e1884139937fbf5009b1b246caf0d8cd9f040c7a",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "use.ts::<module>",
+   "signature": ""
   },
   "fbdf891b11906e5bbf43b9232b427edc1375cf5a": {
    "definition_id": "fbdf891b11906e5bbf43b9232b427edc1375cf5a",

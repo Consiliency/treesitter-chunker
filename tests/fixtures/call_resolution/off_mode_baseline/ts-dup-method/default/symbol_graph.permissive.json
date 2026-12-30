@@ -473,6 +473,21 @@
    "semantic_path": "k.ts::onlyA",
    "signature": "onlyA() -> number"
   },
+  "e8eeccbb7bc9b807424e81a85bf998f27d30600a": {
+   "definition_id": "e8eeccbb7bc9b807424e81a85bf998f27d30600a",
+   "end_line": 12,
+   "file": "k.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "k",
+   "name": "<module>",
+   "node_id": "60f40bd95a7eeb7a68545ce21cce43344b695e89",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "k.ts::<module>",
+   "signature": ""
+  },
   "ff538aedcc8f3576aefa3de4e4e0af71ed5e9451": {
    "definition_id": "ff538aedcc8f3576aefa3de4e4e0af71ed5e9451",
    "end_line": 2,

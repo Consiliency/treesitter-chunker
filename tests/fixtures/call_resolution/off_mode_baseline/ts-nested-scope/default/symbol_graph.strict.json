@@ -178,6 +178,21 @@
    "semantic_path": "b.ts::t",
    "signature": "t()"
   },
+  "de29bda610a24ec6dd2750e81d5caf85696ed0d1": {
+   "definition_id": "de29bda610a24ec6dd2750e81d5caf85696ed0d1",
+   "end_line": 1,
+   "file": "b.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "b2587148c3eb44931c7d8f9fe2fa3759eb15f2d0",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.ts::<module>",
+   "signature": ""
+  },
   "e04b3972b8a63c748c9bd28875042ee4045ccbca": {
    "definition_id": "e04b3972b8a63c748c9bd28875042ee4045ccbca",
    "end_line": 7,
@@ -192,6 +207,21 @@
    "qualified_name": "blk.t",
    "semantic_path": "a.ts::blk.t",
    "signature": "<anonymous>()"
+  },
+  "fcc819c0291ada717f5f4a716f404e205b031f12": {
+   "definition_id": "fcc819c0291ada717f5f4a716f404e205b031f12",
+   "end_line": 8,
+   "file": "a.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "79cdf1e9fe56f356ab0ea86d59236420fbd63b80",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.ts::<module>",
+   "signature": ""
   }
  },
  "symbols": {

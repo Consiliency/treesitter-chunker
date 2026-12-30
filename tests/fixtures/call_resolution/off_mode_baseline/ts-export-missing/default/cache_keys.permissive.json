@@ -1,79 +1,79 @@
 {
  "files": {
   "a.ts": {
-   "cache_key": "boundary:v4:64f3c99458cd222c596d4f8e9e90d5e79e7af1010ad2042da049145991c43213",
+   "cache_key": "boundary:v4:d0d5a8d04fda0433cead18dcb9a0209f4ee5c2cd6fbcf8450167926624267dc1",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:ba5c2a33e8abeed2ac788efb624522c29cbed43f",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "a.ts",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "b.ts": {
-   "cache_key": "boundary:v4:86a5ea03b6147cc78f7b6f066e5643e1f3612be9974723b9841322958a6404dd",
+   "cache_key": "boundary:v4:58dc274be964e772781a6257c95e2a28c3b831c1eaf65d0a037dbe57e0cf9d19",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:0e5140a26d2cdf4876dae1c55b30909df32d8584",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "b.ts",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "svc.ts": {
-   "cache_key": "boundary:v4:917f19a3f1ceffec038741a9e81a1dcfb125b9da30c4af1626d4c47a1e82a443",
+   "cache_key": "boundary:v4:7964d03945136c73ac6dbb30a30cdfaf447ccfa947be488401703e27b89e529d",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:f1ef9f57f71f13cd1dd235eda52d75c0864961f5",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "svc.ts",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "use.ts": {
-   "cache_key": "boundary:v4:ae0d65278e454e61391114e4a12dfac51da7d1896424b6e00e8960fddfe25f9b",
+   "cache_key": "boundary:v4:9df8b2d436e657469db3ceec52524608fe696fccfd418e1643e0485c8dff6310",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:4187f4335941be340f4e7bf59e752759e0afc52d",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "use.ts",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

@@ -108,6 +108,21 @@
    "semantic_path": "k.ts::t",
    "signature": null
   },
+  "5747fb41f97b0d279f262ce129fc21471d3f1194": {
+   "definition_id": "5747fb41f97b0d279f262ce129fc21471d3f1194",
+   "end_line": 2,
+   "file": "u.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "u",
+   "name": "<module>",
+   "node_id": "c308f96692664532533146016b7b4fb8fd543f05",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "u.ts::<module>",
+   "signature": ""
+  },
   "70af991e3df55db40037ba57dcd344d87414bf33": {
    "definition_id": "70af991e3df55db40037ba57dcd344d87414bf33",
    "end_line": 1,
@@ -123,6 +138,21 @@
    "semantic_path": "j.ts::t",
    "signature": "t()"
   },
+  "c8fe6c5a8da994d67a5ed1b4f0cc998ce0674bf7": {
+   "definition_id": "c8fe6c5a8da994d67a5ed1b4f0cc998ce0674bf7",
+   "end_line": 1,
+   "file": "j.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "j",
+   "name": "<module>",
+   "node_id": "a8f2327ce48657ee74ca6f56fd0eac1144fda778",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "j.ts::<module>",
+   "signature": ""
+  },
   "d5e4a56af6b530615241bc99a98cf6528e217f60": {
    "definition_id": "d5e4a56af6b530615241bc99a98cf6528e217f60",
    "end_line": 2,
@@ -137,6 +167,21 @@
    "qualified_name": "f",
    "semantic_path": "u.ts::f",
    "signature": "f()"
+  },
+  "e8eeccbb7bc9b807424e81a85bf998f27d30600a": {
+   "definition_id": "e8eeccbb7bc9b807424e81a85bf998f27d30600a",
+   "end_line": 1,
+   "file": "k.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "k",
+   "name": "<module>",
+   "node_id": "02b858f29f06eef216775f996d825a925d5073ba",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "k.ts::<module>",
+   "signature": ""
   }
  },
  "symbols": {

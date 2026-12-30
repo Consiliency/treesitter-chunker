@@ -189,6 +189,21 @@
    "semantic_path": "a.py::A",
    "signature": null
   },
+  "8e606642ceb3253442e5a1365caae4d343ff4e87": {
+   "definition_id": "8e606642ceb3253442e5a1365caae4d343ff4e87",
+   "end_line": 15,
+   "file": "a.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "4ca48a174568cd1c90efed23d0ace57631b4d509",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.py::<module>",
+   "signature": ""
+  },
   "b8726884c02786dffcb3f8d81656a3155e589df0": {
    "definition_id": "b8726884c02786dffcb3f8d81656a3155e589df0",
    "end_line": 3,

@@ -114,7 +114,7 @@
   "files_total": 2,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 4,
+  "nodes_total": 6,
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
@@ -244,6 +244,80 @@
    },
    "symbol": "amb",
    "symbol_id": "3978f2e9b7e1007d99ebfe4a78c59f0376a9ca09"
+  },
+  {
+   "definition_id": "efe0f143ea2be33b74d70cb5b5176dccb56971f1",
+   "file_id": "5c1dcbf65eadde3f3ed48380645b8c140e9016c3",
+   "id": "efe0f143ea2be33b74d70cb5b5176dccb56971f1",
+   "identity": {
+    "source": "definition_id",
+    "value": "efe0f143ea2be33b74d70cb5b5176dccb56971f1"
+   },
+   "kind": "module",
+   "language": "javascript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "aea0626e4f5b2868f1cfc4108b4d8a255da2ff63",
+   "parent": null,
+   "path": "b.js",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "b.js::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 29,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
+   "definition_id": "fcc819c0291ada717f5f4a716f404e205b031f12",
+   "file_id": "efa4ebdbd685f975698cd548e70fac7a57700163",
+   "id": "fcc819c0291ada717f5f4a716f404e205b031f12",
+   "identity": {
+    "source": "definition_id",
+    "value": "fcc819c0291ada717f5f4a716f404e205b031f12"
+   },
+   "kind": "module",
+   "language": "typescript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "b21f4eda62463d0ca6f681f757598195e8e91a65",
+   "parent": null,
+   "path": "a.ts",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "a.ts::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 70,
+    "byte_start": 0,
+    "end_line": 2,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   },
   {
    "definition_id": "ff915f9cfdda338cc67e6feaeba0e7d911d1ceeb",

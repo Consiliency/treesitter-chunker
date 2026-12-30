@@ -231,6 +231,21 @@
    "semantic_path": "k.js::d",
    "signature": "d(x, y)"
   },
+  "120a54dae2c1063bfeba84ebade98e86237696c2": {
+   "definition_id": "120a54dae2c1063bfeba84ebade98e86237696c2",
+   "end_line": 9,
+   "file": "k.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "k",
+   "name": "<module>",
+   "node_id": "fe569fd5fbfddb000cb946c88d8cdcdb9d4656eb",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "k.js::<module>",
+   "signature": ""
+  },
   "3dbf24a5365521cb7203f7c23fd03d2993690a7b": {
    "definition_id": "3dbf24a5365521cb7203f7c23fd03d2993690a7b",
    "end_line": 1,

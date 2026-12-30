@@ -4,8 +4,7 @@
   {
    "call_site_id": "call:8551ac7a39871481e555950b14465d8bd7d093bf",
    "candidates": [
-    "074474905b6a074770baf5b810f4821186886c78",
-    "f1f554cf3f4e4b85e5adebd8a8f55713fc0c90a8"
+    "074474905b6a074770baf5b810f4821186886c78"
    ],
    "file": "c.py",
    "id": "call:8551ac7a39871481e555950b14465d8bd7d093bf",
@@ -17,7 +16,7 @@
    },
    "metadata": {
     "file": "c.py",
-    "is_internal": false
+    "is_internal": true
    },
    "provenance": {
     "resolution_mode": "permissive",
@@ -25,9 +24,9 @@
     "source": "syntax"
    },
    "reference": "open",
-   "resolution": "ambiguous",
+   "resolution": "resolved",
    "source": "12421c37ce122ae07f644475e3da40ef532d19b4",
-   "target": "open",
+   "target": "074474905b6a074770baf5b810f4821186886c78",
    "type": "calls"
   }
  ],
@@ -61,7 +60,7 @@
   }
  ],
  "metrics": {
-  "ambiguous_edges": 1,
+  "ambiguous_edges": 0,
   "diagnostics_total": 0,
   "edges_total": 1,
   "failure_buckets": {},
@@ -72,9 +71,9 @@
   "files_total": 3,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 3,
+  "nodes_total": 6,
   "parse_failures": 0,
-  "resolved_edges": 0,
+  "resolved_edges": 1,
   "serialization_failures": 0,
   "unresolved_edges": 0
  },
@@ -158,6 +157,117 @@
    },
    "symbol": "use",
    "symbol_id": "df4fdfb86525a84607c0595c73c44da073517b3c"
+  },
+  {
+   "definition_id": "71a8a0fd5452c89764520973e2e02ef9decd05b3",
+   "file_id": "8b351413d15cdc14c8c8a615110f12ec0526681c",
+   "id": "71a8a0fd5452c89764520973e2e02ef9decd05b3",
+   "identity": {
+    "source": "definition_id",
+    "value": "71a8a0fd5452c89764520973e2e02ef9decd05b3"
+   },
+   "kind": "module",
+   "language": "javascript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "3fbf7fb22a3f0854210aec74c19d3a1a3990b579",
+   "parent": null,
+   "path": "x.js",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "x.js::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 30,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
+   "definition_id": "8e606642ceb3253442e5a1365caae4d343ff4e87",
+   "file_id": "e289f646d304667e0cae8d5548559cce2690afa2",
+   "id": "8e606642ceb3253442e5a1365caae4d343ff4e87",
+   "identity": {
+    "source": "definition_id",
+    "value": "8e606642ceb3253442e5a1365caae4d343ff4e87"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "6aa1c65d5c1402f6029e64904773c8bd425b3348",
+   "parent": null,
+   "path": "a.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "a.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 25,
+    "byte_start": 0,
+    "end_line": 2,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
+   "definition_id": "b55913e307f4a065a944f7265891e7c01b68195c",
+   "file_id": "a9e87567d892d77645fecb33ab88d1972aba77d2",
+   "id": "b55913e307f4a065a944f7265891e7c01b68195c",
+   "identity": {
+    "source": "definition_id",
+    "value": "b55913e307f4a065a944f7265891e7c01b68195c"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "c337e5b672a8b80ebc732a6df6e2d80c5fd1efcc",
+   "parent": null,
+   "path": "c.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "c.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 32,
+    "byte_start": 0,
+    "end_line": 2,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   },
   {
    "definition_id": "f1f554cf3f4e4b85e5adebd8a8f55713fc0c90a8",

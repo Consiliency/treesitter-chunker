@@ -79,6 +79,21 @@
   }
  ],
  "symbol_lookup": {
+  "20a2320cc6dac8884efb21a1c2881b4024ace126": {
+   "definition_id": "20a2320cc6dac8884efb21a1c2881b4024ace126",
+   "end_line": 1,
+   "file": "svc.tsx",
+   "kind": "module",
+   "language": "tsx",
+   "line": 1,
+   "module": "svc",
+   "name": "<module>",
+   "node_id": "bbafd4cb783b60f3dfd5b20cb0dac8557f573f13",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "svc.tsx::<module>",
+   "signature": ""
+  },
   "597fc0957ea76990020aeff1376edf5219c5ccf9": {
    "definition_id": "597fc0957ea76990020aeff1376edf5219c5ccf9",
    "end_line": 1,
@@ -138,6 +153,51 @@
    "qualified_name": "t",
    "semantic_path": "b.ts::t",
    "signature": "t()"
+  },
+  "de29bda610a24ec6dd2750e81d5caf85696ed0d1": {
+   "definition_id": "de29bda610a24ec6dd2750e81d5caf85696ed0d1",
+   "end_line": 1,
+   "file": "b.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "4c7e9c3520b42354bb1764f0e4c365253f2a4af7",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.ts::<module>",
+   "signature": ""
+  },
+  "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a": {
+   "definition_id": "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a",
+   "end_line": 2,
+   "file": "use.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "use",
+   "name": "<module>",
+   "node_id": "073e772c0849945d5ef0e87eec0bf215b0f4dc56",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "use.ts::<module>",
+   "signature": ""
+  },
+  "fcc819c0291ada717f5f4a716f404e205b031f12": {
+   "definition_id": "fcc819c0291ada717f5f4a716f404e205b031f12",
+   "end_line": 1,
+   "file": "a.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "fc4faeabb0ff044d5c9f27b5b5a31a98165af386",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.ts::<module>",
+   "signature": ""
   }
  },
  "symbols": {

@@ -146,7 +146,7 @@
   "files_total": 2,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 6,
+  "nodes_total": 8,
   "parse_failures": 0,
   "resolved_edges": 2,
   "serialization_failures": 0,
@@ -361,6 +361,80 @@
    },
    "symbol": "other",
    "symbol_id": "e192c1de26726a709c96be4322317b3fbcbb2944"
+  },
+  {
+   "definition_id": "8e606642ceb3253442e5a1365caae4d343ff4e87",
+   "file_id": "e289f646d304667e0cae8d5548559cce2690afa2",
+   "id": "8e606642ceb3253442e5a1365caae4d343ff4e87",
+   "identity": {
+    "source": "definition_id",
+    "value": "8e606642ceb3253442e5a1365caae4d343ff4e87"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "e276750a9032a0c2ed10ce490d2f49f14961eacf",
+   "parent": null,
+   "path": "a.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "a.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 180,
+    "byte_start": 0,
+    "end_line": 14,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
+   "definition_id": "a524894bc9ede8740279509962f3329b1397b04c",
+   "file_id": "3a2ae268733a0ca8142c1c6bb39d91e619c48999",
+   "id": "a524894bc9ede8740279509962f3329b1397b04c",
+   "identity": {
+    "source": "definition_id",
+    "value": "a524894bc9ede8740279509962f3329b1397b04c"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "199e7cd8660533d778b13465b18d3a2dd792441d",
+   "parent": null,
+   "path": "b.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "b.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 65,
+    "byte_start": 0,
+    "end_line": 5,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   },
   {
    "definition_id": "e77892e36c77e46143243406b9aaeb9646850ef9",

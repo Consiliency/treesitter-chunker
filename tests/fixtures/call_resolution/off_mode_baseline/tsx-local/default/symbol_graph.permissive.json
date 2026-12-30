@@ -121,6 +121,36 @@
    "qualified_name": "Foo",
    "semantic_path": "b.tsx::Foo",
    "signature": "Foo()"
+  },
+  "e5837d3b91fc25b11bc709abc97560540b02a167": {
+   "definition_id": "e5837d3b91fc25b11bc709abc97560540b02a167",
+   "end_line": 2,
+   "file": "a.tsx",
+   "kind": "module",
+   "language": "tsx",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "59cb92161d1aed631c41762cddcaa364c4cb9339",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.tsx::<module>",
+   "signature": ""
+  },
+  "f541319a472d77d95623b455daaa94f5a6f7edd2": {
+   "definition_id": "f541319a472d77d95623b455daaa94f5a6f7edd2",
+   "end_line": 1,
+   "file": "b.tsx",
+   "kind": "module",
+   "language": "tsx",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "dac6e4b43b2b1fcab967f94a30767a639e2b04d4",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.tsx::<module>",
+   "signature": ""
   }
  },
  "symbols": {

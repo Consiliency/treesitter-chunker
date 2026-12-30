@@ -79,6 +79,51 @@
   }
  ],
  "symbol_lookup": {
+  "1cf2bcde4d1209bb03f3e278675f10f7a390ed2a": {
+   "definition_id": "1cf2bcde4d1209bb03f3e278675f10f7a390ed2a",
+   "end_line": 2,
+   "file": "fast.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "fast",
+   "name": "<module>",
+   "node_id": "f83a0d0f423128f0cc6793d2ba6612619d77f572",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "fast.py::<module>",
+   "signature": ""
+  },
+  "5f545ad3f4bd80c53e659fb19aa5bcdeb51457fb": {
+   "definition_id": "5f545ad3f4bd80c53e659fb19aa5bcdeb51457fb",
+   "end_line": 2,
+   "file": "slow.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "slow",
+   "name": "<module>",
+   "node_id": "1da08c2fe83244aebece0a03802732526c62ed3e",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "slow.py::<module>",
+   "signature": ""
+  },
+  "6a3cac5a26b58d8fd4f489559c895afe34e051d7": {
+   "definition_id": "6a3cac5a26b58d8fd4f489559c895afe34e051d7",
+   "end_line": 8,
+   "file": "app.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "app",
+   "name": "<module>",
+   "node_id": "3f33423aff195c25621641f493dda38b7fe806ee",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "app.py::<module>",
+   "signature": ""
+  },
   "73add198c41bef6ef7c9378d77740836222ee506": {
    "definition_id": "73add198c41bef6ef7c9378d77740836222ee506",
    "end_line": 2,
@@ -138,6 +183,21 @@
    "qualified_name": "go",
    "semantic_path": "app.py::go",
    "signature": "go()"
+  },
+  "daf36c1c384fea7b96a75a34f3d1f2ad7941a495": {
+   "definition_id": "daf36c1c384fea7b96a75a34f3d1f2ad7941a495",
+   "end_line": 2,
+   "file": "other.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "other",
+   "name": "<module>",
+   "node_id": "9fbbd9ce0341301d1276e312497514b8ffc0be11",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "other.py::<module>",
+   "signature": ""
   }
  },
  "symbols": {

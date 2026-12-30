@@ -79,6 +79,21 @@
   }
  ],
  "symbol_lookup": {
+  "092e4491893de307e19584854f92c58608ebd82f": {
+   "definition_id": "092e4491893de307e19584854f92c58608ebd82f",
+   "end_line": 1,
+   "file": "c.rs",
+   "kind": "module",
+   "language": "rust",
+   "line": 1,
+   "module": "c",
+   "name": "<module>",
+   "node_id": "ab09da2186d67ff88ea61985994fc19a1b40b546",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "c.rs::<module>",
+   "signature": ""
+  },
   "09615fa81b4602d5435e48154642977238008653": {
    "definition_id": "09615fa81b4602d5435e48154642977238008653",
    "end_line": 1,
@@ -124,6 +139,21 @@
    "semantic_path": "a.rs::use_it",
    "signature": "use_it() -> i32"
   },
+  "89c58cfbd55d73c0442aa4069b42614c0b0d85f3": {
+   "definition_id": "89c58cfbd55d73c0442aa4069b42614c0b0d85f3",
+   "end_line": 2,
+   "file": "a.rs",
+   "kind": "module",
+   "language": "rust",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "194db1d3b457f9d24e1ff395957382e19ae15ec1",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.rs::<module>",
+   "signature": ""
+  },
   "ced1160ef0f343fe4faceb9045034022fa85c7f8": {
    "definition_id": "ced1160ef0f343fe4faceb9045034022fa85c7f8",
    "end_line": 1,
@@ -138,6 +168,21 @@
    "qualified_name": "helper",
    "semantic_path": "b.rs::helper",
    "signature": "helper() -> i32"
+  },
+  "ff8f8559ff98d1c99a2e9f32cae28d5e80625458": {
+   "definition_id": "ff8f8559ff98d1c99a2e9f32cae28d5e80625458",
+   "end_line": 1,
+   "file": "b.rs",
+   "kind": "module",
+   "language": "rust",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "44bdb8767f41fcfe1db1442648894e39afd27cd5",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.rs::<module>",
+   "signature": ""
   }
  },
  "symbols": {

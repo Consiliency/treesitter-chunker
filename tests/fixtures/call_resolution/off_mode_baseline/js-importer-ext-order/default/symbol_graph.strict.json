@@ -205,6 +205,21 @@
   }
  ],
  "symbol_lookup": {
+  "25702f8882d87900f67073a81a61ce583c8bb27c": {
+   "definition_id": "25702f8882d87900f67073a81a61ce583c8bb27c",
+   "end_line": 1,
+   "file": "svc.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "svc",
+   "name": "<module>",
+   "node_id": "3305ec47d63ebd028ec1b3aafde1dd58ac227dd3",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "svc.js::<module>",
+   "signature": ""
+  },
   "29e80baff9876a18a0fb0d97e90dfe64fceb83c8": {
    "definition_id": "29e80baff9876a18a0fb0d97e90dfe64fceb83c8",
    "end_line": 1,
@@ -219,6 +234,36 @@
    "qualified_name": "t",
    "semantic_path": "svc.js::t",
    "signature": "t()"
+  },
+  "319a0dd30beb75c35e205651c9c5dce2125c88b6": {
+   "definition_id": "319a0dd30beb75c35e205651c9c5dce2125c88b6",
+   "end_line": 1,
+   "file": "other.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "other",
+   "name": "<module>",
+   "node_id": "a45517b37d5f9323d4a3bfb17b4b36fda102495d",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "other.js::<module>",
+   "signature": ""
+  },
+  "5508e631d1b9e561f3a76233664faed5d6f5167f": {
+   "definition_id": "5508e631d1b9e561f3a76233664faed5d6f5167f",
+   "end_line": 2,
+   "file": "use.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "use",
+   "name": "<module>",
+   "node_id": "c7a42c204b3e9a2b99a3c6681c4133c687eec3d1",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "use.js::<module>",
+   "signature": ""
   },
   "6fc63736f1fd0a9a88b0a5ded114b7c10ae7aa1c": {
    "definition_id": "6fc63736f1fd0a9a88b0a5ded114b7c10ae7aa1c",
@@ -280,6 +325,21 @@
    "semantic_path": "only.ts::u",
    "signature": "u()"
   },
+  "98610c5c074b3627f4030624cc467c2362f2ca29": {
+   "definition_id": "98610c5c074b3627f4030624cc467c2362f2ca29",
+   "end_line": 2,
+   "file": "use2.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "use2",
+   "name": "<module>",
+   "node_id": "176e6c4d894b771fe15f8bb57af144fe70a879a8",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "use2.js::<module>",
+   "signature": ""
+  },
   "c0d5911579f09c2b1f4978317489cf44b9ff34c0": {
    "definition_id": "c0d5911579f09c2b1f4978317489cf44b9ff34c0",
    "end_line": 2,
@@ -294,6 +354,51 @@
    "qualified_name": "c",
    "semantic_path": "use3.js::c",
    "signature": "c()"
+  },
+  "c98a13dabde7b0d65eb97c31d848a92da388f998": {
+   "definition_id": "c98a13dabde7b0d65eb97c31d848a92da388f998",
+   "end_line": 2,
+   "file": "use3.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "use3",
+   "name": "<module>",
+   "node_id": "30bfc6456cbd8be0aa1b428fd1e277c4a6f09f7e",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "use3.js::<module>",
+   "signature": ""
+  },
+  "cfc2a2c16982248052f7f4054ea402dbd70b192c": {
+   "definition_id": "cfc2a2c16982248052f7f4054ea402dbd70b192c",
+   "end_line": 1,
+   "file": "svc.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "svc",
+   "name": "<module>",
+   "node_id": "561a4077f77a5d140ecaa5cd3165aaa4185b041d",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "svc.ts::<module>",
+   "signature": ""
+  },
+  "f793405f49356909a3ca95d13ddb97d0c954f740": {
+   "definition_id": "f793405f49356909a3ca95d13ddb97d0c954f740",
+   "end_line": 1,
+   "file": "only.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "only",
+   "name": "<module>",
+   "node_id": "3d9e9a91d5ed7584a8ed80925e85307ed17a4438",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "only.ts::<module>",
+   "signature": ""
   },
   "fbdf891b11906e5bbf43b9232b427edc1375cf5a": {
    "definition_id": "fbdf891b11906e5bbf43b9232b427edc1375cf5a",

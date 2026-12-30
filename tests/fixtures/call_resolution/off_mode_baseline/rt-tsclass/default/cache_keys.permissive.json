@@ -1,22 +1,22 @@
 {
  "files": {
   "k.ts": {
-   "cache_key": "boundary:v4:7a8c88bbc2e7bf71e7e06113ede0d89c256e7e5ef6c93dc773482b72e645d58d",
+   "cache_key": "boundary:v4:20a4b7bdc5d35eed42ae60c396ad06e285a34e4b4e39f993ac0989b4cb8fa8d6",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:7cde5531faa7c0a7b6ca3f98c746b72cd17230bb",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "k.ts",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

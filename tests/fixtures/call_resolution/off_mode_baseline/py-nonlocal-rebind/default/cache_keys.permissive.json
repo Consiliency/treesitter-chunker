@@ -1,41 +1,41 @@
 {
  "files": {
   "a.py": {
-   "cache_key": "boundary:v4:7d56c2778d0bd48c14a10e153c53346e730d5d75160e4cc4296e39835d225c18",
+   "cache_key": "boundary:v4:55f2bf77bc138269c2c3a17bdb2e20c8b53a441dddda028ace226b08a2522433",
    "key_payload": {
-    "call_resolution_version": "49",
+    "call_resolution_version": "50",
     "content_hash": "sha1:656f840722e8a9bcd5b402d35549d4be30fe8e7d",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "python",
     "path": "a.py",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "b.py": {
-   "cache_key": "boundary:v4:fc0010ff92d169fd96da21a9d52e57ec14f3bd359747143f9eae4a2347bab6ab",
+   "cache_key": "boundary:v4:e157786818a93a721caf0ea3c127cd636240703c93a5c9e732156ec9c22e30f9",
    "key_payload": {
-    "call_resolution_version": "49",
+    "call_resolution_version": "50",
     "content_hash": "sha1:049f490c87b688ff1194a757dcec59028e84f436",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "python",
     "path": "b.py",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },
