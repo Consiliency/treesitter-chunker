@@ -51,6 +51,7 @@ RULE_IMPORT = "t2.import"
 RULE_IMPORT_ALIAS = "t2.import_alias"
 RULE_NESTED_LOCAL = "t2.nested_local"
 RULE_NAMESPACE = "t2.namespace"
+RULE_SCOPED_CALLEE = "t1.scoped_callee"
 KNOWN_RULE_IDS = (
     RULE_LEXICAL,
     RULE_KIND,
@@ -61,6 +62,7 @@ KNOWN_RULE_IDS = (
     RULE_IMPORT_ALIAS,
     RULE_NESTED_LOCAL,
     RULE_NAMESPACE,
+    RULE_SCOPED_CALLEE,
 )
 # Rules that prove a binding; every resolved edge names one of them.
 BINDING_RULE_IDS = frozenset(
@@ -698,6 +700,45 @@ def decide(context: RunContext, relationship: Mapping[str, Any]) -> Decision:
     if context.mode == "name" or relationship.get("type") != "calls":
         return not_eligible
     file_context = context.files.get(str(relationship.get("file") or ""))
+    kind = relationship.get("call_kind")
+    wrapped_python = (
+        kind == "call"
+        and file_context is not None
+        and file_context.language == "python"
+        and relationship.get("location", {}).get("byte_start")
+        != relationship.get("callee_byte_start")
+        and is_bare_identifier(str(relationship.get("reference") or ""))
+    )
+    if kind == "decorator" or wrapped_python:
+        # Decorators and new wrapped Python names require a unique proof.
+        # A qualified decorator needs separate receiver evidence.
+        reference = str(relationship.get("reference") or "")
+        key = (
+            f"{relationship.get('callee_byte_start')}:"
+            f"{relationship.get('callee_byte_end')}"
+        )
+        raw = (
+            script_global_outcome(context, file_context, file_context.bindings.get(key))
+            if file_context and file_context.supported and is_bare_identifier(reference)
+            else None
+        )
+        if file_context and raw:
+            proven, outcome, rules = proof(
+                raw,
+                context.mode,
+                file_context,
+                context.symbol_lookup,
+                context=context,
+                span_key=key,
+                head=reference,
+            )
+            if len(proven) == 1:
+                return Decision(
+                    call_site_id, True, outcome, before, tuple(proven), proven, rules
+                )
+        return Decision(
+            call_site_id, True, raw, before, (), rules=(RULE_SCOPED_CALLEE,)
+        )
     if (
         file_context is None
         or file_context.language not in _ANALYZED_LANGUAGES

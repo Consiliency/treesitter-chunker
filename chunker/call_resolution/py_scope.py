@@ -6304,6 +6304,23 @@ def analyze(
         head = _callee_head(node)
         key = f"{start}:{end}"
         outcome = analysis.lookup(head) if head is not None else _none("unbound")
+        if node.type == "identifier" and (
+            node.parent.type == "decorator"
+            or node.parent.type == "parenthesized_expression"
+            and _callee_call(node) is not None
+        ):
+            # These new sites require a binding that has executed before the
+            # read. A decorator's lookup already excludes the decorated body.
+            scope = analysis.decided
+            options = scope.bindings.get(_text(node, source), ()) if scope else ()
+            if (
+                len(options) != 1
+                or options[0].decl is None
+                or options[0].decl.end_byte > start
+            ):
+                outcome = _none(UNMAPPED)
+            bindings[key] = outcome
+            continue
         if (
             node.type == "identifier"
             and outcome["outcome"] == "local"

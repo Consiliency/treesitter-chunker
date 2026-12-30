@@ -337,7 +337,9 @@ logger = logging.getLogger(__name__)
 # class-cell, bound-classmethod and zero-argument super() escapes (#890).
 # JS 35 corrects nested constructors and distinguishes erased types from
 # apparent type arguments that may execute an import.
-CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "35", "python": "49"}
+# JS 36 / Python 50 record named wrapped callees and definition-time decorator
+# lookups separately from ordinary call resolution.
+CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "36", "python": "50"}
 
 ANALYZED_LANGUAGES = frozenset({"python", "javascript", "typescript", "tsx"})
 # Extensions that make a JavaScript/TypeScript file an ES module.

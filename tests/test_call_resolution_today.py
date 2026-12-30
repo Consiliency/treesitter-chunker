@@ -212,6 +212,11 @@ def test_today_matches_off_mode_output(tree: str) -> None:
         graph = extract_symbol_graph(run.path, run.language)
         assert graph["errors"] == []
         expected = [_pr0_projection(call) for call in table["runs"][run.label]["calls"]]
+        graph["relationships"] = [
+            edge
+            for edge in graph["relationships"]
+            if not capture.is_added_overload_decorator(run, edge)
+        ]
         assert _today_calls(graph) == expected, run.run_id
 
 

@@ -678,6 +678,7 @@ def test_rule_and_reason_vocabularies() -> None:
         "t1.family",
         "t1.ts_overload",
         "t1.js_hoist",
+        "t1.scoped_callee",
         "t2.import",
         "t2.import_alias",
         "t2.nested_local",
@@ -704,7 +705,7 @@ def test_rule_and_reason_vocabularies() -> None:
     assert not {"stub", "script-goal-deferred", "namespace-deferred"} & (
         KNOWN_NONE_REASONS
     )
-    assert CALL_RESOLUTION_FACT_VERSIONS == {"js": "35", "python": "49"}
+    assert CALL_RESOLUTION_FACT_VERSIONS == {"js": "36", "python": "50"}
     assert [engine.language_family(name) for name in ("tsx", "javascript", "go")] == [
         "js",
         "js",
@@ -763,7 +764,12 @@ def test_expected_tables_hold_at_this_head(tree: str) -> None:
         for item in facts:
             assert valid_scope_facts(item["scope_facts"], item["language"])
         symbols = graph["symbol_lookup"]
-        edges = [edge for edge in graph["relationships"] if edge["type"] == "calls"]
+        edges = [
+            edge
+            for edge in graph["relationships"]
+            if edge["type"] == "calls"
+            and not capture.is_added_overload_decorator(run, edge)
+        ]
         records = table["runs"][run.label]["calls"]
         assert [edge["call_site_id"] for edge in edges] == [
             record["call_site_id"] for record in records
@@ -852,8 +858,15 @@ def test_expected_imports_tables_hold_at_this_head(tree: str) -> None:
     for run in (run for run in RUNS if run.tree == tree):
         off_relationships, graph, context = _imports_mode(run)
         symbols = graph["symbol_lookup"]
-        edges = [edge for edge in graph["relationships"] if edge["type"] == "calls"]
-        off_edges = [edge for edge in off_relationships if edge["type"] == "calls"]
+        edges, off_edges = (
+            [
+                edge
+                for edge in rows
+                if edge["type"] == "calls"
+                and not capture.is_added_overload_decorator(run, edge)
+            ]
+            for rows in (graph["relationships"], off_relationships)
+        )
         records = table["runs"][run.label]["calls"]
         assert [edge["call_site_id"] for edge in edges] == [
             record["call_site_id"] for record in records

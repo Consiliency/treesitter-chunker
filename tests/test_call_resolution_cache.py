@@ -74,7 +74,7 @@ def test_off_mode_payload_and_key_are_unchanged() -> None:
         named = _payload(call_resolution="name", **extra)
         assert named == omitted
         assert "call_resolution" not in named
-        assert named["call_resolution_version"] == "35"
+        assert named["call_resolution_version"] == CALL_RESOLUTION_FACT_VERSIONS["js"]
         assert adapter._build_boundary_cache_key(
             named
         ) == adapter._build_boundary_cache_key(omitted)

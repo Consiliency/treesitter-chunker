@@ -240,11 +240,15 @@ def compare_cache_keys(recorded: dict[str, Any], current: dict[str, Any]) -> lis
         version_fields = VOLATILE_PAYLOAD_FIELDS
         # The review-base cache can carry stale JS/TS call facts even under
         # the same 0.2.0 grammar, so accept this intentional key migration.
+        language = old_payload.get("language")
+        transition = (
+            old_payload.get("call_resolution_version"),
+            new_payload.get("call_resolution_version"),
+        )
         if (
-            old_payload.get("language") in {"javascript", "typescript", "tsx"}
-            and old_payload.get("call_resolution_version") == "34"
-            and new_payload.get("call_resolution_version") == "35"
-        ):
+            language in {"javascript", "typescript", "tsx"}
+            and transition in {("34", "35"), ("34", "36"), ("35", "36")}
+        ) or (language == "python" and transition == ("49", "50")):
             version_fields = (*version_fields, "call_resolution_version")
         if set(old_payload) != set(new_payload):
             added = sorted(set(new_payload) - set(old_payload))
@@ -269,10 +273,57 @@ def compare_cache_keys(recorded: dict[str, Any], current: dict[str, Any]) -> lis
     return problems
 
 
+def is_added_overload_decorator(run: Run, edge: dict[str, Any]) -> bool:
+    """The two bare decorator sites added to the historical overload fixture."""
+    return (
+        run.run_id == "py-overload/default"
+        and edge.get("call_kind") == "decorator"
+        and edge["file"] == "a.py"
+        and edge["reference"] == "overload"
+        and edge["location"]["start_line"] in {4, 6}
+    )
+
+
+def _project_historical_overload(
+    run: Run, documents: dict[str, bytes], digests: dict[str, str]
+) -> None:
+    """Project the recorded comparison to the calls known to the baseline."""
+    from chunker.boundary import parity_digest
+
+    for mode in RESOLUTION_MODES:
+        graph_name = f"symbol_graph.{mode}.json"
+        graph = json.loads(documents[graph_name])
+        added = {
+            fact["id"]
+            for fact in graph["call_facts"]
+            if is_added_overload_decorator(run, fact)
+        }
+        graph["call_facts"] = [f for f in graph["call_facts"] if f["id"] not in added]
+        graph["relationships"] = [
+            e for e in graph["relationships"] if e.get("call_site_id") not in added
+        ]
+        graph["metadata"]["total_relationships"] -= len(added)
+        documents[graph_name] = canonical_json(graph)
+
+        ir_name = f"boundary_ir.{mode}.parity.json"
+        ir = json.loads(documents[ir_name])
+        ir["edges"] = [e for e in ir["edges"] if e["id"] not in added]
+        for node in ir["nodes"]:
+            node["relationships"] = [
+                ref for ref in node["relationships"] if ref not in added
+            ]
+        ir["metrics"]["edges_total"] -= len(added)
+        ir["metrics"]["unresolved_edges"] -= len(added)
+        documents[ir_name] = canonical_json(ir)
+        digests[mode] = parity_digest(ir)
+
+
 def check_run(run: Run) -> list[str]:
     """Problems for one run: regenerated documents against the committed ones."""
     problems: list[str] = []
     documents, digests = capture_run(run)
+    if run.run_id == "py-overload/default":
+        _project_historical_overload(run, documents, digests)
     directory = BASELINE / run.run_id
     for name, data in documents.items():
         path = directory / name

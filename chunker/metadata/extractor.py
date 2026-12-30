@@ -447,19 +447,22 @@ class BaseMetadataExtractor(MetadataExtractor, ABC):
         func_node: Node,
         source: bytes,
         func_name: str | None = None,
+        *,
+        callee_node: Node | None = None,
     ) -> dict:
         """Create standardized call information."""
         if func_name is None:
             func_name = self._get_node_text(func_node, source)
 
-        callee_node = func_node
-        while (
-            callee_node.parent is not None
-            and callee_node.parent != call_node
-            and call_node.start_byte <= callee_node.parent.start_byte
-            and callee_node.parent.end_byte <= call_node.end_byte
-        ):
-            callee_node = callee_node.parent
+        if callee_node is None:
+            callee_node = func_node
+            while (
+                callee_node.parent is not None
+                and callee_node.parent != call_node
+                and call_node.start_byte <= callee_node.parent.start_byte
+                and callee_node.parent.end_byte <= call_node.end_byte
+            ):
+                callee_node = callee_node.parent
 
         return {
             "name": func_name,
