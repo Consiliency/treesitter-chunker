@@ -202,9 +202,12 @@ For call edges, see [What a resolved call means](call-resolution.md#what-a-resol
 Imports and dependencies remain deduplicated by source, target, relationship
 type and normalized reference. Calls instead preserve every recognized syntax
 site. The public symbol graph exposes resolution-independent `call_facts`; each
-fact contains its canonical caller and file, exact callee source slice, full-call
-and callee half-open UTF-8 byte spans, actual 1-based line bounds, call kind and
-deterministic full-SHA-1 `call:` ID. Identical calls at different sites and calls
+fact contains its canonical caller and file, the text of the callee as defined in
+[Calls](metadata-extraction.md#calls), full-call and callee half-open UTF-8 byte
+spans, actual 1-based line bounds, call kind and deterministic full-SHA-1 `call:` ID.
+The text is the exact source slice of the callee span, except where
+[Calls](metadata-extraction.md#calls) leaves out the C++ keyword `template`: for
+`o.template h<int>(1)`, the span covers `o.template h` and the text is `o.h`. Identical calls at different sites and calls
 whose heuristic target is their own source both survive. The resolved target and
 candidate set annotate a fact but do not participate in its identity.
 
@@ -331,7 +334,9 @@ The following calls have no edge:
 - in Go, `F[a](1)` if the file does not show that it is a call of a function `F`. The
   [forms of calls](metadata-extraction.md#calls) say when it does, and which conversions
   to a type look like a call and have an edge;
-- calls whose callee has no name, such as `handlers[0]()` or `(first or second)()`;
+- calls whose callee does not end in a name, such as `handlers[0]()` or
+  `(first or second)()`. The [forms of calls](metadata-extraction.md#calls) list some
+  exceptions, such as `(*pointer)()` in C;
 - in JavaScript and TypeScript, `import("./file.js")`, which loads a module.
 
 In a file that is nested several hundred levels deep, calls outside functions and classes

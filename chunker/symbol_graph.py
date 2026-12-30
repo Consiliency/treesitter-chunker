@@ -698,7 +698,9 @@ def _call_facts_for_chunks(
                 known_sites.add(site)
             elif site in known_sites:
                 continue
-            reference = source[callee_start:callee_end].decode("utf-8")
+            reference = span.get("raw_reference")
+            if not isinstance(reference, str) or not reference:
+                reference = source[callee_start:callee_end].decode("utf-8")
             observations.append(
                 {
                     "call_start": call_start,
