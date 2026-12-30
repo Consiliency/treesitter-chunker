@@ -326,10 +326,10 @@ MUTATIONS = [
     ("M3", "r9-py/default", BIR, _bir_change_call_site_id, {6}),
     ("M4", "r9-py/default", SG, _sg_change_non_call, {1}),
     ("M4", "r9-py/default", BIR, _bir_change_non_call, {6}),
-    ("M5", "mixed-family/default", SG, _sg_empty_ambiguous, {3}),
-    ("M5", "mixed-family/default", BIR, _bir_empty_ambiguous, {7}),
-    ("M6", "mixed-family/default", SG, _sg_add_candidate, {3}),
-    ("M6", "mixed-family/default", BIR, _bir_add_candidate, {7}),
+    ("M5", "ts-kind-filter/default", SG, _sg_empty_ambiguous, {3}),
+    ("M5", "ts-kind-filter/default", BIR, _bir_empty_ambiguous, {7}),
+    ("M6", "ts-kind-filter/default", SG, _sg_add_candidate, {3}),
+    ("M6", "ts-kind-filter/default", BIR, _bir_add_candidate, {7}),
     ("M7", "r9-py/default", SG, _sg_retarget_resolved, {3}),
     ("M7", "r9-py/default", BIR, _bir_retarget_resolved, {7}),
     ("M8", "r9-py/default", SG, _sg_change_unresolved, {3}),
@@ -339,9 +339,9 @@ MUTATIONS = [
     ("M10", "r9-py/default", BIR, _bir_drop_call, {6}),
     ("M11", "r9-py/default", SG, _sg_extra_provenance_key, {2}),
     ("M11", "r9-py/default", BIR, _bir_extra_provenance_key, {6}),
-    ("M12", "mixed-family/default", SG, _sg_resolved_wrong_candidates, {3}),
-    ("M12", "mixed-family/default", BIR, _bir_resolved_wrong_candidates, {7}),
-    ("M14", "mixed-family/default", SG, _sg_resolved_by_filter_only, {3}),
+    ("M12", "ts-kind-filter/default", SG, _sg_resolved_wrong_candidates, {3}),
+    ("M12", "ts-kind-filter/default", BIR, _bir_resolved_wrong_candidates, {7}),
+    ("M14", "ts-kind-filter/default", SG, _sg_resolved_by_filter_only, {3}),
 ]
 
 
@@ -514,12 +514,12 @@ def _bir_iso_add_candidate(document: dict[str, Any]) -> None:
 ISOLATED = [
     ("M1", "rt-pyrec/default", SG, _sg_iso_change_definition_id, 1),
     ("M3", "r9-py/default", BIR, _bir_change_call_site_id, 6),
-    ("M5", "mixed-family/default", SG, _sg_iso_empty_narrowed, 3),
-    ("M5", "mixed-family/default", BIR, _bir_iso_empty_narrowed, 7),
-    ("M5", "mixed-family/default", SG, _sg_iso_one_candidate, 3),
-    ("M5", "mixed-family/default", BIR, _bir_iso_one_candidate, 7),
-    ("M6", "mixed-family/default", SG, _sg_iso_add_candidate, 3),
-    ("M6", "mixed-family/default", BIR, _bir_iso_add_candidate, 7),
+    ("M5", "ts-kind-filter/default", SG, _sg_iso_empty_narrowed, 3),
+    ("M5", "ts-kind-filter/default", BIR, _bir_iso_empty_narrowed, 7),
+    ("M5", "ts-kind-filter/default", SG, _sg_iso_one_candidate, 3),
+    ("M5", "ts-kind-filter/default", BIR, _bir_iso_one_candidate, 7),
+    ("M6", "ts-kind-filter/default", SG, _sg_iso_add_candidate, 3),
+    ("M6", "ts-kind-filter/default", BIR, _bir_iso_add_candidate, 7),
 ]
 
 

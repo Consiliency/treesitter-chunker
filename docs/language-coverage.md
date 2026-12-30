@@ -106,7 +106,7 @@ of them. If its reason is `grammar_missing`, its message has this command.
 | `bpftrace` | yes | load_only | - | - |
 | `brightscript` | yes | load_only | - | - |
 | `bsl` | yes | load_only | - | - |
-| `c` | yes | rich | 4 | `function`, `struct` |
+| `c` | yes | rich | 5 | `function`, `module`, `struct` |
 | `c3` | yes | load_only | - | - |
 | `caddy` | yes | load_only | - | - |
 | `cairo` | yes | load_only | - | - |
@@ -127,7 +127,7 @@ of them. If its reason is `grammar_missing`, its message has this command.
 | `cooklang` | yes | load_only | - | - |
 | `corn` | yes | load_only | - | - |
 | `cpon` | yes | load_only | - | - |
-| `cpp` | yes | rich | 6 | `class`, `enum`, `field_declaration`, `function`, `method` |
+| `cpp` | yes | rich | 7 | `class`, `enum`, `field_declaration`, `function`, `method`, `module` |
 | `crystal` | yes | load_only | - | - |
 | `csharp` | yes | rich | 8 | `class`, `constructor`, `enum`, `field_declaration`, `interface`, `method` |
 | `css` | yes | empty | 0 | - |
@@ -196,7 +196,7 @@ of them. If its reason is `grammar_missing`, its message has this command.
 | `glsl` | yes | load_only | - | - |
 | `gn` | yes | load_only | - | - |
 | `gnuplot` | yes | load_only | - | - |
-| `go` | yes | rich | 6 | `function`, `struct` |
+| `go` | yes | rich | 10 | `function`, `module`, `struct` |
 | `godot_resource` | yes | load_only | - | - |
 | `gomod` | yes | load_only | - | - |
 | `gosum` | yes | load_only | - | - |
@@ -232,7 +232,7 @@ of them. If its reason is `grammar_missing`, its message has this command.
 | `janet` | yes | load_only | - | - |
 | `java` | yes | rich | 6 | `class`, `constructor`, `enum`, `field_declaration`, `method` |
 | `javadoc` | yes | load_only | - | - |
-| `javascript` | yes | rich | 14 | `class`, `export_statement`, `function`, `import_statement`, `method`, `variable_declarator` |
+| `javascript` | yes | rich | 18 | `class`, `export_statement`, `function`, `import_statement`, `method`, `module`, `variable_declarator` |
 | `jinja2` | yes | load_only | - | - |
 | `jjdescription` | yes | load_only | - | - |
 | `jq` | yes | load_only | - | - |
@@ -325,7 +325,7 @@ of them. If its reason is `grammar_missing`, its message has this command.
 | `puppet` | yes | load_only | - | - |
 | `purescript` | yes | load_only | - | - |
 | `pymanifest` | yes | load_only | - | - |
-| `python` | yes | rich | 6 | `class`, `function`, `method` |
+| `python` | yes | rich | 11 | `class`, `function`, `method`, `module` |
 | `ql` | yes | load_only | - | - |
 | `qmldir` | yes | load_only | - | - |
 | `qmljs` | yes | load_only | - | - |
@@ -349,7 +349,7 @@ of them. If its reason is `grammar_missing`, its message has this command.
 | `rst` | yes | empty | 0 | - |
 | `rtf` | yes | load_only | - | - |
 | `ruby` | yes | rich | 4 | `class`, `method` |
-| `rust` | yes | rich | 4 | `function`, `impl_item`, `struct` |
+| `rust` | yes | rich | 5 | `function`, `impl_item`, `module`, `struct` |
 | `sas` | yes | load_only | - | - |
 | `scala` | yes | rich | 3 | `method`, `object_definition` |
 | `scfg` | yes | load_only | - | - |
@@ -409,7 +409,7 @@ of them. If its reason is `grammar_missing`, its message has this command.
 | `tsx` | yes | load_only | - | - |
 | `turtle` | yes | load_only | - | - |
 | `twig` | yes | load_only | - | - |
-| `typescript` | yes | rich | 18 | `class`, `export_statement`, `function`, `import_statement`, `interface`, `method`, `variable_declarator` |
+| `typescript` | yes | rich | 22 | `class`, `export_statement`, `function`, `import_statement`, `interface`, `method`, `module`, `variable_declarator` |
 | `typespec` | yes | load_only | - | - |
 | `typoscript` | yes | load_only | - | - |
 | `typst` | yes | load_only | - | - |

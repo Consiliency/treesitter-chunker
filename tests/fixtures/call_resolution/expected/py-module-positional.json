@@ -6,6 +6,32 @@
   "default": {
    "calls": [
     {
+     "call_site_id": "call:2c58d7f19a2ee39c295ac4c328ef5bb96371f7b4",
+     "call_span": [
+      24,
+      27
+     ],
+     "callee_span": [
+      24,
+      25
+     ],
+     "caller": "<module>",
+     "file": "a.py",
+     "line": 5,
+     "reference": "d",
+     "today": {
+      "candidate_ids": [
+       "bc8832146bfbdfeaf34d71cf2927b224b6f29445",
+       "bc8832146bfbdfeaf34d71cf2927b224b6f29445#1"
+      ],
+      "candidates": [
+       "a.py:1:d",
+       "a.py:8:d"
+      ],
+      "resolution": "ambiguous"
+     }
+    },
+    {
      "call_site_id": "call:415650fa99ca0f1e751d10c250cdfccfd958d27d",
      "call_span": [
       79,

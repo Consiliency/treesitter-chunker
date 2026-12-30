@@ -90,6 +90,51 @@ universal decoded argument list, call-type field or target binding. Nested
 chunks may repeat a call; deduplicate by file and byte span for file counts. See
 the [cookbook](cookbook.md#call-span-extraction-and-metadata-analysis).
 
+### Calls
+
+These forms are calls. The callee is the part of the source that `callee_start` and
+`callee_end` name. The kind is `call_kind` in the symbol graph.
+
+| Language | Form | Callee | Kind |
+| --- | --- | --- | --- |
+| Python, C, C++, Rust, Go | `make(1)`, `obj.make(1)` | `make`, `obj.make` | `call` |
+| JavaScript, TypeScript | `make(1)`, `(make)(1)`, `(make as any)(1)` | `make` | `function` |
+| JavaScript, TypeScript | `obj.make(1)`, `(obj.make)(1)` | `obj.make` | `method` |
+| Python, Rust | `(make)(1)` | `make` | `call` |
+| C, C++, Go | `(make)(1)` | `(make)` | `call` |
+| Python, JavaScript, TypeScript | `@make`, `@a.b` | `make`, `a.b` | `decorator` |
+| JavaScript, TypeScript | `new X(1)`, `new X`, `new (X)(1)` | `X` | `constructor` |
+| JavaScript, TypeScript | ``make`text` `` | `make` | `tagged_template` |
+| C++ | `make<int>(1)`, `obj.make<int>(1)` | `make`, `obj.make` | `call` |
+| C++ | `ns::make<int>(1)` | `ns::make<int>` | `call` |
+| C++ | `new X(1)`, `new X`, `X{1}` | `X` | `constructor` |
+| Rust | `make::<i32>(1)`, `T::make::<i32>(1)` | `make`, `T::make` | `call` |
+| Rust | `make!(1)` | `make` | `macro` |
+| Go | `F[int](1)` | `F` | `call` |
+
+- `@make(1)` is a call of `make`. That the result is called with the function below it
+  has no record. A decorator without a call has one only if it is a name, with or without
+  dots: `@(make)` and `@handlers[0]` have none.
+- In C++, `X(1)` can be a constructor or a function, so it has the kind `call`, and
+  `X z(1);` has no record. In the list before the body of a constructor, only a template
+  such as `Base<int>(1)`, a name with `::`, and the name of the class itself, count as
+  constructors: another name can be a field. `a < b || c > (d)` is a comparison, so a
+  template argument with `||`, `&&` or `?:` must be in parentheses to be read.
+- In C and C++, attributes such as `__attribute__((format(printf, 1, 2)))` are no calls.
+  A file with syntax errors for the parser can lack calls outside functions.
+- In Rust, the arguments of a macro are not code until the macro says so. Chunker reads
+  the calls in the arguments of these macros of the standard library: `print`, `println`,
+  `eprint`, `eprintln`, `format`, `write`, `writeln`, `panic`, `assert`, `assert_eq`,
+  `assert_ne`, `debug_assert`, `debug_assert_eq`, `debug_assert_ne`, `vec`, `dbg`, `todo`,
+  `unimplemented` and `unreachable`.
+- In Go, `F[a](1)` can also call an element of a map or a slice, or convert to a type. It
+  is a call of `F` only if the file shows it: `F` is a generic function of this file, or
+  `a` can only be a type. A conversion to a type of another file, such as `IDs(x)` or
+  `List[int](x)`, looks like a call, so it has a record too.
+
+[Owners of calls](interface-boundary-spec.md#owners-of-calls-and-the-node-of-a-file)
+lists the calls that have no edge.
+
 ## Extractors and Complexity Analyzers
 
 The factory has specialized metadata extractors for Python, JavaScript,

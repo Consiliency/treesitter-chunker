@@ -6,6 +6,26 @@
   "default": {
    "calls": [
     {
+     "call_site_id": "call:ea1f6ada01090c0807c201f189b0a1e8f65b8fbe",
+     "call_span": [
+      14,
+      30
+     ],
+     "callee_span": [
+      14,
+      21
+     ],
+     "caller": "{ t }",
+     "file": "a.js",
+     "line": 1,
+     "reference": "require",
+     "today": {
+      "candidate_ids": [],
+      "candidates": [],
+      "resolution": "unresolved"
+     }
+    },
+    {
      "call_site_id": "call:ccf27a3a8e6fa9d9598e804518a23c417f784367",
      "call_span": [
       56,

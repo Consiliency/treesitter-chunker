@@ -23,6 +23,7 @@ from typer.testing import CliRunner
 from chunker import symbol_graph
 from chunker.boundary import adapter, dumps_boundary_ir, extract_boundary_ir
 from chunker.boundary import types as boundary_types
+from chunker.call_resolution.facts import CALL_RESOLUTION_FACT_VERSIONS
 from chunker.exceptions import ParserInitError
 from chunker.symbol_graph import (
     assemble_symbol_graph,
@@ -121,7 +122,7 @@ def test_off_mode_facts_include_qualifier_evidence() -> None:
         facts = extract_symbol_facts_for_file(
             KIND_FILTER / "x.ts", KIND_FILTER, **kwargs
         )
-        assert facts["scope_facts"]["version"] == "35"
+        assert facts["scope_facts"]["version"] == CALL_RESOLUTION_FACT_VERSIONS["js"]
 
 
 def _spy_assembly(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:

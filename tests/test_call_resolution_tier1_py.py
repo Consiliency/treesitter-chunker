@@ -824,6 +824,19 @@ def _helper_edge(graph: dict[str, Any], reference: str = "helper") -> dict[str, 
     return edge
 
 
+def _in_definitions(graph: dict[str, Any], file: str) -> list[dict[str, Any]]:
+    """The edges of a file, without the calls outside every function and class.
+
+    Those call ``use()``, ``patch()`` or ``C()``, which these trees do not change.
+    """
+    symbols = graph["symbol_lookup"]
+    return [
+        edge
+        for edge in graph["relationships"]
+        if edge["file"] == file and symbols[edge["from"]]["name"] != "<module>"
+    ]
+
+
 def _off_on(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     return extract_symbol_graph(root), extract_symbol_graph(root, call_resolution=MODE)
 
@@ -1223,7 +1236,7 @@ def test_panel_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) -> 
     off, on = _off_on(root)
     off_calls = [e for e in off["relationships"] if e["file"] == "a.py"]
     assert any(edge["resolution"] == "ambiguous" for edge in off_calls), case
-    assert [e for e in on["relationships"] if e["file"] == "a.py"] == off_calls
+    assert _in_definitions(on, "a.py") == _in_definitions(off, "a.py")
 
 
 NATURAL_UNMAPPED = {
@@ -1619,7 +1632,7 @@ def test_ruling_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) ->
     off, on = _off_on(root)
     off_calls = [e for e in off["relationships"] if e["file"] == target]
     assert any(edge["resolution"] == "ambiguous" for edge in off_calls), case
-    assert [e for e in on["relationships"] if e["file"] == target] == off_calls
+    assert _in_definitions(on, target) == _in_definitions(off, target)
 
 
 def test_private_names_inside_a_class_never_prove() -> None:
@@ -2443,7 +2456,7 @@ def test_recheck_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) -
     off, on = _off_on(root)
     off_calls = [e for e in off["relationships"] if e["file"] == target]
     assert any(edge["resolution"] == "ambiguous" for edge in off_calls), case
-    assert [e for e in on["relationships"] if e["file"] == target] == off_calls
+    assert _in_definitions(on, target) == _in_definitions(off, target)
 
 
 @pytest.mark.parametrize(
@@ -3069,7 +3082,7 @@ def test_fold4_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) -> 
     off, on = _off_on(root)
     off_calls = [e for e in off["relationships"] if e["file"] == target]
     assert any(edge["resolution"] == "ambiguous" for edge in off_calls), case
-    assert [e for e in on["relationships"] if e["file"] == target] == off_calls
+    assert _in_definitions(on, target) == _in_definitions(off, target)
 
 
 @pytest.mark.parametrize(
@@ -3415,7 +3428,7 @@ def test_fold5_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) -> 
     off, on = _off_on(root)
     off_calls = [e for e in off["relationships"] if e["file"] == target]
     assert any(edge["resolution"] == "ambiguous" for edge in off_calls), case
-    assert [e for e in on["relationships"] if e["file"] == target] == off_calls
+    assert _in_definitions(on, target) == _in_definitions(off, target)
 
 
 @pytest.mark.parametrize(
@@ -3697,7 +3710,7 @@ def test_fold7_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) -> 
     off, on = _off_on(root)
     off_calls = [e for e in off["relationships"] if e["file"] == target]
     assert any(edge["resolution"] == "ambiguous" for edge in off_calls), case
-    assert [e for e in on["relationships"] if e["file"] == target] == off_calls
+    assert _in_definitions(on, target) == _in_definitions(off, target)
 
 
 @pytest.mark.parametrize(
@@ -4049,7 +4062,7 @@ def test_fold8_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) -> 
     off, on = _off_on(root)
     off_calls = [e for e in off["relationships"] if e["file"] == target]
     assert any(edge["resolution"] == "ambiguous" for edge in off_calls), case
-    assert [e for e in on["relationships"] if e["file"] == target] == off_calls
+    assert _in_definitions(on, target) == _in_definitions(off, target)
 
 
 @pytest.mark.parametrize(
@@ -4238,7 +4251,7 @@ def test_fold9_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) -> 
     off, on = _off_on(root)
     off_calls = [e for e in off["relationships"] if e["file"] == target]
     assert any(edge["resolution"] == "ambiguous" for edge in off_calls), case
-    assert [e for e in on["relationships"] if e["file"] == target] == off_calls
+    assert _in_definitions(on, target) == _in_definitions(off, target)
 
 
 @pytest.mark.parametrize(
@@ -5581,7 +5594,7 @@ def test_fold10_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) ->
     off, on = _off_on(root)
     off_calls = [e for e in off["relationships"] if e["file"] == target]
     assert any(edge["resolution"] == "ambiguous" for edge in off_calls), case
-    assert [e for e in on["relationships"] if e["file"] == target] == off_calls
+    assert _in_definitions(on, target) == _in_definitions(off, target)
 
 
 @pytest.mark.parametrize(
@@ -5936,7 +5949,7 @@ def test_fold11_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) ->
     off, on = _off_on(root)
     off_calls = [e for e in off["relationships"] if e["file"] == target]
     assert any(edge["resolution"] == "ambiguous" for edge in off_calls), case
-    assert [e for e in on["relationships"] if e["file"] == target] == off_calls
+    assert _in_definitions(on, target) == _in_definitions(off, target)
 
 
 # ---------------------------------------------------------------------------
@@ -6578,9 +6591,8 @@ def test_fold13_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) ->
     _, source = FOLD13_695[case]
     root = _tree(tmp_path, {"a.py": source, "b.py": _decoys(source)})
     off, on = _off_on(root)
-    off_calls = [e for e in off["relationships"] if e["file"] == "a.py"]
     assert _helper_edge(off)["resolution"] == "ambiguous", case
-    assert [e for e in on["relationships"] if e["file"] == "a.py"] == off_calls
+    assert _in_definitions(on, "a.py") == _in_definitions(off, "a.py")
 
 
 def test_fold13_controls_pair_with_the_trees() -> None:
@@ -6831,9 +6843,8 @@ def test_fold14_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) ->
     _, source = FOLD14_695[case]
     root = _tree(tmp_path, {"a.py": source, "b.py": _other14(case, source)})
     off, on = _off_on(root)
-    off_calls = [e for e in off["relationships"] if e["file"] == "a.py"]
     assert _helper_edge(off)["resolution"] == "ambiguous", case
-    assert [e for e in on["relationships"] if e["file"] == "a.py"] == off_calls
+    assert _in_definitions(on, "a.py") == _in_definitions(off, "a.py")
 
 
 def test_fold14_controls_pair_with_the_trees() -> None:
@@ -7054,9 +7065,8 @@ def test_fold15_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) ->
     _, source = FOLD15_695[case]
     root = _tree(tmp_path, {"a.py": source, "b.py": _other15(case, source)})
     off, on = _off_on(root)
-    off_calls = [e for e in off["relationships"] if e["file"] == "a.py"]
     assert _helper_edge(off)["resolution"] == "ambiguous", case
-    assert [e for e in on["relationships"] if e["file"] == "a.py"] == off_calls
+    assert _in_definitions(on, "a.py") == _in_definitions(off, "a.py")
 
 
 @pytest.mark.parametrize("case", sorted(FOLD15_695))

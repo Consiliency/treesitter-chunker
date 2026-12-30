@@ -262,6 +262,7 @@ def test_boundary_ir_lines_count_physical_lines(tmp_path: Path, newline: str):
             physical_line(raw, start),
             physical_line(raw, end),
         )
+    expected["<module>"] = (0, len(raw), 1, physical_line(raw, len(raw.rstrip())))
     assert nodes == expected
 
 

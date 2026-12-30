@@ -1,11 +1,36 @@
 """C/C++-specific metadata extraction."""
 
+import re
+from bisect import bisect_right
 from typing import Any
 
 from tree_sitter import Node
 
 from chunker.interfaces.metadata import SignatureInfo
 from chunker.metadata.extractor import BaseMetadataExtractor
+
+_POINTER_TYPE = re.compile(rb"(?:\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*\*")
+_MACRO_DEFINITION = re.compile(rb"^[ \t]*#[ \t]*define\b(?:\\\r?\n|[^\n])*", re.M)
+# Types of the language that the grammar reads as names of classes.
+_FUNDAMENTAL_TYPES = frozenset(
+    {"auto", "long", "short", "signed", "unsigned", "wchar_t", "char8_t"}
+)
+# The nodes around code that runs, or that declares something with a body. A block alone
+# proves nothing: a C parser reads the C++ line ``namespace a {`` as one.
+_CODE_NODES = frozenset(
+    {
+        "do_statement",
+        "field_declaration_list",
+        "for_range_loop",
+        "for_statement",
+        "function_definition",
+        "if_statement",
+        "lambda_expression",
+        "switch_statement",
+        "try_statement",
+        "while_statement",
+    }
+)
 
 
 class CMetadataExtractor(BaseMetadataExtractor):
@@ -233,18 +258,233 @@ class CMetadataExtractor(BaseMetadataExtractor):
         - Macro calls: MACRO()
         """
         calls = []
-
-        def collect_calls(n: Node, _depth: int):
+        # Each node with the answer to: is a call in it a misread declaration? ``None``
+        # means that nothing says so yet, and ``False`` that the node is in real code.
+        whole_file = node.type == "translation_unit"
+        pending: list[tuple[Node, bool | None]] = [
+            (node, None if whole_file else False)
+        ]
+        definitions = (
+            [m.span() for m in _MACRO_DEFINITION.finditer(source)] if whole_file else []
+        )
+        while pending:
+            n, misread = pending.pop()
+            if n.type == "attribute_specifier":
+                # ``__attribute__((format(printf, 1, 2)))`` calls no function.
+                continue
+            pending.extend(
+                (child, self._is_misread(n, child, misread))
+                for child in reversed(n.named_children)
+            )
+            if n.type == "call_expression" and (
+                misread or self._is_in_definition(n, definitions)
+            ):
+                continue
             # C/C++ uses "call_expression" for function calls
             if n.type == "call_expression":
-                func_node = n.children[0] if n.children else None
+                func_node = n.child(0)
                 if func_node:
                     call_info = self._extract_c_call_info(n, func_node, source)
+                    # Some qualified templates already have a call span.
+                    if call_info is None and self.is_cpp:
+                        call_info = self._extract_cpp_template_call(
+                            n, func_node, source
+                        )
                     if call_info:
                         calls.append(call_info)
+            elif self.is_cpp and n.type in {
+                "new_expression",
+                "compound_literal_expression",
+                "field_initializer",
+            }:
+                call_info = self._extract_cpp_constructor(n, source)
+                if call_info is not None:
+                    calls.append(call_info)
 
-        self._walk_tree(node, collect_calls)
         return calls
+
+    @staticmethod
+    def _is_misread(parent: Node, child: Node, misread: bool | None) -> bool | None:
+        """Say whether calls in ``child`` are declarations for a compiler.
+
+        After a syntax error, the parser reads ``Item *next(void);`` as a product and
+        ``Item() = default;`` as an assignment. Outside of functions, a statement can
+        only be the call of a macro, or an assignment in a function with a misread head.
+        """
+        if parent.type in _CODE_NODES:
+            return False
+        if misread is None and parent.type == "expression_statement":
+            if child.type not in {"assignment_expression", "call_expression"}:
+                return True
+        elif misread is None and parent.type == "assignment_expression":
+            statement = parent.parent
+            if (
+                statement is not None
+                and statement.type == "expression_statement"
+                and child == parent.child_by_field_name("left")
+            ):
+                return True
+        return misread
+
+    @staticmethod
+    def _is_in_definition(node: Node, definitions: list[tuple[int, int]]) -> bool:
+        """After a syntax error, the parser reads the text of ``#define`` as code."""
+        index = bisect_right(definitions, (node.start_byte, node.end_byte)) - 1
+        return index >= 0 and node.start_byte < definitions[index][1]
+
+    @staticmethod
+    def _is_comparison(arguments: Node | None) -> bool:
+        """``a < b || c > (d)`` reads as a template with the argument ``b || c``."""
+        return arguments is not None and any(
+            child.type == "conditional_expression"
+            or (
+                child.type == "binary_expression"
+                and (operator := child.child_by_field_name("operator")) is not None
+                and operator.type in {"||", "&&", "or", "and"}
+            )
+            for child in arguments.named_children
+        )
+
+    def _extract_cpp_template_call(
+        self, node: Node, callee: Node, source: bytes
+    ) -> dict[str, Any] | None:
+        arguments = node.child_by_field_name("arguments")
+        if arguments is None or callee.has_error:
+            return None
+        target = (
+            callee.child_by_field_name("field")
+            if callee.type == "field_expression"
+            else callee
+        )
+        target = self._cpp_terminal_name(target, unwrap_template=False)
+        if target is None or target.type not in {
+            "template_function",
+            "template_method",
+        }:
+            return None
+        name = target.child_by_field_name("name")
+        if name is None or self._is_comparison(target.child_by_field_name("arguments")):
+            return None
+        func_name = self._get_node_text(name, source)
+        if func_name in {
+            "static_cast",
+            "dynamic_cast",
+            "const_cast",
+            "reinterpret_cast",
+        }:
+            return None
+        return self._create_call_info(
+            node,
+            callee,
+            source,
+            func_name,
+            callee_end=name.end_byte,
+            arguments_start=arguments.start_byte,
+        )
+
+    @staticmethod
+    def _cpp_terminal_name(
+        node: Node | None, *, unwrap_template: bool = True
+    ) -> Node | None:
+        while node is not None:
+            if node.type == "qualified_identifier" or (
+                unwrap_template
+                and node.type
+                in {"template_function", "template_method", "template_type"}
+            ):
+                node = node.child_by_field_name("name")
+            elif node.type in {"dependent_name", "dependent_type"}:
+                node = node.named_child(0)
+            else:
+                break
+        return node
+
+    def _extract_cpp_constructor(
+        self, node: Node, source: bytes
+    ) -> dict[str, Any] | None:
+        if node.has_error:
+            return None
+        target: Node | None
+        arguments: Node | None
+        if node.type == "field_initializer":
+            parts = [child for child in node.named_children if not child.is_extra]
+            if len(parts) != 2 or parts[1].type not in {
+                "argument_list",
+                "initializer_list",
+            }:
+                return None
+            target, arguments = parts
+            if target.type == "field_identifier":
+                # An unqualified initializer can name a member. The constructor's
+                # own name, in a definition without a return type, is delegation.
+                initializers = node.parent
+                definition = initializers.parent if initializers is not None else None
+                if definition is None or definition.child_by_field_name("type"):
+                    return None
+                declarator = definition.child_by_field_name("declarator")
+                constructor = self._cpp_terminal_name(
+                    declarator.child_by_field_name("declarator")
+                    if declarator is not None
+                    else None
+                )
+                if (
+                    constructor is None
+                    or constructor.type != "identifier"
+                    or (
+                        self._get_node_text(constructor, source)
+                        != self._get_node_text(target, source)
+                    )
+                ):
+                    return None
+        else:
+            target = node.child_by_field_name("type")
+            if target is not None:
+                if target.type == "dependent_type":
+                    target = target.named_child(0)
+                elif target.type in {
+                    "class_specifier",
+                    "struct_specifier",
+                    "union_specifier",
+                }:
+                    target = target.child_by_field_name("name")
+            arguments = (
+                node.child_by_field_name("value")
+                if node.type == "compound_literal_expression"
+                else node.child_by_field_name("arguments")
+            )
+            if (
+                node.type == "new_expression"
+                and arguments is None
+                and _POINTER_TYPE.match(source, node.end_byte)
+            ):
+                # The grammar reads ``new X*(p)`` as a product. It allocates a pointer.
+                return None
+
+        name = self._cpp_terminal_name(target)
+        if (
+            target is None
+            or target.has_error
+            or name is None
+            or name.type
+            not in {
+                "type_identifier",
+                "field_identifier",
+            }
+            or self._get_node_text(name, source).split()[0] in _FUNDAMENTAL_TYPES
+        ):
+            return None
+        info = self._create_call_info(
+            node,
+            target,
+            source,
+            self._get_node_text(name, source),
+            callee_end=name.end_byte,
+            arguments_start=(
+                arguments.start_byte if arguments is not None else node.end_byte
+            ),
+        )
+        info["type"] = "constructor"
+        return info
 
     def _extract_c_call_info(
         self,

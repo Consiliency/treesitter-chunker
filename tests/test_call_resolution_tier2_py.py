@@ -1120,7 +1120,8 @@ def test_unparsed_caller_preserves_other_lexical_proofs_and_filters(
     off = extract_symbol_graph(root)
     mixed = _call(off, "svc.py", "t")
     files = {k: off["symbol_lookup"][k]["file"] for k in mixed["candidates"]}
-    assert sorted(files.values()) == ["other.py", "svc.py", "third.js"]
+    # third.js is another language, so its ``t`` is no candidate.
+    assert sorted(files.values()) == ["other.py", "svc.py"]
     singleton = _call(off, "other.py", "only")
     assert singleton["resolution"] == "resolved"
     assert off["symbol_lookup"][singleton["to"]]["file"] == "svc.py"
@@ -1129,12 +1130,8 @@ def test_unparsed_caller_preserves_other_lexical_proofs_and_filters(
         _assert_target(
             graph, _call(graph, "other.py", "t"), "other.py", "t", 1, "t1.lexical"
         )
-        narrowed = _call(graph, "svc.py", "t")
-        assert narrowed["candidates"] == [
-            k for k in mixed["candidates"] if files[k] != "third.js"
-        ]
-        assert narrowed["resolution"] == "ambiguous"
-        assert narrowed["provenance"]["call_rules"] == ["t1.family"]
+        assert mixed["resolution"] == "ambiguous"
+        assert _call(graph, "svc.py", "t") == mixed
         assert _call(graph, "other.py", "only") == singleton
 
     package = _write(

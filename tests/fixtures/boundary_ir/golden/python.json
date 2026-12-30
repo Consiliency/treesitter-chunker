@@ -595,13 +595,87 @@
     "files_total": 5,
     "graph_failures": 0,
     "metadata_failures": 0,
-    "nodes_total": 6,
+    "nodes_total": 11,
     "parse_failures": 0,
     "resolved_edges": 5,
     "serialization_failures": 0,
     "unresolved_edges": 13
   },
   "nodes": [
+    {
+      "definition_id": "16b20c7d1f27870fdd38a19ba60e4f74f048ee4d",
+      "file_id": "54f1b800b1fe7d1850b33da1a70a7de46afa3df0",
+      "id": "16b20c7d1f27870fdd38a19ba60e4f74f048ee4d",
+      "identity": {
+        "source": "definition_id",
+        "value": "16b20c7d1f27870fdd38a19ba60e4f74f048ee4d"
+      },
+      "kind": "module",
+      "language": "python",
+      "metadata": {
+        "dependencies": [],
+        "exports": [],
+        "imports": [],
+        "parent_symbol": null,
+        "semantic_text": null
+      },
+      "node_id": "1cdd0d4fec042a5beaf29b03ed7741cc75526bf7",
+      "parent": null,
+      "path": "app/beta.py",
+      "provenance": {
+        "extractor": "extract_symbol_graph",
+        "metadata": "none"
+      },
+      "qualified_name": "<module>",
+      "relationships": [],
+      "semantic_path": "app/beta.py::<module>",
+      "signature": "",
+      "span": {
+        "byte_end": 56,
+        "byte_start": 0,
+        "end_line": 2,
+        "start_line": 1
+      },
+      "symbol": "<module>",
+      "symbol_id": null
+    },
+    {
+      "definition_id": "1eed13cf223aa374716e5fd8bfa3c8c92c695829",
+      "file_id": "3a195c2b299c36c1461e62bb8a78128ef6ae317f",
+      "id": "1eed13cf223aa374716e5fd8bfa3c8c92c695829",
+      "identity": {
+        "source": "definition_id",
+        "value": "1eed13cf223aa374716e5fd8bfa3c8c92c695829"
+      },
+      "kind": "module",
+      "language": "python",
+      "metadata": {
+        "dependencies": [],
+        "exports": [],
+        "imports": [],
+        "parent_symbol": null,
+        "semantic_text": null
+      },
+      "node_id": "0f72fff6e1fd2152c32736b4b4088ad31d3ddfdd",
+      "parent": null,
+      "path": "app/__init__.py",
+      "provenance": {
+        "extractor": "extract_symbol_graph",
+        "metadata": "none"
+      },
+      "qualified_name": "<module>",
+      "relationships": [],
+      "semantic_path": "app/__init__.py::<module>",
+      "signature": "",
+      "span": {
+        "byte_end": 46,
+        "byte_start": 0,
+        "end_line": 1,
+        "start_line": 1
+      },
+      "symbol": "<module>",
+      "symbol_id": null
+    },
     {
       "definition_id": "29f1e4121b74d63ccd8defb574ec8452bf142b4b",
       "file_id": "1902932438cd9238f3cd2d665d1f14cf2295e0fb",
@@ -802,6 +876,43 @@
       "symbol_id": "b2c1acac76441a50ff3c138573385269cb16a768"
     },
     {
+      "definition_id": "5b4a13bf9c54c5924ea7f08a697247dafaf64400",
+      "file_id": "2f713775bf9c7e4a5b3cbafa5bd2dc94fdf62798",
+      "id": "5b4a13bf9c54c5924ea7f08a697247dafaf64400",
+      "identity": {
+        "source": "definition_id",
+        "value": "5b4a13bf9c54c5924ea7f08a697247dafaf64400"
+      },
+      "kind": "module",
+      "language": "python",
+      "metadata": {
+        "dependencies": [],
+        "exports": [],
+        "imports": [],
+        "parent_symbol": null,
+        "semantic_text": null
+      },
+      "node_id": "305bdc85ff987ab5be7e0a5c20d90d4de285fbfa",
+      "parent": null,
+      "path": "app/alpha.py",
+      "provenance": {
+        "extractor": "extract_symbol_graph",
+        "metadata": "none"
+      },
+      "qualified_name": "<module>",
+      "relationships": [],
+      "semantic_path": "app/alpha.py::<module>",
+      "signature": "",
+      "span": {
+        "byte_end": 56,
+        "byte_start": 0,
+        "end_line": 2,
+        "start_line": 1
+      },
+      "symbol": "<module>",
+      "symbol_id": null
+    },
+    {
       "definition_id": "64d77146b1952a48a00557eda87ad157160c62fd",
       "file_id": "54f1b800b1fe7d1850b33da1a70a7de46afa3df0",
       "id": "64d77146b1952a48a00557eda87ad157160c62fd",
@@ -890,6 +1001,80 @@
       },
       "symbol": "helper",
       "symbol_id": "c59cb6d857c5a32c74f5be068ef19eaf4730ec4d"
+    },
+    {
+      "definition_id": "c814c9c93a6631a46e990a150df7c053a9a82873",
+      "file_id": "1902932438cd9238f3cd2d665d1f14cf2295e0fb",
+      "id": "c814c9c93a6631a46e990a150df7c053a9a82873",
+      "identity": {
+        "source": "definition_id",
+        "value": "c814c9c93a6631a46e990a150df7c053a9a82873"
+      },
+      "kind": "module",
+      "language": "python",
+      "metadata": {
+        "dependencies": [],
+        "exports": [],
+        "imports": [],
+        "parent_symbol": null,
+        "semantic_text": null
+      },
+      "node_id": "9fa8e52230314eb0703083c3794ab212a1a81dac",
+      "parent": null,
+      "path": "app/service.py",
+      "provenance": {
+        "extractor": "extract_symbol_graph",
+        "metadata": "none"
+      },
+      "qualified_name": "<module>",
+      "relationships": [],
+      "semantic_path": "app/service.py::<module>",
+      "signature": "",
+      "span": {
+        "byte_end": 477,
+        "byte_start": 0,
+        "end_line": 15,
+        "start_line": 1
+      },
+      "symbol": "<module>",
+      "symbol_id": null
+    },
+    {
+      "definition_id": "d89895da56c0a925968210d88323a35e0569b915",
+      "file_id": "f29136a4e78daeb8bbf61c0ebfb9681ebd0a437e",
+      "id": "d89895da56c0a925968210d88323a35e0569b915",
+      "identity": {
+        "source": "definition_id",
+        "value": "d89895da56c0a925968210d88323a35e0569b915"
+      },
+      "kind": "module",
+      "language": "python",
+      "metadata": {
+        "dependencies": [],
+        "exports": [],
+        "imports": [],
+        "parent_symbol": null,
+        "semantic_text": null
+      },
+      "node_id": "5ea728d09db645a8e548389131a15cf0286970cd",
+      "parent": null,
+      "path": "app/formatting.py",
+      "provenance": {
+        "extractor": "extract_symbol_graph",
+        "metadata": "none"
+      },
+      "qualified_name": "<module>",
+      "relationships": [],
+      "semantic_path": "app/formatting.py::<module>",
+      "signature": "",
+      "span": {
+        "byte_end": 61,
+        "byte_start": 0,
+        "end_line": 2,
+        "start_line": 1
+      },
+      "symbol": "<module>",
+      "symbol_id": null
     }
   ],
   "run": {

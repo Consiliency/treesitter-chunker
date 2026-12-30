@@ -370,7 +370,7 @@
     "files_total": 4,
     "graph_failures": 0,
     "metadata_failures": 0,
-    "nodes_total": 6,
+    "nodes_total": 10,
     "parse_failures": 0,
     "resolved_edges": 2,
     "serialization_failures": 0,
@@ -504,6 +504,80 @@
       "symbol_id": "b3b5b0edc4ed4f5376065baf0d275b5232ca79f2"
     },
     {
+      "definition_id": "684bf63bfca855db3c23e384ea6d24bdbbc793d8",
+      "file_id": "159d8f8ab24dbe8d1716a385b6fde4f44e645522",
+      "id": "684bf63bfca855db3c23e384ea6d24bdbbc793d8",
+      "identity": {
+        "source": "definition_id",
+        "value": "684bf63bfca855db3c23e384ea6d24bdbbc793d8"
+      },
+      "kind": "module",
+      "language": "go",
+      "metadata": {
+        "dependencies": [],
+        "exports": [],
+        "imports": [],
+        "parent_symbol": null,
+        "semantic_text": null
+      },
+      "node_id": "24749a245d753170a248491727856e691de8f20a",
+      "parent": null,
+      "path": "alpha.go",
+      "provenance": {
+        "extractor": "extract_symbol_graph",
+        "metadata": "none"
+      },
+      "qualified_name": "<module>",
+      "relationships": [],
+      "semantic_path": "alpha.go::<module>",
+      "signature": "",
+      "span": {
+        "byte_end": 72,
+        "byte_start": 0,
+        "end_line": 5,
+        "start_line": 1
+      },
+      "symbol": "<module>",
+      "symbol_id": null
+    },
+    {
+      "definition_id": "6bce712e74c85b4148ad1cb93f55410690cd9778",
+      "file_id": "91907e5f1200a949d026636f1a6a1abfd8eac5aa",
+      "id": "6bce712e74c85b4148ad1cb93f55410690cd9778",
+      "identity": {
+        "source": "definition_id",
+        "value": "6bce712e74c85b4148ad1cb93f55410690cd9778"
+      },
+      "kind": "module",
+      "language": "go",
+      "metadata": {
+        "dependencies": [],
+        "exports": [],
+        "imports": [],
+        "parent_symbol": null,
+        "semantic_text": null
+      },
+      "node_id": "89525f39df1c17d11876ff979e706ffd5e6d7ca8",
+      "parent": null,
+      "path": "beta.go",
+      "provenance": {
+        "extractor": "extract_symbol_graph",
+        "metadata": "none"
+      },
+      "qualified_name": "<module>",
+      "relationships": [],
+      "semantic_path": "beta.go::<module>",
+      "signature": "",
+      "span": {
+        "byte_end": 72,
+        "byte_start": 0,
+        "end_line": 5,
+        "start_line": 1
+      },
+      "symbol": "<module>",
+      "symbol_id": null
+    },
+    {
       "definition_id": "6c6d2514190884959b91c1b42fbf90c94e1ef83a",
       "file_id": "159d8f8ab24dbe8d1716a385b6fde4f44e645522",
       "id": "6c6d2514190884959b91c1b42fbf90c94e1ef83a",
@@ -543,6 +617,80 @@
       },
       "symbol": "helper",
       "symbol_id": "c40941f2d70c916d30f2fab769c7a9c7a43b772c"
+    },
+    {
+      "definition_id": "752db7557b6db4a87c8855eb04fa487d460783f8",
+      "file_id": "0684ed7246fd837bd170652045aa659c3f6572de",
+      "id": "752db7557b6db4a87c8855eb04fa487d460783f8",
+      "identity": {
+        "source": "definition_id",
+        "value": "752db7557b6db4a87c8855eb04fa487d460783f8"
+      },
+      "kind": "module",
+      "language": "go",
+      "metadata": {
+        "dependencies": [],
+        "exports": [],
+        "imports": [],
+        "parent_symbol": null,
+        "semantic_text": null
+      },
+      "node_id": "8563229a32b8e3c144c40c8c1003eb80c338efb1",
+      "parent": null,
+      "path": "format.go",
+      "provenance": {
+        "extractor": "extract_symbol_graph",
+        "metadata": "none"
+      },
+      "qualified_name": "<module>",
+      "relationships": [],
+      "semantic_path": "format.go::<module>",
+      "signature": "",
+      "span": {
+        "byte_end": 146,
+        "byte_start": 0,
+        "end_line": 11,
+        "start_line": 1
+      },
+      "symbol": "<module>",
+      "symbol_id": null
+    },
+    {
+      "definition_id": "848d8698d32ae5bdf179d8b5d61e377367e4fb9a",
+      "file_id": "124fb1b8c5088e94c75f863eb6f442e6f6c69c36",
+      "id": "848d8698d32ae5bdf179d8b5d61e377367e4fb9a",
+      "identity": {
+        "source": "definition_id",
+        "value": "848d8698d32ae5bdf179d8b5d61e377367e4fb9a"
+      },
+      "kind": "module",
+      "language": "go",
+      "metadata": {
+        "dependencies": [],
+        "exports": [],
+        "imports": [],
+        "parent_symbol": null,
+        "semantic_text": null
+      },
+      "node_id": "6d5475a1efc0e56b48775d1b516679a5e923378f",
+      "parent": null,
+      "path": "service.go",
+      "provenance": {
+        "extractor": "extract_symbol_graph",
+        "metadata": "none"
+      },
+      "qualified_name": "<module>",
+      "relationships": [],
+      "semantic_path": "service.go::<module>",
+      "signature": "",
+      "span": {
+        "byte_end": 139,
+        "byte_start": 0,
+        "end_line": 7,
+        "start_line": 1
+      },
+      "symbol": "<module>",
+      "symbol_id": null
     },
     {
       "definition_id": "c929955174ede1c6857e22b2f555fe70f66912d6",

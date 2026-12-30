@@ -1659,11 +1659,23 @@ class _Analysis:
     def _chain(self, ident: Any) -> Iterator[tuple[Any, Any, _Scope | None]]:
         """``(node, child, scope)`` from the identifier outward.
 
-        ``scope`` is ``None`` for an ancestor that opens no scope.
+        ``scope`` is ``None`` for an ancestor that opens no scope. A decorator of a
+        class is evaluated outside the class, and one of a parameter outside the
+        method, so the chain goes on there.
         """
         child = ident
         node = ident.parent
         while node is not None:
+            if node.type == "decorator" and node.parent is not None:
+                decorated = node.parent
+                if decorated.type in {"required_parameter", "optional_parameter"}:
+                    decorated = decorated.parent and decorated.parent.parent
+                    if decorated is None or decorated.type != "method_definition":
+                        decorated = node
+                elif decorated.type not in _CLASSES:
+                    decorated = node
+                child, node = decorated, decorated.parent
+                continue
             opened = False
             for scope in self._scopes_at(node, child):
                 opened = True

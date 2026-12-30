@@ -102,23 +102,34 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
         Handles:
         - Function calls: func()
         - Method calls: obj.method()
-        - Decorator calls: @decorator()
+        - Decorator calls: @decorator and @decorator()
         - Built-in calls: print(), len()
         """
         calls = []
+        has_errors = node.has_error
 
         def collect_calls(n: Node, _depth: int):
             # Python uses "call" for function calls
-            if n.type == "call":
-                func_node = self._find_child_by_type(n, "attribute")
-                if not func_node:
-                    # Simple function call
-                    func_node = n.children[0] if n.children else None
+            kind = n.type
+            if kind == "call":
+                func_node: Node | None
+                if has_errors and n.has_error:
+                    # Keep the legacy selection for recovered call syntax.
+                    func_node = self._find_child_by_type(n, "attribute") or n.child(0)
+                else:
+                    func_node = n.child_by_field_name("function")
 
                 if func_node:
                     call_info = self._extract_python_call_info(n, func_node, source)
                     if call_info:
                         calls.append(call_info)
+            elif kind == "decorator":
+                expr = self._single_expression(n)
+                if expr is not None and self._decorator_name(expr):
+                    info = self._extract_python_call_info(n, expr, source)
+                    if info is not None:
+                        info["end"] = info["arguments_end"] = expr.end_byte
+                        calls.append({**info, "type": "decorator"})
 
         self._walk_tree(node, collect_calls)
         return calls
@@ -130,45 +141,73 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
         source: bytes,
     ) -> dict[str, Any] | None:
         """Extract Python-specific call information."""
-        if func_node.type == "identifier":
+        kind = func_node.type
+        if kind == "identifier":
             # Simple function call
             return self._create_call_info(call_node, func_node, source)
-        if func_node.type == "call" or (
-            func_node.type == "parenthesized_expression"
-            and self._parenthesized_call(func_node) is not None
-        ):
+        callee = func_node
+        while kind == "parenthesized_expression":
+            inner = self._single_expression(callee)
+            if inner is None:
+                return None
+            callee = inner
+            kind = callee.type
+        if kind == "call":
             # Callable-return expression such as ``getattr(obj, "name")()`` or
             # ``(f())()``: the outer call is its own site whose callee is the
             # raw inner expression, parentheses included. The inner call is
             # collected separately (treesitter-chunker#516); the complex
             # reference stays unresolved.
             return self._create_call_info(call_node, func_node, source)
-        if func_node.type == "attribute":
-            # Method call: obj.method()
-            # In Python's AST, attribute has structure: object . identifier
-            # We want the identifier after the dot
-            identifiers = []
-            for child in func_node.children:
-                if child.type == "identifier":
-                    identifiers.append(child)
-
-            # Get the last identifier (the method name)
+        if kind == "identifier":
+            return self._create_call_info(
+                call_node,
+                callee,
+                source,
+                callee_node=callee,
+                arguments_start=self._arguments_start(call_node, func_node),
+            )
+        if kind == "attribute":
+            # Preserve the method name and use the entire attribute as the reference.
+            identifiers = [
+                child for child in callee.children if child.type == "identifier"
+            ]
             if identifiers:
-                attr_node = identifiers[-1]
-                func_name = self._get_node_text(attr_node, source)
-                return self._create_call_info(call_node, func_node, source, func_name)
+                name = self._get_node_text(identifiers[-1], source)
+                return self._create_call_info(
+                    call_node,
+                    callee,
+                    source,
+                    name,
+                    callee_node=callee,
+                    arguments_start=self._arguments_start(call_node, func_node),
+                )
 
         return None
 
     @staticmethod
-    def _parenthesized_call(node: Node) -> Node | None:
-        """Return the ``call`` wrapped by nested parentheses, if that is all."""
-        while node.type == "parenthesized_expression":
-            inner = [child for child in node.named_children if child.type != "comment"]
-            if len(inner) != 1:
-                return None
-            node = inner[0]
-        return node if node.type == "call" else None
+    def _arguments_start(call_node: Node, func_node: Node) -> int:
+        """Where the arguments start, after the parentheses around the callee."""
+        if func_node.type != "parenthesized_expression":
+            return func_node.end_byte
+        arguments = call_node.child_by_field_name("arguments")
+        return func_node.end_byte if arguments is None else arguments.start_byte
+
+    @staticmethod
+    def _single_expression(node: Node) -> Node | None:
+        children = [child for child in node.named_children if child.type != "comment"]
+        return children[0] if len(children) == 1 else None
+
+    @staticmethod
+    def _decorator_name(node: Node) -> bool:
+        if node.has_error:
+            return False
+        while node.type == "attribute":
+            receiver = node.child_by_field_name("object")
+            if receiver is None:
+                return False
+            node = receiver
+        return node.type == "identifier"
 
     def extract_dependencies(self, node: Node, source: bytes) -> set[str]:
         """Extract symbols that this chunk depends on."""

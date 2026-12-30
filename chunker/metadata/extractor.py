@@ -447,31 +447,46 @@ class BaseMetadataExtractor(MetadataExtractor, ABC):
         func_node: Node,
         source: bytes,
         func_name: str | None = None,
+        *,
+        callee_node: Node | None = None,
+        callee_end: int | None = None,
+        arguments_start: int | None = None,
     ) -> dict:
         """Create standardized call information."""
+        climb = callee_node is None and callee_end is None
+        if callee_node is None:
+            callee_node = func_node
+        start, end = call_node.start_byte, call_node.end_byte
+        function_start, function_end = func_node.start_byte, func_node.end_byte
+        if climb:
+            while (
+                (parent := callee_node.parent) is not None
+                and parent != call_node
+                and start <= parent.start_byte
+                and parent.end_byte <= end
+            ):
+                callee_node = parent
+        reference_start = callee_node.start_byte
+        reference_end = callee_node.end_byte if callee_end is None else callee_end
+        reference = source[reference_start:reference_end].decode("utf-8")
         if func_name is None:
-            func_name = self._get_node_text(func_node, source)
-
-        callee_node = func_node
-        while (
-            callee_node.parent is not None
-            and callee_node.parent != call_node
-            and call_node.start_byte <= callee_node.parent.start_byte
-            and callee_node.parent.end_byte <= call_node.end_byte
-        ):
-            callee_node = callee_node.parent
-
+            if callee_node is func_node and reference_end == function_end:
+                func_name = reference
+            else:
+                func_name = self._get_node_text(func_node, source)
         return {
             "name": func_name,
-            "start": call_node.start_byte,
-            "end": call_node.end_byte,
-            "function_start": func_node.start_byte,
-            "function_end": func_node.end_byte,
-            "arguments_start": func_node.end_byte,
-            "arguments_end": call_node.end_byte,
-            "raw_reference": self._get_node_text(callee_node, source),
-            "callee_start": callee_node.start_byte,
-            "callee_end": callee_node.end_byte,
+            "start": start,
+            "end": end,
+            "function_start": function_start,
+            "function_end": function_end if callee_end is None else callee_end,
+            "arguments_start": (
+                function_end if arguments_start is None else arguments_start
+            ),
+            "arguments_end": end,
+            "raw_reference": reference,
+            "callee_start": reference_start,
+            "callee_end": reference_end,
         }
 
     def _extract_member_name(self, node: Node, source: bytes) -> str | None:
@@ -532,9 +547,12 @@ class BaseMetadataExtractor(MetadataExtractor, ABC):
 
     def _walk_tree(self, node: Node, callback, depth: int = 0):
         """Walk the AST tree and call the callback for each node."""
-        callback(node, depth)
-        for child in node.children:
-            self._walk_tree(child, callback, depth + 1)
+        # A stack of its own, so that a deep file cannot exceed the recursion limit.
+        pending = [(node, depth)]
+        while pending:
+            current, level = pending.pop()
+            callback(current, level)
+            pending.extend((child, level + 1) for child in reversed(current.children))
 
     def _get_node_text(self, node: Node, source: bytes) -> str:
         """Get the text content of a node from the source."""

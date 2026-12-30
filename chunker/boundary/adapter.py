@@ -33,6 +33,7 @@ from chunker.exceptions import (
 )
 from chunker.parser import get_language_info, get_parser
 from chunker.symbol_graph import (
+    MODULE_SYMBOL,
     _call_site_id,
     _collected_through_symlink,
     _detect_language,
@@ -44,6 +45,7 @@ from chunker.symbol_graph import (
     extract_symbol_facts_for_file,
     extract_symbol_graph,
     module_layout,
+    module_node_id,
     normalize_include_dirs,
     validate_call_resolution,
 )
@@ -251,6 +253,57 @@ def _node_record(
             "metadata": "retrieval",
         },
     }
+
+
+def _module_node_records(
+    owners: dict[str, dict[str, Any]],
+    byte_end: int,
+    display_path: str,
+    language: str | None,
+    file_id: str,
+) -> list[dict[str, Any]]:
+    """Return the node of the whole file, if ``owners`` of the graph has it.
+
+    ``byte_end`` is the length of the decoded text, as for the offsets of all nodes.
+    The node has no text of the file: that is in the nodes of the chunks.
+    """
+    module_id = module_node_id(display_path, language or "")
+    module = owners.get(module_id)
+    if module is None:
+        return []
+    return [
+        {
+            "id": module_id,
+            "identity": {"source": "definition_id", "value": module_id},
+            "definition_id": module_id,
+            "node_id": module["node_id"],
+            "symbol_id": None,
+            "file_id": file_id,
+            "path": display_path,
+            "language": language,
+            "kind": "module",
+            "symbol": MODULE_SYMBOL,
+            "qualified_name": MODULE_SYMBOL,
+            "semantic_path": module["semantic_path"],
+            "signature": "",
+            "span": {
+                "byte_end": byte_end,
+                "byte_start": 0,
+                "end_line": module["end_line"],
+                "start_line": 1,
+            },
+            "parent": None,
+            "relationships": [],
+            "metadata": {
+                "dependencies": [],
+                "exports": [],
+                "imports": [],
+                "parent_symbol": None,
+                "semantic_text": None,
+            },
+            "provenance": {"extractor": "extract_symbol_graph", "metadata": "none"},
+        }
+    ]
 
 
 def _add_postgres_report(
@@ -565,6 +618,11 @@ def _diagnostic(
     }
 
 
+def _decoded(path: Path) -> bytes:
+    """The same bytes as in chunk_file(), so that offsets fit the nodes."""
+    return path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")
+
+
 def _unread_code(
     path: Path, language: str | None, display_path: str
 ) -> list[dict[str, Any]]:
@@ -576,8 +634,7 @@ def _unread_code(
     """
     if language is None or language in {"postgres", "baml"}:
         return []
-    # The same bytes as in chunk_file(), so that the location fits the nodes
-    source = path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")
+    source = _decoded(path)
     copy = _lone_cr_parse_copy(source, language)
     root = parse_chunk_source(
         get_parser(language), source if copy is None else copy, language
@@ -1113,6 +1170,16 @@ def _extract_file_cache_record(
             diagnostics.append(diagnostic)
             file_diagnostics.append(str(diagnostic["id"]))
 
+    if status == "parsed":
+        node_records.extend(
+            _module_node_records(
+                symbol_facts["call_owners"],
+                symbol_facts["source_bytes"],
+                display_path,
+                detected_language,
+                file_id,
+            )
+        )
     _dedupe_node_identities(node_records)
     file_record = {
         "id": file_id,
@@ -1524,6 +1591,7 @@ def _extract_boundary_ir_cold(
     _add_duration(timing_spans, "parse_ms", started_at)
     started_at = time.perf_counter()
     graph: dict[str, Any] = {}
+    source_bytes: dict[Path, int] = {}
     languages = [_detect_language(path, language, root, sql) for path in files]
     # The graph has nothing about PostgreSQL files, but would open them.
     if not files or any(name != "postgres" for name in languages):
@@ -1536,6 +1604,7 @@ def _extract_boundary_ir_cold(
             exclude_dir=exclude_dir,
             _boundary_sql=sql,
             _include_dirs=include_dirs,
+            _source_bytes=source_bytes,
         )
     _add_duration(timing_spans, "graph_assembly_ms", started_at)
     file_records: list[dict[str, Any]] = []
@@ -1629,6 +1698,16 @@ def _extract_boundary_ir_cold(
                 diagnostics.append(diagnostic)
                 file_diagnostics.append(str(diagnostic["id"]))
 
+        if status == "parsed" and file_path in source_bytes:
+            node_records.extend(
+                _module_node_records(
+                    graph.get("symbol_lookup", {}),
+                    source_bytes[file_path],
+                    display_path,
+                    detected_language,
+                    file_id,
+                )
+            )
         file_records.append(
             {
                 "id": file_id,

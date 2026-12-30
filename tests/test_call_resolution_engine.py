@@ -45,7 +45,10 @@ HEAD_PR = 6
 # tables (10.6). Each later PR adds its own. ``stub`` left the vocabulary
 # when the Python analyzer landed (PR 4); ``unmapped`` and ``no-binding-fact``
 # are covered by the named tests below.
-LIVE_RULES = {"t1.kind", "t1.family", "t1.lexical", "t1.ts_overload", "t1.js_hoist"}
+# ``t1.family`` has only unit tests: bare names are looked up within the
+# language family of their user, so no candidate of another family reaches it
+# (treesitter-chunker#1113).
+LIVE_RULES = {"t1.kind", "t1.lexical", "t1.ts_overload", "t1.js_hoist"}
 # PR 5: Tier 2 for TS/JS, and PR 6: Tier 2 for Python, asserted in
 # ``imports`` mode.
 IMPORTS_MODE = "imports"
@@ -704,7 +707,7 @@ def test_rule_and_reason_vocabularies() -> None:
     assert not {"stub", "script-goal-deferred", "namespace-deferred"} & (
         KNOWN_NONE_REASONS
     )
-    assert CALL_RESOLUTION_FACT_VERSIONS == {"js": "35", "python": "49"}
+    assert CALL_RESOLUTION_FACT_VERSIONS == {"js": "36", "python": "50"}
     assert [engine.language_family(name) for name in ("tsx", "javascript", "go")] == [
         "js",
         "js",

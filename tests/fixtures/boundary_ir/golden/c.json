@@ -131,7 +131,7 @@
     "files_total": 1,
     "graph_failures": 0,
     "metadata_failures": 0,
-    "nodes_total": 4,
+    "nodes_total": 5,
     "parse_failures": 0,
     "resolved_edges": 2,
     "serialization_failures": 0,
@@ -254,6 +254,43 @@
       },
       "symbol": "Widget",
       "symbol_id": "5c2d6d53853890133e91e9be4f2e3f84222ee130"
+    },
+    {
+      "definition_id": "e02f9f2850c1c28f16e4a4318934aca0af80426e",
+      "file_id": "a2a9db15f65d218f03865ca3b80f19c0f0762001",
+      "id": "e02f9f2850c1c28f16e4a4318934aca0af80426e",
+      "identity": {
+        "source": "definition_id",
+        "value": "e02f9f2850c1c28f16e4a4318934aca0af80426e"
+      },
+      "kind": "module",
+      "language": "c",
+      "metadata": {
+        "dependencies": [],
+        "exports": [],
+        "imports": [],
+        "parent_symbol": null,
+        "semantic_text": null
+      },
+      "node_id": "be2505c19b3fc117f46f87eb5264394264cc2b44",
+      "parent": null,
+      "path": "widget.c",
+      "provenance": {
+        "extractor": "extract_symbol_graph",
+        "metadata": "none"
+      },
+      "qualified_name": "<module>",
+      "relationships": [],
+      "semantic_path": "widget.c::<module>",
+      "signature": "",
+      "span": {
+        "byte_end": 146,
+        "byte_start": 0,
+        "end_line": 11,
+        "start_line": 1
+      },
+      "symbol": "<module>",
+      "symbol_id": null
     },
     {
       "definition_id": "f96a4ab843c288d9aeb9a9dbc714eea23e8403db",

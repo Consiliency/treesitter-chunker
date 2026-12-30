@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from chunker.call_resolution.facts import unsupported_scope_facts
+from chunker.call_resolution.facts import fact_version, unsupported_scope_facts
 from chunker.boundary.cache import (
     BoundaryCacheIndex,
     BoundaryCacheRecord,
@@ -26,7 +26,7 @@ def _payload(**overrides):
         "path": "app.py",
         "content_hash": "sha1:abc",
         "language": "python",
-        "call_resolution_version": "49",
+        "call_resolution_version": fact_version("python"),
         "grammar_version": "tree-sitter-python",
         "tool_version": "1",
         "schema_version": "1.0",
@@ -56,6 +56,9 @@ def _record(cache_key: str) -> BoundaryCacheRecord:
             },
             "chunk_records": [],
             "call_facts": [],
+            "symbol_lookup": {},
+            "call_owners": {},
+            "source_bytes": 4,
         },
         diagnostics=[],
         dependency_summary={"exports": ["build"], "references": []},

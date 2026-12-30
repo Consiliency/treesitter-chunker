@@ -334,6 +334,7 @@ def test_parenthesized_callable_return_outer_sites(tmp_path, mode):
     plain = raw.index(b"(g())()")
     nested = raw.index(b"((getattr")
     commented = raw.index(b"(  # audit")
+    named = raw.index(b"(g)()")
     expected = [
         expected_site(raw, "(g())", plain),
         expected_site(raw, "g", plain + 1),
@@ -341,13 +342,21 @@ def test_parenthesized_callable_return_outer_sites(tmp_path, mode):
         expected_site(raw, "getattr", nested + 2),
         expected_site(raw, "(  # audit\n        g())", commented),
         expected_site(raw, "g", raw.index(b"g())()", commented)),
+        {
+            "reference": "g",
+            "callee_byte_start": named + 1,
+            "callee_byte_end": named + 2,
+            "byte_start": named,
+            "byte_end": named + len(b"(g)()"),
+            "line": raw[:named].count(b"\n") + 1,
+            "end_line": raw[:named].count(b"\n") + 1,
+        },
     ]
 
     def order(site):
         return tuple(site.values())
 
-    # ``(g)()`` (a parenthesized name) and ``h['audit']()`` (a subscript) are
-    # not callable-return expressions and stay outside this contract.
+    # A subscript callee stays outside the call inventory.
     assert sorted(map(observed, rows), key=order) == sorted(expected, key=order)
     caller = owner_id(path, "caller")
     audit = owner_id(path, "audit")
@@ -365,6 +374,7 @@ def test_parenthesized_callable_return_outer_sites(tmp_path, mode):
             "((getattr(o, 'audit')))",
             "getattr",
             "(  # audit\n        g())",
+            "g",
             "g",
         ]
     )

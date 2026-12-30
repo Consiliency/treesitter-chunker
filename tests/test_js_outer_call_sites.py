@@ -47,7 +47,7 @@ STATEMENTS = [
         "pick()`x`",
         [("pick", "pick()", "function"), ("pick()", "pick()`x`", "tagged_template")],
     ),
-    ("(pick)()", []),
+    ("(pick)()", [("pick", "(pick)()", "function")]),
     ("obj['audit']()", []),
     ("(0, pick())()", [("pick", "pick()", "function")]),
     ("(obj ? pick() : audit)()", [("pick", "pick()", "function")]),
@@ -67,7 +67,13 @@ def write_fixture(path):
         for callee, call, kind in calls:
             start = len(source) + encoded.index(call.encode())
             end = start + len(call.encode())
-            sites[start, end] = (callee, start + len(callee.encode()), kind)
+            callee_start = start + call.encode().index(callee.encode())
+            sites[start, end] = (
+                callee,
+                callee_start,
+                callee_start + len(callee.encode()),
+                kind,
+            )
         source.extend(encoded + b";\r\n")
     source.extend(b"}\r\n")
     path.write_bytes(source)
@@ -87,13 +93,15 @@ def test_callable_return_chunk_metadata(tmp_path, language, ext):
     spans = chunk.metadata["call_spans"]
     assert len(spans) == len(expected)
     assert {
-        (s["start"], s["end"]): (s["raw_reference"], s["callee_end"], s["type"])
+        (s["start"], s["end"]): (
+            s["raw_reference"],
+            s["callee_start"],
+            s["callee_end"],
+            s["type"],
+        )
         for s in spans
     } == expected
-    assert all(
-        s["callee_start"] == s["start"] and s["name"] == s["raw_reference"]
-        for s in spans
-    )
+    assert all(s["name"] == s["raw_reference"] for s in spans)
     assert chunk.metadata["calls"] == [s["name"] for s in spans]
     assert chunk.metadata["imports"] == ["require('pkg')"]
 
@@ -144,13 +152,13 @@ def test_callable_return_graph_and_ir(
     for fact in facts:
         loc = fact["location"]
         start, end = loc["byte_start"], loc["byte_end"]
-        ref, callee_end, kind = expected[start, end]
+        ref, callee_start, callee_end, kind = expected[start, end]
         locations.add((start, end))
         assert (
             fact["reference"],
             fact["callee_byte_start"],
             fact["callee_byte_end"],
-        ) == (ref, start, callee_end)
+        ) == (ref, callee_start, callee_end)
         assert (fact["from"], fact["call_kind"]) == (owner, kind)
         assert (loc["start_line"], loc["end_line"]) == (
             raw[:start].count(b"\n") + 1,
@@ -314,8 +322,8 @@ NON_NULL_CALLS = [
     ("typeof -f!(x)", [("f", "f!(x)")]),
     ("!f!", []),
     ("(!f)!(x)", []),
-    ("(f!)(x)", []),
-    ("(f)(x)", []),
+    ("(f!)(x)", [("f", "(f!)(x)")]),
+    ("(f)(x)", [("f", "(f)(x)")]),
     # TypeScript constructs ``a!.b``, so this is no call of a method.
     ("new a!.b(x)", [("a!.b", "new a!.b(x)")]),
     ("new a!.b!(x)", [("a!.b", "new a!.b!(x)")]),
@@ -485,8 +493,8 @@ def test_only_arguments_that_continue_a_constructor_are_recorded(
         ("<T>f(x)!.g()", [("f", "f(x)"), ("f(x)!.g", "f(x)!.g()")]),
         ("!<T>/* c */<U>f!(x)", [("f", "f!(x)")]),
         ("<T>!f!(x)", [("f", "f!(x)")]),
-        ("(<T>f)!(x)", []),
-        ("(<T>f)(x)", []),
+        ("(<T>f)!(x)", [("f", "(<T>f)!(x)")]),
+        ("(<T>f)(x)", [("f", "(<T>f)(x)")]),
         ("<T>f!", []),
     ],
 )
@@ -611,7 +619,7 @@ def test_type_arguments_and_assertions_do_not_change_the_edge(
             [("(b).d", "(b).d()"), ("(b).d().e", "(b).d().e()")],
         ),
         ("a as T\n[0](b).d()", [("[0](b).d", "[0](b).d()")]),
-        ("(a as any)<T>(b)", []),
+        ("(a as any)<T>(b)", [("a", "(a as any)<T>(b)")]),
         # Both constructors have their arguments before ``.d``.
         ("new new A()()!.d", [("A", "new A()")]),
         (

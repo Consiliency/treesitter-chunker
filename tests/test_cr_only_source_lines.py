@@ -99,7 +99,9 @@ def test_source_definitions_and_calls(
     graph = extract_symbol_graph(path, language, fail_fast=True)
     ir = extract_boundary_ir(path, language, fail_fast=True)
     assert sorted(
-        (n["span"]["start_line"], n["span"]["end_line"]) for n in ir["nodes"]
+        (n["span"]["start_line"], n["span"]["end_line"])
+        for n in ir["nodes"]
+        if n["symbol"] != "<module>"
     ) == [(row(source, lo), row(source, hi)) for lo, hi in spans]
     if language == "ruby":
         assert graph["call_facts"] == []

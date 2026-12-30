@@ -124,10 +124,11 @@
       "extraction": "rich",
       "kinds": [
         "function",
+        "module",
         "struct"
       ],
       "load": "loads",
-      "node_count": 4,
+      "node_count": 5,
       "sample": "golden-fixture"
     },
     "c3": {
@@ -227,10 +228,11 @@
         "enum",
         "field_declaration",
         "function",
-        "method"
+        "method",
+        "module"
       ],
       "load": "loads",
-      "node_count": 6,
+      "node_count": 7,
       "sample": "golden-fixture"
     },
     "crystal": {
@@ -550,10 +552,11 @@
       "extraction": "rich",
       "kinds": [
         "function",
+        "module",
         "struct"
       ],
       "load": "loads",
-      "node_count": 6,
+      "node_count": 10,
       "sample": "golden-fixture"
     },
     "godot_resource": {
@@ -716,10 +719,11 @@
         "function",
         "import_statement",
         "method",
+        "module",
         "variable_declarator"
       ],
       "load": "loads",
-      "node_count": 14,
+      "node_count": 18,
       "sample": "golden-fixture"
     },
     "jinja2": {
@@ -1164,10 +1168,11 @@
       "kinds": [
         "class",
         "function",
-        "method"
+        "method",
+        "module"
       ],
       "load": "loads",
-      "node_count": 6,
+      "node_count": 11,
       "sample": "golden-fixture"
     },
     "ql": {
@@ -1281,10 +1286,11 @@
       "kinds": [
         "function",
         "impl_item",
+        "module",
         "struct"
       ],
       "load": "loads",
-      "node_count": 4,
+      "node_count": 5,
       "sample": "tests/fixtures/language_smoke/samples/sample.rs"
     },
     "sas": {
@@ -1553,10 +1559,11 @@
         "import_statement",
         "interface",
         "method",
+        "module",
         "variable_declarator"
       ],
       "load": "loads",
-      "node_count": 18,
+      "node_count": 22,
       "sample": "golden-fixture"
     },
     "typespec": {

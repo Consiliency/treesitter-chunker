@@ -23,29 +23,20 @@
      "reference": "helper",
      "structural": {
       "candidates": [
-       "b.py:1:helper",
-       "c.go:3:helper",
-       "d.ts:1:helper",
-       "a.ts:1:helper"
+       "c.go:3:helper"
       ],
       "outcome": null,
-      "resolution": "ambiguous",
+      "resolution": "resolved",
       "rules": []
      },
      "today": {
-      "candidate_ids": [
-       "6aaa93ccf7af52ba054b2c63e2223607d6449855",
-       "8928a88f3719d8fcc2059218e6116210b5e8fafc",
-       "d863111925e70aaaaba83433e60fea8fcc91ca6a",
-       "ecc02047dc2440411d68ed540d234c52240969bc"
-      ],
+      "resolution": "resolved",
       "candidates": [
-       "b.py:1:helper",
-       "c.go:3:helper",
-       "d.ts:1:helper",
-       "a.ts:1:helper"
+       "c.go:3:helper"
       ],
-      "resolution": "ambiguous"
+      "candidate_ids": [
+       "8928a88f3719d8fcc2059218e6116210b5e8fafc"
+      ]
      }
     },
     {
@@ -70,24 +61,18 @@
       ],
       "outcome": "none(unbound)",
       "resolution": "ambiguous",
-      "rules": [
-       "t1.family"
-      ]
+      "rules": []
      },
      "today": {
-      "candidate_ids": [
-       "6aaa93ccf7af52ba054b2c63e2223607d6449855",
-       "8928a88f3719d8fcc2059218e6116210b5e8fafc",
-       "d863111925e70aaaaba83433e60fea8fcc91ca6a",
-       "ecc02047dc2440411d68ed540d234c52240969bc"
-      ],
+      "resolution": "ambiguous",
       "candidates": [
-       "b.py:1:helper",
-       "c.go:3:helper",
        "d.ts:1:helper",
        "a.ts:1:helper"
       ],
-      "resolution": "ambiguous"
+      "candidate_ids": [
+       "d863111925e70aaaaba83433e60fea8fcc91ca6a",
+       "ecc02047dc2440411d68ed540d234c52240969bc"
+      ]
      }
     }
    ],

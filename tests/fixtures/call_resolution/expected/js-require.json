@@ -6,6 +6,46 @@
   "default": {
    "calls": [
     {
+     "call_site_id": "call:23a331c91430402f99351e551ff641b6c073b478",
+     "call_span": [
+      14,
+      30
+     ],
+     "callee_span": [
+      14,
+      21
+     ],
+     "caller": "{ t }",
+     "file": "use.js",
+     "line": 1,
+     "reference": "require",
+     "today": {
+      "candidate_ids": [],
+      "candidates": [],
+      "resolution": "unresolved"
+     }
+    },
+    {
+     "call_site_id": "call:31cabb7e0b719a2cdffe88c8edef02fa05dbc6cb",
+     "call_span": [
+      42,
+      63
+     ],
+     "callee_span": [
+      42,
+      49
+     ],
+     "caller": "m",
+     "file": "use.js",
+     "line": 2,
+     "reference": "require",
+     "today": {
+      "candidate_ids": [],
+      "candidates": [],
+      "resolution": "unresolved"
+     }
+    },
+    {
      "call_site_id": "call:c535f64ec9a5d3a23fe1445c725054a3bad83b24",
      "call_span": [
       87,

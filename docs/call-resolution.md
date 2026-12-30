@@ -60,6 +60,14 @@ eligible reads in that chunk. If a function contains both `env.get()` and a
 bare `get()`, the latter can still supply its dependency on `get`. A chain head is also a bare read. Bare names
 remain heuristic, including `wait_for()` after `from asyncio import wait_for`.
 
+A bare name is only looked up in the language of the file, or in a related one:
+JavaScript, TypeScript and TSX are one group, and C and C++ are another. A Go call
+`load()` is `unresolved` if only a Python file has a function `load`. A Rust call of a C
+function through a foreign interface is therefore `unresolved` as well.
+
+Calls outside functions and classes have edges too. For their owners, see
+[Owners of calls](interface-boundary-spec.md#owners-of-calls-and-the-node-of-a-file).
+
 Common baseline decisions carry syntax provenance. That field alone cannot
 distinguish a receiver proof from a bare-name match. `is_internal`
 (`metadata.is_internal` in Boundary IR) is true exactly when the row
@@ -82,6 +90,11 @@ callable, or code can replace one by monkeypatching, writing to a closure
 cell or frame, or modifying an object recovered from an exception. Compiler
 lowering and loader hooks can also change what runs.
 
+The edge also does not say that the call succeeds. It names the declaration that the
+name means in its scope, wherever the call is. A Python call or decorator before the
+`def` or the import of its name fails with a `NameError`, and a JavaScript class that is
+constructed before its declaration fails too, but their edges resolve to that declaration.
+
 When both `svc.js` and `svc.ts` could supply a renamed import,
 `imports` mode withholds alias substitution and keeps the existing result.
 Ordinary imports follow the Tier 2 rules below.
@@ -95,7 +108,7 @@ Ordinary imports follow the Tier 2 rules below.
 | `imports` (experimental, Tier 2) | Also follows supported import bindings, for bare calls, including relative ES imports in JS/TS and `from m import f` in Python. The import must identify one file in the run and lead to one proven definition. |
 
 A binding must prove a target before these modes can resolve an ambiguous
-edge. Family and kind filters can also remove candidates while leaving the
+edge. A filter by the kind of symbol can also remove candidates while leaving the
 edge ambiguous. A changed edge records the mode in `provenance.call_resolution`
 and the applied rules in `provenance.call_rules`.
 
@@ -248,7 +261,7 @@ Python fact version 46 introduced the record of whether the source mentions
 `__path__`. Version 47 omits withheld local callee spans in both scoped
 modes. Version 48 and JS-family version 34 added receiver evidence for
 qualified references in every mode. Version 49 withholds method targets when a
-local class can escape. Python 49 and JS family 34 are the current versions.
+local class can escape. Python 50 and JS family 36 are the current versions.
 Incremental Boundary IR cache keys include them in every mode, so older caches
 refill once. Refresh stored symbol graphs and Boundary IR, including those
 made in `name` mode. Compare rows by `call_site_id`. A former lexical target
