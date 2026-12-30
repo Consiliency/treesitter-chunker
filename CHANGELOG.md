@@ -5,10 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [11.0.0] - 2026-12-31
 
 The map of calls has the calls that it missed before, most of all those outside
-functions, such as `const A = make(1)`.
+functions, such as `const A = make(1)`. This is a new major version because the results
+change for most projects. No function or option was removed.
 
 Before upgrading, note these changes:
 
@@ -24,7 +25,9 @@ Before upgrading, note these changes:
 - **Chunk again** if you store `calls` or `call_spans` of chunks: they have more entries,
   and a call of a private method such as `obj.#load()` has the name `obj.#load`, not `obj`.
   Chunks and their IDs do not change.
-- **Boundary IR cache:** the first incremental run after the upgrade reads all files again.
+- **Caches:** the first incremental run of Boundary IR after the upgrade reads all files
+  again. `DefaultChunkCache` ignores entries from an earlier version, and cannot import a
+  nonempty backup from one.
 
 ### Added
 

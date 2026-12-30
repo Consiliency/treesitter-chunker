@@ -339,7 +339,7 @@ def test_payload_inventory_matches_trusted_source():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
         "project"
     ]
-    assert project["version"] == _WHEEL_PAYLOAD_VERSION == "10.1.0"
+    assert project["version"] == _WHEEL_PAYLOAD_VERSION == "11.0.0"
     assert SpecifierSet(project["requires-python"]) == SpecifierSet(">=3.14")
     requirements = {
         canonicalize_name(r.name): r
@@ -369,7 +369,7 @@ def test_real_wheel_matches_trusted_source(artifacts):
     expected = _source_inventory()
     for key in ("wheel", "sdist_wheel"):
         wheel = artifacts[key]
-        assert wheel.name == "treesitter_chunker-10.1.0-py3-none-any.whl"
+        assert wheel.name == "treesitter_chunker-11.0.0-py3-none-any.whl"
         with ZipFile(wheel) as archive:
             for name in expected:
                 assert name in archive.namelist(), name
