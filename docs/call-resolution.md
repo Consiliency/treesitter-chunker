@@ -248,7 +248,7 @@ Python fact version 46 introduced the record of whether the source mentions
 `__path__`. Version 47 omits withheld local callee spans in both scoped
 modes. Version 48 and JS-family version 34 added receiver evidence for
 qualified references in every mode. Version 49 withholds method targets when a
-local class can escape. Python 49 and JS family 34 are the current versions.
+local class can escape. Python 50 and JS family 36 are the current versions.
 Incremental Boundary IR cache keys include them in every mode, so older caches
 refill once. Refresh stored symbol graphs and Boundary IR, including those
 made in `name` mode. Compare rows by `call_site_id`. A former lexical target

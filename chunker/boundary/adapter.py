@@ -33,6 +33,7 @@ from chunker.exceptions import (
 )
 from chunker.parser import get_language_info, get_parser
 from chunker.symbol_graph import (
+    MODULE_SYMBOL,
     _call_site_id,
     _collected_through_symlink,
     _detect_language,
@@ -44,6 +45,7 @@ from chunker.symbol_graph import (
     extract_symbol_facts_for_file,
     extract_symbol_graph,
     module_layout,
+    module_node_id,
     normalize_include_dirs,
     validate_call_resolution,
 )
@@ -251,6 +253,58 @@ def _node_record(
             "metadata": "retrieval",
         },
     }
+
+
+def _module_node_records(
+    owners: dict[str, dict[str, Any]],
+    file_path: Path,
+    display_path: str,
+    language: str | None,
+    file_id: str,
+) -> list[dict[str, Any]]:
+    """Return the node of the whole file, if ``owners`` of the graph has it.
+
+    It has no text of the file: that is in the nodes of the chunks.
+    """
+    module_id = module_node_id(display_path, language or "")
+    module = owners.get(module_id)
+    if module is None:
+        return []
+    # The offsets of all nodes fit the decoded text.
+    source = file_path.read_bytes().decode("utf-8", errors="replace").encode()
+    return [
+        {
+            "id": module_id,
+            "identity": {"source": "definition_id", "value": module_id},
+            "definition_id": module_id,
+            "node_id": module["node_id"],
+            "symbol_id": None,
+            "file_id": file_id,
+            "path": display_path,
+            "language": language,
+            "kind": "module",
+            "symbol": MODULE_SYMBOL,
+            "qualified_name": MODULE_SYMBOL,
+            "semantic_path": module["semantic_path"],
+            "signature": "",
+            "span": {
+                "byte_end": len(source),
+                "byte_start": 0,
+                "end_line": module["end_line"],
+                "start_line": 1,
+            },
+            "parent": None,
+            "relationships": [],
+            "metadata": {
+                "dependencies": [],
+                "exports": [],
+                "imports": [],
+                "parent_symbol": None,
+                "semantic_text": None,
+            },
+            "provenance": {"extractor": "extract_symbol_graph", "metadata": "none"},
+        }
+    ]
 
 
 def _add_postgres_report(
@@ -1113,6 +1167,16 @@ def _extract_file_cache_record(
             diagnostics.append(diagnostic)
             file_diagnostics.append(str(diagnostic["id"]))
 
+    if status == "parsed":
+        node_records.extend(
+            _module_node_records(
+                symbol_facts["call_owners"],
+                file_path,
+                display_path,
+                detected_language,
+                file_id,
+            )
+        )
     _dedupe_node_identities(node_records)
     file_record = {
         "id": file_id,
@@ -1629,6 +1693,16 @@ def _extract_boundary_ir_cold(
                 diagnostics.append(diagnostic)
                 file_diagnostics.append(str(diagnostic["id"]))
 
+        if status == "parsed":
+            node_records.extend(
+                _module_node_records(
+                    graph.get("symbol_lookup", {}),
+                    file_path,
+                    display_path,
+                    detected_language,
+                    file_id,
+                )
+            )
         file_records.append(
             {
                 "id": file_id,

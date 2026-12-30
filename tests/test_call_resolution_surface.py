@@ -121,7 +121,7 @@ def test_off_mode_facts_include_qualifier_evidence() -> None:
         facts = extract_symbol_facts_for_file(
             KIND_FILTER / "x.ts", KIND_FILTER, **kwargs
         )
-        assert facts["scope_facts"]["version"] == "35"
+        assert facts["scope_facts"]["version"] == "36"
 
 
 def _spy_assembly(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:

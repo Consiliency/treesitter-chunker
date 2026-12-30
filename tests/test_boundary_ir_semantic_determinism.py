@@ -63,7 +63,9 @@ def test_incremental_resolver_receives_cold_path_component_order(tmp_path: Path)
     ]
 
     expected_order = ["a/x.py", "a-b.py", "a.py"]
-    assert resolver.input_orders == [(expected_order, expected_order)] * 3
+    # The node of each file comes after the nodes of its chunks.
+    expected_nodes = [path for path in expected_order for _ in range(2)]
+    assert resolver.input_orders == [(expected_order, expected_nodes)] * 3
     assert all(dumps_boundary_ir(ir) == dumps_boundary_ir(cold) for ir in incremental)
 
 

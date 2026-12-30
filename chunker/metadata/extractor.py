@@ -532,9 +532,12 @@ class BaseMetadataExtractor(MetadataExtractor, ABC):
 
     def _walk_tree(self, node: Node, callback, depth: int = 0):
         """Walk the AST tree and call the callback for each node."""
-        callback(node, depth)
-        for child in node.children:
-            self._walk_tree(child, callback, depth + 1)
+        # A stack of its own, so that a deep file cannot exceed the recursion limit.
+        pending = [(node, depth)]
+        while pending:
+            current, level = pending.pop()
+            callback(current, level)
+            pending.extend((child, level + 1) for child in reversed(current.children))
 
     def _get_node_text(self, node: Node, source: bytes) -> str:
         """Get the text content of a node from the source."""

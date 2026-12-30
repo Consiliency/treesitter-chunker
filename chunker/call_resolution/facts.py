@@ -1,8 +1,8 @@
 """Private per-file evidence for qualified resolution and opt-in bare calls.
 
 All modes reuse the metadata parse tree and record scoped qualifier and
-dependency observations. Cache keys include the family version (JS 35,
-Python 49), with a separate mode input for scoped bare-call analysis.
+dependency observations. Cache keys include the family version (JS 36,
+Python 50), with a separate mode input for scoped bare-call analysis.
 
 ``reads``
     Dependency occurrences by owner and spelling, with role and byte span.
@@ -337,7 +337,8 @@ logger = logging.getLogger(__name__)
 # class-cell, bound-classmethod and zero-argument super() escapes (#890).
 # JS 35 corrects nested constructors and distinguishes erased types from
 # apparent type arguments that may execute an import.
-CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "35", "python": "49"}
+# JS 36 and Python 50 have the calls outside every function and class (#1025).
+CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "36", "python": "50"}
 
 ANALYZED_LANGUAGES = frozenset({"python", "javascript", "typescript", "tsx"})
 # Extensions that make a JavaScript/TypeScript file an ES module.

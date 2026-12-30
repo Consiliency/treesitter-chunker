@@ -1335,6 +1335,7 @@ def test_a_call_in_another_language_does_not_match_a_database_function(
     assert {symbol["name"] for symbol in graph["symbol_lookup"].values()} == {
         "score",
         "run",
+        "<module>",  # Of the Go file only.
     }
     (call,) = (item for item in graph["relationships"] if item["type"] == "calls")
     assert (call["reference"], call["resolution"]) == ("score", "unresolved")

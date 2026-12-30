@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import posixpath
 import re
@@ -28,13 +29,19 @@ from .call_resolution.facts import (
 )
 from .call_resolution.occurrences import dependency_reads
 from .core import _MetadataSyntax, _line_ending_offsets, _physical_row, chunk_file
+from .metadata.factory import MetadataExtractorFactory
+from .metadata.languages.signature_only import SignatureOnlyMetadataExtractor
 from .types import (
     CALL_RESOLUTION_MODES,
     RESOLUTION_MODES,
     CallResolution,
     ResolutionMode,
     ResolutionStatus,
+    compute_definition_id,
+    compute_node_id,
 )
+
+logger = logging.getLogger(__name__)
 
 SKIP_PARTS = {
     "__pycache__",
@@ -54,6 +61,8 @@ _INCLUDABLE_DIRECTORIES = ("archive", "build", "dist")
 CLASS_KINDS = {"class", "interface", "struct", "enum", "trait", "type"}
 FUNCTION_KINDS = {"function", "method", "constructor"}
 SYMBOL_KINDS = CLASS_KINDS | FUNCTION_KINDS | {"module"}
+# The name of the node that stands for a whole file. No declaration can have it.
+MODULE_SYMBOL = "<module>"
 _IMPORT_KEYWORDS = {
     "import",
     "from",
@@ -541,16 +550,128 @@ def _line_bounds(
     return start_line, end_line
 
 
+def module_node_id(display_file: str, language: str) -> str:
+    """The ID of the node of a whole file. It does not depend on the content."""
+    # The routes of definitions have the form "type:name", so none is equal.
+    return compute_definition_id(display_file, language, [MODULE_SYMBOL])
+
+
+def _last_line(source: bytes) -> int:
+    """The number of the last line, without the index that only calls need."""
+    ends = source.count(b"\n") + source.count(b"\r") - source.count(b"\r\n")
+    return max(1, ends + (not source.endswith((b"\n", b"\r"))))
+
+
+def _call_extractor(language: str) -> Any | None:
+    """The extractor that reads the calls of a language, if there is one."""
+    extractor = MetadataExtractorFactory.create_extractor(language)
+    if isinstance(extractor, SignatureOnlyMetadataExtractor):
+        return None
+    return extractor
+
+
+def _has_code(root: Any) -> bool:
+    """Say whether a file has more than comments and a first line for the shell."""
+    return any(
+        not (
+            child.is_missing
+            or "comment" in child.type
+            or child.type in ("hash_bang_line", "shebang")
+        )
+        for child in root.children
+    )
+
+
+def _file_calls(extractor: Any, syntax: _MetadataSyntax) -> list[dict[str, Any]]:
+    """The calls of a whole file, also those that no chunk contains."""
+    try:
+        return list(extractor.extract_calls(syntax.root, syntax.source))
+    except RecursionError:
+        # The calls in chunks are known already.
+        logger.debug("The calls outside the chunks of a deeply nested file are missing")
+        return []
+
+
+def _innermost_owners(
+    observations: list[dict[str, Any]], owners: list[dict[str, Any]]
+) -> dict[int, dict[str, Any]]:
+    """Find for each observation, by its ``id()``, the best owner around it.
+
+    A function goes before other owners, then the shortest one, then the first one.
+    """
+    owners_by_start = sorted(
+        owners, key=lambda item: (item["byte_start"], item["order"])
+    )
+    owner_heap: list[tuple[tuple[int, int, int], int, dict[str, Any]]] = []
+    owner_index = 0
+    found: dict[int, dict[str, Any]] = {}
+    for observation in sorted(
+        observations,
+        key=lambda item: (
+            item["call_start"],
+            item["call_end"],
+            item["callee_start"],
+            item["callee_end"],
+            item["reference"],
+            item["order"],
+        ),
+    ):
+        while (
+            owner_index < len(owners_by_start)
+            and owners_by_start[owner_index]["byte_start"] <= observation["call_start"]
+        ):
+            candidate = owners_by_start[owner_index]
+            owner_rank = (
+                0 if candidate["kind"] in FUNCTION_KINDS else 1,
+                candidate["byte_end"] - candidate["byte_start"],
+                candidate["order"],
+            )
+            heappush(owner_heap, (owner_rank, candidate["order"], candidate))
+            owner_index += 1
+
+        deferred = []
+        while owner_heap:
+            candidate = owner_heap[0][2]
+            if candidate["byte_end"] < observation["call_start"]:
+                heappop(owner_heap)
+                continue
+            if candidate["byte_end"] < observation["call_end"]:
+                deferred.append(heappop(owner_heap))
+                continue
+            found[id(observation)] = candidate
+            break
+        for entry in deferred:
+            heappush(owner_heap, entry)
+    return found
+
+
 def _call_facts_for_chunks(
     chunks: list[Any],
     owners: list[dict[str, Any]],
     source: bytes,
     display_file: str,
+    file_calls: Sequence[dict[str, Any]] = (),
+    other_owners: Sequence[dict[str, Any]] = (),
+    module: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
+    """Return a fact for every call that has an owner.
+
+    ``owners`` are the declarations. Only a call in none of them belongs to one of
+    ``other_owners``, or else to ``module``. ``file_calls`` are the calls of the whole
+    file, of which those outside the chunks are added.
+    """
     observations: list[dict[str, Any]] = []
-    for order, chunk in enumerate(chunks):
-        metadata = chunk.metadata or {}
-        spans = metadata.get("call_spans", [])
+    known_sites: set[tuple[int, int, int, int]] = set()
+    per_chunk = [
+        (
+            order,
+            (chunk.metadata or {}).get("call_spans", []),
+            (chunk.byte_start, chunk.byte_end, chunk.node_type),
+        )
+        for order, chunk in enumerate(chunks)
+    ]
+    per_chunk.append((len(chunks), list(file_calls), (0, len(source), "")))
+    for order, spans, (chunk_start, chunk_end, node_type) in per_chunk:
         if not isinstance(spans, list):
             continue
         for span in spans:
@@ -572,6 +693,11 @@ def _call_facts_for_chunks(
                 and call_start <= callee_start < callee_end <= call_end
             ):
                 continue
+            site = (call_start, call_end, callee_start, callee_end)
+            if order < len(chunks):
+                known_sites.add(site)
+            elif site in known_sites:
+                continue
             reference = source[callee_start:callee_end].decode("utf-8")
             observations.append(
                 {
@@ -582,9 +708,9 @@ def _call_facts_for_chunks(
                     "reference": reference,
                     "call_kind": str(span.get("type") or "call"),
                     "order": order,
-                    "chunk_start": chunk.byte_start,
-                    "chunk_end": chunk.byte_end,
-                    "node_type": chunk.node_type,
+                    "chunk_start": chunk_start,
+                    "chunk_end": chunk_end,
+                    "node_type": node_type,
                 }
             )
 
@@ -629,49 +755,13 @@ def _call_facts_for_chunks(
                 ):
                     decorated_owners[site_key] = wrapper_owner
 
-    owners_by_start = sorted(
-        owners, key=lambda item: (item["byte_start"], item["order"])
+    observation_owners = _innermost_owners(observations, owners)
+    observation_owners.update(
+        _innermost_owners(
+            [item for item in observations if id(item) not in observation_owners],
+            list(other_owners),
+        )
     )
-    owner_heap: list[tuple[tuple[int, int, int], int, dict[str, Any]]] = []
-    owner_index = 0
-    observation_owners: dict[int, dict[str, Any]] = {}
-    for observation in sorted(
-        observations,
-        key=lambda item: (
-            item["call_start"],
-            item["call_end"],
-            item["callee_start"],
-            item["callee_end"],
-            item["reference"],
-            item["order"],
-        ),
-    ):
-        while (
-            owner_index < len(owners_by_start)
-            and owners_by_start[owner_index]["byte_start"] <= observation["call_start"]
-        ):
-            candidate = owners_by_start[owner_index]
-            owner_rank = (
-                0 if candidate["kind"] in FUNCTION_KINDS else 1,
-                candidate["byte_end"] - candidate["byte_start"],
-                candidate["order"],
-            )
-            heappush(owner_heap, (owner_rank, candidate["order"], candidate))
-            owner_index += 1
-
-        deferred = []
-        while owner_heap:
-            candidate = owner_heap[0][2]
-            if candidate["byte_end"] < observation["call_start"]:
-                heappop(owner_heap)
-                continue
-            if candidate["byte_end"] < observation["call_end"]:
-                deferred.append(heappop(owner_heap))
-                continue
-            observation_owners[id(observation)] = candidate
-            break
-        for entry in deferred:
-            heappush(owner_heap, entry)
 
     selected: dict[tuple[Any, ...], tuple[tuple[Any, ...], dict[str, Any]]] = {}
     for observation in observations:
@@ -686,10 +776,10 @@ def _call_facts_for_chunks(
         owner = decorated_owners.get(site_key)
         if owner is not None:
             pass
-        elif id(observation) in observation_owners:
-            owner = observation_owners[id(observation)]
         else:
-            continue
+            owner = observation_owners.get(id(observation), module)
+            if owner is None:
+                continue
 
         key = (
             owner["id"],
@@ -782,6 +872,7 @@ def empty_symbol_facts(
         "imports": [],
         "chunk_records": [],
         "call_facts": [],
+        "call_owners": {},
         "errors": [],
         "scope_facts": scope_facts,
     }
@@ -810,9 +901,10 @@ def extract_symbol_facts_for_file(
         "js",
         "python",
     )
-    syntax = _MetadataSyntax() if supported_family else None
     if not detected_language:
         return facts
+    call_extractor = _call_extractor(detected_language)
+    syntax = _MetadataSyntax() if call_extractor is not None else None
     try:
         chunks = chunk_file(
             file_path,
@@ -839,6 +931,9 @@ def extract_symbol_facts_for_file(
     imports_output: list[dict[str, Any]] = []
     chunk_records: list[dict[str, Any]] = []
     owners: list[dict[str, Any]] = []
+    # Chunks that own only the calls outside every declaration.
+    other_owners: list[dict[str, Any]] = []
+    other_records: dict[str, dict[str, Any]] = {}
     symbol_spans: list[list[Any]] = []
     identity_occurrences: defaultdict[str, int] = defaultdict(int)
     for order, chunk in enumerate(chunks):
@@ -854,24 +949,35 @@ def extract_symbol_facts_for_file(
         )
         symbol = metadata.get("symbol")
         kind = metadata.get("kind")
-        if not symbol or not kind or kind not in SYMBOL_KINDS:
-            continue
-        qualified_name = metadata.get("qualified_name")
         symbol_record = {
-            "name": str(symbol),
-            "kind": str(kind),
+            "name": str(symbol or ""),
+            "kind": str(kind or chunk.node_type),
             "file": display_file,
             "line": chunk.start_line,
             "end_line": chunk.end_line,
             "module": module_name,
             "parent_class": str(metadata.get("parent_symbol") or ""),
-            "qualified_name": qualified_name,
+            "qualified_name": metadata.get("qualified_name"),
             "signature": metadata.get("signature_text"),
             "semantic_path": metadata.get("semantic_path"),
             "language": detected_language,
             "definition_id": chunk.definition_id or None,
             "node_id": chunk.node_id or None,
         }
+        if not symbol or not kind or kind not in SYMBOL_KINDS:
+            # Not the pieces into which a file is cut that is too deep to walk.
+            if syntax is not None and id(chunk) in syntax.nodes:
+                other_records[symbol_id] = symbol_record
+                other_owners.append(
+                    {
+                        "id": symbol_id,
+                        "kind": "",
+                        "byte_start": chunk.byte_start,
+                        "byte_end": chunk.byte_end,
+                        "order": order,
+                    }
+                )
+            continue
         symbol_lookup[symbol_id] = symbol_record
         symbol_span = [chunk.node_type, chunk.byte_start, chunk.byte_end, symbol_id]
         if (supported_family or call_resolution_on) and valid_symbol_entry(symbol_span):
@@ -896,7 +1002,7 @@ def extract_symbol_facts_for_file(
             _import_record(import_text, chunk.start_line)
             for import_text in import_strings
         )
-        if syntax is not None:
+        if syntax is not None and supported_family:
             reads[symbol_id] = dependency_reads(
                 syntax.nodes.get(id(chunk)),
                 source,
@@ -927,8 +1033,45 @@ def extract_symbol_facts_for_file(
     facts["import_strings"] = sorted(dict.fromkeys(fact_import_strings))
     facts["imports"] = imports_output
     facts["chunk_records"] = chunk_records
-    facts["call_facts"] = _call_facts_for_chunks(chunks, owners, source, display_file)
-    if syntax is not None or call_resolution_on:
+    module = None
+    file_calls: list[dict[str, Any]] = []
+    call_owners: dict[str, dict[str, Any]] = {}
+    if syntax is not None and syntax.root is not None and _has_code(syntax.root):
+        module_id = module_node_id(display_file, detected_language)
+        module = {"id": module_id, "order": len(chunks)}
+        file_calls = _file_calls(call_extractor, syntax)
+        call_owners[module_id] = {
+            "name": MODULE_SYMBOL,
+            "kind": "module",
+            "file": display_file,
+            "line": 1,
+            "end_line": _last_line(source),
+            "module": module_name,
+            "parent_class": "",
+            "qualified_name": MODULE_SYMBOL,
+            "signature": "",
+            "semantic_path": f"{display_file}::{MODULE_SYMBOL}",
+            "language": detected_language,
+            "definition_id": module_id,
+            "node_id": compute_node_id(
+                display_file,
+                detected_language,
+                [MODULE_SYMBOL],
+                0,
+                source.decode("utf-8"),
+            ),
+        }
+    facts["call_facts"] = _call_facts_for_chunks(
+        chunks, owners, source, display_file, file_calls, other_owners, module
+    )
+    callers = {fact["from"] for fact in facts["call_facts"]}
+    call_owners.update(
+        (owner_id, record)
+        for owner_id, record in other_records.items()
+        if owner_id in callers
+    )
+    facts["call_owners"] = call_owners
+    if supported_family or call_resolution_on:
         facts["scope_facts"] = compute_scope_facts(
             language=detected_language,
             source=source,
@@ -1026,12 +1169,16 @@ def assemble_symbol_graph(
         }
 
     symbol_lookup: dict[str, dict[str, Any]] = {}
+    # Owners of calls that are no declarations. No reference can mean them, so the
+    # indexes and the proofs do not get them.
+    call_owners: dict[str, dict[str, Any]] = {}
     imports_output: list[dict[str, Any]] = []
     chunk_records: list[dict[str, Any]] = []
     call_facts: list[dict[str, Any]] = []
     errors: list[str] = []
     for file_facts in facts:
         symbol_lookup.update(file_facts.get("symbol_lookup", {}))
+        call_owners.update(file_facts.get("call_owners", {}))
         imports_output.extend(file_facts.get("imports", []))
         chunk_records.extend(file_facts.get("chunk_records", []))
         call_facts.extend(file_facts.get("call_facts", []))
@@ -1144,7 +1291,8 @@ def assemble_symbol_graph(
         from_id = str(fact["from"])
         reference = str(fact["reference"])
         file = context.files.get(str(fact["file"]))
-        language = symbol_lookup.get(from_id, {}).get("language")
+        caller = symbol_lookup.get(from_id) or call_owners.get(from_id, {})
+        language = caller.get("language")
         if call_resolution_engine.language_family(language) in (
             "python",
             "js",
@@ -1220,7 +1368,7 @@ def assemble_symbol_graph(
         "relationships": relationships,
         "call_facts": call_facts,
         "metadata": metadata,
-        "symbol_lookup": symbol_lookup,
+        "symbol_lookup": {**symbol_lookup, **call_owners},
         "errors": errors,
     }
 
@@ -1313,10 +1461,12 @@ def extract_symbol_graph(
 def find_symbols(
     path: str | Path, pattern: str, kind: str | None = None
 ) -> list[dict[str, Any]]:
-    """Find symbols matching a glob-style pattern."""
+    """Find declarations matching a glob-style pattern."""
     graph = extract_symbol_graph(path)
     matches = []
     for symbol_id, symbol in graph["symbol_lookup"].items():
+        if symbol["kind"] not in SYMBOL_KINDS or symbol["name"] in ("", MODULE_SYMBOL):
+            continue  # It only owns calls.
         if kind and symbol.get("kind") != kind:
             continue
         name = str(symbol.get("name") or "")

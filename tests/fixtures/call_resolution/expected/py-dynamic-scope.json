@@ -48,6 +48,26 @@
      }
     },
     {
+     "call_site_id": "call:b952f9731a664f8661e8f5765d5bdb0be9475557",
+     "call_span": [
+      61,
+      74
+     ],
+     "callee_span": [
+      61,
+      65
+     ],
+     "caller": "<module>",
+     "file": "a1.py",
+     "line": 9,
+     "reference": "exec",
+     "today": {
+      "candidate_ids": [],
+      "candidates": [],
+      "resolution": "unresolved"
+     }
+    },
+    {
      "call_site_id": "call:cc3ef0a110ecea8ba27ffcda51ec77b9fcf60e95",
      "call_span": [
       50,
@@ -87,6 +107,26 @@
        "a2.py:1:helper"
       ],
       "resolution": "ambiguous"
+     }
+    },
+    {
+     "call_site_id": "call:1aa60541d99b7153d31b72a4cb59179ea3035049",
+     "call_span": [
+      61,
+      70
+     ],
+     "callee_span": [
+      61,
+      68
+     ],
+     "caller": "<module>",
+     "file": "a2.py",
+     "line": 9,
+     "reference": "globals",
+     "today": {
+      "candidate_ids": [],
+      "candidates": [],
+      "resolution": "unresolved"
      }
     },
     {
@@ -132,6 +172,26 @@
      }
     },
     {
+     "call_site_id": "call:120acc2a00fb972f6a0d60dbb3b8ad56f172dfb2",
+     "call_span": [
+      61,
+      67
+     ],
+     "callee_span": [
+      61,
+      65
+     ],
+     "caller": "<module>",
+     "file": "a3.py",
+     "line": 9,
+     "reference": "vars",
+     "today": {
+      "candidate_ids": [],
+      "candidates": [],
+      "resolution": "unresolved"
+     }
+    },
+    {
      "call_site_id": "call:ad5a3d9e6000bd6572b6f7f4725fb7aaec71e369",
      "call_span": [
       63,
@@ -171,6 +231,26 @@
        "a2.py:1:helper"
       ],
       "resolution": "ambiguous"
+     }
+    },
+    {
+     "call_site_id": "call:a349c1f4d19601117048a2ff59c4c1067f954b4e",
+     "call_span": [
+      74,
+      119
+     ],
+     "callee_span": [
+      74,
+      81
+     ],
+     "caller": "<module>",
+     "file": "a4.py",
+     "line": 12,
+     "reference": "setattr",
+     "today": {
+      "candidate_ids": [],
+      "candidates": [],
+      "resolution": "unresolved"
      }
     }
    ],

@@ -208,7 +208,7 @@ def test_the_location_fits_the_nodes(
     )
 
     (diagnostic,) = ir["diagnostics"]
-    (node,) = ir["nodes"]
+    (node,) = (node for node in ir["nodes"] if node["symbol"] != "<module>")
     location = diagnostic["location"]
     assert (location["start_line"], location["end_line"]) == (3, 3)
     assert (node["span"]["start_line"], node["span"]["end_line"]) == (2, 4)

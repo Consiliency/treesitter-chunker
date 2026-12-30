@@ -74,9 +74,29 @@ def _valid_symbol_facts(symbol_facts: object) -> bool:
     if not isinstance(symbol_facts, dict):
         return False
     call_facts = symbol_facts.get("call_facts")
-    return isinstance(call_facts, list) and all(
+    if not isinstance(call_facts, list) or not all(
         _valid_call_fact(fact) for fact in call_facts
+    ):
+        return False
+    symbols, owners = symbol_facts.get("symbol_lookup"), symbol_facts.get("call_owners")
+    if not isinstance(symbols, dict) or not isinstance(owners, dict):
+        return False
+    return all(
+        fact["from"] in symbols or fact["from"] in owners for fact in call_facts
+    ) and all(
+        isinstance(owner, dict)
+        and owner.get("file") == symbol_facts.get("path")
+        and owner.get("language") == symbol_facts.get("language")
+        for owner in owners.values()
     )
+
+
+def _owners_have_nodes(symbol_facts: dict[str, Any], node_records: object) -> bool:
+    """Say whether the graph and the nodes of a file fit together."""
+    if not isinstance(node_records, list):
+        return False
+    nodes = {node.get("id") for node in node_records if isinstance(node, dict)}
+    return all(owner in nodes for owner in symbol_facts["call_owners"])
 
 
 def _valid_call_resolution_facts(
@@ -136,8 +156,8 @@ def _record_filename(cache_key: str) -> str:
 
 
 # Raise this when the same version of Chunker gives the same file another record, and
-# the cache key stays the same. 1: boundary.syntax_error.
-_RECORD_VERSION = 1
+# the cache key stays the same. 1: boundary.syntax_error. 2: the node of the file.
+_RECORD_VERSION = 2
 
 
 @dataclass
@@ -202,7 +222,9 @@ class BoundaryCacheRecord:
         if missing:
             msg = f"Boundary cache record missing fields: {', '.join(missing)}"
             raise ValueError(msg)
-        if not _valid_symbol_facts(data["symbol_facts"]):
+        if not _valid_symbol_facts(data["symbol_facts"]) or not _owners_have_nodes(
+            data["symbol_facts"], data["node_records"]
+        ):
             msg = "Boundary cache record has malformed call facts"
             raise ValueError(msg)
         if data["path"] != data["symbol_facts"].get(

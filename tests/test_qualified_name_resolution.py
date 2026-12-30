@@ -47,7 +47,8 @@ def test_issue_reproduction(tmp_path, mode, resolution):
     opts = {"call_resolution": mode, "resolution_mode": resolution, "fail_fast": True}
     graph = extract_symbol_graph(tmp_path, **opts)
     ir = extract_boundary_ir(tmp_path, **opts)
-    assert len(graph["relationships"]) == len(ir["edges"]) == 11
+    # Eleven in the functions, and the call of ``app.serve`` in the module.
+    assert len(graph["relationships"]) == len(ir["edges"]) == 12
     for kind, spelling in [
         ("calls", "env.get"),
         ("calls", "asyncio.wait_for"),
@@ -71,7 +72,10 @@ def test_issue_reproduction(tmp_path, mode, resolution):
                 == spelling.encode()
             )
             assert row["call_site_id"] == edge["id"]
-    assert not rows(graph, "calls", "app.serve")
+    (row,) = rows(graph, "calls", "app.serve")
+    assert graph["symbol_lookup"][row["from"]]["name"] == "<module>"
+    assert row["resolution"] == "resolved"
+    assert graph["symbol_lookup"][row["to"]]["file"] == "pkg/app.py"
 
 
 @pytest.mark.parametrize("mode", ["name", "structural", "imports"])

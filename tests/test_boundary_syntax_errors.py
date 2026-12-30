@@ -67,7 +67,7 @@ def test_the_location_fits_the_nodes(
     ir = extract_boundary_ir(tmp_path)
 
     (warning,) = _warnings(ir)
-    (node,) = ir["nodes"]
+    (node,) = (node for node in ir["nodes"] if node["symbol"] != "<module>")
     assert (node["span"]["start_line"], node["span"]["end_line"]) == (2, 3)
     assert warning["location"]["start_line"] == 5
     between = warning["location"]["byte_start"] - node["span"]["byte_start"]

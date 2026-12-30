@@ -1146,9 +1146,9 @@ def test_496_call_site_line_lookup_avoids_repeated_prefix_scans(
             measured["newline_index_scan_bytes"] += len(buffer)
         return original_finditer(pattern, buffer, *args, **kwargs)
 
-    def instrument(chunks, owners, buffer, display_file):
+    def instrument(chunks, owners, buffer, *rest):
         measured["buffers"] += 1
-        return original(chunks, owners, BudgetBytes(buffer), display_file)
+        return original(chunks, owners, BudgetBytes(buffer), *rest)
 
     monkeypatch.setattr(graph_module, "_call_facts_for_chunks", instrument)
     monkeypatch.setattr(graph_module.re, "finditer", instrument_index)
@@ -1262,13 +1262,13 @@ def test_496_owner_lookup_indexes_flat_definitions(
 
     original = graph_module._call_facts_for_chunks
 
-    def instrument(chunks, owners, buffer, display_file):
+    def instrument(chunks, owners, buffer, *rest):
         measured["owners"] = len(owners)
         return original(
             chunks,
             [BudgetOwner(owner) for owner in owners],
             buffer,
-            display_file,
+            *rest,
         )
 
     monkeypatch.setattr(graph_module, "_call_facts_for_chunks", instrument)

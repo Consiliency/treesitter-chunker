@@ -76,7 +76,7 @@ class TestCppBoundary:
         nodes = extract_boundary_ir(str(src), "cpp")["nodes"]
         by_kind = _nodes_by_kind(nodes)
         # namespace -> module (the repo's module-equivalent kind).
-        assert _symbols(nodes, "module") == {"net"}
+        assert _symbols(nodes, "module") == {"net", "<module>"}
         # struct_specifier -> struct.
         assert _symbols(nodes, "struct") == {"Packet"}
         assert _qualified_names(nodes, "struct") == {"net.Packet"}
