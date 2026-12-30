@@ -577,6 +577,13 @@ def test_an_operation_in_parentheses_is_no_name(tmp_path, prefix):
         ("(<any>x && o!.f)(1);", []),
         ("(<any>-o!.f)(1);", []),
         ("new (<any>await o!.C)(1);", []),
+        ("(<any>o!.a<string>.f)(1);", ["o!.a<string>.f"]),
+        ("(o!.a<string>.f)(1);", ["o!.a<string>.f"]),
+        ("(x && o!.a<string>.f)(1);", []),
+        ("new (x && o!.a<string>.f)(1);", []),
+        ("(x && o!.a<string>.f)`text`;", []),
+        ("(-o!.a<string>.f)(1);", []),
+        ("(<any>x && o!.a<string>.f)(1);", []),
     ],
 )
 def test_a_type_assertion_before_a_name_is_erased(tmp_path, source, expected):

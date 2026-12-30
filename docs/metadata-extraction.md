@@ -92,8 +92,9 @@ the [cookbook](cookbook.md#call-span-extraction-and-metadata-analysis).
 
 ### Calls
 
-These forms are calls. The callee is the part of the source that `callee_start` and
-`callee_end` name. The kind is `call_kind` in the symbol graph.
+These forms are calls. The callee is `raw_reference` (`reference` in the symbol graph and
+Boundary IR), which is the part of the source that `callee_start` and `callee_end` name
+except where noted below. The kind is `call_kind` in the symbol graph.
 
 | Language | Form | Callee | Kind |
 | --- | --- | --- | --- |

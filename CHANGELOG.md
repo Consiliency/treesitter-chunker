@@ -34,7 +34,7 @@ Before upgrading, note these changes:
 
 ### Added
 
-- Calls outside functions have an edge. Its source is the innermost class, other type or
+- Calls outside functions and classes have an edge. Its source is the innermost type or
   namespace around the call, or else the smallest chunk, such as the variable, or else the
   new node of the file. That node has the name `<module>`. In the languages above, every
   parsed file with code has one, whether it owns a call or not. Its ID depends only on the

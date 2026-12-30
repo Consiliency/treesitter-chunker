@@ -1407,6 +1407,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                 "non_null_expression",
                 "subscript_expression",
                 "call_expression",
+                "instantiation_expression",
             }:
                 base = base.children[0]
             elif base.type == "type_assertion":
