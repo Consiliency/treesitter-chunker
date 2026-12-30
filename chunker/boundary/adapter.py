@@ -1591,6 +1591,7 @@ def _extract_boundary_ir_cold(
     _add_duration(timing_spans, "parse_ms", started_at)
     started_at = time.perf_counter()
     graph: dict[str, Any] = {}
+    source_bytes: dict[Path, int] = {}
     languages = [_detect_language(path, language, root, sql) for path in files]
     # The graph has nothing about PostgreSQL files, but would open them.
     if not files or any(name != "postgres" for name in languages):
@@ -1603,6 +1604,7 @@ def _extract_boundary_ir_cold(
             exclude_dir=exclude_dir,
             _boundary_sql=sql,
             _include_dirs=include_dirs,
+            _source_bytes=source_bytes,
         )
     _add_duration(timing_spans, "graph_assembly_ms", started_at)
     file_records: list[dict[str, Any]] = []
@@ -1696,15 +1698,11 @@ def _extract_boundary_ir_cold(
                 diagnostics.append(diagnostic)
                 file_diagnostics.append(str(diagnostic["id"]))
 
-        owners = graph.get("symbol_lookup", {})
-        if (
-            status == "parsed"
-            and module_node_id(display_path, detected_language or "") in owners
-        ):
+        if status == "parsed" and file_path in source_bytes:
             node_records.extend(
                 _module_node_records(
-                    owners,
-                    len(_decoded(file_path)),
+                    graph.get("symbol_lookup", {}),
+                    source_bytes[file_path],
                     display_path,
                     detected_language,
                     file_id,

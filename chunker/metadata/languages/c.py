@@ -9,7 +9,7 @@ from tree_sitter import Node
 from chunker.interfaces.metadata import SignatureInfo
 from chunker.metadata.extractor import BaseMetadataExtractor
 
-_POINTER_TYPE = re.compile(rb"(?:\s|//[^\n]*\n|/\*.*?\*/)*\*", re.S)
+_POINTER_TYPE = re.compile(rb"(?:\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*\*")
 _MACRO_DEFINITION = re.compile(rb"^[ \t]*#[ \t]*define\b(?:\\\r?\n|[^\n])*", re.M)
 # Types of the language that the grammar reads as names of classes.
 _FUNDAMENTAL_TYPES = frozenset(

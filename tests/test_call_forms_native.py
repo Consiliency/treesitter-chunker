@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from chunker import chunk_file, extract_boundary_ir, get_parser
+from chunker.metadata.languages import go
 
 
 def _assert_calls(
@@ -414,3 +415,39 @@ def test_c_text_that_the_parser_misreads_has_no_calls(tmp_path: Path):
     ir = extract_boundary_ir(path, "c")
     references = {e["reference"] for e in ir["edges"] if e["type"] == "calls"}
     assert references == {"MODULE", "make", "go"}
+
+
+def test_cpp_comments_after_new_are_no_pointer(tmp_path: Path):
+    _assert_calls(
+        tmp_path / "a.cpp",
+        "cpp",
+        "struct X {};\nvoid f() {\n"
+        "    X* p = new X /* owned */;\n"
+        "    /* initialize */ *p = X{};\n"
+        "    X** q = new X /* a **/ // b\n        * (p);\n"
+        "}\n",
+        [
+            ("new X", "X", "X", "constructor"),
+            ("X{}", "X", "X", "constructor"),
+        ],
+    )
+
+
+def test_go_a_type_switch_name_is_known_after_its_value(tmp_path: Path):
+    _assert_calls(
+        tmp_path / "a.go",
+        "go",
+        "package p\nfunc F[T any](v T) any { return v }\n"
+        "func use() {\n    switch F := F[int](1).(type) {\n"
+        "    case []func(int): F[int](2)\n    }\n}\n",
+        [("F[int](1)", "F", "F", "call")],
+    )
+
+
+def test_go_finds_the_innermost_meaning_of_a_name():
+    scopes = [(10, 90, "other"), (20, 40, "type"), (60, 70, "type"), (65, 95, "type")]
+    starts, meanings = go._innermost(scopes)
+    bindings = go._GoCallBindings({"F": "generic"}, {"F": (starts, meanings)}, False)
+    for at in range(100):
+        inside = [(end - start, m) for start, end, m in scopes if start <= at < end]
+        assert bindings.meaning("F", at) == (min(inside)[1] if inside else "generic")

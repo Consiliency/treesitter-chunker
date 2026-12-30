@@ -1,8 +1,10 @@
 """Go-specific metadata extraction."""
 
+from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Iterable
 from functools import cache
+from heapq import heappop, heappush
 from typing import Any, NamedTuple
 
 from tree_sitter import Node, Query, QueryCursor
@@ -10,7 +12,6 @@ from tree_sitter import Node, Query, QueryCursor
 from chunker.interfaces.metadata import SignatureInfo
 from chunker.metadata.extractor import BaseMetadataExtractor
 from chunker.parser import get_parser
-
 
 _PREDECLARED_TYPES = {
     "any",
@@ -82,18 +83,38 @@ class _GoCallBindings(NamedTuple):
     """What the names of a file mean: ``type``, ``generic``, ``import`` or ``other``."""
 
     package: dict[str, str]
-    # The names inside of functions: where each is known and what it is.
-    local: dict[str, list[tuple[int, int, str]]]
+    # The names inside of functions: from which byte on each has which meaning. It is
+    # ``None`` where the package decides.
+    local: dict[str, tuple[list[int], list[str | None]]]
     dot_import: bool
 
     def meaning(self, name: str, at: int) -> str | None:
         """What ``name`` means at a byte. The innermost declaration counts."""
-        scopes = [
-            (end - start, meaning != "other", meaning)
-            for start, end, meaning in self.local.get(name, ())
-            if start <= at < end
-        ]
-        return min(scopes)[2] if scopes else self.package.get(name)
+        if name in self.local:
+            starts, meanings = self.local[name]
+            index = bisect_right(starts, at) - 1
+            if index >= 0 and (meaning := meanings[index]) is not None:
+                return meaning
+        return self.package.get(name)
+
+
+def _innermost(
+    scopes: list[tuple[int, int, str]],
+) -> tuple[list[int], list[str | None]]:
+    """Cut overlapping scopes into parts, each with the meaning of the smallest one."""
+    opened = sorted(scopes, reverse=True)
+    starts: list[int] = []
+    meanings: list[str | None] = []
+    active: list[tuple[int, bool, str, int]] = []
+    for at in sorted({edge for start, end, _ in scopes for edge in (start, end)}):
+        while opened and opened[-1][0] == at:
+            start, end, meaning = opened.pop()
+            heappush(active, (end - start, meaning != "other", meaning, end))
+        while active and active[0][3] <= at:
+            heappop(active)
+        starts.append(at)
+        meanings.append(active[0][2] if active else None)
+    return starts, meanings
 
 
 @cache
@@ -320,7 +341,9 @@ class GoMetadataExtractor(BaseMetadataExtractor):
             elif n.type == "type_switch_statement":
                 alias = n.child_by_field_name("alias")
                 if alias is not None:
-                    declare(alias.named_children, "other", n, alias.end_byte)
+                    # ``switch F := F[int](1).(type)`` still calls the outer ``F``.
+                    value = n.child_by_field_name("value") or alias
+                    declare(alias.named_children, "other", n, value.end_byte)
             elif n.type == "method_declaration":
                 receiver = n.child_by_field_name("receiver")
                 parameter = receiver.named_child(0) if receiver is not None else None
@@ -334,11 +357,11 @@ class GoMetadataExtractor(BaseMetadataExtractor):
                 if receiver_type is not None and receiver_type.type == "generic_type":
                     args = receiver_type.child_by_field_name("type_arguments")
                     names = [
-                        name
+                        first
                         for arg in (args.named_children if args is not None else ())
                         if arg.type == "type_elem"
-                        and (name := arg.named_child(0)) is not None
-                        and name.type == "type_identifier"
+                        and (first := arg.named_child(0)) is not None
+                        and first.type == "type_identifier"
                     ]
                     declare(names, "type", n, n.start_byte)
             elif n.type == "import_spec":
@@ -360,7 +383,8 @@ class GoMetadataExtractor(BaseMetadataExtractor):
                             basename.pop()
                         package.setdefault(basename[-1], "import")
 
-        bindings = _GoCallBindings(package, dict(local), dot_import)
+        scopes = {name: _innermost(found) for name, found in local.items()}
+        bindings = _GoCallBindings(package, scopes, dot_import)
         self._call_bindings = root, source, bindings
         return bindings
 

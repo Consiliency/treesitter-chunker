@@ -1386,6 +1386,7 @@ def extract_symbol_graph(
     exclude_dir: Path | None = None,
     _boundary_sql: SqlSetting | None = None,
     _include_dirs: tuple[str, ...] = (),
+    _source_bytes: dict[Path, int] | None = None,
 ) -> dict[str, Any]:
     """Extract a language-agnostic symbol graph from chunk metadata.
 
@@ -1443,6 +1444,8 @@ def extract_symbol_graph(
                 call_resolution=call_resolution,
             )
         )
+        if _source_bytes is not None:
+            _source_bytes[file_path] = facts[-1]["source_bytes"]
     links, variants = module_layout(
         root, exclude_dir=exclude_dir, include_dirs=_include_dirs
     )

@@ -286,6 +286,9 @@ these exceptions:
   statement, and one of a class expression, as in `const A = @make class {}`, to the
   variable.
 
+If the class is inside a function, the function owns the calls that would belong to the
+class, the `export` statement or the variable, as in rule 1.
+
 The owner says where the call is in the source, not when it runs: a class owns the calls
 in the default values of its fields.
 
@@ -322,7 +325,9 @@ The following calls have no edge:
 - in Rust and Go, struct literals such as `Point { x: 1 }`, which call nothing;
 - in Rust, calls in the arguments of macros that are not in the
   [list of macros](metadata-extraction.md#calls);
-- in Go, `F[a](1)` if `F` can be a map or a slice of functions, or a type;
+- in Go, `F[a](1)` if the file does not show that it is a call of a function `F`. The
+  [forms of calls](metadata-extraction.md#calls) say when it does, and which conversions
+  to a type look like a call and have an edge;
 - calls whose callee has no name, such as `handlers[0]()` or `(first or second)()`;
 - in JavaScript and TypeScript, `import("./file.js")`, which loads a module.
 
