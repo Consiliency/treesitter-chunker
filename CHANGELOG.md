@@ -5,7 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [10.1.0] - 2026-12-30
+
+This release reads more valid TypeScript, BAML and PostgreSQL, and Boundary IR can scan
+folders that it normally skips.
+
+Before upgrading, note these changes:
+
+- **Chunk again:** TypeScript, TSX, BAML and PostgreSQL files that use the syntax listed
+  under **Fixed**. The way that IDs are calculated does not change, but a file that had a
+  syntax error can get other chunks.
+- **Extract stored graphs again:** symbol graphs and Boundary IR can have more or
+  corrected calls and edges for these languages. The Boundary IR schema versions do not
+  change.
+- **Dependencies:** the package requires `tree_sitter` 0.26.1 or newer (below 0.27) and
+  version 0.2.0 of its TypeScript grammar. The extra `baml` requires version 0.2.0 of the
+  BAML grammar.
+- **Chunk cache:** `DefaultChunkCache` ignores entries from an earlier version, and cannot
+  import a nonempty backup from one.
 
 ### Added
 
