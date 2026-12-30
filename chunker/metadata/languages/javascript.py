@@ -1348,6 +1348,24 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         ]
         return children[0] if len(children) == 1 else None
 
+    _OPERATIONS = frozenset(
+        {
+            "arrow_function",
+            "as_expression",
+            "assignment_expression",
+            "augmented_assignment_expression",
+            "await_expression",
+            "binary_expression",
+            "satisfies_expression",
+            "sequence_expression",
+            "ternary_expression",
+            "type_assertion",
+            "unary_expression",
+            "update_expression",
+            "yield_expression",
+        }
+    )
+
     @classmethod
     def _wrapped_name(cls, node: Node) -> Node | None:
         """Read a name inside parentheses and erased TypeScript wrappers."""
@@ -1373,7 +1391,22 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             if inner is None:
                 return None
             node = inner
-        return node if node.type in {"identifier", "member_expression"} else None
+        if node.type == "identifier":
+            return node
+        # The grammar reads ``x && o!.f`` as a member of ``x && o``.
+        base: Node | None = node
+        while base is not None and base.type in {
+            "member_expression",
+            "non_null_expression",
+            "subscript_expression",
+            "call_expression",
+        }:
+            base = base.children[0]
+        if node.type != "member_expression" or (
+            base is not None and base.type in cls._OPERATIONS
+        ):
+            return None
+        return node
 
     @staticmethod
     def _decorator_name(node: Node) -> bool:

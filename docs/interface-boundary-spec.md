@@ -331,7 +331,9 @@ The following calls have no edge:
 - in Go, `F[a](1)` if the file does not show that it is a call of a function `F`. The
   [forms of calls](metadata-extraction.md#calls) say when it does, and which conversions
   to a type look like a call and have an edge;
-- calls whose callee has no name, such as `handlers[0]()` or `(first or second)()`;
+- calls whose callee does not end in a name, such as `handlers[0]()` or
+  `(first or second)()`. The [forms of calls](metadata-extraction.md#calls) list some
+  exceptions, such as `(*pointer)()` in C;
 - in JavaScript and TypeScript, `import("./file.js")`, which loads a module.
 
 In a file that is nested several hundred levels deep, calls outside functions and classes

@@ -491,3 +491,42 @@ def test_cpp_an_assignment_in_an_initializer_has_its_calls(tmp_path: Path):
     ir = extract_boundary_ir(path, "cpp")
     references = sorted(e["reference"] for e in ir["edges"] if e["type"] == "calls")
     assert references == ["make", "make", "slot", "slot"]
+
+
+def test_cpp_the_keyword_template_is_not_part_of_a_callee(tmp_path: Path):
+    path = tmp_path / "a.cpp"
+    path.write_text(
+        "template <class T> struct S { void run(T o, T *p) {\n"
+        "  o.template h<int>(1); p->template h<int>(2); this->template g<T>();\n"
+        "  o.\n  template /* a */ k<int>(3); o.a.template b<int>().template c<int>();\n"
+        "  o.h<int>(4);\n} };\nauto x = value.template get<0>();\n",
+        encoding="utf-8",
+    )
+    raw = path.read_bytes()
+    ir = extract_boundary_ir(path, "cpp")
+    expected = {"o.h", "p->h", "this->g", "o.\n  k", "o.a.b", "value.get"}
+    expected.add("o.a.template b<int>().c")  # The receiver stays as written.
+    references = [e["reference"] for e in ir["edges"] if e["type"] == "calls"]
+    assert set(references) == expected
+    assert references.count("o.h") == 2
+    spans = [
+        span
+        for chunk in chunk_file(path, "cpp")
+        for span in chunk.metadata["call_spans"]
+    ]
+    texts = {raw[s["callee_start"] : s["callee_end"]].decode() for s in spans}
+    assert "o.template h" in texts
+    assert {span["raw_reference"] for span in spans} <= expected
+
+
+@pytest.mark.parametrize("language", ["c", "cpp"])
+def test_calls_through_pointers_keep_their_text(tmp_path: Path, language: str):
+    member = "(o.*m)(3); " if language == "cpp" else ""
+    path = tmp_path / f"a.{language}"
+    path.write_text(
+        "int run(void) { (*p)(1); (&g)(2); " + member + "h[0](1); return 0; }\n",
+        encoding="utf-8",
+    )
+    ir = extract_boundary_ir(path, language)
+    references = {e["reference"] for e in ir["edges"] if e["type"] == "calls"}
+    assert references == {"(*p)", "(&g)"} | ({"(o.*m)"} if member else set())

@@ -551,3 +551,16 @@ def test_a_decorator_with_a_syntax_error_has_no_record(tmp_path):
     path.write_text("@a..b\ndef one(): pass\n@a.b\ndef two(): pass\n", encoding="utf-8")
     ir = extract_boundary_ir(path, "python")
     assert [e["reference"] for e in ir["edges"] if e["type"] == "calls"] == ["a.b"]
+
+
+@pytest.mark.parametrize("prefix", ["", "new "])
+def test_an_operation_in_parentheses_is_no_name(tmp_path, prefix):
+    without = ["x && o!.f", "x || o!.a.f", "x ? o : o!.f", "-o!.f", "await o!.f"]
+    without += ["x && o.f", "x && o![0].f", "x = o!.f"]
+    named = ["o!.f", "(x && o)!.f", "o![0].f", "this!.f", "g()!.f"]
+    body = "".join(f"  {prefix}({text})(1);\n" for text in without + named)
+    source = f"async function run(this: any, x: any, o: any) {{\n{body}}}\n"
+    path = write(tmp_path, "ts", source)
+    ir = extract_boundary_ir(path, "typescript")
+    references = [e["reference"] for e in ir["edges"] if e["type"] == "calls"]
+    assert sorted(references) == sorted([*named, "g"])
