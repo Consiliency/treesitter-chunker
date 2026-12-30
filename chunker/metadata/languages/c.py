@@ -317,7 +317,12 @@ class CMetadataExtractor(BaseMetadataExtractor):
             if child.type not in {"assignment_expression", "call_expression"}:
                 return True
         elif misread is None and parent.type == "assignment_expression":
-            if child == parent.child_by_field_name("left"):
+            statement = parent.parent
+            if (
+                statement is not None
+                and statement.type == "expression_statement"
+                and child == parent.child_by_field_name("left")
+            ):
                 return True
         return misread
 

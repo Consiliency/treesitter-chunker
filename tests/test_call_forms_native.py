@@ -479,3 +479,15 @@ def test_declarations_in_a_block_outside_functions_are_no_calls(tmp_path: Path):
     ir = extract_boundary_ir(path, "c")
     references = {e["reference"] for e in ir["edges"] if e["type"] == "calls"}
     assert references == {"make", "find"}
+
+
+def test_cpp_an_assignment_in_an_initializer_has_its_calls(tmp_path: Path):
+    path = tmp_path / "a.cpp"
+    path.write_text(
+        "int store;\nint& slot() { return store; }\nint make() { return 7; }\n"
+        "int x = (slot() = make());\nint y{slot() = make()};\n",
+        encoding="utf-8",
+    )
+    ir = extract_boundary_ir(path, "cpp")
+    references = sorted(e["reference"] for e in ir["edges"] if e["type"] == "calls")
+    assert references == ["make", "make", "slot", "slot"]

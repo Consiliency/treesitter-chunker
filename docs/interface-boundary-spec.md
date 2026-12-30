@@ -275,19 +275,21 @@ symbol graph. It is the first of these that contains the whole call:
    `const`, a Go `var` declaration or a TypeScript `export` statement. The innermost one;
 4. the file itself.
 
-A decorator, and a call in it, belongs to the function or class that it decorates, with
-these exceptions:
+A decorator, and a call in it, belongs to:
 
-- in TypeScript, a decorator of a method, field or accessor belongs to the class, because
-  the parser puts it beside the method. In JavaScript, one of a method or accessor belongs
-  to the method, and one of a field to the class;
-- a decorator of a parameter belongs to the method;
-- in JavaScript and TypeScript, a class decorator before `export` belongs to the `export`
-  statement, and one of a class expression, as in `const A = @make class {}`, to the
-  variable.
+| Decorator of | Python | JavaScript | TypeScript |
+| --- | --- | --- | --- |
+| a function | the function | | |
+| a method or accessor | the method | the method | the class |
+| a field | | the class | the class |
+| a parameter | | | the method |
+| a class | the class | the class | the class |
+| a class, before `export` | | the `export` statement | the `export` statement |
+| a class expression, `const A = @make class {}` | | the variable | the variable |
 
-If the class is inside a function, the function owns the calls that would belong to the
-class, the `export` statement or the variable, as in rule 1.
+In JavaScript and TypeScript, if the class is inside a function or method, that function
+owns what the table gives to the class or the variable. In Python, a class inside a
+function still owns its own decorators.
 
 The owner says where the call is in the source, not when it runs: a class owns the calls
 in the default values of its fields.

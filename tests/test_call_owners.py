@@ -416,3 +416,60 @@ def test_many_owners_are_found_in_one_pass(tmp_path: Path) -> None:
     )
     assert [fact["from"] for fact in facts] == [str(item) for item in range(count)]
     assert reads < 12 * count
+
+
+_JS_DECORATORS = (
+    "@dc(1) class K {\n  @dm(1) hi(PARAMETER) {}\n  @da(1) get it() {}\n"
+    "  @df(1) field = 1;\n}\nconst A = @de(1) class {};\n"
+)
+_PYTHON_DECORATORS = (
+    "@dc(1)\nclass K:\n    @dm(1)\n    def hi(self): pass\n@dd(1)\ndef go(): pass\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected", "in_function"),
+    [
+        (
+            "a.py",
+            {"dc": "K", "dm": "hi", "dd": "go"},
+            {"dc": "K", "dm": "hi", "dd": "go"},
+        ),
+        (
+            "a.js",
+            {"dc": "K", "dm": "hi", "da": "it", "df": "K", "de": "A", "dx": None},
+            {"dc": "outer", "dm": "hi", "da": "it", "df": "outer", "de": "outer"},
+        ),
+        (
+            "a.ts",
+            {"dc": "K", "dm": "K", "da": "K", "df": "K", "de": "A", "dx": None}
+            | {"dp": "hi"},
+            {"dc": "outer", "dm": "outer", "da": "outer", "df": "outer"}
+            | {"de": "outer", "dp": "hi"},
+        ),
+    ],
+)
+def test_the_owners_of_decorators_are_as_documented(
+    tmp_path: Path, name: str, expected: dict, in_function: dict
+) -> None:
+    if name == "a.py":
+        source = _PYTHON_DECORATORS
+        inside = "def outer():\n" + "".join(
+            f"    {line}\n" for line in source.splitlines()
+        )
+    else:
+        parameter = "@dp(1) p" if name == "a.ts" else ""
+        source = _JS_DECORATORS.replace("PARAMETER", parameter)
+        inside = "function outer() {\n" + source + "}\n"
+        source += "@dx(1) export class E {}\n"
+    for directory, text, owners in (
+        ("top", source, expected),
+        ("inside", inside, in_function),
+    ):
+        ir = extract_boundary_ir(_write(tmp_path / directory, {name: text}))
+        nodes = {node["id"]: node["symbol"] for node in ir["nodes"]}
+        assert {
+            edge["reference"]: nodes[edge["source"]]
+            for edge in ir["edges"]
+            if edge["type"] == "calls"
+        } == owners
