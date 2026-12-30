@@ -179,6 +179,36 @@
    "qualified_name": "register",
    "semantic_path": "a.py::register",
    "signature": "register(x)"
+  },
+  "8e606642ceb3253442e5a1365caae4d343ff4e87": {
+   "definition_id": "8e606642ceb3253442e5a1365caae4d343ff4e87",
+   "end_line": 11,
+   "file": "a.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "8e199e93be8c6ad7dc723c7d591618314a437f9d",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.py::<module>",
+   "signature": ""
+  },
+  "a524894bc9ede8740279509962f3329b1397b04c": {
+   "definition_id": "a524894bc9ede8740279509962f3329b1397b04c",
+   "end_line": 2,
+   "file": "b.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "d9c2bcf125a101a975a7c4125f52055d9e2076d3",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.py::<module>",
+   "signature": ""
   }
  },
  "symbols": {

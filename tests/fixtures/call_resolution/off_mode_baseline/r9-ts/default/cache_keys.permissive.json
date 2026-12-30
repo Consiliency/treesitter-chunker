@@ -1,41 +1,41 @@
 {
  "files": {
   "web/svc.ts": {
-   "cache_key": "boundary:v4:601a0c7bab05629a0d273620b7070c4fb88aa8127f905501a83ac4fcba2299cc",
+   "cache_key": "boundary:v4:6383b66ddd34afc21b3b02b6d4ea31af73fe02cecc98bf93822981b0e520ad78",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:3fbae3d9aacf755ec33a4f0351a0684970df3d70",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "web/svc.ts",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "web/svc.tsx": {
-   "cache_key": "boundary:v4:3db4d363aa35dc500b42d2bc705b9a545627ec13cfd08e77df2f8226eb377d8a",
+   "cache_key": "boundary:v4:60eea03153e72e74b4aaa47951317004f27d8bb3202d588af84c0e1bddf09cad",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:40399697e8d8d2ba06cd0ca7c0cd58def2c2dd7e",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-tsx:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-tsx:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "tsx",
     "path": "web/svc.tsx",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

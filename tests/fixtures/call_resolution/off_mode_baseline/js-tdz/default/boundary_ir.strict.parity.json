@@ -64,7 +64,7 @@
   "files_total": 2,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 8,
+  "nodes_total": 10,
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
@@ -149,6 +149,43 @@
     "start_line": 1
    },
    "symbol": null,
+   "symbol_id": null
+  },
+  {
+   "definition_id": "35faa45787383fc89ac771439bed99d80b3c8642",
+   "file_id": "1e2c8841e0e2995a39075956e300bd707738f0a4",
+   "id": "35faa45787383fc89ac771439bed99d80b3c8642",
+   "identity": {
+    "source": "definition_id",
+    "value": "35faa45787383fc89ac771439bed99d80b3c8642"
+   },
+   "kind": "module",
+   "language": "javascript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "165e0794e6f4d6ed1247f6aa7e21e01459fb1d16",
+   "parent": null,
+   "path": "a.js",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "a.js::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 88,
+    "byte_start": 0,
+    "end_line": 4,
+    "start_line": 1
+   },
+   "symbol": "<module>",
    "symbol_id": null
   },
   {
@@ -380,6 +417,43 @@
    },
    "symbol": "t",
    "symbol_id": "6cb20405bbc198f55c2a0058b2a8a6c26d2e1472"
+  },
+  {
+   "definition_id": "efe0f143ea2be33b74d70cb5b5176dccb56971f1",
+   "file_id": "5c1dcbf65eadde3f3ed48380645b8c140e9016c3",
+   "id": "efe0f143ea2be33b74d70cb5b5176dccb56971f1",
+   "identity": {
+    "source": "definition_id",
+    "value": "efe0f143ea2be33b74d70cb5b5176dccb56971f1"
+   },
+   "kind": "module",
+   "language": "javascript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "3115efbda6efa7939326e3a8673b6cfaaab2518c",
+   "parent": null,
+   "path": "b.js",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "b.js::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 34,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   }
  ],
  "run": {

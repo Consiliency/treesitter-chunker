@@ -761,6 +761,21 @@
    "semantic_path": "pkg/use.ts::user",
    "signature": "user() -> number"
   },
+  "1ad4c4d50bd79dd7c79c20349b3c8a178a0f00f9": {
+   "definition_id": "1ad4c4d50bd79dd7c79c20349b3c8a178a0f00f9",
+   "end_line": 11,
+   "file": "py/redef.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "py.redef",
+   "name": "<module>",
+   "node_id": "fb127b7b5401f90662516ab9c07992877ea1c1be",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "py/redef.py::<module>",
+   "signature": ""
+  },
   "1e2593527e3e30501fce7e6cbfb1bac5c2705b24": {
    "definition_id": "1e2593527e3e30501fce7e6cbfb1bac5c2705b24",
    "end_line": 2,
@@ -790,6 +805,36 @@
    "qualified_name": "g",
    "semantic_path": "pkg/over.ts::g",
    "signature": "g() -> number"
+  },
+  "26619d636067d4b167d2f3bf0821e156d7f0131e": {
+   "definition_id": "26619d636067d4b167d2f3bf0821e156d7f0131e",
+   "end_line": 2,
+   "file": "pkg/svc.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "pkg.svc",
+   "name": "<module>",
+   "node_id": "7ea92f60eaf44e54a3e0b89b844ba3f4757ced29",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "pkg/svc.ts::<module>",
+   "signature": ""
+  },
+  "27b1c9de2645b421cc9ab27594ca53bb42650228": {
+   "definition_id": "27b1c9de2645b421cc9ab27594ca53bb42650228",
+   "end_line": 1,
+   "file": "pkg/svc.tsx",
+   "kind": "module",
+   "language": "tsx",
+   "line": 1,
+   "module": "pkg.svc",
+   "name": "<module>",
+   "node_id": "25b24473dbfed1c237ba6c243258b30d329e5deb",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "pkg/svc.tsx::<module>",
+   "signature": ""
   },
   "2bbbb3f707986bc6ca8ede2e2e6fd3270d8705d2": {
    "definition_id": "2bbbb3f707986bc6ca8ede2e2e6fd3270d8705d2",
@@ -836,6 +881,21 @@
    "semantic_path": "pkg/over.ts::Box.constructor",
    "signature": "constructor(n: number)"
   },
+  "34444f338a6acdbdf6ad716fefe939b896d0aa55": {
+   "definition_id": "34444f338a6acdbdf6ad716fefe939b896d0aa55",
+   "end_line": 4,
+   "file": "py/c.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "py.c",
+   "name": "<module>",
+   "node_id": "6bed1f6ccc7f02a8bee2f0ff93304d1058a18cd6",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "py/c.py::<module>",
+   "signature": ""
+  },
   "3781c6a05965860ce40b1db576aba9b2815a4d87": {
    "definition_id": "3781c6a05965860ce40b1db576aba9b2815a4d87",
    "end_line": 2,
@@ -850,6 +910,21 @@
    "qualified_name": "f",
    "semantic_path": "pkg/over.ts::f",
    "signature": null
+  },
+  "37d0e8fa80844894946de999a4d3a0214215adb1": {
+   "definition_id": "37d0e8fa80844894946de999a4d3a0214215adb1",
+   "end_line": 6,
+   "file": "pkg/over.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "pkg.over",
+   "name": "<module>",
+   "node_id": "48e49a782370742204902bdd5cf092aa01b14c2d",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "pkg/over.ts::<module>",
+   "signature": ""
   },
   "3cea486b314a1211942722d9c00ff970110bc7c3": {
    "definition_id": "3cea486b314a1211942722d9c00ff970110bc7c3",
@@ -941,6 +1016,21 @@
    "semantic_path": "py/pkg.py::k",
    "signature": "k()"
   },
+  "536c7b81602f2aa233f1a9cec7f641446c61baa3": {
+   "definition_id": "536c7b81602f2aa233f1a9cec7f641446c61baa3",
+   "end_line": 2,
+   "file": "pkg/use.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "pkg.use",
+   "name": "<module>",
+   "node_id": "ba5bb84bdbdf54d23308e301790d1a8b0f525aff",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "pkg/use.ts::<module>",
+   "signature": ""
+  },
   "54c73e075dccfd28cd8ec216c59a018d2be4260d": {
    "definition_id": "54c73e075dccfd28cd8ec216c59a018d2be4260d",
    "end_line": 1,
@@ -1031,6 +1121,21 @@
    "semantic_path": "pkg/svc.tsx::t",
    "signature": "t(x: number) -> number"
   },
+  "abee025bf70d8a1e9defd0eeeb8153cbd2947ea2": {
+   "definition_id": "abee025bf70d8a1e9defd0eeeb8153cbd2947ea2",
+   "end_line": 2,
+   "file": "py/a.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "py.a",
+   "name": "<module>",
+   "node_id": "a3d337f5d2dc0c99d55e05230fc0c3031bc853b3",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "py/a.py::<module>",
+   "signature": ""
+  },
   "ba8d5a3a8a6788603cc174d700a392e2de48d22e": {
    "definition_id": "ba8d5a3a8a6788603cc174d700a392e2de48d22e",
    "end_line": 3,
@@ -1060,6 +1165,51 @@
    "qualified_name": "use",
    "semantic_path": "py/c.py::use",
    "signature": "use()"
+  },
+  "bfc026d1a6bf88ce0658c26ef70f8637ce96f6fd": {
+   "definition_id": "bfc026d1a6bf88ce0658c26ef70f8637ce96f6fd",
+   "end_line": 2,
+   "file": "py/b.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "py.b",
+   "name": "<module>",
+   "node_id": "c6f35fd28683a859ba301a2c99a57933d98be764",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "py/b.py::<module>",
+   "signature": ""
+  },
+  "cd816c4d602e66cd704d116de2d8c73ac4bcd185": {
+   "definition_id": "cd816c4d602e66cd704d116de2d8c73ac4bcd185",
+   "end_line": 5,
+   "file": "py/pkg/__init__.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "py.pkg",
+   "name": "<module>",
+   "node_id": "7a98f7951cb2986845cc8b106191a3350b364942",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "py/pkg/__init__.py::<module>",
+   "signature": ""
+  },
+  "e4c9e12cd6d5e7875cf44def1922b48e0d75cc2c": {
+   "definition_id": "e4c9e12cd6d5e7875cf44def1922b48e0d75cc2c",
+   "end_line": 2,
+   "file": "py/pkg.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "py.pkg",
+   "name": "<module>",
+   "node_id": "507e5e75a5eda5b520a2091bbbb3cf41a7b6b7f5",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "py/pkg.py::<module>",
+   "signature": ""
   }
  },
  "symbols": {

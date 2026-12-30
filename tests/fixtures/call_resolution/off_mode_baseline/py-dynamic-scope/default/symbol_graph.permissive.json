@@ -18,6 +18,22 @@
   },
   {
    "call_kind": "call",
+   "callee_byte_end": 65,
+   "callee_byte_start": 61,
+   "file": "a1.py",
+   "from": "9a310bcefe507ab98b5c8004839f7aeda58e5db8",
+   "id": "call:b952f9731a664f8661e8f5765d5bdb0be9475557",
+   "location": {
+    "byte_end": 74,
+    "byte_start": 61,
+    "end_line": 9,
+    "start_line": 9
+   },
+   "reference": "exec",
+   "type": "calls"
+  },
+  {
+   "call_kind": "call",
    "callee_byte_end": 56,
    "callee_byte_start": 50,
    "file": "a2.py",
@@ -30,6 +46,22 @@
     "start_line": 6
    },
    "reference": "helper",
+   "type": "calls"
+  },
+  {
+   "call_kind": "call",
+   "callee_byte_end": 68,
+   "callee_byte_start": 61,
+   "file": "a2.py",
+   "from": "ecc7c6d9f1959bac607f7743743177e119183fac",
+   "id": "call:1aa60541d99b7153d31b72a4cb59179ea3035049",
+   "location": {
+    "byte_end": 70,
+    "byte_start": 61,
+    "end_line": 9,
+    "start_line": 9
+   },
+   "reference": "globals",
    "type": "calls"
   },
   {
@@ -50,6 +82,22 @@
   },
   {
    "call_kind": "call",
+   "callee_byte_end": 65,
+   "callee_byte_start": 61,
+   "file": "a3.py",
+   "from": "c2e4561cae912a857e2b9a34ad64797d4e476644",
+   "id": "call:120acc2a00fb972f6a0d60dbb3b8ad56f172dfb2",
+   "location": {
+    "byte_end": 67,
+    "byte_start": 61,
+    "end_line": 9,
+    "start_line": 9
+   },
+   "reference": "vars",
+   "type": "calls"
+  },
+  {
+   "call_kind": "call",
    "callee_byte_end": 69,
    "callee_byte_start": 63,
    "file": "a4.py",
@@ -63,6 +111,22 @@
    },
    "reference": "helper",
    "type": "calls"
+  },
+  {
+   "call_kind": "call",
+   "callee_byte_end": 81,
+   "callee_byte_start": 74,
+   "file": "a4.py",
+   "from": "01585a094e955daf107724c55cd1e25cace9397d",
+   "id": "call:a349c1f4d19601117048a2ff59c4c1067f954b4e",
+   "location": {
+    "byte_end": 119,
+    "byte_start": 74,
+    "end_line": 12,
+    "start_line": 12
+   },
+   "reference": "setattr",
+   "type": "calls"
   }
  ],
  "errors": [],
@@ -72,7 +136,7 @@
   "total_classes": 0,
   "total_functions": 8,
   "total_imports": 0,
-  "total_relationships": 8
+  "total_relationships": 12
  },
  "relationships": [
   {
@@ -192,6 +256,32 @@
   },
   {
    "call_kind": "call",
+   "call_site_id": "call:b952f9731a664f8661e8f5765d5bdb0be9475557",
+   "callee_byte_end": 65,
+   "callee_byte_start": 61,
+   "candidates": [],
+   "file": "a1.py",
+   "from": "9a310bcefe507ab98b5c8004839f7aeda58e5db8",
+   "is_internal": false,
+   "line": 9,
+   "location": {
+    "byte_end": 74,
+    "byte_start": 61,
+    "end_line": 9,
+    "start_line": 9
+   },
+   "provenance": {
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "exec",
+   "resolution": "unresolved",
+   "resolution_mode": "permissive",
+   "to": "exec",
+   "type": "calls"
+  },
+  {
+   "call_kind": "call",
    "call_site_id": "call:cc3ef0a110ecea8ba27ffcda51ec77b9fcf60e95",
    "callee_byte_end": 56,
    "callee_byte_start": 50,
@@ -219,6 +309,32 @@
    "resolution": "ambiguous",
    "resolution_mode": "permissive",
    "to": "helper",
+   "type": "calls"
+  },
+  {
+   "call_kind": "call",
+   "call_site_id": "call:1aa60541d99b7153d31b72a4cb59179ea3035049",
+   "callee_byte_end": 68,
+   "callee_byte_start": 61,
+   "candidates": [],
+   "file": "a2.py",
+   "from": "ecc7c6d9f1959bac607f7743743177e119183fac",
+   "is_internal": false,
+   "line": 9,
+   "location": {
+    "byte_end": 70,
+    "byte_start": 61,
+    "end_line": 9,
+    "start_line": 9
+   },
+   "provenance": {
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "globals",
+   "resolution": "unresolved",
+   "resolution_mode": "permissive",
+   "to": "globals",
    "type": "calls"
   },
   {
@@ -254,6 +370,32 @@
   },
   {
    "call_kind": "call",
+   "call_site_id": "call:120acc2a00fb972f6a0d60dbb3b8ad56f172dfb2",
+   "callee_byte_end": 65,
+   "callee_byte_start": 61,
+   "candidates": [],
+   "file": "a3.py",
+   "from": "c2e4561cae912a857e2b9a34ad64797d4e476644",
+   "is_internal": false,
+   "line": 9,
+   "location": {
+    "byte_end": 67,
+    "byte_start": 61,
+    "end_line": 9,
+    "start_line": 9
+   },
+   "provenance": {
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "vars",
+   "resolution": "unresolved",
+   "resolution_mode": "permissive",
+   "to": "vars",
+   "type": "calls"
+  },
+  {
+   "call_kind": "call",
    "call_site_id": "call:ad5a3d9e6000bd6572b6f7f4725fb7aaec71e369",
    "callee_byte_end": 69,
    "callee_byte_start": 63,
@@ -282,9 +424,50 @@
    "resolution_mode": "permissive",
    "to": "helper",
    "type": "calls"
+  },
+  {
+   "call_kind": "call",
+   "call_site_id": "call:a349c1f4d19601117048a2ff59c4c1067f954b4e",
+   "callee_byte_end": 81,
+   "callee_byte_start": 74,
+   "candidates": [],
+   "file": "a4.py",
+   "from": "01585a094e955daf107724c55cd1e25cace9397d",
+   "is_internal": false,
+   "line": 12,
+   "location": {
+    "byte_end": 119,
+    "byte_start": 74,
+    "end_line": 12,
+    "start_line": 12
+   },
+   "provenance": {
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "setattr",
+   "resolution": "unresolved",
+   "resolution_mode": "permissive",
+   "to": "setattr",
+   "type": "calls"
   }
  ],
  "symbol_lookup": {
+  "01585a094e955daf107724c55cd1e25cace9397d": {
+   "definition_id": "01585a094e955daf107724c55cd1e25cace9397d",
+   "end_line": 12,
+   "file": "a4.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "a4",
+   "name": "<module>",
+   "node_id": "67e34c7182cf1c5e37d7c348124fe31390445107",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a4.py::<module>",
+   "signature": ""
+  },
   "1fda38f714a36163bfd3f964d68dfbda812d3bf9": {
    "definition_id": "1fda38f714a36163bfd3f964d68dfbda812d3bf9",
    "end_line": 2,
@@ -345,6 +528,21 @@
    "semantic_path": "a4.py::helper",
    "signature": "helper()"
   },
+  "9a310bcefe507ab98b5c8004839f7aeda58e5db8": {
+   "definition_id": "9a310bcefe507ab98b5c8004839f7aeda58e5db8",
+   "end_line": 9,
+   "file": "a1.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "a1",
+   "name": "<module>",
+   "node_id": "b2efa7bdff1acbec242bbb136c778ff1e349b00b",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a1.py::<module>",
+   "signature": ""
+  },
   "a29e94f18cb45a0e387125a4cb12ddf02154d89d": {
    "definition_id": "a29e94f18cb45a0e387125a4cb12ddf02154d89d",
    "end_line": 2,
@@ -375,6 +573,21 @@
    "semantic_path": "a3.py::go",
    "signature": "go()"
   },
+  "c2e4561cae912a857e2b9a34ad64797d4e476644": {
+   "definition_id": "c2e4561cae912a857e2b9a34ad64797d4e476644",
+   "end_line": 9,
+   "file": "a3.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "a3",
+   "name": "<module>",
+   "node_id": "04034d3368c2b82e51f2095c653830ff0ef59d46",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a3.py::<module>",
+   "signature": ""
+  },
   "c910856f5ad24197d2ca19217a086ed9c459011d": {
    "definition_id": "c910856f5ad24197d2ca19217a086ed9c459011d",
    "end_line": 9,
@@ -404,6 +617,21 @@
    "qualified_name": "helper",
    "semantic_path": "a2.py::helper",
    "signature": "helper()"
+  },
+  "ecc7c6d9f1959bac607f7743743177e119183fac": {
+   "definition_id": "ecc7c6d9f1959bac607f7743743177e119183fac",
+   "end_line": 9,
+   "file": "a2.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "a2",
+   "name": "<module>",
+   "node_id": "0c80c971b08ed7a4a797ee6286b1ac8e5a037292",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a2.py::<module>",
+   "signature": ""
   }
  },
  "symbols": {

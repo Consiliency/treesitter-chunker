@@ -73,6 +73,21 @@
    "semantic_path": "a.js::g",
    "signature": "g()"
   },
+  "35faa45787383fc89ac771439bed99d80b3c8642": {
+   "definition_id": "35faa45787383fc89ac771439bed99d80b3c8642",
+   "end_line": 4,
+   "file": "a.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "165e0794e6f4d6ed1247f6aa7e21e01459fb1d16",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.js::<module>",
+   "signature": ""
+  },
   "5fbd2e65170896256895ccf75fd4d3efa5f5e70c": {
    "definition_id": "5fbd2e65170896256895ccf75fd4d3efa5f5e70c",
    "end_line": 1,
@@ -117,6 +132,21 @@
    "qualified_name": "g.t",
    "semantic_path": "a.js::g.t",
    "signature": "<anonymous>()"
+  },
+  "efe0f143ea2be33b74d70cb5b5176dccb56971f1": {
+   "definition_id": "efe0f143ea2be33b74d70cb5b5176dccb56971f1",
+   "end_line": 1,
+   "file": "b.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "3115efbda6efa7939326e3a8673b6cfaaab2518c",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.js::<module>",
+   "signature": ""
   }
  },
  "symbols": {

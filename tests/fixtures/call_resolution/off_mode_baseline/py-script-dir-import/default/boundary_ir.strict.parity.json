@@ -101,7 +101,7 @@
   "files_total": 3,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 3,
+  "nodes_total": 6,
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
@@ -151,6 +151,80 @@
    },
    "symbol": "go",
    "symbol_id": "1afeecc16fa4767d77d59df16a87fac3b6810f99"
+  },
+  {
+   "definition_id": "5ff6cc5e531f53e841b1854848198200264abb64",
+   "file_id": "d83f3b589774aa9edd0fc284b86e98e759e659f1",
+   "id": "5ff6cc5e531f53e841b1854848198200264abb64",
+   "identity": {
+    "source": "definition_id",
+    "value": "5ff6cc5e531f53e841b1854848198200264abb64"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "8776059746fbddd99208bf41d43cfd21554944ca",
+   "parent": null,
+   "path": "util.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "util.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 27,
+    "byte_start": 0,
+    "end_line": 2,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
+   "definition_id": "793fbceda8657e7041b04318ce59fb37de67620a",
+   "file_id": "3f8e91b00bde185048d35dac4e86ac3d0b6e2e58",
+   "id": "793fbceda8657e7041b04318ce59fb37de67620a",
+   "identity": {
+    "source": "definition_id",
+    "value": "793fbceda8657e7041b04318ce59fb37de67620a"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "ffb9ebbd2b81df803cc009efadd8ef3e994cb1ae",
+   "parent": null,
+   "path": "tools/util.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "tools/util.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 27,
+    "byte_start": 0,
+    "end_line": 2,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   },
   {
    "definition_id": "afaa42fb2179835ef735118990950146ed8d2926",
@@ -229,6 +303,43 @@
    },
    "symbol": "helper",
    "symbol_id": "c75587182f92785d71d009b79507d77e460a7067"
+  },
+  {
+   "definition_id": "d3334d45de832193d5bd1ca65cf89aba8f99d5be",
+   "file_id": "8a5cc91b87b9d15f8428b61f48b0221af95cacda",
+   "id": "d3334d45de832193d5bd1ca65cf89aba8f99d5be",
+   "identity": {
+    "source": "definition_id",
+    "value": "d3334d45de832193d5bd1ca65cf89aba8f99d5be"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "8e10ac4c159c0324f491adb89d321b195b7bccc3",
+   "parent": null,
+   "path": "tools/run.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "tools/run.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 56,
+    "byte_start": 0,
+    "end_line": 5,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   }
  ],
  "run": {

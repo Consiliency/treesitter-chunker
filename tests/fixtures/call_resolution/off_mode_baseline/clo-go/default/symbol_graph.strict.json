@@ -293,6 +293,21 @@
   }
  ],
  "symbol_lookup": {
+  "78026ae7b999ff7ccfe351d1f5fa1e446de808e9": {
+   "definition_id": "78026ae7b999ff7ccfe351d1f5fa1e446de808e9",
+   "end_line": 19,
+   "file": "k.go",
+   "kind": "module",
+   "language": "go",
+   "line": 1,
+   "module": "k",
+   "name": "<module>",
+   "node_id": "36f50f44b9b0ce77a2d500ef07bec9f3ca9ae0d8",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "k.go::<module>",
+   "signature": ""
+  },
   "9b8701ea1b4a62009104082dd6ed4466746baa25": {
    "definition_id": "9b8701ea1b4a62009104082dd6ed4466746baa25",
    "end_line": 17,

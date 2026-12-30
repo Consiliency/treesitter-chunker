@@ -94,6 +94,21 @@
    "semantic_path": "a.py::helper",
    "signature": "helper()"
   },
+  "6a3cac5a26b58d8fd4f489559c895afe34e051d7": {
+   "definition_id": "6a3cac5a26b58d8fd4f489559c895afe34e051d7",
+   "end_line": 5,
+   "file": "app.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "app",
+   "name": "<module>",
+   "node_id": "54a887613026f4b8932fc67cdbb3716e2d398256",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "app.py::<module>",
+   "signature": ""
+  },
   "7c41bd07aa87798714e4f76e2a3457246ce5363d": {
    "definition_id": "7c41bd07aa87798714e4f76e2a3457246ce5363d",
    "end_line": 2,
@@ -108,6 +123,36 @@
    "qualified_name": "helper",
    "semantic_path": "a/b.py::helper",
    "signature": "helper()"
+  },
+  "853b7a1e7953a142af42ed9699800d3269e20537": {
+   "definition_id": "853b7a1e7953a142af42ed9699800d3269e20537",
+   "end_line": 2,
+   "file": "a/b.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "a.b",
+   "name": "<module>",
+   "node_id": "762260047571a737e26192d76dfeeed82af00953",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a/b.py::<module>",
+   "signature": ""
+  },
+  "8e606642ceb3253442e5a1365caae4d343ff4e87": {
+   "definition_id": "8e606642ceb3253442e5a1365caae4d343ff4e87",
+   "end_line": 2,
+   "file": "a.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "3d26ffea8fd8f883d0103907cc30f3fb23ade922",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.py::<module>",
+   "signature": ""
   },
   "969c7a10d07776913d7042e8fa406ee60039df24": {
    "definition_id": "969c7a10d07776913d7042e8fa406ee60039df24",
@@ -138,6 +183,21 @@
    "qualified_name": "go",
    "semantic_path": "app.py::go",
    "signature": "go()"
+  },
+  "daf36c1c384fea7b96a75a34f3d1f2ad7941a495": {
+   "definition_id": "daf36c1c384fea7b96a75a34f3d1f2ad7941a495",
+   "end_line": 2,
+   "file": "other.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "other",
+   "name": "<module>",
+   "node_id": "1471e6c531717135d243d7f11b265abdb4a9be8c",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "other.py::<module>",
+   "signature": ""
   }
  },
  "symbols": {

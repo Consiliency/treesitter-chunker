@@ -33,12 +33,11 @@
    "callee_byte_end": 26,
    "callee_byte_start": 22,
    "candidates": [
-    "074474905b6a074770baf5b810f4821186886c78",
-    "f1f554cf3f4e4b85e5adebd8a8f55713fc0c90a8"
+    "074474905b6a074770baf5b810f4821186886c78"
    ],
    "file": "c.py",
    "from": "12421c37ce122ae07f644475e3da40ef532d19b4",
-   "is_internal": false,
+   "is_internal": true,
    "line": 2,
    "location": {
     "byte_end": 31,
@@ -51,9 +50,9 @@
     "source": "syntax"
    },
    "reference": "open",
-   "resolution": "ambiguous",
+   "resolution": "resolved",
    "resolution_mode": "strict",
-   "to": "open",
+   "to": "074474905b6a074770baf5b810f4821186886c78",
    "type": "calls"
   }
  ],
@@ -87,6 +86,51 @@
    "qualified_name": "use",
    "semantic_path": "c.py::use",
    "signature": "use()"
+  },
+  "71a8a0fd5452c89764520973e2e02ef9decd05b3": {
+   "definition_id": "71a8a0fd5452c89764520973e2e02ef9decd05b3",
+   "end_line": 1,
+   "file": "x.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "x",
+   "name": "<module>",
+   "node_id": "3fbf7fb22a3f0854210aec74c19d3a1a3990b579",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "x.js::<module>",
+   "signature": ""
+  },
+  "8e606642ceb3253442e5a1365caae4d343ff4e87": {
+   "definition_id": "8e606642ceb3253442e5a1365caae4d343ff4e87",
+   "end_line": 2,
+   "file": "a.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "6aa1c65d5c1402f6029e64904773c8bd425b3348",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.py::<module>",
+   "signature": ""
+  },
+  "b55913e307f4a065a944f7265891e7c01b68195c": {
+   "definition_id": "b55913e307f4a065a944f7265891e7c01b68195c",
+   "end_line": 2,
+   "file": "c.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "c",
+   "name": "<module>",
+   "node_id": "c337e5b672a8b80ebc732a6df6e2d80c5fd1efcc",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "c.py::<module>",
+   "signature": ""
   },
   "f1f554cf3f4e4b85e5adebd8a8f55713fc0c90a8": {
    "definition_id": "f1f554cf3f4e4b85e5adebd8a8f55713fc0c90a8",

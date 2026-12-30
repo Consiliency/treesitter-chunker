@@ -4,10 +4,7 @@
   {
    "call_site_id": "call:466c95ac7b32cb31a4bfa9806c13ca6bb5dfe570",
    "candidates": [
-    "6aaa93ccf7af52ba054b2c63e2223607d6449855",
-    "8928a88f3719d8fcc2059218e6116210b5e8fafc",
-    "d863111925e70aaaaba83433e60fea8fcc91ca6a",
-    "ecc02047dc2440411d68ed540d234c52240969bc"
+    "8928a88f3719d8fcc2059218e6116210b5e8fafc"
    ],
    "file": "c.go",
    "id": "call:466c95ac7b32cb31a4bfa9806c13ca6bb5dfe570",
@@ -19,7 +16,7 @@
    },
    "metadata": {
     "file": "c.go",
-    "is_internal": false
+    "is_internal": true
    },
    "provenance": {
     "enforcement_grade": "strict",
@@ -28,19 +25,16 @@
     "source": "syntax"
    },
    "reference": "helper",
-   "resolution": "ambiguous",
+   "resolution": "resolved",
    "source": "00a7d290703bc04b86e0f35696ff6f8ea2a519ac",
-   "target": "helper",
+   "target": "8928a88f3719d8fcc2059218e6116210b5e8fafc",
    "type": "calls"
   },
   {
    "candidates": [
-    "6aaa93ccf7af52ba054b2c63e2223607d6449855",
-    "8928a88f3719d8fcc2059218e6116210b5e8fafc",
-    "d863111925e70aaaaba83433e60fea8fcc91ca6a",
-    "ecc02047dc2440411d68ed540d234c52240969bc"
+    "8928a88f3719d8fcc2059218e6116210b5e8fafc"
    ],
-   "id": "edge:7d0a40a94b0af75e",
+   "id": "edge:ac6b50382e84f676",
    "location": {
     "byte_end": null,
     "byte_start": null,
@@ -49,7 +43,7 @@
    },
    "metadata": {
     "file": "c.go",
-    "is_internal": false
+    "is_internal": true
    },
    "provenance": {
     "enforcement_grade": "strict",
@@ -58,16 +52,14 @@
     "source": "syntax"
    },
    "reference": "helper",
-   "resolution": "ambiguous",
+   "resolution": "resolved",
    "source": "00a7d290703bc04b86e0f35696ff6f8ea2a519ac",
-   "target": "helper",
+   "target": "8928a88f3719d8fcc2059218e6116210b5e8fafc",
    "type": "dependencies"
   },
   {
    "call_site_id": "call:8ad64a887fb737c49adf2a51a63ef8a50830b4ad",
    "candidates": [
-    "6aaa93ccf7af52ba054b2c63e2223607d6449855",
-    "8928a88f3719d8fcc2059218e6116210b5e8fafc",
     "d863111925e70aaaaba83433e60fea8fcc91ca6a",
     "ecc02047dc2440411d68ed540d234c52240969bc"
    ],
@@ -97,8 +89,6 @@
   },
   {
    "candidates": [
-    "6aaa93ccf7af52ba054b2c63e2223607d6449855",
-    "8928a88f3719d8fcc2059218e6116210b5e8fafc",
     "d863111925e70aaaaba83433e60fea8fcc91ca6a",
     "ecc02047dc2440411d68ed540d234c52240969bc"
    ],
@@ -174,7 +164,7 @@
   }
  ],
  "metrics": {
-  "ambiguous_edges": 4,
+  "ambiguous_edges": 2,
   "diagnostics_total": 0,
   "edges_total": 4,
   "failure_buckets": {},
@@ -185,9 +175,9 @@
   "files_total": 5,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 9,
+  "nodes_total": 14,
   "parse_failures": 0,
-  "resolved_edges": 0,
+  "resolved_edges": 2,
   "serialization_failures": 0,
   "unresolved_edges": 0
  },
@@ -221,7 +211,7 @@
    "qualified_name": "use2",
    "relationships": [
     "call:466c95ac7b32cb31a4bfa9806c13ca6bb5dfe570",
-    "edge:7d0a40a94b0af75e"
+    "edge:ac6b50382e84f676"
    ],
    "semantic_path": "c.go::use2",
    "signature": "use2() -> int",
@@ -391,6 +381,80 @@
    "symbol_id": "f5abcd931dd12998d9f2aa8b985007faa5d8cc0f"
   },
   {
+   "definition_id": "a524894bc9ede8740279509962f3329b1397b04c",
+   "file_id": "3a2ae268733a0ca8142c1c6bb39d91e619c48999",
+   "id": "a524894bc9ede8740279509962f3329b1397b04c",
+   "identity": {
+    "source": "definition_id",
+    "value": "a524894bc9ede8740279509962f3329b1397b04c"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "4a651b8517ca8e1af2884060d60c97c22048dd50",
+   "parent": null,
+   "path": "b.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "b.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 27,
+    "byte_start": 0,
+    "end_line": 2,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
+   "definition_id": "a5d082fb243dabe825c110d436e10b3b2f208ab8",
+   "file_id": "fb2387322fa637570211b6088dddcab046ce0766",
+   "id": "a5d082fb243dabe825c110d436e10b3b2f208ab8",
+   "identity": {
+    "source": "definition_id",
+    "value": "a5d082fb243dabe825c110d436e10b3b2f208ab8"
+   },
+   "kind": "module",
+   "language": "typescript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "81ea82e5c66650c0004c87a0e0de8fde24b95712",
+   "parent": null,
+   "path": "d.ts",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "d.ts::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 39,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
    "definition_id": "adef5b8a48061e2b32200e68e23803cbb78c4224",
    "file_id": "efa4ebdbd685f975698cd548e70fac7a57700163",
    "id": "adef5b8a48061e2b32200e68e23803cbb78c4224",
@@ -427,6 +491,80 @@
     "start_line": 1
    },
    "symbol": null,
+   "symbol_id": null
+  },
+  {
+   "definition_id": "b4782fde5b51e9dacc4f7645b9f7dd2dae7f5fdd",
+   "file_id": "cd87b9949620d632abfe9778bd7b7966935fc9da",
+   "id": "b4782fde5b51e9dacc4f7645b9f7dd2dae7f5fdd",
+   "identity": {
+    "source": "definition_id",
+    "value": "b4782fde5b51e9dacc4f7645b9f7dd2dae7f5fdd"
+   },
+   "kind": "module",
+   "language": "typescript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "7b942ddef2befce9f3413766ed82a73f30eb0da1",
+   "parent": null,
+   "path": "x.ts",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "x.ts::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 43,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
+   "definition_id": "c2304ffae863ce8eef496a189b6c29f7f024126c",
+   "file_id": "75559398b0189b2bd0052d32140b62f25d0ad47e",
+   "id": "c2304ffae863ce8eef496a189b6c29f7f024126c",
+   "identity": {
+    "source": "definition_id",
+    "value": "c2304ffae863ce8eef496a189b6c29f7f024126c"
+   },
+   "kind": "module",
+   "language": "go",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "4a957cd518be0daf4b3cbe24b0b8919c4be06f0c",
+   "parent": null,
+   "path": "c.go",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "c.go::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 82,
+    "byte_start": 0,
+    "end_line": 5,
+    "start_line": 1
+   },
+   "symbol": "<module>",
    "symbol_id": null
   },
   {
@@ -550,6 +688,43 @@
    },
    "symbol": "helper",
    "symbol_id": "9f5d9a99800ccedb98747d986ccdc94b3860f830"
+  },
+  {
+   "definition_id": "fcc819c0291ada717f5f4a716f404e205b031f12",
+   "file_id": "efa4ebdbd685f975698cd548e70fac7a57700163",
+   "id": "fcc819c0291ada717f5f4a716f404e205b031f12",
+   "identity": {
+    "source": "definition_id",
+    "value": "fcc819c0291ada717f5f4a716f404e205b031f12"
+   },
+   "kind": "module",
+   "language": "typescript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "f588f78f76475072c29cbcdde113aeb50ae41ce0",
+   "parent": null,
+   "path": "a.ts",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "a.ts::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 39,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   }
  ],
  "run": {

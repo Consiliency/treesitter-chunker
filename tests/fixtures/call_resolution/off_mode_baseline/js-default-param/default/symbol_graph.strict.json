@@ -105,6 +105,21 @@
    "semantic_path": "b.js::h.t",
    "signature": "t()"
   },
+  "35faa45787383fc89ac771439bed99d80b3c8642": {
+   "definition_id": "35faa45787383fc89ac771439bed99d80b3c8642",
+   "end_line": 7,
+   "file": "a.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "4ea8f41f635327f80b5f7bf3c24aaac700dce227",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.js::<module>",
+   "signature": ""
+  },
   "3e01dc86f17b0ab1e7992b2e484bc0ae6b24bfc5": {
    "definition_id": "3e01dc86f17b0ab1e7992b2e484bc0ae6b24bfc5",
    "end_line": 7,
@@ -149,6 +164,21 @@
    "qualified_name": "wrap.f",
    "semantic_path": "a.js::wrap.f",
    "signature": "f(x = t())"
+  },
+  "efe0f143ea2be33b74d70cb5b5176dccb56971f1": {
+   "definition_id": "efe0f143ea2be33b74d70cb5b5176dccb56971f1",
+   "end_line": 4,
+   "file": "b.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "a42a88f3d1dc0292cef1d3845c0bdd3ef1aa8473",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.js::<module>",
+   "signature": ""
   },
   "f4cd116d2466236c1a7ea3e9f83d29633a6a827b": {
    "definition_id": "f4cd116d2466236c1a7ea3e9f83d29633a6a827b",

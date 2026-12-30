@@ -874,6 +874,36 @@
    "semantic_path": "pkg/sub/svc.py::d",
    "signature": "d(x, y)"
   },
+  "c2c4f4f77bc66d26c3879cd5ec9f537fb2332237": {
+   "definition_id": "c2c4f4f77bc66d26c3879cd5ec9f537fb2332237",
+   "end_line": 33,
+   "file": "pkg/sub/svc.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "pkg.sub.svc",
+   "name": "<module>",
+   "node_id": "05175224973d02c9859457ede9ef6e4a62ba551f",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "pkg/sub/svc.py::<module>",
+   "signature": ""
+  },
+  "e2a3d0440b214bbf9633e91bd50d6889d84b005d": {
+   "definition_id": "e2a3d0440b214bbf9633e91bd50d6889d84b005d",
+   "end_line": 5,
+   "file": "tests/test_svc.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "tests.test_svc",
+   "name": "<module>",
+   "node_id": "74c17c14c79db8da0b5ce9be1660448d5124014d",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "tests/test_svc.py::<module>",
+   "signature": ""
+  },
   "f8af96ca8ac1cd8f71aa5b6279f0c00485dcc1b0": {
    "definition_id": "f8af96ca8ac1cd8f71aa5b6279f0c00485dcc1b0",
    "end_line": 16,

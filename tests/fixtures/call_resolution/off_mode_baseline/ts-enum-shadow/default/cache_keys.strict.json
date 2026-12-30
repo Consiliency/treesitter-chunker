@@ -1,41 +1,41 @@
 {
  "files": {
   "a.ts": {
-   "cache_key": "boundary:v4:655c67571a68404be087f9a21f8054345e28e0df3313ec39400b321aa5716a06",
+   "cache_key": "boundary:v4:30a6a67a59cee39259dd73e60e2cac09dcc71ff5557e1a3e729600ddba7705b8",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:58afef7ee33cafbd3140c5881997b61f8246c4ff",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "a.ts",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "b.ts": {
-   "cache_key": "boundary:v4:f26b488cb34fd595bc06d6e43c65cc328eadd1a46817726d05a0d940de4a134e",
+   "cache_key": "boundary:v4:565f8576a5eeeb4507b2bc09719ac4948a85acdc03ae95707fa5d8cb3406d6c4",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:9f87177c07cfbe9092da9f7f9302c865a18d7ecc",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "b.ts",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

@@ -214,6 +214,21 @@
    "semantic_path": "k.go::U",
    "signature": null
   },
+  "78026ae7b999ff7ccfe351d1f5fa1e446de808e9": {
+   "definition_id": "78026ae7b999ff7ccfe351d1f5fa1e446de808e9",
+   "end_line": 16,
+   "file": "k.go",
+   "kind": "module",
+   "language": "go",
+   "line": 1,
+   "module": "k",
+   "name": "<module>",
+   "node_id": "efb31cd4b25cdb1c00f2b2219f5ac00aee882121",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "k.go::<module>",
+   "signature": ""
+  },
   "c3e9e8a4abd50a72a518b796abc38a6e8eaa1b88": {
    "definition_id": "c3e9e8a4abd50a72a518b796abc38a6e8eaa1b88",
    "end_line": 10,

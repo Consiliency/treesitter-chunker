@@ -248,6 +248,21 @@
    "semantic_path": "k.cpp::only_b",
    "signature": "only_b() -> int"
   },
+  "a156a15f7ebbb8c3e81f62280a8957f1930039ef": {
+   "definition_id": "a156a15f7ebbb8c3e81f62280a8957f1930039ef",
+   "end_line": 9,
+   "file": "k.cpp",
+   "kind": "module",
+   "language": "cpp",
+   "line": 1,
+   "module": "k",
+   "name": "<module>",
+   "node_id": "118ea109569de671c710ddd494c2fc42cbf74b09",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "k.cpp::<module>",
+   "signature": ""
+  },
   "b32f2fab72ed97be75f66597c0c6d6db0ba52d53": {
    "definition_id": "b32f2fab72ed97be75f66597c0c6d6db0ba52d53",
    "end_line": 9,

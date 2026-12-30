@@ -110,13 +110,87 @@
   "files_total": 4,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 3,
+  "nodes_total": 7,
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
   "unresolved_edges": 0
  },
  "nodes": [
+  {
+   "definition_id": "5e572b473a91c86f644894e823a3d9b5b7b14e0b",
+   "file_id": "0bb8ea0140bafce056ffc664c511a2337def4dc2",
+   "id": "5e572b473a91c86f644894e823a3d9b5b7b14e0b",
+   "identity": {
+    "source": "definition_id",
+    "value": "5e572b473a91c86f644894e823a3d9b5b7b14e0b"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "25f766a4424795f29b8fa60e167d7eaecc4d05fc",
+   "parent": null,
+   "path": "pkg/__init__.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "pkg/__init__.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 25,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
+   "definition_id": "6a3cac5a26b58d8fd4f489559c895afe34e051d7",
+   "file_id": "067d26106d0031d707c8f417f490e0a582eb748e",
+   "id": "6a3cac5a26b58d8fd4f489559c895afe34e051d7",
+   "identity": {
+    "source": "definition_id",
+    "value": "6a3cac5a26b58d8fd4f489559c895afe34e051d7"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "b0721b75dd330affdf72e6da0975f939cc4f84aa",
+   "parent": null,
+   "path": "app.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "app.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 55,
+    "byte_start": 0,
+    "end_line": 5,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
   {
    "definition_id": "835dc2f2db433d5673704d475aa3e5b1055dd747",
    "file_id": "e04b7adfc7ef12e461e86d308d89b7ba09fd9d32",
@@ -155,6 +229,43 @@
    },
    "symbol": "helper",
    "symbol_id": "f54a813d263220cef9b49398fc41a0a6c464961c"
+  },
+  {
+   "definition_id": "967fc21f67009b6cb81e799bb1494959e32351c3",
+   "file_id": "9ad68b532735b0a84f5387f8c3bd0ae669a2e9b9",
+   "id": "967fc21f67009b6cb81e799bb1494959e32351c3",
+   "identity": {
+    "source": "definition_id",
+    "value": "967fc21f67009b6cb81e799bb1494959e32351c3"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "48cac17f3f1b2e9d7fac23572a091f870873a2b1",
+   "parent": null,
+   "path": "pkg/helper.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "pkg/helper.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 27,
+    "byte_start": 0,
+    "end_line": 2,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   },
   {
    "definition_id": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
@@ -238,6 +349,43 @@
    },
    "symbol": "helper",
    "symbol_id": "0fe56a18ff6b8771606365298980e941a79d13fc"
+  },
+  {
+   "definition_id": "e83ade3ebfd045da2cf07f62e8305ec8eb37c174",
+   "file_id": "e04b7adfc7ef12e461e86d308d89b7ba09fd9d32",
+   "id": "e83ade3ebfd045da2cf07f62e8305ec8eb37c174",
+   "identity": {
+    "source": "definition_id",
+    "value": "e83ade3ebfd045da2cf07f62e8305ec8eb37c174"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "91e534d2d2ca2df0cb40189ac475a08442a5095e",
+   "parent": null,
+   "path": "pkg/impl.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "pkg/impl.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 27,
+    "byte_start": 0,
+    "end_line": 2,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   }
  ],
  "run": {

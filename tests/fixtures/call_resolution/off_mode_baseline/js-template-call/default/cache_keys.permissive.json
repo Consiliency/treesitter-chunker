@@ -1,41 +1,41 @@
 {
  "files": {
   "a.js": {
-   "cache_key": "boundary:v4:613e8a83fc71441293d0dd672673debf865f6e5cf694eed39b4fd26bc8fc4521",
+   "cache_key": "boundary:v4:f75d2d5721a166bf0721136bb91a95a606b35e10caf0da90f8b9f6390350539b",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:275b2817cb8c2d751cdc64ce81847378f7fa76c0",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "javascript",
     "path": "a.js",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "b.js": {
-   "cache_key": "boundary:v4:c0920e299cb921a2996785ed2a0653a7d0cd71790406c57554d0fd61175f0dd9",
+   "cache_key": "boundary:v4:73448d908f45572b736ab844df12ea33829a049e2ab1a1ce629d4105a00b7c1c",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:780e69b2d79bb493b37c8483ed50bdd673747db2",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "javascript",
     "path": "b.js",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

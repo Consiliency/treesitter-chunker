@@ -113,6 +113,36 @@
   }
  ],
  "symbol_lookup": {
+  "0ce91d16771f0108a23af30cf625ae79db026525": {
+   "definition_id": "0ce91d16771f0108a23af30cf625ae79db026525",
+   "end_line": 1,
+   "file": "e.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "e",
+   "name": "<module>",
+   "node_id": "887c7b5877433bbffd991d64ce59714ebc750b02",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "e.ts::<module>",
+   "signature": ""
+  },
+  "779c2b38f473f2037a6326ab75a30567f65664df": {
+   "definition_id": "779c2b38f473f2037a6326ab75a30567f65664df",
+   "end_line": 1,
+   "file": "c.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "c",
+   "name": "<module>",
+   "node_id": "8f3ddecafb85005f655ebd41a0efcb924a372933",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "c.ts::<module>",
+   "signature": ""
+  },
   "9aac27b61348e281e0ca9a48e6ce5ed7163db9c0": {
    "definition_id": "9aac27b61348e281e0ca9a48e6ce5ed7163db9c0",
    "end_line": 1,
@@ -173,6 +203,21 @@
    "semantic_path": "b.ts::t",
    "signature": "t()"
   },
+  "b4782fde5b51e9dacc4f7645b9f7dd2dae7f5fdd": {
+   "definition_id": "b4782fde5b51e9dacc4f7645b9f7dd2dae7f5fdd",
+   "end_line": 1,
+   "file": "x.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "x",
+   "name": "<module>",
+   "node_id": "496452a4830f7af612b9ef179bb1be86c307abf1",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "x.ts::<module>",
+   "signature": ""
+  },
   "d1aac4f9be3e8d9cf42788bec84ff452ee5b71cc": {
    "definition_id": "d1aac4f9be3e8d9cf42788bec84ff452ee5b71cc",
    "end_line": 1,
@@ -187,6 +232,36 @@
    "qualified_name": "use",
    "semantic_path": "x.ts::use",
    "signature": "use()"
+  },
+  "de29bda610a24ec6dd2750e81d5caf85696ed0d1": {
+   "definition_id": "de29bda610a24ec6dd2750e81d5caf85696ed0d1",
+   "end_line": 1,
+   "file": "b.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "dec34d8b01c8a22c1ad402813c202e20ea6e44e5",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.ts::<module>",
+   "signature": ""
+  },
+  "fcc819c0291ada717f5f4a716f404e205b031f12": {
+   "definition_id": "fcc819c0291ada717f5f4a716f404e205b031f12",
+   "end_line": 1,
+   "file": "a.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "18bc34b30498974f7b7f391bc8e587f1c97f7fe5",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.ts::<module>",
+   "signature": ""
   }
  },
  "symbols": {

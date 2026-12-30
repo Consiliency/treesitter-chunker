@@ -1,22 +1,22 @@
 {
  "files": {
   "a.js": {
-   "cache_key": "boundary:v4:b4c7f9fd23a4af805017f4fd195d23116c7885689511179f302f7b7365e768b0",
+   "cache_key": "boundary:v4:7d3b66e0f37a49f44ec5948025f2b4d03b4d9445762be58daed80b0db56ed25f",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:e2771fa56f6006fcba7ae37f6c649898cf61f85f",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "javascript",
     "path": "a.js",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

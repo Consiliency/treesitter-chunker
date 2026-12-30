@@ -1,0 +1,27 @@
+{
+ "files": {
+  "k.go": {
+   "cache_key": "boundary:v4:3c90dbd652148f33ea1762e952cd6bef647227aa867ccbe50a5563fd9091a2dc",
+   "key_payload": {
+    "content_hash": "sha1:5e70544e1b907a57b0274cd2bab7191157d2f77e",
+    "fail_fast": false,
+    "grammar_version": "tree-sitter-go:pack=1.20.0:runtime=0.26.0",
+    "include_retrieval_metadata": true,
+    "language": "go",
+    "path": "k.go",
+    "resolution_mode": "strict",
+    "runtime_version": "0.26.0",
+    "schema_version": "3.0",
+    "semantic_min_confidence": null,
+    "semantic_resolvers": null,
+    "semantic_schema_version": null,
+    "tool_version": "8.0.0"
+   }
+  }
+ },
+ "volatile_fields": [
+  "grammar_version",
+  "runtime_version",
+  "tool_version"
+ ]
+}

@@ -195,7 +195,7 @@
   "files_total": 1,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 5,
+  "nodes_total": 6,
   "parse_failures": 0,
   "resolved_edges": 4,
   "serialization_failures": 0,
@@ -290,6 +290,43 @@
    },
    "symbol": "d",
    "symbol_id": "6813de2fb98545a79813efe9099dc49e7248544e"
+  },
+  {
+   "definition_id": "120a54dae2c1063bfeba84ebade98e86237696c2",
+   "file_id": "73b697bd134a8850161d31468fb0b810cd679e3d",
+   "id": "120a54dae2c1063bfeba84ebade98e86237696c2",
+   "identity": {
+    "source": "definition_id",
+    "value": "120a54dae2c1063bfeba84ebade98e86237696c2"
+   },
+   "kind": "module",
+   "language": "javascript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "fe569fd5fbfddb000cb946c88d8cdcdb9d4656eb",
+   "parent": null,
+   "path": "k.js",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "k.js::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 171,
+    "byte_start": 0,
+    "end_line": 9,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   },
   {
    "definition_id": "3dbf24a5365521cb7203f7c23fd03d2993690a7b",

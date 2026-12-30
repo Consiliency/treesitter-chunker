@@ -79,6 +79,36 @@
   }
  ],
  "symbol_lookup": {
+  "0a07ea4c5c7df8dd1b633f2feb1998afc61f783d": {
+   "definition_id": "0a07ea4c5c7df8dd1b633f2feb1998afc61f783d",
+   "end_line": 1,
+   "file": "b.c",
+   "kind": "module",
+   "language": "c",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "7fa95b984e2a200573068290af1f4e67325889b9",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.c::<module>",
+   "signature": ""
+  },
+  "3512d13c7ecf0a49fc1d600b8f0879a70bcff6d2": {
+   "definition_id": "3512d13c7ecf0a49fc1d600b8f0879a70bcff6d2",
+   "end_line": 1,
+   "file": "c.c",
+   "kind": "module",
+   "language": "c",
+   "line": 1,
+   "module": "c",
+   "name": "<module>",
+   "node_id": "20a7101f9616d263c8840dd88b84427af8528aff",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "c.c::<module>",
+   "signature": ""
+  },
   "55a004dced1cf0499cb3ff09ad45d088450147f5": {
    "definition_id": "55a004dced1cf0499cb3ff09ad45d088450147f5",
    "end_line": 1,
@@ -138,6 +168,21 @@
    "qualified_name": "helper",
    "semantic_path": "c.c::helper",
    "signature": null
+  },
+  "ecc27db1d2af58323cff4722d98b216991fd5bfa": {
+   "definition_id": "ecc27db1d2af58323cff4722d98b216991fd5bfa",
+   "end_line": 2,
+   "file": "a.c",
+   "kind": "module",
+   "language": "c",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "6d8faa4ed4f59f6fcb8f0a4530c97ecaf1a3b386",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.c::<module>",
+   "signature": ""
   }
  },
  "symbols": {

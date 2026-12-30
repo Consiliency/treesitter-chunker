@@ -77,6 +77,36 @@
   }
  ],
  "symbol_lookup": {
+  "5e572b473a91c86f644894e823a3d9b5b7b14e0b": {
+   "definition_id": "5e572b473a91c86f644894e823a3d9b5b7b14e0b",
+   "end_line": 1,
+   "file": "pkg/__init__.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "pkg",
+   "name": "<module>",
+   "node_id": "25f766a4424795f29b8fa60e167d7eaecc4d05fc",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "pkg/__init__.py::<module>",
+   "signature": ""
+  },
+  "6a3cac5a26b58d8fd4f489559c895afe34e051d7": {
+   "definition_id": "6a3cac5a26b58d8fd4f489559c895afe34e051d7",
+   "end_line": 5,
+   "file": "app.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "app",
+   "name": "<module>",
+   "node_id": "b0721b75dd330affdf72e6da0975f939cc4f84aa",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "app.py::<module>",
+   "signature": ""
+  },
   "835dc2f2db433d5673704d475aa3e5b1055dd747": {
    "definition_id": "835dc2f2db433d5673704d475aa3e5b1055dd747",
    "end_line": 2,
@@ -121,6 +151,36 @@
    "qualified_name": "go",
    "semantic_path": "app.py::go",
    "signature": "go()"
+  },
+  "daf36c1c384fea7b96a75a34f3d1f2ad7941a495": {
+   "definition_id": "daf36c1c384fea7b96a75a34f3d1f2ad7941a495",
+   "end_line": 2,
+   "file": "other.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "other",
+   "name": "<module>",
+   "node_id": "50fd301dba22acc6589721fb0f473fa5a65568b9",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "other.py::<module>",
+   "signature": ""
+  },
+  "e83ade3ebfd045da2cf07f62e8305ec8eb37c174": {
+   "definition_id": "e83ade3ebfd045da2cf07f62e8305ec8eb37c174",
+   "end_line": 2,
+   "file": "pkg/impl.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "pkg.impl",
+   "name": "<module>",
+   "node_id": "91e534d2d2ca2df0cb40189ac475a08442a5095e",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "pkg/impl.py::<module>",
+   "signature": ""
   }
  },
  "symbols": {

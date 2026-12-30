@@ -77,6 +77,21 @@
   }
  ],
  "symbol_lookup": {
+  "25702f8882d87900f67073a81a61ce583c8bb27c": {
+   "definition_id": "25702f8882d87900f67073a81a61ce583c8bb27c",
+   "end_line": 1,
+   "file": "svc.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "svc",
+   "name": "<module>",
+   "node_id": "3305ec47d63ebd028ec1b3aafde1dd58ac227dd3",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "svc.js::<module>",
+   "signature": ""
+  },
   "29e80baff9876a18a0fb0d97e90dfe64fceb83c8": {
    "definition_id": "29e80baff9876a18a0fb0d97e90dfe64fceb83c8",
    "end_line": 1,
@@ -106,6 +121,36 @@
    "qualified_name": "a",
    "semantic_path": "use.ts::a",
    "signature": "a()"
+  },
+  "cfc2a2c16982248052f7f4054ea402dbd70b192c": {
+   "definition_id": "cfc2a2c16982248052f7f4054ea402dbd70b192c",
+   "end_line": 1,
+   "file": "svc.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "svc",
+   "name": "<module>",
+   "node_id": "561a4077f77a5d140ecaa5cd3165aaa4185b041d",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "svc.ts::<module>",
+   "signature": ""
+  },
+  "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a": {
+   "definition_id": "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a",
+   "end_line": 2,
+   "file": "use.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "use",
+   "name": "<module>",
+   "node_id": "cf2828cd01c7157496a60cd1b8e14e9df099347e",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "use.ts::<module>",
+   "signature": ""
   },
   "fbdf891b11906e5bbf43b9232b427edc1375cf5a": {
    "definition_id": "fbdf891b11906e5bbf43b9232b427edc1375cf5a",

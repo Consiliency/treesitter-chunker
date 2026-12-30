@@ -79,6 +79,36 @@
   }
  ],
  "symbol_lookup": {
+  "319a0dd30beb75c35e205651c9c5dce2125c88b6": {
+   "definition_id": "319a0dd30beb75c35e205651c9c5dce2125c88b6",
+   "end_line": 1,
+   "file": "other.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "other",
+   "name": "<module>",
+   "node_id": "e49aff1950a5f9ab5b3b4acca1f61e6e6c72e13e",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "other.js::<module>",
+   "signature": ""
+  },
+  "35faa45787383fc89ac771439bed99d80b3c8642": {
+   "definition_id": "35faa45787383fc89ac771439bed99d80b3c8642",
+   "end_line": 3,
+   "file": "a.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "5aefa845f59ad4e0a27151607e91421a2ead336d",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.js::<module>",
+   "signature": ""
+  },
   "5dbd452e86ecb4aa7adcdc5918a1c72ef7544319": {
    "definition_id": "5dbd452e86ecb4aa7adcdc5918a1c72ef7544319",
    "end_line": 3,

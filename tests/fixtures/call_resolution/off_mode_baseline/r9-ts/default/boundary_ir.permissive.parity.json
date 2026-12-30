@@ -724,7 +724,7 @@
   "files_total": 2,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 17,
+  "nodes_total": 19,
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
@@ -951,6 +951,43 @@
    "symbol_id": "48eef64eb9553a4dfb318e37685a5dcb9f1a3ad7"
   },
   {
+   "definition_id": "3ff82fc8a1618039cbfb73f91ec10281b03d9115",
+   "file_id": "8c13148d741914dac52ec8329c9e708058618985",
+   "id": "3ff82fc8a1618039cbfb73f91ec10281b03d9115",
+   "identity": {
+    "source": "definition_id",
+    "value": "3ff82fc8a1618039cbfb73f91ec10281b03d9115"
+   },
+   "kind": "module",
+   "language": "tsx",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "d0280348ee4feaf1eb00cf325d8678d1c0def932",
+   "parent": null,
+   "path": "web/svc.tsx",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "web/svc.tsx::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 83,
+    "byte_start": 0,
+    "end_line": 2,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
    "definition_id": "40aa1faac70161282883eb328f799dfd1bc3ffbb",
    "file_id": "6001e7917c791411d233326f8da0ac5270943630",
    "id": "40aa1faac70161282883eb328f799dfd1bc3ffbb",
@@ -1125,6 +1162,43 @@
    },
    "symbol": "d",
    "symbol_id": "983f36359f49cdaf79c8e49aed47e51953a1a70b"
+  },
+  {
+   "definition_id": "677e5033bab95fec05c060a9e02086b128ba032d",
+   "file_id": "6001e7917c791411d233326f8da0ac5270943630",
+   "id": "677e5033bab95fec05c060a9e02086b128ba032d",
+   "identity": {
+    "source": "definition_id",
+    "value": "677e5033bab95fec05c060a9e02086b128ba032d"
+   },
+   "kind": "module",
+   "language": "typescript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "6314a5cc153cbf257a71e221eeae20796498837b",
+   "parent": null,
+   "path": "web/svc.ts",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "web/svc.ts::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 347,
+    "byte_start": 0,
+    "end_line": 15,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   },
   {
    "definition_id": "6a17b88a6a55c44fa585bded61bc62404612c5a7",

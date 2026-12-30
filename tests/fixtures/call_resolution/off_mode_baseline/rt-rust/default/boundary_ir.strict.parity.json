@@ -191,7 +191,7 @@
   "files_total": 1,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 9,
+  "nodes_total": 10,
   "parse_failures": 0,
   "resolved_edges": 5,
   "serialization_failures": 0,
@@ -390,6 +390,43 @@
     "start_line": 4
    },
    "symbol": null,
+   "symbol_id": null
+  },
+  {
+   "definition_id": "94986848e404c8710e5a0d282fde75c5c10e638c",
+   "file_id": "8943471ffa0e0ee59437f0e42021e0db64212650",
+   "id": "94986848e404c8710e5a0d282fde75c5c10e638c",
+   "identity": {
+    "source": "definition_id",
+    "value": "94986848e404c8710e5a0d282fde75c5c10e638c"
+   },
+   "kind": "module",
+   "language": "rust",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "09908ca6006a276a7a285dfbe9bfcf2b376b3ee3",
+   "parent": null,
+   "path": "k.rs",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "k.rs::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 230,
+    "byte_start": 0,
+    "end_line": 16,
+    "start_line": 1
+   },
+   "symbol": "<module>",
    "symbol_id": null
   },
   {

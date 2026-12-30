@@ -308,13 +308,50 @@
   "files_total": 1,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 5,
+  "nodes_total": 6,
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
   "unresolved_edges": 11
  },
  "nodes": [
+  {
+   "definition_id": "78026ae7b999ff7ccfe351d1f5fa1e446de808e9",
+   "file_id": "0132acd1240a5c3a01b6e284e7051683d5afb9a0",
+   "id": "78026ae7b999ff7ccfe351d1f5fa1e446de808e9",
+   "identity": {
+    "source": "definition_id",
+    "value": "78026ae7b999ff7ccfe351d1f5fa1e446de808e9"
+   },
+   "kind": "module",
+   "language": "go",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "36f50f44b9b0ce77a2d500ef07bec9f3ca9ae0d8",
+   "parent": null,
+   "path": "k.go",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "k.go::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 329,
+    "byte_start": 0,
+    "end_line": 19,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
   {
    "definition_id": "8f912ebd0f59baa962e26ac70b54000227e1a96f",
    "file_id": "0132acd1240a5c3a01b6e284e7051683d5afb9a0",

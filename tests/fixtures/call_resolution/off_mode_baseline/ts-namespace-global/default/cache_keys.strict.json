@@ -1,60 +1,60 @@
 {
  "files": {
   "a.ts": {
-   "cache_key": "boundary:v4:6f5765d198a2a8ddb165033475c49aee20b9da7eadf41dad1bcc4252bdc44cc7",
+   "cache_key": "boundary:v4:0bce65881ad136ccbfe93ef31524fa7526d1d7ad207ab01f6e9a41352efe4bfd",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:afbf531d0fefcb92b8e88292fd0fe93350638d4a",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "a.ts",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "b.ts": {
-   "cache_key": "boundary:v4:fb15ed0d04e8ef3878d3247be8f88c4614a5b49ed9bf4014a2bcba4f489b66d1",
+   "cache_key": "boundary:v4:99b1e0d4095f49a06c60cebfd669cf7ff2e41d74e11661b455992bc13ca0fa79",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:6ff026d062c4c9feff01d95a46b1362bdc6f63b6",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "b.ts",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "c.ts": {
-   "cache_key": "boundary:v4:0d30ef22d73f965a873970f92cbe3f70d53841e044821d599e8c3fbdbaf5a0a3",
+   "cache_key": "boundary:v4:2c5a110f83b2e033106e7e98a297ecaf58c1125b967074d897d22f9b8b0dd260",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:31f5cdc3011c17d6221c274dd3fcac3609a9d41b",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "c.ts",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

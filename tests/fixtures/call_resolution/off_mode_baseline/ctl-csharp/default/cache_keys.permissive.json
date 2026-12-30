@@ -1,39 +1,39 @@
 {
  "files": {
   "A.cs": {
-   "cache_key": "boundary:v4:8863c11d31201c8732ca95b37ef735f1a4638ac958ca40f132cf8f5f59090661",
+   "cache_key": "boundary:v4:1af1c951e7c694e67c9a741b158b883d766b9a7ff5e37c665b0d26c20c96d1c1",
    "key_payload": {
     "content_hash": "sha1:e678145ef53554c9047953e13c2fd25e836290ce",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-csharp:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-csharp:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "csharp",
     "path": "A.cs",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "B.cs": {
-   "cache_key": "boundary:v4:04f0da7f9165e3376e33373ae12dc76630173d1178815cf036441de7b2442ca2",
+   "cache_key": "boundary:v4:132827d35561ac533a7cec2e63fe167ddc575ef588e6fa85ac7bca29ed7c1d89",
    "key_payload": {
     "content_hash": "sha1:b266516ccf298a73f7587b29aa139fd9ff3e92f2",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-csharp:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-csharp:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "csharp",
     "path": "B.cs",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },
