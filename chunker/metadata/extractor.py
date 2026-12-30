@@ -448,14 +448,17 @@ class BaseMetadataExtractor(MetadataExtractor, ABC):
         source: bytes,
         func_name: str | None = None,
         *,
+        callee_node: Node | None = None,
         callee_end: int | None = None,
         arguments_start: int | None = None,
     ) -> dict:
         """Create standardized call information."""
-        callee_node = func_node
+        climb = callee_node is None and callee_end is None
+        if callee_node is None:
+            callee_node = func_node
         start, end = call_node.start_byte, call_node.end_byte
         function_start, function_end = func_node.start_byte, func_node.end_byte
-        if callee_end is None:
+        if climb:
             while (
                 (parent := callee_node.parent) is not None
                 and parent != call_node

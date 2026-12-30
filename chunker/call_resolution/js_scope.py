@@ -1681,6 +1681,11 @@ class _Analysis:
     def lookup(self, ident: Any, *, bare_call: bool = False) -> dict[str, Any]:
         """The outcome of a value lookup of ``ident``'s name."""
         name = _text(ident, self.source)
+        return self._lookup_at(ident, name, bare_call=bare_call)
+
+    def _lookup_at(
+        self, ident: Any, name: str, *, bare_call: bool = False
+    ) -> dict[str, Any]:
         through_merged = False
         for node, child, scope in self._chain(ident):
             if scope is None:
@@ -1711,6 +1716,28 @@ class _Analysis:
                 return outcome
         # A merged namespace's other declarations may bind the name.
         return _none(NAMESPACE_MERGED if through_merged else "unbound")
+
+    def decorator_lookup(self, ident: Any) -> dict[str, Any]:
+        """The outcome of a bare decorator's name.
+
+        A decorator of a class is evaluated outside the class, and one of a
+        parameter with the class: the class name is not visible to the first, the
+        parameters and the body of the method are not visible to the second.
+        """
+        anchor = ident
+        owner = ident.parent.parent
+        if owner.type in _CLASSES:
+            anchor = owner
+        elif owner.type in {"required_parameter", "optional_parameter"}:
+            parameters = owner.parent
+            method = parameters.parent
+            if (
+                parameters.type != "formal_parameters"
+                or method.type != "method_definition"
+            ):
+                return _none(UNMAPPED)
+            anchor = method
+        return self._lookup_at(anchor, _text(ident, self.source))
 
     @staticmethod
     def _nested_call(ident: Any, scope: _Scope, binding: _Binding) -> bool:
@@ -2161,6 +2188,9 @@ def analyze(
         if node is None or (node.start_byte, node.end_byte) != (start, end):
             # No node matches the callee span: leave the entry out, which
             # the engine reports as no-binding-fact (5.4).
+            continue
+        if node.type == "identifier" and node.parent.type == "decorator":
+            bindings[f"{start}:{end}"] = analysis.decorator_lookup(node)
             continue
         constructor = _constructor_callee(node)
         head = _callee_head(node, constructor=constructor)

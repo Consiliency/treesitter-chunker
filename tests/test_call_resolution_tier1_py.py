@@ -6591,7 +6591,6 @@ def test_fold13_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) ->
     _, source = FOLD13_695[case]
     root = _tree(tmp_path, {"a.py": source, "b.py": _decoys(source)})
     off, on = _off_on(root)
-    off_calls = [e for e in off["relationships"] if e["file"] == "a.py"]
     assert _helper_edge(off)["resolution"] == "ambiguous", case
     assert _in_definitions(on, "a.py") == _in_definitions(off, "a.py")
 
@@ -6844,7 +6843,6 @@ def test_fold14_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) ->
     _, source = FOLD14_695[case]
     root = _tree(tmp_path, {"a.py": source, "b.py": _other14(case, source)})
     off, on = _off_on(root)
-    off_calls = [e for e in off["relationships"] if e["file"] == "a.py"]
     assert _helper_edge(off)["resolution"] == "ambiguous", case
     assert _in_definitions(on, "a.py") == _in_definitions(off, "a.py")
 
@@ -7067,7 +7065,6 @@ def test_fold15_695_cases_keep_their_off_mode_edge(tmp_path: Path, case: str) ->
     _, source = FOLD15_695[case]
     root = _tree(tmp_path, {"a.py": source, "b.py": _other15(case, source)})
     off, on = _off_on(root)
-    off_calls = [e for e in off["relationships"] if e["file"] == "a.py"]
     assert _helper_edge(off)["resolution"] == "ambiguous", case
     assert _in_definitions(on, "a.py") == _in_definitions(off, "a.py")
 

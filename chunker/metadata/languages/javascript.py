@@ -733,14 +733,15 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         ``pending`` gets each constructor record that seems to have its arguments
         further out, and ``claimed`` the start of each ``new`` that receives some.
         """
-        if node.type == "call_expression":
+        kind = node.type
+        if kind == "call_expression":
             call_info = self._extract_js_call_info(node, source, outer_new)
             if call_info:
                 calls.append(call_info)
                 if call_info["type"] == "tagged_template":
                     # ``new f!`x``` constructs the result of the template call.
                     claimed.update(self._callee(node)[1])
-        elif node.type == "new_expression":
+        elif kind == "new_expression":
             call_info, is_pending = self._extract_constructor_site(
                 node, source, outer_new, claimed
             )
@@ -767,7 +768,9 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                         claimed.add(call_info["start"])
                     calls.append(call_info)
 
-        elif (found := self._constructor_in_error(node)) is not None:
+        elif (
+            kind == "ERROR" and (found := self._constructor_in_error(node)) is not None
+        ):
             new, constructor = found
             call_info = self._constructor_record(
                 new, constructor, constructor.end_byte, source
@@ -775,8 +778,29 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             if call_info:
                 calls.append(call_info)
 
+        elif kind == "decorator":
+            expr = self._single_expression(node)
+            if (
+                expr is not None
+                and not expr.has_error
+                # JavaScript can recover ``@a?.b`` as ``@a`` followed by an error.
+                and not source.startswith(b"?.", after_js_trivia(source, expr.end_byte))
+                and self._decorator_name(expr)
+            ):
+                calls.append(
+                    {
+                        "name": self._extract_member_name(expr, source),
+                        "start": node.start_byte,
+                        "end": node.end_byte,
+                        "type": "decorator",
+                        "raw_reference": self._get_node_text(expr, source),
+                        "callee_start": expr.start_byte,
+                        "callee_end": expr.end_byte,
+                    }
+                )
+
         # Also handle tagged template literals (e.g., styled.div`...`)
-        elif node.type == "tagged_template_expression":
+        elif kind == "tagged_template_expression":
             tag_node = node.children[0] if node.children else None
             if tag_node:
                 name = self._extract_member_name(tag_node, source)
@@ -794,11 +818,11 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                     )
 
         # Recurse into children
-        if node.type == "new_expression":
+        if kind == "new_expression":
             first = node.child_by_field_name("constructor")
             outer_new = (*outer_new, node.start_byte)
         else:
-            first = node.children[0] if node.type in self._CHAIN else None
+            first = node.children[0] if kind in self._CHAIN else None
         for child in node.children:
             self._extract_calls_recursive(
                 child,
@@ -859,6 +883,13 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
     ) -> dict[str, Any] | None:
         constructor = self._without_non_null(constructor)
         name = self._extract_member_name(constructor, source, constructor=True)
+        if (
+            not name
+            and new.type == "new_expression"
+            and (wrapped := self._wrapped_name(constructor)) is not None
+        ):
+            constructor = wrapped
+            name = self._extract_member_name(constructor, source, constructor=True)
         if not name or (constructor.type == "identifier" and name == "new"):
             return None
         return {
@@ -945,6 +976,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         if constructor_start is not None and call_node.type != "new_expression":
             return None
         func_node, skipped_new = self._callee(call_node)
+        callee_start = start
         reference = source[start : func_node.end_byte].decode("utf-8")
 
         # Extract the function name
@@ -975,7 +1007,21 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             call_type = "tagged_template"
 
         if not name:
-            return None
+            wrapped = self._wrapped_name(func_node)
+            if wrapped is None:
+                return None
+            func_node = wrapped
+            callee_start = wrapped.start_byte
+            name = self._extract_member_name(func_node, source)
+            if not name:
+                return None
+            reference = self._get_node_text(func_node, source)
+            if constructor_start is not None:
+                name = f"new {name}"
+            elif (
+                call_type != "tagged_template" and func_node.type == "member_expression"
+            ):
+                call_type = "method"
 
         return {
             "name": name,
@@ -983,7 +1029,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             "end": call_node.end_byte,
             "type": call_type,
             "raw_reference": reference,
-            "callee_start": start,
+            "callee_start": callee_start,
             "callee_end": func_node.end_byte,
         }
 
@@ -1279,14 +1325,10 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
     def _is_call_result(cls, node: Node, outer_new: tuple[int, ...]) -> bool:
         parenthesized = node.type == "parenthesized_expression"
         while node.type == "parenthesized_expression":
-            expressions = [
-                child
-                for child in node.named_children
-                if child.type not in {"comment", "html_comment"}
-            ]
-            if len(expressions) != 1:
+            inner = cls._single_expression(node)
+            if inner is None:
                 return False
-            node = expressions[0]
+            node = inner
         if node.type != "call_expression":
             return False
         start, constructor_start = cls._callee_start(
@@ -1296,6 +1338,56 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             return False
         # ``(await f<T>())`` is the result of ``await``, not of the call.
         return not parenthesized or start == node.start_byte
+
+    @staticmethod
+    def _single_expression(node: Node) -> Node | None:
+        children = [
+            child
+            for child in node.named_children
+            if child.type not in {"comment", "html_comment"}
+        ]
+        return children[0] if len(children) == 1 else None
+
+    @classmethod
+    def _wrapped_name(cls, node: Node) -> Node | None:
+        """Read a name inside parentheses and erased TypeScript wrappers."""
+        if node.type != "parenthesized_expression" or node.has_error:
+            return None
+        while node.type in {
+            "parenthesized_expression",
+            "non_null_expression",
+            "as_expression",
+            "satisfies_expression",
+            "type_assertion",
+        }:
+            if node.type in {"parenthesized_expression", "non_null_expression"}:
+                inner = cls._single_expression(node)
+            elif node.type == "type_assertion":
+                inner = cls._operand(node)
+            else:
+                inner = next(
+                    (child for child in node.named_children if child.type != "comment"),
+                    None,
+                )
+            if inner is None:
+                return None
+            node = inner
+        return node if node.type in {"identifier", "member_expression"} else None
+
+    @staticmethod
+    def _decorator_name(node: Node) -> bool:
+        while node.type == "member_expression":
+            prop = node.child_by_field_name("property")
+            receiver = node.child_by_field_name("object")
+            if (
+                prop is None
+                or prop.type != "property_identifier"
+                or receiver is None
+                or node.child_by_field_name("optional_chain") is not None
+            ):
+                return False
+            node = receiver
+        return node.type == "identifier" and not node.is_missing
 
     @staticmethod
     def _without_non_null(node: Node) -> Node:
@@ -1463,7 +1555,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                     break
 
             if property_node:
-                parts.insert(0, self._get_node_text(property_node, source))
+                parts.append(self._get_node_text(property_node, source))
 
             # Move to the object part
             current = current.children[0] if current.children else None
@@ -1474,8 +1566,9 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
         # Get the base object
         if current and current.type == "identifier":
-            parts.insert(0, self._get_node_text(current, source))
+            parts.append(self._get_node_text(current, source))
 
+        parts.reverse()
         return ".".join(parts) if parts else None
 
 

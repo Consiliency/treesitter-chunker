@@ -36,9 +36,10 @@ Before upgrading, note these changes:
   (Consiliency/treesitter-chunker#1025)
   - Python, JavaScript and TypeScript: `(make)(3)`, and decorators without parentheses,
     such as `@make`, with the kind `decorator`.
+  - TypeScript: `(make as any)(3)` and other type assertions around the name.
   - C++: `make<int>()`, and `new X()`, `new X` and `X{1}` with the kind `constructor`.
-  - Rust: `make::<i32>(1)`, `(self.callback)(1)`, and calls in the arguments of macros of the standard library,
-    such as `println!("{}", make())`.
+  - Rust: `make::<i32>(1)`, `(self.callback)(1)`, and calls in the arguments of macros of
+    the standard library, such as `println!("{}", make())`.
   - Go: `F[int](1)`, if the file shows that `F` is a function.
 
 ### Fixed

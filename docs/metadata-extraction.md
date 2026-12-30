@@ -97,11 +97,13 @@ These forms are calls. The callee is the part of the source that `callee_start` 
 
 | Language | Form | Callee | Kind |
 | --- | --- | --- | --- |
-| All eight | `make(1)`, `obj.make(1)` | `make`, `obj.make` | `call` |
-| Python, JavaScript, TypeScript, Rust | `(make)(1)` | `make` | `call` |
+| Python, C, C++, Rust, Go | `make(1)`, `obj.make(1)` | `make`, `obj.make` | `call` |
+| JavaScript, TypeScript | `make(1)`, `(make)(1)`, `(make as any)(1)` | `make` | `function` |
+| JavaScript, TypeScript | `obj.make(1)`, `(obj.make)(1)` | `obj.make` | `method` |
+| Python, Rust | `(make)(1)` | `make` | `call` |
 | C, C++, Go | `(make)(1)` | `(make)` | `call` |
 | Python, JavaScript, TypeScript | `@make`, `@a.b` | `make`, `a.b` | `decorator` |
-| JavaScript, TypeScript | `new X(1)`, `new X` | `X` | `constructor` |
+| JavaScript, TypeScript | `new X(1)`, `new X`, `new (X)(1)` | `X` | `constructor` |
 | JavaScript, TypeScript | ``make`text` `` | `make` | `tagged_template` |
 | C++ | `make<int>(1)`, `obj.make<int>(1)` | `make`, `obj.make` | `call` |
 | C++ | `ns::make<int>(1)` | `ns::make<int>` | `call` |
@@ -111,7 +113,8 @@ These forms are calls. The callee is the part of the source that `callee_start` 
 | Go | `F[int](1)` | `F` | `call` |
 
 - `@make(1)` is a call of `make`. That the result is called with the function below it
-  has no record.
+  has no record. A decorator without a call has one only if it is a name, with or without
+  dots: `@(make)` and `@handlers[0]` have none.
 - In C++, `X(1)` can be a constructor or a function, so it has the kind `call`, and
   `X z(1);` has no record. In the list before the body of a constructor, only a template
   such as `Base<int>(1)`, and the name of the class itself, count as constructors:

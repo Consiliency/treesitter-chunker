@@ -313,7 +313,8 @@ The following calls have no edge:
 - in Rust, calls in the arguments of macros that are not in the
   [list of macros](metadata-extraction.md#calls);
 - in Go, `F[a](1)` if `F` can be a map or a slice of functions, or a type;
-- calls whose callee has no name, such as `handlers[0]()`.
+- calls whose callee has no name, such as `handlers[0]()` or `(first or second)()`;
+- in JavaScript and TypeScript, `import("./file.js")`, which loads a module.
 
 In a JavaScript or TypeScript file that is nested so deeply that Chunker cannot split it
 at its declarations, calls can be missing.

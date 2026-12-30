@@ -337,7 +337,8 @@ logger = logging.getLogger(__name__)
 # class-cell, bound-classmethod and zero-argument super() escapes (#890).
 # JS 35 corrects nested constructors and distinguishes erased types from
 # apparent type arguments that may execute an import.
-# JS 36 and Python 50 have the calls outside every function and class (#1025).
+# JS 36 and Python 50 have the calls outside every function and class, bare
+# decorators and the names called through parentheses (#1025).
 CALL_RESOLUTION_FACT_VERSIONS: dict[str, str] = {"js": "36", "python": "50"}
 
 ANALYZED_LANGUAGES = frozenset({"python", "javascript", "typescript", "tsx"})
