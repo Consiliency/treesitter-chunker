@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A new installation includes `click` again. Recent versions of `typer` do not install it,
+  so `import chunker.grammar_management`, `chunker.grammar`, `chunker.build` and
+  `python -m chunker.grammar_management.cli` failed with `ModuleNotFoundError`. `requests`
+  is declared as a dependency too.
 - Tree-sitter 0.26.1 fixes a crash when code reads large row or column numbers
   from a parser's `Point` repeatedly (Consiliency/treesitter-chunker#1104). In a
   file with a syntax error, the chunks next to the error can differ.
