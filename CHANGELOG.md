@@ -18,10 +18,11 @@ Before upgrading, note these changes:
   that you computed from them change. The Boundary IR schema versions do not change.
 - **A name no longer means a function in another language:** if your graphs hold more
   than one language, some calls and dependencies become `unresolved`, get fewer
-  candidates, or resolve to a function in their own language instead. The ID of a
-  dependency contains its target, so the ID of such a dependency changes too. If the only
-  candidate that is left is the symbol itself, the dependency is gone.
-- **Chunk again** if you store `calls` or `call_spans` of chunks: they have more entries.
+  candidates, or resolve to a function in their own language instead. In Boundary IR,
+  the ID of a dependency contains its target, so the ID of such a dependency changes too.
+  If the only candidate that is left is the symbol itself, the dependency is gone.
+- **Chunk again** if you store `calls` or `call_spans` of chunks: they have more entries,
+  and a call of a private method such as `obj.#load()` has the name `obj.#load`, not `obj`.
   Chunks and their IDs do not change.
 - **Boundary IR cache:** the first incremental run after the upgrade reads all files again.
 

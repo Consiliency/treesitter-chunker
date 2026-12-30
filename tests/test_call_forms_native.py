@@ -408,6 +408,7 @@ def test_c_text_that_the_parser_misreads_has_no_calls(tmp_path: Path):
         "} } @ $\n"
         "# define LAST(a) fifth(a)\n"
         "Unknown * other(Kind kind) MACRO;\n"
+        "Item() = default;\n"
         "int run(void) { return go(1); }\n"
     )
     path = tmp_path / "a.h"
@@ -451,3 +452,30 @@ def test_go_finds_the_innermost_meaning_of_a_name():
     for at in range(100):
         inside = [(end - start, m) for start, end, m in scopes if start <= at < end]
         assert bindings.meaning("F", at) == (min(inside)[1] if inside else "generic")
+
+
+def test_cpp_calls_in_a_lambda_outside_functions_are_read(tmp_path: Path):
+    path = tmp_path / "a.cpp"
+    path.write_text(
+        "const auto table = []() {\n    Table t;\n"
+        "    for (int i = 0; i < 4; ++i) { t[i] = square(i); }\n"
+        "    total += count(t);\n    return t;\n}();\n",
+        encoding="utf-8",
+    )
+    ir = extract_boundary_ir(path, "cpp")
+    references = {e["reference"] for e in ir["edges"] if e["type"] == "calls"}
+    assert references == {"square", "count"}
+
+
+def test_declarations_in_a_block_outside_functions_are_no_calls(tmp_path: Path):
+    # The C parser reads the namespaces of some C++ headers as such a block.
+    path = tmp_path / "a.h"
+    path.write_text(
+        "{\n  Unknown * next(Item * item, Kind & kind);\n"
+        "  Item() = default;\n  state = make(1);\n"
+        "  if (state) { *state = find(2); }\n}\n",
+        encoding="utf-8",
+    )
+    ir = extract_boundary_ir(path, "c")
+    references = {e["reference"] for e in ir["edges"] if e["type"] == "calls"}
+    assert references == {"make", "find"}

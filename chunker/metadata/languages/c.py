@@ -15,9 +15,21 @@ _MACRO_DEFINITION = re.compile(rb"^[ \t]*#[ \t]*define\b(?:\\\r?\n|[^\n])*", re.
 _FUNDAMENTAL_TYPES = frozenset(
     {"auto", "long", "short", "signed", "unsigned", "wchar_t", "char8_t"}
 )
-# The nodes around code that runs, or that declares something with a body.
+# The nodes around code that runs, or that declares something with a body. A block alone
+# proves nothing: a C parser reads the C++ line ``namespace a {`` as one.
 _CODE_NODES = frozenset(
-    {"compound_statement", "field_declaration_list", "function_definition"}
+    {
+        "do_statement",
+        "field_declaration_list",
+        "for_range_loop",
+        "for_statement",
+        "function_definition",
+        "if_statement",
+        "lambda_expression",
+        "switch_statement",
+        "try_statement",
+        "while_statement",
+    }
 )
 
 
@@ -246,17 +258,27 @@ class CMetadataExtractor(BaseMetadataExtractor):
         - Macro calls: MACRO()
         """
         calls = []
-        pending = [node]
-        definitions: list[tuple[int, int]] | None = None
-        if node.type == "translation_unit":
-            definitions = [m.span() for m in _MACRO_DEFINITION.finditer(source)]
+        # Each node with the answer to: is a call in it a misread declaration? ``None``
+        # means that nothing says so yet, and ``False`` that the node is in real code.
+        whole_file = node.type == "translation_unit"
+        pending: list[tuple[Node, bool | None]] = [
+            (node, None if whole_file else False)
+        ]
+        definitions = (
+            [m.span() for m in _MACRO_DEFINITION.finditer(source)] if whole_file else []
+        )
         while pending:
-            n = pending.pop()
+            n, misread = pending.pop()
             if n.type == "attribute_specifier":
                 # ``__attribute__((format(printf, 1, 2)))`` calls no function.
                 continue
-            pending.extend(reversed(n.named_children))
-            if definitions is not None and self._is_misread(n, definitions):
+            pending.extend(
+                (child, self._is_misread(n, child, misread))
+                for child in reversed(n.named_children)
+            )
+            if n.type == "call_expression" and (
+                misread or self._is_in_definition(n, definitions)
+            ):
                 continue
             # C/C++ uses "call_expression" for function calls
             if n.type == "call_expression":
@@ -282,24 +304,28 @@ class CMetadataExtractor(BaseMetadataExtractor):
         return calls
 
     @staticmethod
-    def _is_misread(node: Node, definitions: list[tuple[int, int]]) -> bool:
-        """Say whether a call outside of functions is a declaration for a compiler.
+    def _is_misread(parent: Node, child: Node, misread: bool | None) -> bool | None:
+        """Say whether calls in ``child`` are declarations for a compiler.
 
-        After a syntax error, the parser reads the text of ``#define`` as code, and
-        ``Item *next(void);`` as a product. Outside of functions, a statement can only
-        be the call of a macro.
+        After a syntax error, the parser reads ``Item *next(void);`` as a product and
+        ``Item() = default;`` as an assignment. Outside of functions, a statement can
+        only be the call of a macro, or an assignment in a function with a misread head.
         """
-        if node.type != "call_expression":
+        if parent.type in _CODE_NODES:
             return False
+        if misread is None and parent.type == "expression_statement":
+            if child.type not in {"assignment_expression", "call_expression"}:
+                return True
+        elif misread is None and parent.type == "assignment_expression":
+            if child == parent.child_by_field_name("left"):
+                return True
+        return misread
+
+    @staticmethod
+    def _is_in_definition(node: Node, definitions: list[tuple[int, int]]) -> bool:
+        """After a syntax error, the parser reads the text of ``#define`` as code."""
         index = bisect_right(definitions, (node.start_byte, node.end_byte)) - 1
-        if index >= 0 and node.start_byte < definitions[index][1]:
-            return True
-        child, parent = node, node.parent
-        while parent is not None and parent.type not in _CODE_NODES:
-            if parent.type == "expression_statement":
-                return child.type != "call_expression"
-            child, parent = parent, parent.parent
-        return False
+        return index >= 0 and node.start_byte < definitions[index][1]
 
     @staticmethod
     def _is_comparison(arguments: Node | None) -> bool:
