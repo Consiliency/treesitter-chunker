@@ -1,0 +1,210 @@
+{
+ "call_facts": [
+  {
+   "call_kind": "call",
+   "callee_byte_end": 60,
+   "callee_byte_start": 54,
+   "file": "a.c",
+   "from": "63f4830610b784fccc950136b626d0745c2379df",
+   "id": "call:21fe1128a900eb7b9a814aaa83c328a243401447",
+   "location": {
+    "byte_end": 62,
+    "byte_start": 54,
+    "end_line": 2,
+    "start_line": 2
+   },
+   "reference": "helper",
+   "type": "calls"
+  }
+ ],
+ "errors": [],
+ "metadata": {
+  "errors": [],
+  "files_processed": 3,
+  "total_classes": 1,
+  "total_functions": 3,
+  "total_imports": 0,
+  "total_relationships": 2
+ },
+ "relationships": [
+  {
+   "candidates": [
+    "55a004dced1cf0499cb3ff09ad45d088450147f5",
+    "c80210d5320070aaea5df3bf42b36db2bdd1c329",
+    "d63867433272340f25b94e1b36c74f1f99ea56fd"
+   ],
+   "file": "a.c",
+   "from": "63f4830610b784fccc950136b626d0745c2379df",
+   "is_internal": false,
+   "line": 2,
+   "provenance": {
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "helper",
+   "resolution": "ambiguous",
+   "resolution_mode": "permissive",
+   "to": "helper",
+   "type": "dependencies"
+  },
+  {
+   "call_kind": "call",
+   "call_site_id": "call:21fe1128a900eb7b9a814aaa83c328a243401447",
+   "callee_byte_end": 60,
+   "callee_byte_start": 54,
+   "candidates": [
+    "55a004dced1cf0499cb3ff09ad45d088450147f5",
+    "c80210d5320070aaea5df3bf42b36db2bdd1c329",
+    "d63867433272340f25b94e1b36c74f1f99ea56fd"
+   ],
+   "file": "a.c",
+   "from": "63f4830610b784fccc950136b626d0745c2379df",
+   "is_internal": false,
+   "line": 2,
+   "location": {
+    "byte_end": 62,
+    "byte_start": 54,
+    "end_line": 2,
+    "start_line": 2
+   },
+   "provenance": {
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "helper",
+   "resolution": "ambiguous",
+   "resolution_mode": "permissive",
+   "to": "helper",
+   "type": "calls"
+  }
+ ],
+ "symbol_lookup": {
+  "55a004dced1cf0499cb3ff09ad45d088450147f5": {
+   "definition_id": "55a004dced1cf0499cb3ff09ad45d088450147f5",
+   "end_line": 1,
+   "file": "a.c",
+   "kind": "function",
+   "language": "c",
+   "line": 1,
+   "module": "a",
+   "name": "helper",
+   "node_id": "5ec87fe6c0383e2818160ef816aedc6819ea7c71",
+   "parent_class": "",
+   "qualified_name": "helper",
+   "semantic_path": "a.c::helper",
+   "signature": "helper(void) -> int"
+  },
+  "63f4830610b784fccc950136b626d0745c2379df": {
+   "definition_id": "63f4830610b784fccc950136b626d0745c2379df",
+   "end_line": 2,
+   "file": "a.c",
+   "kind": "function",
+   "language": "c",
+   "line": 2,
+   "module": "a",
+   "name": "use",
+   "node_id": "0b92a11e18c0c2a69b718e0e80ab671dd32fd666",
+   "parent_class": "",
+   "qualified_name": "use",
+   "semantic_path": "a.c::use",
+   "signature": "use(void) -> int"
+  },
+  "c80210d5320070aaea5df3bf42b36db2bdd1c329": {
+   "definition_id": "c80210d5320070aaea5df3bf42b36db2bdd1c329",
+   "end_line": 1,
+   "file": "b.c",
+   "kind": "function",
+   "language": "c",
+   "line": 1,
+   "module": "b",
+   "name": "helper",
+   "node_id": "bda523c3a0e858ab3ab29ad4d9d6a7f2c21ff1c7",
+   "parent_class": "",
+   "qualified_name": "helper",
+   "semantic_path": "b.c::helper",
+   "signature": "helper(void) -> int"
+  },
+  "d63867433272340f25b94e1b36c74f1f99ea56fd": {
+   "definition_id": "d63867433272340f25b94e1b36c74f1f99ea56fd",
+   "end_line": 1,
+   "file": "c.c",
+   "kind": "struct",
+   "language": "c",
+   "line": 1,
+   "module": "c",
+   "name": "helper",
+   "node_id": "04220f12aac5ce1a8c8c829752f8bce8fed43624",
+   "parent_class": "",
+   "qualified_name": "helper",
+   "semantic_path": "c.c::helper",
+   "signature": null
+  }
+ },
+ "symbols": {
+  "classes": [
+   {
+    "definition_id": "d63867433272340f25b94e1b36c74f1f99ea56fd",
+    "end_line": 1,
+    "file": "c.c",
+    "kind": "struct",
+    "language": "c",
+    "line": 1,
+    "module": "c",
+    "name": "helper",
+    "node_id": "04220f12aac5ce1a8c8c829752f8bce8fed43624",
+    "parent_class": "",
+    "qualified_name": "helper",
+    "semantic_path": "c.c::helper",
+    "signature": null
+   }
+  ],
+  "functions": [
+   {
+    "definition_id": "55a004dced1cf0499cb3ff09ad45d088450147f5",
+    "end_line": 1,
+    "file": "a.c",
+    "kind": "function",
+    "language": "c",
+    "line": 1,
+    "module": "a",
+    "name": "helper",
+    "node_id": "5ec87fe6c0383e2818160ef816aedc6819ea7c71",
+    "parent_class": "",
+    "qualified_name": "helper",
+    "semantic_path": "a.c::helper",
+    "signature": "helper(void) -> int"
+   },
+   {
+    "definition_id": "63f4830610b784fccc950136b626d0745c2379df",
+    "end_line": 2,
+    "file": "a.c",
+    "kind": "function",
+    "language": "c",
+    "line": 2,
+    "module": "a",
+    "name": "use",
+    "node_id": "0b92a11e18c0c2a69b718e0e80ab671dd32fd666",
+    "parent_class": "",
+    "qualified_name": "use",
+    "semantic_path": "a.c::use",
+    "signature": "use(void) -> int"
+   },
+   {
+    "definition_id": "c80210d5320070aaea5df3bf42b36db2bdd1c329",
+    "end_line": 1,
+    "file": "b.c",
+    "kind": "function",
+    "language": "c",
+    "line": 1,
+    "module": "b",
+    "name": "helper",
+    "node_id": "bda523c3a0e858ab3ab29ad4d9d6a7f2c21ff1c7",
+    "parent_class": "",
+    "qualified_name": "helper",
+    "semantic_path": "b.c::helper",
+    "signature": "helper(void) -> int"
+   }
+  ],
+  "imports": []
+ }
+}

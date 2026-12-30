@@ -107,6 +107,36 @@
    "semantic_path": "b.py::helper",
    "signature": "helper()"
   },
+  "8e606642ceb3253442e5a1365caae4d343ff4e87": {
+   "definition_id": "8e606642ceb3253442e5a1365caae4d343ff4e87",
+   "end_line": 11,
+   "file": "a.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "ec5f7eef58621ea6bdae1d7e3ac8202d29a40483",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.py::<module>",
+   "signature": ""
+  },
+  "a524894bc9ede8740279509962f3329b1397b04c": {
+   "definition_id": "a524894bc9ede8740279509962f3329b1397b04c",
+   "end_line": 2,
+   "file": "b.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "d9c2bcf125a101a975a7c4125f52055d9e2076d3",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.py::<module>",
+   "signature": ""
+  },
   "cc0e0b32f4c6191c861c87adc5781be27a2fc7f9": {
    "definition_id": "cc0e0b32f4c6191c861c87adc5781be27a2fc7f9",
    "end_line": 11,

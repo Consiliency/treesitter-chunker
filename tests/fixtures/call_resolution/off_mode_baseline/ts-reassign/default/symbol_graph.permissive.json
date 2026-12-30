@@ -154,6 +154,36 @@
    "qualified_name": "other",
    "semantic_path": "a.ts::other",
    "signature": "other()"
+  },
+  "de29bda610a24ec6dd2750e81d5caf85696ed0d1": {
+   "definition_id": "de29bda610a24ec6dd2750e81d5caf85696ed0d1",
+   "end_line": 1,
+   "file": "b.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "040d2ddf733c58315ef9b81d399f30ae291117dc",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.ts::<module>",
+   "signature": ""
+  },
+  "fcc819c0291ada717f5f4a716f404e205b031f12": {
+   "definition_id": "fcc819c0291ada717f5f4a716f404e205b031f12",
+   "end_line": 3,
+   "file": "a.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "c8faf0aac0bb696b1c0ec6caddcd152529db596c",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.ts::<module>",
+   "signature": ""
   }
  },
  "symbols": {

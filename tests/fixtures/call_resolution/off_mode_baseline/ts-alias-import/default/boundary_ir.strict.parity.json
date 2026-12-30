@@ -110,7 +110,7 @@
   "files_total": 4,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 9,
+  "nodes_total": 13,
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
@@ -194,6 +194,43 @@
    },
    "symbol": "helper",
    "symbol_id": "311b9c2d906bbf938c21222afcc73166a3105649"
+  },
+  {
+   "definition_id": "474dfc07b3d9383312aae8cd08a435b7eb4482bc",
+   "file_id": "ba3c9a4529a24d88d84fdf11e373777a40b76b2e",
+   "id": "474dfc07b3d9383312aae8cd08a435b7eb4482bc",
+   "identity": {
+    "source": "definition_id",
+    "value": "474dfc07b3d9383312aae8cd08a435b7eb4482bc"
+   },
+   "kind": "module",
+   "language": "typescript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "6a2b6339bb1b09a0c1ac5f0b5e5c041855fba8eb",
+   "parent": null,
+   "path": "h1.ts",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "h1.ts::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 39,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   },
   {
    "definition_id": "71e3346561facb716b3e39426b1818dd7ae3d6f3",
@@ -395,6 +432,117 @@
     "start_line": 1
    },
    "symbol": null,
+   "symbol_id": null
+  },
+  {
+   "definition_id": "cfc2a2c16982248052f7f4054ea402dbd70b192c",
+   "file_id": "c150a6ba96a19fe37f3260ee22f5dae69e590ece",
+   "id": "cfc2a2c16982248052f7f4054ea402dbd70b192c",
+   "identity": {
+    "source": "definition_id",
+    "value": "cfc2a2c16982248052f7f4054ea402dbd70b192c"
+   },
+   "kind": "module",
+   "language": "typescript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "561a4077f77a5d140ecaa5cd3165aaa4185b041d",
+   "parent": null,
+   "path": "svc.ts",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "svc.ts::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 34,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
+   "definition_id": "e55623024a735aa07cacb7fa6cbef10d2f683494",
+   "file_id": "41378ea32cbe6c087846a91dfcb3e0b61222839f",
+   "id": "e55623024a735aa07cacb7fa6cbef10d2f683494",
+   "identity": {
+    "source": "definition_id",
+    "value": "e55623024a735aa07cacb7fa6cbef10d2f683494"
+   },
+   "kind": "module",
+   "language": "typescript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "bd4be47709e07394a67eb021ae630b781fb6c285",
+   "parent": null,
+   "path": "h2.ts",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "h2.ts::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 39,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
+   "definition_id": "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a",
+   "file_id": "b905967c7cae0492e4b345481f6a376906e8f045",
+   "id": "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a",
+   "identity": {
+    "source": "definition_id",
+    "value": "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a"
+   },
+   "kind": "module",
+   "language": "typescript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "e1884139937fbf5009b1b246caf0d8cd9f040c7a",
+   "parent": null,
+   "path": "use.ts",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "use.ts::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 78,
+    "byte_start": 0,
+    "end_line": 2,
+    "start_line": 1
+   },
+   "symbol": "<module>",
    "symbol_id": null
   },
   {

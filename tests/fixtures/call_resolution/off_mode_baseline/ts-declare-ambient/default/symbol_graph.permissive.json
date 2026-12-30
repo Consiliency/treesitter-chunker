@@ -123,6 +123,36 @@
    "semantic_path": "b.js::amb",
    "signature": "amb()"
   },
+  "efe0f143ea2be33b74d70cb5b5176dccb56971f1": {
+   "definition_id": "efe0f143ea2be33b74d70cb5b5176dccb56971f1",
+   "end_line": 1,
+   "file": "b.js",
+   "kind": "module",
+   "language": "javascript",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "aea0626e4f5b2868f1cfc4108b4d8a255da2ff63",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.js::<module>",
+   "signature": ""
+  },
+  "fcc819c0291ada717f5f4a716f404e205b031f12": {
+   "definition_id": "fcc819c0291ada717f5f4a716f404e205b031f12",
+   "end_line": 2,
+   "file": "a.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "b21f4eda62463d0ca6f681f757598195e8e91a65",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.ts::<module>",
+   "signature": ""
+  },
   "ff915f9cfdda338cc67e6feaeba0e7d911d1ceeb": {
    "definition_id": "ff915f9cfdda338cc67e6feaeba0e7d911d1ceeb",
    "end_line": 1,

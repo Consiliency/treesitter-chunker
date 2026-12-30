@@ -405,6 +405,21 @@
    "qualified_name": "outer",
    "semantic_path": "src/lib.rs::outer",
    "signature": "outer(xs: &[i32]) -> i32"
+  },
+  "9a7461660e5b6fe5f65c25ec725b1a0a4ed9fa7e": {
+   "definition_id": "9a7461660e5b6fe5f65c25ec725b1a0a4ed9fa7e",
+   "end_line": 16,
+   "file": "src/lib.rs",
+   "kind": "module",
+   "language": "rust",
+   "line": 1,
+   "module": "src.lib",
+   "name": "<module>",
+   "node_id": "a7a14fa30dfc096a9b6fa1ed50f402ab6d2ecd31",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "src/lib.rs::<module>",
+   "signature": ""
   }
  },
  "symbols": {

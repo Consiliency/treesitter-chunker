@@ -110,6 +110,60 @@
    "source": "11c7229ed29a5934718e054c43110cc40365887a",
    "target": "t",
    "type": "dependencies"
+  },
+  {
+   "call_site_id": "call:23a331c91430402f99351e551ff641b6c073b478",
+   "candidates": [],
+   "file": "use.js",
+   "id": "call:23a331c91430402f99351e551ff641b6c073b478",
+   "location": {
+    "byte_end": 30,
+    "byte_start": 14,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "metadata": {
+    "file": "use.js",
+    "is_internal": false
+   },
+   "provenance": {
+    "enforcement_grade": "strict",
+    "resolution_mode": "strict",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "require",
+   "resolution": "unresolved",
+   "source": "24fc647f81b1e6229acff7aac6e90c553b0537a2",
+   "target": "require",
+   "type": "calls"
+  },
+  {
+   "call_site_id": "call:31cabb7e0b719a2cdffe88c8edef02fa05dbc6cb",
+   "candidates": [],
+   "file": "use.js",
+   "id": "call:31cabb7e0b719a2cdffe88c8edef02fa05dbc6cb",
+   "location": {
+    "byte_end": 63,
+    "byte_start": 42,
+    "end_line": 2,
+    "start_line": 2
+   },
+   "metadata": {
+    "file": "use.js",
+    "is_internal": false
+   },
+   "provenance": {
+    "enforcement_grade": "strict",
+    "resolution_mode": "strict",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "require",
+   "resolution": "unresolved",
+   "source": "84e5bc86fdfbc8ee1722ed657222adaa8d0c0bc0",
+   "target": "require",
+   "type": "calls"
   }
  ],
  "files": [
@@ -144,7 +198,7 @@
  "metrics": {
   "ambiguous_edges": 2,
   "diagnostics_total": 0,
-  "edges_total": 4,
+  "edges_total": 6,
   "failure_buckets": {},
   "files_failed": 0,
   "files_parsed": 3,
@@ -153,11 +207,11 @@
   "files_total": 3,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 5,
+  "nodes_total": 8,
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
-  "unresolved_edges": 2
+  "unresolved_edges": 4
  },
  "nodes": [
   {
@@ -234,7 +288,9 @@
     "metadata": "retrieval"
    },
    "qualified_name": "{ t }",
-   "relationships": [],
+   "relationships": [
+    "call:23a331c91430402f99351e551ff641b6c073b478"
+   ],
    "semantic_path": "use.js::{ t }",
    "signature": null,
    "span": {
@@ -245,6 +301,117 @@
    },
    "symbol": "{ t }",
    "symbol_id": "9ac0304226313ff529b56b732fad3b6db97e5988"
+  },
+  {
+   "definition_id": "25702f8882d87900f67073a81a61ce583c8bb27c",
+   "file_id": "a747050654313f5a606f35f5d44450202c060415",
+   "id": "25702f8882d87900f67073a81a61ce583c8bb27c",
+   "identity": {
+    "source": "definition_id",
+    "value": "25702f8882d87900f67073a81a61ce583c8bb27c"
+   },
+   "kind": "module",
+   "language": "javascript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "8638d3a1a6cee8fa244ee3fda457f38d4ea11daa",
+   "parent": null,
+   "path": "svc.js",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "svc.js::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 51,
+    "byte_start": 0,
+    "end_line": 2,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
+   "definition_id": "319a0dd30beb75c35e205651c9c5dce2125c88b6",
+   "file_id": "89375ae8c5644b9c08b49368bb0c5a32d1e2cf2d",
+   "id": "319a0dd30beb75c35e205651c9c5dce2125c88b6",
+   "identity": {
+    "source": "definition_id",
+    "value": "319a0dd30beb75c35e205651c9c5dce2125c88b6"
+   },
+   "kind": "module",
+   "language": "javascript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "f11a59c30fbd2dac7cefc0077e7f64e47ae9eb75",
+   "parent": null,
+   "path": "other.js",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "other.js::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 27,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
+   "definition_id": "5508e631d1b9e561f3a76233664faed5d6f5167f",
+   "file_id": "cf55626089bab21310c8c8b895598b9497366fa9",
+   "id": "5508e631d1b9e561f3a76233664faed5d6f5167f",
+   "identity": {
+    "source": "definition_id",
+    "value": "5508e631d1b9e561f3a76233664faed5d6f5167f"
+   },
+   "kind": "module",
+   "language": "javascript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "8e80f14d9b81f312e267ff9d67f48f7aef94697c",
+   "parent": null,
+   "path": "use.js",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "use.js::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 102,
+    "byte_start": 0,
+    "end_line": 3,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   },
   {
    "definition_id": "84e5bc86fdfbc8ee1722ed657222adaa8d0c0bc0",
@@ -273,7 +440,9 @@
     "metadata": "retrieval"
    },
    "qualified_name": "m",
-   "relationships": [],
+   "relationships": [
+    "call:31cabb7e0b719a2cdffe88c8edef02fa05dbc6cb"
+   ],
    "semantic_path": "use.js::m",
    "signature": null,
    "span": {

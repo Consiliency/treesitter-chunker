@@ -1,22 +1,22 @@
 {
  "files": {
   "a.py": {
-   "cache_key": "boundary:v4:44c273e342c1019ed045537c8be94ea3ed1323faea583bd7e3461ef856dd5174",
+   "cache_key": "boundary:v4:7f40c04b7d51eea562161e9987274420f22737beb29d326a6794895f4608ce17",
    "key_payload": {
-    "call_resolution_version": "49",
+    "call_resolution_version": "50",
     "content_hash": "sha1:6997843a4735a1d3bd372e3df1a3e9ee674303e4",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "python",
     "path": "a.py",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

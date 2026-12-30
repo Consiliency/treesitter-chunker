@@ -1,22 +1,22 @@
 {
  "files": {
   "pkg/svc.py": {
-   "cache_key": "boundary:v4:232be3acf1a31ae162dc0bfd2a6962dd3db5a697a20eaaa7a0ae66c3249e8f0d",
+   "cache_key": "boundary:v4:02754f6897630ac9195da0ae165ac01904c91969b87e3390261aa33469798776",
    "key_payload": {
-    "call_resolution_version": "49",
+    "call_resolution_version": "50",
     "content_hash": "sha1:e2dd7b02c7606331e7b68f81ca277bd3e5290a62",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-python:source=official:tree-sitter-python@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "python",
     "path": "pkg/svc.py",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

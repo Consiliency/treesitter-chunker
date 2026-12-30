@@ -2,6 +2,33 @@
  "diagnostics": [],
  "edges": [
   {
+   "call_site_id": "call:a349c1f4d19601117048a2ff59c4c1067f954b4e",
+   "candidates": [],
+   "file": "a4.py",
+   "id": "call:a349c1f4d19601117048a2ff59c4c1067f954b4e",
+   "location": {
+    "byte_end": 119,
+    "byte_start": 74,
+    "end_line": 12,
+    "start_line": 12
+   },
+   "metadata": {
+    "file": "a4.py",
+    "is_internal": false
+   },
+   "provenance": {
+    "enforcement_grade": "strict",
+    "resolution_mode": "strict",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "setattr",
+   "resolution": "unresolved",
+   "source": "01585a094e955daf107724c55cd1e25cace9397d",
+   "target": "setattr",
+   "type": "calls"
+  },
+  {
    "call_site_id": "call:cc3ef0a110ecea8ba27ffcda51ec77b9fcf60e95",
    "candidates": [
     "1fda38f714a36163bfd3f964d68dfbda812d3bf9",
@@ -126,6 +153,33 @@
    "type": "dependencies"
   },
   {
+   "call_site_id": "call:b952f9731a664f8661e8f5765d5bdb0be9475557",
+   "candidates": [],
+   "file": "a1.py",
+   "id": "call:b952f9731a664f8661e8f5765d5bdb0be9475557",
+   "location": {
+    "byte_end": 74,
+    "byte_start": 61,
+    "end_line": 9,
+    "start_line": 9
+   },
+   "metadata": {
+    "file": "a1.py",
+    "is_internal": false
+   },
+   "provenance": {
+    "enforcement_grade": "strict",
+    "resolution_mode": "strict",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "exec",
+   "resolution": "unresolved",
+   "source": "9a310bcefe507ab98b5c8004839f7aeda58e5db8",
+   "target": "exec",
+   "type": "calls"
+  },
+  {
    "call_site_id": "call:8e256862221a5532743bbd5398c4eebb6881e1f6",
    "candidates": [
     "1fda38f714a36163bfd3f964d68dfbda812d3bf9",
@@ -188,6 +242,33 @@
    "type": "dependencies"
   },
   {
+   "call_site_id": "call:120acc2a00fb972f6a0d60dbb3b8ad56f172dfb2",
+   "candidates": [],
+   "file": "a3.py",
+   "id": "call:120acc2a00fb972f6a0d60dbb3b8ad56f172dfb2",
+   "location": {
+    "byte_end": 67,
+    "byte_start": 61,
+    "end_line": 9,
+    "start_line": 9
+   },
+   "metadata": {
+    "file": "a3.py",
+    "is_internal": false
+   },
+   "provenance": {
+    "enforcement_grade": "strict",
+    "resolution_mode": "strict",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "vars",
+   "resolution": "unresolved",
+   "source": "c2e4561cae912a857e2b9a34ad64797d4e476644",
+   "target": "vars",
+   "type": "calls"
+  },
+  {
    "call_site_id": "call:ad5a3d9e6000bd6572b6f7f4725fb7aaec71e369",
    "candidates": [
     "1fda38f714a36163bfd3f964d68dfbda812d3bf9",
@@ -248,6 +329,33 @@
    "source": "c910856f5ad24197d2ca19217a086ed9c459011d",
    "target": "helper",
    "type": "dependencies"
+  },
+  {
+   "call_site_id": "call:1aa60541d99b7153d31b72a4cb59179ea3035049",
+   "candidates": [],
+   "file": "a2.py",
+   "id": "call:1aa60541d99b7153d31b72a4cb59179ea3035049",
+   "location": {
+    "byte_end": 70,
+    "byte_start": 61,
+    "end_line": 9,
+    "start_line": 9
+   },
+   "metadata": {
+    "file": "a2.py",
+    "is_internal": false
+   },
+   "provenance": {
+    "enforcement_grade": "strict",
+    "resolution_mode": "strict",
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "globals",
+   "resolution": "unresolved",
+   "source": "ecc7c6d9f1959bac607f7743743177e119183fac",
+   "target": "globals",
+   "type": "calls"
   }
  ],
  "files": [
@@ -291,7 +399,7 @@
  "metrics": {
   "ambiguous_edges": 8,
   "diagnostics_total": 0,
-  "edges_total": 8,
+  "edges_total": 12,
   "failure_buckets": {},
   "files_failed": 0,
   "files_parsed": 4,
@@ -300,13 +408,52 @@
   "files_total": 4,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 8,
+  "nodes_total": 12,
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
-  "unresolved_edges": 0
+  "unresolved_edges": 4
  },
  "nodes": [
+  {
+   "definition_id": "01585a094e955daf107724c55cd1e25cace9397d",
+   "file_id": "f54285cd842471272d42fce3f146949450195448",
+   "id": "01585a094e955daf107724c55cd1e25cace9397d",
+   "identity": {
+    "source": "definition_id",
+    "value": "01585a094e955daf107724c55cd1e25cace9397d"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "67e34c7182cf1c5e37d7c348124fe31390445107",
+   "parent": null,
+   "path": "a4.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [
+    "call:a349c1f4d19601117048a2ff59c4c1067f954b4e"
+   ],
+   "semantic_path": "a4.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 120,
+    "byte_start": 0,
+    "end_line": 12,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
   {
    "definition_id": "1fda38f714a36163bfd3f964d68dfbda812d3bf9",
    "file_id": "f7a73ff8dfd5df7ad02827ef08a9b0eb74853ad7",
@@ -474,6 +621,45 @@
    "symbol_id": "a8b00c2aeae7defd4d028f95c6758fa99a5dd8ac"
   },
   {
+   "definition_id": "9a310bcefe507ab98b5c8004839f7aeda58e5db8",
+   "file_id": "f7a73ff8dfd5df7ad02827ef08a9b0eb74853ad7",
+   "id": "9a310bcefe507ab98b5c8004839f7aeda58e5db8",
+   "identity": {
+    "source": "definition_id",
+    "value": "9a310bcefe507ab98b5c8004839f7aeda58e5db8"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "b2efa7bdff1acbec242bbb136c778ff1e349b00b",
+   "parent": null,
+   "path": "a1.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [
+    "call:b952f9731a664f8661e8f5765d5bdb0be9475557"
+   ],
+   "semantic_path": "a1.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 75,
+    "byte_start": 0,
+    "end_line": 9,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
    "definition_id": "a29e94f18cb45a0e387125a4cb12ddf02154d89d",
    "file_id": "42455de27bed1cad41dd8d4b1cee1888de8cd3bf",
    "id": "a29e94f18cb45a0e387125a4cb12ddf02154d89d",
@@ -557,6 +743,45 @@
    "symbol_id": "81493b000aa29736dba8a0522d83903a33f05d3b"
   },
   {
+   "definition_id": "c2e4561cae912a857e2b9a34ad64797d4e476644",
+   "file_id": "42455de27bed1cad41dd8d4b1cee1888de8cd3bf",
+   "id": "c2e4561cae912a857e2b9a34ad64797d4e476644",
+   "identity": {
+    "source": "definition_id",
+    "value": "c2e4561cae912a857e2b9a34ad64797d4e476644"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "04034d3368c2b82e51f2095c653830ff0ef59d46",
+   "parent": null,
+   "path": "a3.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [
+    "call:120acc2a00fb972f6a0d60dbb3b8ad56f172dfb2"
+   ],
+   "semantic_path": "a3.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 84,
+    "byte_start": 0,
+    "end_line": 9,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
    "definition_id": "c910856f5ad24197d2ca19217a086ed9c459011d",
    "file_id": "f54285cd842471272d42fce3f146949450195448",
    "id": "c910856f5ad24197d2ca19217a086ed9c459011d",
@@ -638,6 +863,45 @@
    },
    "symbol": "helper",
    "symbol_id": "5bfe8616e14b2878aa7e654b6b1f0a9ddb0125c3"
+  },
+  {
+   "definition_id": "ecc7c6d9f1959bac607f7743743177e119183fac",
+   "file_id": "4d79ec9b11625ece584bed39b085a66d3c146066",
+   "id": "ecc7c6d9f1959bac607f7743743177e119183fac",
+   "identity": {
+    "source": "definition_id",
+    "value": "ecc7c6d9f1959bac607f7743743177e119183fac"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "0c80c971b08ed7a4a797ee6286b1ac8e5a037292",
+   "parent": null,
+   "path": "a2.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [
+    "call:1aa60541d99b7153d31b72a4cb59179ea3035049"
+   ],
+   "semantic_path": "a2.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 87,
+    "byte_start": 0,
+    "end_line": 9,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   }
  ],
  "run": {

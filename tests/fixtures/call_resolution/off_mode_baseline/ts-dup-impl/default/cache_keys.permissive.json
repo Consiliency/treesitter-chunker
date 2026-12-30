@@ -1,41 +1,41 @@
 {
  "files": {
   "a.ts": {
-   "cache_key": "boundary:v4:245680cbdc602bd6b4d6f4d8fb723761fe1edbaa9d91dca1de0d25df2ece3a71",
+   "cache_key": "boundary:v4:a8d224c472cfe8dd9ddf8c0f1f217e28705f8abe86ac292d1bec5a04eb2b4c10",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:bc1e10944f034cb4230c326a543a744794f523e4",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "a.ts",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "other.ts": {
-   "cache_key": "boundary:v4:271596277557bc11ee2b48ff71223658ba782ce363a5caf893fa52c123afcedd",
+   "cache_key": "boundary:v4:af4a041da4ccb9f290016215fddeea0043f03974b140781da4a394987bc2b1d4",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:a8a50c1908a2c11decf2fd71dada354423d351ca",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-typescript:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-typescript:source=official:treesitter-chunker-typescript-grammar@0.2.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "typescript",
     "path": "other.ts",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

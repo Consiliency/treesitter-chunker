@@ -1,6 +1,38 @@
 {
  "call_facts": [
   {
+   "call_kind": "decorator",
+   "callee_byte_end": 39,
+   "callee_byte_start": 31,
+   "file": "a.py",
+   "from": "8cf15f1b225a23d30d6d181029a4edc8469f5bfb",
+   "id": "call:d5c3b6301539cdd135ec4794649e1d567548564c",
+   "location": {
+    "byte_end": 39,
+    "byte_start": 30,
+    "end_line": 4,
+    "start_line": 4
+   },
+   "reference": "overload",
+   "type": "calls"
+  },
+  {
+   "call_kind": "decorator",
+   "callee_byte_end": 75,
+   "callee_byte_start": 67,
+   "file": "a.py",
+   "from": "4d4cd9d7f3fd6e82443194cd97630678d117be81",
+   "id": "call:ed13bf5317244aa967930479df762a9e413e1e08",
+   "location": {
+    "byte_end": 75,
+    "byte_start": 66,
+    "end_line": 6,
+    "start_line": 6
+   },
+   "reference": "overload",
+   "type": "calls"
+  },
+  {
    "call_kind": "call",
    "callee_byte_end": 150,
    "callee_byte_start": 149,
@@ -24,7 +56,7 @@
   "total_classes": 0,
   "total_functions": 4,
   "total_imports": 0,
-  "total_relationships": 2
+  "total_relationships": 4
  },
  "relationships": [
   {
@@ -46,6 +78,58 @@
    "resolution_mode": "strict",
    "to": "f",
    "type": "dependencies"
+  },
+  {
+   "call_kind": "decorator",
+   "call_site_id": "call:d5c3b6301539cdd135ec4794649e1d567548564c",
+   "callee_byte_end": 39,
+   "callee_byte_start": 31,
+   "candidates": [],
+   "file": "a.py",
+   "from": "8cf15f1b225a23d30d6d181029a4edc8469f5bfb",
+   "is_internal": false,
+   "line": 4,
+   "location": {
+    "byte_end": 39,
+    "byte_start": 30,
+    "end_line": 4,
+    "start_line": 4
+   },
+   "provenance": {
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "overload",
+   "resolution": "unresolved",
+   "resolution_mode": "strict",
+   "to": "overload",
+   "type": "calls"
+  },
+  {
+   "call_kind": "decorator",
+   "call_site_id": "call:ed13bf5317244aa967930479df762a9e413e1e08",
+   "callee_byte_end": 75,
+   "callee_byte_start": 67,
+   "candidates": [],
+   "file": "a.py",
+   "from": "4d4cd9d7f3fd6e82443194cd97630678d117be81",
+   "is_internal": false,
+   "line": 6,
+   "location": {
+    "byte_end": 75,
+    "byte_start": 66,
+    "end_line": 6,
+    "start_line": 6
+   },
+   "provenance": {
+    "resolver": "extract_symbol_graph",
+    "source": "syntax"
+   },
+   "reference": "overload",
+   "resolution": "unresolved",
+   "resolution_mode": "strict",
+   "to": "overload",
+   "type": "calls"
   },
   {
    "call_kind": "call",
@@ -108,6 +192,21 @@
    "qualified_name": "f",
    "semantic_path": "a.py::f",
    "signature": "f(x: int) -> int"
+  },
+  "8e606642ceb3253442e5a1365caae4d343ff4e87": {
+   "definition_id": "8e606642ceb3253442e5a1365caae4d343ff4e87",
+   "end_line": 13,
+   "file": "a.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "11c7c0dc8c0256dc2d6b006aa4b38b550015631f",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.py::<module>",
+   "signature": ""
   },
   "91f65f3c6a4968f1142f1c766dd43def82edfd62": {
    "definition_id": "91f65f3c6a4968f1142f1c766dd43def82edfd62",

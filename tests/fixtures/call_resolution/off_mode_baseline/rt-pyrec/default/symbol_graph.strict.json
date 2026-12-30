@@ -393,6 +393,21 @@
    "semantic_path": "svc.py::only_b",
    "signature": "only_b()"
   },
+  "60bdee6f0d988b4cd26555ca2c1a91092a0c7143": {
+   "definition_id": "60bdee6f0d988b4cd26555ca2c1a91092a0c7143",
+   "end_line": 27,
+   "file": "svc.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "svc",
+   "name": "<module>",
+   "node_id": "bc36c7a5315f70874ff5a2b83756c5dc7ec13bde",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "svc.py::<module>",
+   "signature": ""
+  },
   "e0fe8a0139fba5c8ccc71e40a685170f38e0512e": {
    "definition_id": "e0fe8a0139fba5c8ccc71e40a685170f38e0512e",
    "end_line": 12,

@@ -79,6 +79,21 @@
   }
  ],
  "symbol_lookup": {
+  "6a3cac5a26b58d8fd4f489559c895afe34e051d7": {
+   "definition_id": "6a3cac5a26b58d8fd4f489559c895afe34e051d7",
+   "end_line": 5,
+   "file": "app.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "app",
+   "name": "<module>",
+   "node_id": "a5d618d1227f5e9d1f70ea9540264504875a515b",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "app.py::<module>",
+   "signature": ""
+  },
   "8ad53b894978a2203fa65e638e6062c9f1f7c917": {
    "definition_id": "8ad53b894978a2203fa65e638e6062c9f1f7c917",
    "end_line": 2,
@@ -93,6 +108,21 @@
    "qualified_name": "helper",
    "semantic_path": "D/sub.py::helper",
    "signature": "helper()"
+  },
+  "90912f43a7c7bfbc6c2247048d58fda83b75a786": {
+   "definition_id": "90912f43a7c7bfbc6c2247048d58fda83b75a786",
+   "end_line": 2,
+   "file": "D/sub.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "D.sub",
+   "name": "<module>",
+   "node_id": "ea4eaee9da226450ff9c2a2370713b855baa3254",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "D/sub.py::<module>",
+   "signature": ""
   },
   "969c7a10d07776913d7042e8fa406ee60039df24": {
    "definition_id": "969c7a10d07776913d7042e8fa406ee60039df24",
@@ -109,6 +139,21 @@
    "semantic_path": "other.py::helper",
    "signature": "helper()"
   },
+  "b070675656f7ee749176d65c4a27150ddee768b9": {
+   "definition_id": "b070675656f7ee749176d65c4a27150ddee768b9",
+   "end_line": 2,
+   "file": "D.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "D",
+   "name": "<module>",
+   "node_id": "47fb0947a6cf603686cdaef4c0480799462b063c",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "D.py::<module>",
+   "signature": ""
+  },
   "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6": {
    "definition_id": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
    "end_line": 5,
@@ -123,6 +168,21 @@
    "qualified_name": "go",
    "semantic_path": "app.py::go",
    "signature": "go()"
+  },
+  "daf36c1c384fea7b96a75a34f3d1f2ad7941a495": {
+   "definition_id": "daf36c1c384fea7b96a75a34f3d1f2ad7941a495",
+   "end_line": 2,
+   "file": "other.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "other",
+   "name": "<module>",
+   "node_id": "9fbbd9ce0341301d1276e312497514b8ffc0be11",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "other.py::<module>",
+   "signature": ""
   },
   "ffa3acd1f1ee062a2ac2f836e5e6976f2959f676": {
    "definition_id": "ffa3acd1f1ee062a2ac2f836e5e6976f2959f676",

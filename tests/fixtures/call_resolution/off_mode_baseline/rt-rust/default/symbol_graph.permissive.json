@@ -242,6 +242,21 @@
    "semantic_path": "k.rs::m",
    "signature": "m(&self) -> i32"
   },
+  "94986848e404c8710e5a0d282fde75c5c10e638c": {
+   "definition_id": "94986848e404c8710e5a0d282fde75c5c10e638c",
+   "end_line": 16,
+   "file": "k.rs",
+   "kind": "module",
+   "language": "rust",
+   "line": 1,
+   "module": "k",
+   "name": "<module>",
+   "node_id": "09908ca6006a276a7a285dfbe9bfcf2b376b3ee3",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "k.rs::<module>",
+   "signature": ""
+  },
   "ab531746a5283e46f3888f4ec7890e506015a202": {
    "definition_id": "ab531746a5283e46f3888f4ec7890e506015a202",
    "end_line": 2,

@@ -94,6 +94,36 @@
    "semantic_path": "a.py::caller",
    "signature": "caller()"
   },
+  "8e606642ceb3253442e5a1365caae4d343ff4e87": {
+   "definition_id": "8e606642ceb3253442e5a1365caae4d343ff4e87",
+   "end_line": 10,
+   "file": "a.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "11878890077f5c979303c4eac2e2c5a6ed5311fa",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.py::<module>",
+   "signature": ""
+  },
+  "a524894bc9ede8740279509962f3329b1397b04c": {
+   "definition_id": "a524894bc9ede8740279509962f3329b1397b04c",
+   "end_line": 2,
+   "file": "b.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "c6da8620ef0c5c4b8476d7d9792ba313c743020c",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.py::<module>",
+   "signature": ""
+  },
   "bc8832146bfbdfeaf34d71cf2927b224b6f29445": {
    "definition_id": "bc8832146bfbdfeaf34d71cf2927b224b6f29445",
    "end_line": 2,

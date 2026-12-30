@@ -77,6 +77,51 @@
   }
  ],
  "symbol_lookup": {
+  "35e48a292481fe181ebd29f0891a47b9e68334b2": {
+   "definition_id": "35e48a292481fe181ebd29f0891a47b9e68334b2",
+   "end_line": 1,
+   "file": "other.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "other",
+   "name": "<module>",
+   "node_id": "ce389c0d31696de133e9661883665a9bfd5e18af",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "other.ts::<module>",
+   "signature": ""
+  },
+  "416c97eb57c9b5a8e7798a66dba65f0557203e56": {
+   "definition_id": "416c97eb57c9b5a8e7798a66dba65f0557203e56",
+   "end_line": 1,
+   "file": "index.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "index",
+   "name": "<module>",
+   "node_id": "7b2269491cd44763f5db5aee65545829859145e1",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "index.ts::<module>",
+   "signature": ""
+  },
+  "8de719af0d9849a49f1a42cbcc9f800eb24e6835": {
+   "definition_id": "8de719af0d9849a49f1a42cbcc9f800eb24e6835",
+   "end_line": 1,
+   "file": "impl.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "impl",
+   "name": "<module>",
+   "node_id": "b27fa87c04a7d83ac048e9d989591ba58c59bf2f",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "impl.ts::<module>",
+   "signature": ""
+  },
   "8e8ae04d155120e4ce7dc9383990e5f6921af32a": {
    "definition_id": "8e8ae04d155120e4ce7dc9383990e5f6921af32a",
    "end_line": 1,
@@ -121,6 +166,21 @@
    "qualified_name": "t",
    "semantic_path": "impl.ts::t",
    "signature": "t()"
+  },
+  "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a": {
+   "definition_id": "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a",
+   "end_line": 2,
+   "file": "use.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "use",
+   "name": "<module>",
+   "node_id": "6c4be2de15e250e228852348b5ea8da057410654",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "use.ts::<module>",
+   "signature": ""
   }
  },
  "symbols": {

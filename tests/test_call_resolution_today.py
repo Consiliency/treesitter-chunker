@@ -90,7 +90,11 @@ PY48_SHA256 = "0e97a9bebf20a93687534f5b1478c03522295a37c36bc8c1cb8fabab2bccae31"
 # for byte when the canonical snapshot got them (treesitter-chunker#1049).
 PY49_MANIFEST = BASELINE_MANIFEST.replace("baseline/", "baseline_py49/")
 PY49_SHA256 = "14e2f556a7a01613f4c3f04ff321c3992b519c2ff9d86076037c4cadfdb882f3"
-CANDIDATE_SHA256 = "0c60f009b09da227362455751d1f0e7d8fc366f01f4f35ffaa4e13dd1ab387a2"
+# The snapshot of version 10, before calls outside functions and classes had an owner,
+# kept byte for byte when the canonical snapshot got them (treesitter-chunker#1025).
+V10_MANIFEST = BASELINE_MANIFEST.replace("baseline/", "baseline_v10/")
+V10_SHA256 = "0c60f009b09da227362455751d1f0e7d8fc366f01f4f35ffaa4e13dd1ab387a2"
+CANDIDATE_SHA256 = "56741b77c808aac63054cbebeed4e5ce5aceb25bd506d7d83c22fc58e3d5fe73"
 
 
 @pytest.mark.parametrize(
@@ -100,6 +104,7 @@ CANDIDATE_SHA256 = "0c60f009b09da227362455751d1f0e7d8fc366f01f4f35ffaa4e13dd1ab3
         (ARCHIVE_MANIFEST, MANIFEST_SHA256),
         (PY48_MANIFEST, PY48_SHA256),
         (PY49_MANIFEST, PY49_SHA256),
+        (V10_MANIFEST, V10_SHA256),
     ],
 )
 def test_reviewed_snapshots_are_intact(manifest: str, expected: str) -> None:
@@ -359,7 +364,13 @@ def test_baseline_manifest_never_changes_with_product_code() -> None:
 
 def _product_paths_changed_with_baseline(changed: set[str]) -> list[str]:
     if changed.isdisjoint(
-        {BASELINE_MANIFEST, ARCHIVE_MANIFEST, PY48_MANIFEST, PY49_MANIFEST}
+        {
+            BASELINE_MANIFEST,
+            ARCHIVE_MANIFEST,
+            PY48_MANIFEST,
+            PY49_MANIFEST,
+            V10_MANIFEST,
+        }
     ):
         return []
     return sorted(path for path in changed if path.startswith(PRODUCT_PREFIXES))
@@ -403,7 +414,7 @@ def test_baseline_policy_flags_only_mixed_diffs() -> None:
     assert _product_paths_changed_with_baseline(
         {BASELINE_MANIFEST, "chunker/symbol_graph.py", "cli/main.py", "tests/x.py"}
     ) == ["chunker/symbol_graph.py", "cli/main.py"]
-    for manifest in (PY48_MANIFEST, PY49_MANIFEST):
+    for manifest in (PY48_MANIFEST, PY49_MANIFEST, V10_MANIFEST):
         assert _product_paths_changed_with_baseline(
             {manifest, "chunker/call_resolution/facts.py"}
         ) == ["chunker/call_resolution/facts.py"]

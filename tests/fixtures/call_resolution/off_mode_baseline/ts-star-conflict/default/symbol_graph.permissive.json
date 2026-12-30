@@ -77,6 +77,21 @@
   }
  ],
  "symbol_lookup": {
+  "416c97eb57c9b5a8e7798a66dba65f0557203e56": {
+   "definition_id": "416c97eb57c9b5a8e7798a66dba65f0557203e56",
+   "end_line": 2,
+   "file": "index.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "index",
+   "name": "<module>",
+   "node_id": "c209f45307c18b8c3d19800ebf3b78933590765a",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "index.ts::<module>",
+   "signature": ""
+  },
   "a6ec565ebf998845ef692f97091959a974bbe63b": {
    "definition_id": "a6ec565ebf998845ef692f97091959a974bbe63b",
    "end_line": 1,
@@ -121,6 +136,51 @@
    "qualified_name": "t",
    "semantic_path": "b.ts::t",
    "signature": "t()"
+  },
+  "de29bda610a24ec6dd2750e81d5caf85696ed0d1": {
+   "definition_id": "de29bda610a24ec6dd2750e81d5caf85696ed0d1",
+   "end_line": 1,
+   "file": "b.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "040d2ddf733c58315ef9b81d399f30ae291117dc",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.ts::<module>",
+   "signature": ""
+  },
+  "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a": {
+   "definition_id": "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a",
+   "end_line": 2,
+   "file": "use.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "use",
+   "name": "<module>",
+   "node_id": "6c4be2de15e250e228852348b5ea8da057410654",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "use.ts::<module>",
+   "signature": ""
+  },
+  "fcc819c0291ada717f5f4a716f404e205b031f12": {
+   "definition_id": "fcc819c0291ada717f5f4a716f404e205b031f12",
+   "end_line": 1,
+   "file": "a.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "fd5daa4bcf0e4198635cd28448045550adaffd2e",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.ts::<module>",
+   "signature": ""
   }
  },
  "symbols": {

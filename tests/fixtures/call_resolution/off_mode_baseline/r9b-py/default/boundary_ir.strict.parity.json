@@ -137,7 +137,7 @@
   "files_total": 1,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 4,
+  "nodes_total": 5,
   "parse_failures": 0,
   "resolved_edges": 4,
   "serialization_failures": 0,
@@ -182,6 +182,43 @@
    },
    "symbol": "only_b",
    "symbol_id": "63e0cd2d2b8f7414b91e6e9de1f01794903a2b60"
+  },
+  {
+   "definition_id": "57f74cf14880c36ad87492d8e445f9f02911f692",
+   "file_id": "8d10be58c40f457c7be0477e9501a8e1add81037",
+   "id": "57f74cf14880c36ad87492d8e445f9f02911f692",
+   "identity": {
+    "source": "definition_id",
+    "value": "57f74cf14880c36ad87492d8e445f9f02911f692"
+   },
+   "kind": "module",
+   "language": "python",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "a7573358229d1509cb6b18b4295a42e8d45dee0f",
+   "parent": null,
+   "path": "pkg/svc.py",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "pkg/svc.py::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 123,
+    "byte_start": 0,
+    "end_line": 14,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   },
   {
    "definition_id": "594720218a973a844884c1773fae913f06925282",

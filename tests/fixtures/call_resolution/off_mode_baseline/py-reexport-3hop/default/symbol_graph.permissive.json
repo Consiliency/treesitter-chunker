@@ -77,6 +77,51 @@
   }
  ],
  "symbol_lookup": {
+  "2a2489cff8b680360ab644e01161c9374c0e0681": {
+   "definition_id": "2a2489cff8b680360ab644e01161c9374c0e0681",
+   "end_line": 1,
+   "file": "p2/__init__.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "p2",
+   "name": "<module>",
+   "node_id": "2892bf3385c1faa76fc8f597ce6362b9b574dbb6",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "p2/__init__.py::<module>",
+   "signature": ""
+  },
+  "5d9991f1334ab624b4fe13729410d389297091c9": {
+   "definition_id": "5d9991f1334ab624b4fe13729410d389297091c9",
+   "end_line": 1,
+   "file": "p1/__init__.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "p1",
+   "name": "<module>",
+   "node_id": "09ad153156d4fcdc8048c39f57e9522e517b4180",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "p1/__init__.py::<module>",
+   "signature": ""
+  },
+  "6a3cac5a26b58d8fd4f489559c895afe34e051d7": {
+   "definition_id": "6a3cac5a26b58d8fd4f489559c895afe34e051d7",
+   "end_line": 5,
+   "file": "app.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "app",
+   "name": "<module>",
+   "node_id": "02021527c1eae8eb534db8116313437ce1880312",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "app.py::<module>",
+   "signature": ""
+  },
   "969c7a10d07776913d7042e8fa406ee60039df24": {
    "definition_id": "969c7a10d07776913d7042e8fa406ee60039df24",
    "end_line": 2,
@@ -91,6 +136,21 @@
    "qualified_name": "helper",
    "semantic_path": "other.py::helper",
    "signature": "helper()"
+  },
+  "aaa121d15a092ec9c2aac50fdcd794dad7ba0035": {
+   "definition_id": "aaa121d15a092ec9c2aac50fdcd794dad7ba0035",
+   "end_line": 1,
+   "file": "p3/__init__.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "p3",
+   "name": "<module>",
+   "node_id": "3d19ef666489b5ab3f918f767d59b178b9e909b7",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "p3/__init__.py::<module>",
+   "signature": ""
   },
   "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6": {
    "definition_id": "be10b2f0f4dd3bcf36c9687bbb9432243ba076d6",
@@ -121,6 +181,36 @@
    "qualified_name": "helper",
    "semantic_path": "impl.py::helper",
    "signature": "helper()"
+  },
+  "d4e82cf5bdf04a15c12ed4c827fd3c7d3fabc767": {
+   "definition_id": "d4e82cf5bdf04a15c12ed4c827fd3c7d3fabc767",
+   "end_line": 2,
+   "file": "impl.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "impl",
+   "name": "<module>",
+   "node_id": "a056d13a176711f14f0e7d212b0d1f7260878533",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "impl.py::<module>",
+   "signature": ""
+  },
+  "daf36c1c384fea7b96a75a34f3d1f2ad7941a495": {
+   "definition_id": "daf36c1c384fea7b96a75a34f3d1f2ad7941a495",
+   "end_line": 2,
+   "file": "other.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "other",
+   "name": "<module>",
+   "node_id": "50fd301dba22acc6589721fb0f473fa5a65568b9",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "other.py::<module>",
+   "signature": ""
   }
  },
  "symbols": {

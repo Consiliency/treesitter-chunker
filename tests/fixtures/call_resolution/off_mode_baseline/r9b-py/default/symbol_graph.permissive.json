@@ -152,6 +152,21 @@
    "semantic_path": "pkg/svc.py::only_b",
    "signature": "only_b()"
   },
+  "57f74cf14880c36ad87492d8e445f9f02911f692": {
+   "definition_id": "57f74cf14880c36ad87492d8e445f9f02911f692",
+   "end_line": 14,
+   "file": "pkg/svc.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "pkg.svc",
+   "name": "<module>",
+   "node_id": "a7573358229d1509cb6b18b4295a42e8d45dee0f",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "pkg/svc.py::<module>",
+   "signature": ""
+  },
   "594720218a973a844884c1773fae913f06925282": {
    "definition_id": "594720218a973a844884c1773fae913f06925282",
    "end_line": 2,

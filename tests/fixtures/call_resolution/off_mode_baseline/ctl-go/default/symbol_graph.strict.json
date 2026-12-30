@@ -94,6 +94,21 @@
    "semantic_path": "a/a.go::helper",
    "signature": "helper() -> int"
   },
+  "7b4b95ffcb9fb313c17b3a6be81b45976477e5bf": {
+   "definition_id": "7b4b95ffcb9fb313c17b3a6be81b45976477e5bf",
+   "end_line": 5,
+   "file": "a/a.go",
+   "kind": "module",
+   "language": "go",
+   "line": 1,
+   "module": "a.a",
+   "name": "<module>",
+   "node_id": "03f84061a9cc53a337f1273adc915bacb5a26dd8",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a/a.go::<module>",
+   "signature": ""
+  },
   "b0598b40e01ff7530acadbcaea13ce4dfe8faf3f": {
    "definition_id": "b0598b40e01ff7530acadbcaea13ce4dfe8faf3f",
    "end_line": 3,
@@ -124,6 +139,21 @@
    "semantic_path": "a/a.go::use",
    "signature": "use() -> int"
   },
+  "e04b2ed3060d75c908b1a2bccc9b306e023945e3": {
+   "definition_id": "e04b2ed3060d75c908b1a2bccc9b306e023945e3",
+   "end_line": 3,
+   "file": "b/b.go",
+   "kind": "module",
+   "language": "go",
+   "line": 1,
+   "module": "b.b",
+   "name": "<module>",
+   "node_id": "bacd2166d0db2f8051696a0c7dea67221631c5cb",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b/b.go::<module>",
+   "signature": ""
+  },
   "e27b5441aa1138142a84f736ef0799cff5d57b9a": {
    "definition_id": "e27b5441aa1138142a84f736ef0799cff5d57b9a",
    "end_line": 3,
@@ -138,6 +168,21 @@
    "qualified_name": "helper",
    "semantic_path": "b/b.go::helper",
    "signature": "helper() -> int"
+  },
+  "fc9ef45ec41fd8a005d00b44be6e24417c18234f": {
+   "definition_id": "fc9ef45ec41fd8a005d00b44be6e24417c18234f",
+   "end_line": 3,
+   "file": "c/c.go",
+   "kind": "module",
+   "language": "go",
+   "line": 1,
+   "module": "c.c",
+   "name": "<module>",
+   "node_id": "e0a354bbb73badf43942388276585f6fc3b0d1b7",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "c/c.go::<module>",
+   "signature": ""
   }
  },
  "symbols": {

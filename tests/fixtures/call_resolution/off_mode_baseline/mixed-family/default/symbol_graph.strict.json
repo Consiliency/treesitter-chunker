@@ -45,29 +45,24 @@
  "relationships": [
   {
    "candidates": [
-    "6aaa93ccf7af52ba054b2c63e2223607d6449855",
-    "8928a88f3719d8fcc2059218e6116210b5e8fafc",
-    "d863111925e70aaaaba83433e60fea8fcc91ca6a",
-    "ecc02047dc2440411d68ed540d234c52240969bc"
+    "8928a88f3719d8fcc2059218e6116210b5e8fafc"
    ],
    "file": "c.go",
    "from": "00a7d290703bc04b86e0f35696ff6f8ea2a519ac",
-   "is_internal": false,
+   "is_internal": true,
    "line": 5,
    "provenance": {
     "resolver": "extract_symbol_graph",
     "source": "syntax"
    },
    "reference": "helper",
-   "resolution": "ambiguous",
+   "resolution": "resolved",
    "resolution_mode": "strict",
-   "to": "helper",
+   "to": "8928a88f3719d8fcc2059218e6116210b5e8fafc",
    "type": "dependencies"
   },
   {
    "candidates": [
-    "6aaa93ccf7af52ba054b2c63e2223607d6449855",
-    "8928a88f3719d8fcc2059218e6116210b5e8fafc",
     "d863111925e70aaaaba83433e60fea8fcc91ca6a",
     "ecc02047dc2440411d68ed540d234c52240969bc"
    ],
@@ -91,14 +86,11 @@
    "callee_byte_end": 77,
    "callee_byte_start": 71,
    "candidates": [
-    "6aaa93ccf7af52ba054b2c63e2223607d6449855",
-    "8928a88f3719d8fcc2059218e6116210b5e8fafc",
-    "d863111925e70aaaaba83433e60fea8fcc91ca6a",
-    "ecc02047dc2440411d68ed540d234c52240969bc"
+    "8928a88f3719d8fcc2059218e6116210b5e8fafc"
    ],
    "file": "c.go",
    "from": "00a7d290703bc04b86e0f35696ff6f8ea2a519ac",
-   "is_internal": false,
+   "is_internal": true,
    "line": 5,
    "location": {
     "byte_end": 79,
@@ -111,9 +103,9 @@
     "source": "syntax"
    },
    "reference": "helper",
-   "resolution": "ambiguous",
+   "resolution": "resolved",
    "resolution_mode": "strict",
-   "to": "helper",
+   "to": "8928a88f3719d8fcc2059218e6116210b5e8fafc",
    "type": "calls"
   },
   {
@@ -122,8 +114,6 @@
    "callee_byte_end": 37,
    "callee_byte_start": 31,
    "candidates": [
-    "6aaa93ccf7af52ba054b2c63e2223607d6449855",
-    "8928a88f3719d8fcc2059218e6116210b5e8fafc",
     "d863111925e70aaaaba83433e60fea8fcc91ca6a",
     "ecc02047dc2440411d68ed540d234c52240969bc"
    ],
@@ -194,6 +184,66 @@
    "semantic_path": "c.go::helper",
    "signature": "helper() -> int"
   },
+  "a524894bc9ede8740279509962f3329b1397b04c": {
+   "definition_id": "a524894bc9ede8740279509962f3329b1397b04c",
+   "end_line": 2,
+   "file": "b.py",
+   "kind": "module",
+   "language": "python",
+   "line": 1,
+   "module": "b",
+   "name": "<module>",
+   "node_id": "4a651b8517ca8e1af2884060d60c97c22048dd50",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "b.py::<module>",
+   "signature": ""
+  },
+  "a5d082fb243dabe825c110d436e10b3b2f208ab8": {
+   "definition_id": "a5d082fb243dabe825c110d436e10b3b2f208ab8",
+   "end_line": 1,
+   "file": "d.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "d",
+   "name": "<module>",
+   "node_id": "81ea82e5c66650c0004c87a0e0de8fde24b95712",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "d.ts::<module>",
+   "signature": ""
+  },
+  "b4782fde5b51e9dacc4f7645b9f7dd2dae7f5fdd": {
+   "definition_id": "b4782fde5b51e9dacc4f7645b9f7dd2dae7f5fdd",
+   "end_line": 1,
+   "file": "x.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "x",
+   "name": "<module>",
+   "node_id": "7b942ddef2befce9f3413766ed82a73f30eb0da1",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "x.ts::<module>",
+   "signature": ""
+  },
+  "c2304ffae863ce8eef496a189b6c29f7f024126c": {
+   "definition_id": "c2304ffae863ce8eef496a189b6c29f7f024126c",
+   "end_line": 5,
+   "file": "c.go",
+   "kind": "module",
+   "language": "go",
+   "line": 1,
+   "module": "c",
+   "name": "<module>",
+   "node_id": "4a957cd518be0daf4b3cbe24b0b8919c4be06f0c",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "c.go::<module>",
+   "signature": ""
+  },
   "d1aac4f9be3e8d9cf42788bec84ff452ee5b71cc": {
    "definition_id": "d1aac4f9be3e8d9cf42788bec84ff452ee5b71cc",
    "end_line": 1,
@@ -238,6 +288,21 @@
    "qualified_name": "helper",
    "semantic_path": "a.ts::helper",
    "signature": "helper()"
+  },
+  "fcc819c0291ada717f5f4a716f404e205b031f12": {
+   "definition_id": "fcc819c0291ada717f5f4a716f404e205b031f12",
+   "end_line": 1,
+   "file": "a.ts",
+   "kind": "module",
+   "language": "typescript",
+   "line": 1,
+   "module": "a",
+   "name": "<module>",
+   "node_id": "f588f78f76475072c29cbcdde113aeb50ae41ce0",
+   "parent_class": "",
+   "qualified_name": "<module>",
+   "semantic_path": "a.ts::<module>",
+   "signature": ""
   }
  },
  "symbols": {

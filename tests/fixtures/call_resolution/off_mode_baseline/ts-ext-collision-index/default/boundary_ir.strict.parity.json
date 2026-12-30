@@ -101,7 +101,7 @@
   "files_total": 3,
   "graph_failures": 0,
   "metadata_failures": 0,
-  "nodes_total": 7,
+  "nodes_total": 10,
   "parse_failures": 0,
   "resolved_edges": 0,
   "serialization_failures": 0,
@@ -189,6 +189,43 @@
    "symbol_id": null
   },
   {
+   "definition_id": "7fa5e0b71276db6f0b9a50720883c40ece0f2813",
+   "file_id": "dfe5480bb820f1478b28b9675cc612911b734677",
+   "id": "7fa5e0b71276db6f0b9a50720883c40ece0f2813",
+   "identity": {
+    "source": "definition_id",
+    "value": "7fa5e0b71276db6f0b9a50720883c40ece0f2813"
+   },
+   "kind": "module",
+   "language": "javascript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "1781f81c091657119d84359a12361cbf840b8ac3",
+   "parent": null,
+   "path": "p.js",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "p.js::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 34,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
+  },
+  {
    "definition_id": "9953f622abb2baaecb6be22ed56441a450f1b478",
    "file_id": "b905967c7cae0492e4b345481f6a376906e8f045",
    "id": "9953f622abb2baaecb6be22ed56441a450f1b478",
@@ -231,6 +268,43 @@
    },
    "symbol": "a",
    "symbol_id": "a278d8cad3e0ba397b1cf2066ac26a4c507e67d4"
+  },
+  {
+   "definition_id": "9a95cccf3e80ec60ac0e7dcd120c8b919878c0f9",
+   "file_id": "4e39efe58da837e9ccfea4b30677ca5c1b6fb9fc",
+   "id": "9a95cccf3e80ec60ac0e7dcd120c8b919878c0f9",
+   "identity": {
+    "source": "definition_id",
+    "value": "9a95cccf3e80ec60ac0e7dcd120c8b919878c0f9"
+   },
+   "kind": "module",
+   "language": "typescript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "88a71aed2d6558c797bc9802cf391b2c51d6de29",
+   "parent": null,
+   "path": "p/index.ts",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "p/index.ts::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 34,
+    "byte_start": 0,
+    "end_line": 1,
+    "start_line": 1
+   },
+   "symbol": "<module>",
+   "symbol_id": null
   },
   {
    "definition_id": "c6d526574c1e2c5264ccc8b5027b812a6517bc3c",
@@ -308,6 +382,43 @@
     "start_line": 1
    },
    "symbol": null,
+   "symbol_id": null
+  },
+  {
+   "definition_id": "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a",
+   "file_id": "b905967c7cae0492e4b345481f6a376906e8f045",
+   "id": "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a",
+   "identity": {
+    "source": "definition_id",
+    "value": "eba0ad914b0a2cafc3b2af0d1cd4e38790d2778a"
+   },
+   "kind": "module",
+   "language": "typescript",
+   "metadata": {
+    "dependencies": [],
+    "exports": [],
+    "imports": [],
+    "parent_symbol": null,
+    "semantic_text": null
+   },
+   "node_id": "a71a651767cfc7b54e5141a90b32606794031bce",
+   "parent": null,
+   "path": "use.ts",
+   "provenance": {
+    "extractor": "extract_symbol_graph",
+    "metadata": "none"
+   },
+   "qualified_name": "<module>",
+   "relationships": [],
+   "semantic_path": "use.ts::<module>",
+   "signature": "",
+   "span": {
+    "byte_end": 61,
+    "byte_start": 0,
+    "end_line": 2,
+    "start_line": 1
+   },
+   "symbol": "<module>",
    "symbol_id": null
   },
   {

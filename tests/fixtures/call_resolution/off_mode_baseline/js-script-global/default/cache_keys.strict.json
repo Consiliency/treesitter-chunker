@@ -1,41 +1,41 @@
 {
  "files": {
   "s1.js": {
-   "cache_key": "boundary:v4:747a2f6040bb8f6a5591ab9cff18ed80bdc78c4457cdeda352a72fb41e2f64c0",
+   "cache_key": "boundary:v4:3f18512ec0cce4352dc297dc5938c92ec7ad2cdfb18862fdc4a9ba9d75219f57",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:842a19a535bd1289e82c4f6b7335cfe4f2a889ed",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "javascript",
     "path": "s1.js",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "s2.js": {
-   "cache_key": "boundary:v4:56582cea90cae3fa9a48b51321b0bb44a882ab9cc864c34a050fa39c20db5639",
+   "cache_key": "boundary:v4:d4cb36c5ecb953a0fe3e4f5f29022b59ad6f1f70fbde63c6847f51ad95a0800c",
    "key_payload": {
-    "call_resolution_version": "34",
+    "call_resolution_version": "36",
     "content_hash": "sha1:266c210bc57305b57b767ef57b20d2d7fd521f00",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-javascript:source=official:tree-sitter-javascript@0.25.0:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "javascript",
     "path": "s2.js",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

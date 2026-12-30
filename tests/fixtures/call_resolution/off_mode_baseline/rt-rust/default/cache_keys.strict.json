@@ -1,21 +1,21 @@
 {
  "files": {
   "k.rs": {
-   "cache_key": "boundary:v4:a46024b15bcc4fd608005e50618f0c2c47e0f4a0e7550ea65a7c88fe6a309a2f",
+   "cache_key": "boundary:v4:7a91c332d0872602f5f0408646a9fde7023890feaf675620e49941d16d179ac2",
    "key_payload": {
     "content_hash": "sha1:4de79a86bcdf80a4c2a0a70467e6c40087beeb84",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-rust:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-rust:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "rust",
     "path": "k.rs",
     "resolution_mode": "strict",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },

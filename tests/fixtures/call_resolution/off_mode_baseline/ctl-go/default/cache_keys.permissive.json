@@ -1,57 +1,57 @@
 {
  "files": {
   "a/a.go": {
-   "cache_key": "boundary:v4:c0012d76bcf745fd35d55fa9e1ade5b0b11a8f2edf6bb3d88a452554ff8c1ab1",
+   "cache_key": "boundary:v4:5ad927547639a99cf1ebedc2317abd964196ca86ef956bb459d95b831987364e",
    "key_payload": {
     "content_hash": "sha1:c14ee8022b9ff69b432e630cf7b7742779e603bd",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-go:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-go:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "go",
     "path": "a/a.go",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "b/b.go": {
-   "cache_key": "boundary:v4:a256864c66ccfc3c871165c85fce987b15fa581cfc5d68253110f457820cd184",
+   "cache_key": "boundary:v4:33059fdab9266c8f1cd9097dbc66125b4b08e1a7158b2dc70350bb87a4b6764f",
    "key_payload": {
     "content_hash": "sha1:4ca025e8444ea3b8c02555d095b59e18ec02da2b",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-go:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-go:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "go",
     "path": "b/b.go",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   },
   "c/c.go": {
-   "cache_key": "boundary:v4:b2f6f515e19c360bed0986ed00b68d5673de57e7cf784c6ced3c5932f6f5e687",
+   "cache_key": "boundary:v4:bb7812093ac8b3d29907f3e6571bc15c76dd198bb3c6af05e4968b2057d45b15",
    "key_payload": {
     "content_hash": "sha1:b9d46cd1be02c63fb39762887cd219cecc0279ba",
     "fail_fast": false,
-    "grammar_version": "tree-sitter-go:pack=1.20.0:runtime=0.26.0",
+    "grammar_version": "tree-sitter-go:pack=1.20.0:runtime=0.26.1",
     "include_retrieval_metadata": true,
     "language": "go",
     "path": "c/c.go",
     "resolution_mode": "permissive",
-    "runtime_version": "0.26.0",
+    "runtime_version": "0.26.1",
     "schema_version": "3.0",
     "semantic_min_confidence": null,
     "semantic_resolvers": null,
     "semantic_schema_version": null,
-    "tool_version": "8.0.0"
+    "tool_version": "10.0.0"
    }
   }
  },
