@@ -273,3 +273,28 @@ def test_go_shadowed_generic_call_is_not_inferred(tmp_path: Path, declaration: s
         + "\n"
     )
     _assert_calls(tmp_path / "shadow.go", "go", source, [])
+
+
+def test_rust_calls_of_a_name_in_parentheses(tmp_path: Path):
+    edges = _assert_calls(
+        tmp_path / "a.rs",
+        "rust",
+        "fn make(i: i32) {}\n"
+        "fn f(s: S) {\n"
+        "    (make)(1);\n"
+        "    ((make::<i32>))(2);\n"
+        "    (s.callback)(3);\n"
+        "    (a::b /* why */)(4);\n"
+        "    (if x { a } else { b })(5);\n"
+        "    (*pointer)(6);\n"
+        "    (|x| x)(7);\n"
+        "}\n",
+        [
+            ("(make)(1)", "make", "make", "call"),
+            ("((make::<i32>))(2)", "make", "make", "call"),
+            ("(s.callback)(3)", "s.callback", "callback", "call"),
+            ("(a::b /* why */)(4)", "a::b", "b", "call"),
+        ],
+    )
+    resolved = [e["reference"] for e in edges if e["resolution"] == "resolved"]
+    assert resolved == ["make", "make"]

@@ -361,8 +361,14 @@ class RustMetadataExtractor(BaseMetadataExtractor):
         source: bytes,
     ) -> dict[str, Any] | None:
         """Extract Rust-specific call information."""
-        if func_node.type == "generic_function":
-            callee = func_node.child_by_field_name("function")
+        if func_node.type in {"generic_function", "parenthesized_expression"}:
+            callee: Node | None = func_node
+            while callee is not None and callee.type == "parenthesized_expression":
+                # `(make)(1)` calls `make`, and `(self.f)(1)` what the field holds.
+                inner = [item for item in callee.named_children if not item.is_extra]
+                callee = inner[0] if len(inner) == 1 else None
+            if callee is not None and callee.type == "generic_function":
+                callee = callee.child_by_field_name("function")
             arguments = call_node.child_by_field_name("arguments")
             if callee is None or arguments is None or func_node.has_error:
                 return None
