@@ -1,11 +1,84 @@
 """Go-specific metadata extraction."""
 
-from typing import Any
+from functools import cache
+from typing import Any, NamedTuple
 
-from tree_sitter import Node
+from tree_sitter import Node, Query, QueryCursor
 
 from chunker.interfaces.metadata import SignatureInfo
 from chunker.metadata.extractor import BaseMetadataExtractor
+from chunker.parser import get_parser
+
+
+_PREDECLARED_TYPES = {
+    "any",
+    "bool",
+    "byte",
+    "comparable",
+    "complex64",
+    "complex128",
+    "error",
+    "float32",
+    "float64",
+    "int",
+    "int8",
+    "int16",
+    "int32",
+    "int64",
+    "rune",
+    "string",
+    "uint",
+    "uint8",
+    "uint16",
+    "uint32",
+    "uint64",
+    "uintptr",
+}
+_BINDING_DECLARATIONS = {
+    "var_spec",
+    "const_spec",
+    "parameter_declaration",
+    "variadic_parameter_declaration",
+    "type_parameter_declaration",
+}
+_COMPOSITE_TYPES = {
+    "array_type",
+    "channel_type",
+    "function_type",
+    "interface_type",
+    "map_type",
+    "slice_type",
+    "struct_type",
+}
+
+
+class _GoCallBindings(NamedTuple):
+    types: set[str]
+    generic_functions: set[str]
+    other: set[str]
+    imports: set[str]
+    dot_import: bool
+
+
+@cache
+def _go_query(*, bindings: bool) -> Query:
+    language = get_parser("go").language
+    assert language is not None
+    if not bindings:
+        return Query(language, "[(call_expression) (type_conversion_expression)] @site")
+    node_types = _BINDING_DECLARATIONS | {
+        "type_spec",
+        "type_alias",
+        "function_declaration",
+        "short_var_declaration",
+        "range_clause",
+        "receive_statement",
+        "type_switch_statement",
+        "method_declaration",
+        "import_spec",
+    }
+    alternatives = " ".join(f"({kind})" for kind in sorted(node_types))
+    return Query(language, f"[{alternatives}] @binding")
 
 
 class GoMetadataExtractor(BaseMetadataExtractor):
@@ -14,6 +87,7 @@ class GoMetadataExtractor(BaseMetadataExtractor):
     def __init__(self, language: str = "go"):
         """Initialize the Go metadata extractor."""
         super().__init__(language)
+        self._call_bindings: tuple[Node, bytes, _GoCallBindings] | None = None
 
     def extract_signature(self, node: Node, source: bytes) -> SignatureInfo | None:
         """Extract function/method signature information.
@@ -99,18 +173,309 @@ class GoMetadataExtractor(BaseMetadataExtractor):
         - Built-in functions: make(), len(), append()
         """
         calls = []
-
-        def collect_calls(n: Node, _depth: int):
-            # Go uses "call_expression" for function calls
+        bindings: _GoCallBindings | None = None
+        for _, match in QueryCursor(_go_query(bindings=False)).matches(node):
+            n = match["site"][0]
             if n.type == "call_expression":
-                func_node = n.children[0] if n.children else None
-                if func_node:
+                func_node = n.child(0)
+                if func_node is not None:
                     call_info = self._extract_go_call_info(n, func_node, source)
                     if call_info:
                         calls.append(call_info)
+                        continue
 
-        self._walk_tree(node, collect_calls)
+            candidate = self._go_generic_candidate(n)
+            if candidate is not None:
+                if bindings is None:
+                    bindings = self._go_call_bindings(node, source)
+                call_info = self._extract_go_generic_call(
+                    n, *candidate, source, bindings
+                )
+                if call_info is not None:
+                    calls.append(call_info)
         return calls
+
+    @staticmethod
+    def _go_generic_candidate(node: Node) -> tuple[Node, list[Node]] | None:
+        if node.has_error:
+            return None
+        if node.type == "type_conversion_expression":
+            generic = node.child_by_field_name("type")
+            if generic is not None and generic.type == "generic_type":
+                callee = generic.child_by_field_name("type")
+                arguments = generic.child_by_field_name("type_arguments")
+                if callee is not None and arguments is not None:
+                    return callee, [
+                        arg for arg in arguments.named_children if not arg.is_extra
+                    ]
+        else:
+            generic = node.child_by_field_name("function")
+            if generic is not None and generic.type == "index_expression":
+                callee = generic.child_by_field_name("operand")
+                index = generic.child_by_field_name("index")
+                if callee is not None and index is not None:
+                    return callee, [index]
+        return None
+
+    def _go_call_bindings(self, node: Node, source: bytes) -> _GoCallBindings:
+        root = node
+        while root.parent is not None:
+            root = root.parent
+        if self._call_bindings is not None:
+            cached_root, cached_source, bindings = self._call_bindings
+            if cached_source is source and cached_root == root:
+                return bindings
+
+        types: set[str] = set()
+        generic_functions: set[str] = set()
+        other: set[str] = set()
+        imports: set[str] = set()
+        dot_import = False
+
+        binding_nodes = (
+            QueryCursor(_go_query(bindings=True)).captures(root).get("binding", [])
+        )
+        for n in binding_nodes:
+            if n.type in {"type_spec", "type_alias", "function_declaration"}:
+                name = n.child_by_field_name("name")
+                if name is None:
+                    continue
+                text = self._get_node_text(name, source)
+                if n.type == "function_declaration":
+                    if n.parent == root and n.child_by_field_name("type_parameters"):
+                        generic_functions.add(text)
+                    else:
+                        other.add(text)
+                elif n.parent is not None and n.parent.parent == root:
+                    types.add(text)
+                else:
+                    other.add(text)
+            elif n.type in _BINDING_DECLARATIONS:
+                other.update(
+                    self._get_node_text(name, source)
+                    for name in n.children_by_field_name("name")
+                )
+            elif n.type in {
+                "short_var_declaration",
+                "range_clause",
+                "receive_statement",
+            }:
+                if n.type == "short_var_declaration" or any(
+                    child.type == ":=" for child in n.children
+                ):
+                    left = n.child_by_field_name("left")
+                    if left is not None:
+                        other.update(
+                            self._get_node_text(name, source)
+                            for name in left.named_children
+                            if name.type == "identifier"
+                        )
+            elif n.type == "type_switch_statement":
+                alias = n.child_by_field_name("alias")
+                if alias is not None:
+                    other.update(
+                        self._get_node_text(name, source)
+                        for name in alias.named_children
+                    )
+            elif n.type == "method_declaration":
+                receiver = n.child_by_field_name("receiver")
+                parameter = receiver.named_child(0) if receiver is not None else None
+                receiver_type = (
+                    parameter.child_by_field_name("type")
+                    if parameter is not None
+                    else None
+                )
+                if receiver_type is not None and receiver_type.type == "pointer_type":
+                    receiver_type = receiver_type.named_child(0)
+                if receiver_type is not None and receiver_type.type == "generic_type":
+                    args = receiver_type.child_by_field_name("type_arguments")
+                    if args is not None:
+                        other.update(
+                            self._get_node_text(type_parameter, source)
+                            for arg in args.named_children
+                            if arg.type == "type_elem"
+                            and (type_parameter := arg.named_child(0)) is not None
+                            and type_parameter.type == "type_identifier"
+                        )
+            elif n.type == "import_spec":
+                name = n.child_by_field_name("name")
+                if name is not None:
+                    if name.type == "dot":
+                        dot_import = True
+                    elif name.type == "package_identifier":
+                        imports.add(self._get_node_text(name, source))
+                else:
+                    path = n.child_by_field_name("path")
+                    if path is not None:
+                        basename = self._get_node_text(path, source)[1:-1].split("/")
+                        if (
+                            len(basename) > 1
+                            and basename[-1].startswith("v")
+                            and (basename[-1][1:].isdigit())
+                        ):
+                            basename.pop()
+                        imports.add(basename[-1])
+
+        bindings = _GoCallBindings(types, generic_functions, other, imports, dot_import)
+        self._call_bindings = root, source, bindings
+        return bindings
+
+    @staticmethod
+    def _go_type_argument(
+        node: Node, source: bytes, bindings: _GoCallBindings, known_generic: bool
+    ) -> bool:
+        pending = [(node, known_generic)]
+        while pending:
+            part, certain = pending.pop()
+            if part.type in {"identifier", "type_identifier"}:
+                name = source[part.start_byte : part.end_byte].decode("utf-8")
+                if name in bindings.other or name in bindings.imports:
+                    return False
+                if name in bindings.generic_functions or (
+                    not certain
+                    and name not in bindings.types
+                    and (bindings.dot_import or name not in _PREDECLARED_TYPES)
+                ):
+                    return False
+            elif part.type in {"qualified_type", "selector_expression"}:
+                package = part.child_by_field_name(
+                    "package"
+                ) or part.child_by_field_name("operand")
+                if (
+                    not certain
+                    or package is None
+                    or package.type
+                    not in {
+                        "package_identifier",
+                        "identifier",
+                    }
+                ):
+                    return False
+                name = source[package.start_byte : package.end_byte].decode("utf-8")
+                if (
+                    name in bindings.other
+                    or name in bindings.types
+                    or (name in bindings.generic_functions)
+                ):
+                    return False
+            elif part.type in {
+                "type_elem",
+                "parenthesized_type",
+                "parenthesized_expression",
+            }:
+                pending.extend(
+                    (child, certain)
+                    for child in part.named_children
+                    if not child.is_extra
+                )
+            elif part.type in {"pointer_type", "unary_expression"}:
+                operator = part.child(0)
+                operand = part.named_child(0)
+                if operator is None or operator.type != "*" or operand is None:
+                    return False
+                pending.append((operand, certain))
+            elif part.type == "generic_type":
+                base = part.child_by_field_name("type")
+                args = part.child_by_field_name("type_arguments")
+                if base is None or args is None:
+                    return False
+                pending.extend(((base, certain), (args, True)))
+            elif (
+                part.type in _COMPOSITE_TYPES
+                or certain
+                and part.type
+                in {
+                    "field_declaration_list",
+                    "field_declaration",
+                    "parameter_list",
+                    "parameter_declaration",
+                    "variadic_parameter_declaration",
+                    "method_elem",
+                    "type_arguments",
+                    "negated_type",
+                }
+            ):
+                # Array lengths and member/parameter names are value positions.
+                length = part.child_by_field_name("length")
+                pending.extend(
+                    (child, True)
+                    for child in part.named_children
+                    if not child.is_extra
+                    and child != length
+                    and child.type
+                    not in {
+                        "identifier",
+                        "field_identifier",
+                        "interpreted_string_literal",
+                        "raw_string_literal",
+                    }
+                )
+            else:
+                return False
+        return True
+
+    def _extract_go_generic_call(
+        self,
+        node: Node,
+        callee: Node,
+        arguments: list[Node],
+        source: bytes,
+        bindings: _GoCallBindings,
+    ) -> dict[str, Any] | None:
+        known_generic = False
+        if callee.type in {"identifier", "type_identifier"}:
+            name = self._get_node_text(callee, source)
+            if (
+                name in bindings.types
+                or name in bindings.other
+                or name in bindings.imports
+                or bindings.dot_import
+            ):
+                return None
+            known_generic = name in bindings.generic_functions
+        elif callee.type in {"qualified_type", "selector_expression"}:
+            package = callee.child_by_field_name(
+                "package"
+            ) or callee.child_by_field_name("operand")
+            member = callee.child_by_field_name("name") or callee.child_by_field_name(
+                "field"
+            )
+            if (
+                package is None
+                or member is None
+                or package.type
+                not in {
+                    "package_identifier",
+                    "identifier",
+                }
+            ):
+                return None
+            qualifier = self._get_node_text(package, source)
+            if (
+                qualifier in bindings.other
+                or qualifier in bindings.types
+                or (qualifier in bindings.generic_functions)
+            ):
+                return None
+            name = self._get_node_text(member, source)
+        else:
+            return None
+        if not arguments or not all(
+            self._go_type_argument(arg, source, bindings, known_generic)
+            for arg in arguments
+        ):
+            return None
+        operands = node.child_by_field_name("arguments") or self._find_child_by_type(
+            node, "("
+        )
+        return self._create_call_info(
+            node,
+            callee,
+            source,
+            name,
+            callee_end=callee.end_byte,
+            arguments_start=operands.start_byte if operands is not None else None,
+        )
 
     def _extract_go_call_info(
         self,

@@ -233,18 +233,165 @@ class CMetadataExtractor(BaseMetadataExtractor):
         - Macro calls: MACRO()
         """
         calls = []
-
-        def collect_calls(n: Node, _depth: int):
+        pending = [node]
+        while pending:
+            n = pending.pop()
+            pending.extend(reversed(n.named_children))
             # C/C++ uses "call_expression" for function calls
             if n.type == "call_expression":
-                func_node = n.children[0] if n.children else None
+                func_node = n.child(0)
                 if func_node:
                     call_info = self._extract_c_call_info(n, func_node, source)
+                    # Some qualified templates already have a call span.
+                    if call_info is None and self.is_cpp:
+                        call_info = self._extract_cpp_template_call(
+                            n, func_node, source
+                        )
                     if call_info:
                         calls.append(call_info)
+            elif self.is_cpp and n.type in {
+                "new_expression",
+                "compound_literal_expression",
+                "field_initializer",
+            }:
+                call_info = self._extract_cpp_constructor(n, source)
+                if call_info is not None:
+                    calls.append(call_info)
 
-        self._walk_tree(node, collect_calls)
         return calls
+
+    def _extract_cpp_template_call(
+        self, node: Node, callee: Node, source: bytes
+    ) -> dict[str, Any] | None:
+        arguments = node.child_by_field_name("arguments")
+        if arguments is None or callee.has_error:
+            return None
+        target = (
+            callee.child_by_field_name("field")
+            if callee.type == "field_expression"
+            else callee
+        )
+        target = self._cpp_terminal_name(target, unwrap_template=False)
+        if target is None or target.type not in {
+            "template_function",
+            "template_method",
+        }:
+            return None
+        name = target.child_by_field_name("name")
+        if name is None:
+            return None
+        func_name = self._get_node_text(name, source)
+        if func_name in {
+            "static_cast",
+            "dynamic_cast",
+            "const_cast",
+            "reinterpret_cast",
+        }:
+            return None
+        return self._create_call_info(
+            node,
+            callee,
+            source,
+            func_name,
+            callee_end=name.end_byte,
+            arguments_start=arguments.start_byte,
+        )
+
+    @staticmethod
+    def _cpp_terminal_name(
+        node: Node | None, *, unwrap_template: bool = True
+    ) -> Node | None:
+        while node is not None:
+            if node.type == "qualified_identifier" or (
+                unwrap_template
+                and node.type
+                in {"template_function", "template_method", "template_type"}
+            ):
+                node = node.child_by_field_name("name")
+            elif node.type in {"dependent_name", "dependent_type"}:
+                node = node.named_child(0)
+            else:
+                break
+        return node
+
+    def _extract_cpp_constructor(
+        self, node: Node, source: bytes
+    ) -> dict[str, Any] | None:
+        if node.has_error:
+            return None
+        target: Node | None
+        arguments: Node | None
+        if node.type == "field_initializer":
+            parts = [child for child in node.named_children if not child.is_extra]
+            if len(parts) != 2 or parts[1].type not in {
+                "argument_list",
+                "initializer_list",
+            }:
+                return None
+            target, arguments = parts
+            if target.type == "field_identifier":
+                # An unqualified initializer can name a member. The constructor's
+                # own name, in a definition without a return type, is delegation.
+                initializers = node.parent
+                definition = initializers.parent if initializers is not None else None
+                if definition is None or definition.child_by_field_name("type"):
+                    return None
+                declarator = definition.child_by_field_name("declarator")
+                constructor = self._cpp_terminal_name(
+                    declarator.child_by_field_name("declarator")
+                    if declarator is not None
+                    else None
+                )
+                if (
+                    constructor is None
+                    or constructor.type != "identifier"
+                    or (
+                        self._get_node_text(constructor, source)
+                        != self._get_node_text(target, source)
+                    )
+                ):
+                    return None
+        else:
+            target = node.child_by_field_name("type")
+            if target is not None:
+                if target.type == "dependent_type":
+                    target = target.named_child(0)
+                elif target.type in {
+                    "class_specifier",
+                    "struct_specifier",
+                    "union_specifier",
+                }:
+                    target = target.child_by_field_name("name")
+            arguments = (
+                node.child_by_field_name("value")
+                if node.type == "compound_literal_expression"
+                else node.child_by_field_name("arguments")
+            )
+
+        name = self._cpp_terminal_name(target)
+        if (
+            target is None
+            or target.has_error
+            or name is None
+            or name.type
+            not in {
+                "type_identifier",
+                "field_identifier",
+            }
+        ):
+            return None
+        info = self._create_call_info(
+            node,
+            target,
+            source,
+            self._get_node_text(name, source),
+            callee_end=name.end_byte,
+            arguments_start=(
+                arguments.start_byte if arguments is not None else node.end_byte
+            ),
+        )
+        info["type"] = "constructor"
+        return info
 
     def _extract_c_call_info(
         self,
