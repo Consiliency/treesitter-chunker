@@ -381,13 +381,17 @@ class CMetadataExtractor(BaseMetadataExtractor):
             callee_end=name.end_byte,
             arguments_start=arguments.start_byte,
         )
-        dependent = target.parent
+        self._leave_out_template(info, name, source)
+        return info
+
+    @staticmethod
+    def _leave_out_template(info: dict[str, Any], name: Node, source: bytes) -> None:
+        """``o.template make<int>(1)`` calls the same as ``o.make<int>(1)``."""
+        dependent = name.parent.parent if name.parent is not None else None
         if dependent is not None and dependent.type == "dependent_name":
-            # ``o.template make<int>(1)`` calls the same as ``o.make<int>(1)``.
-            before = source[callee.start_byte : dependent.start_byte]
+            before = source[info["callee_start"] : dependent.start_byte]
             after = source[name.start_byte : name.end_byte]
             info["raw_reference"] = (before + after).decode("utf-8")
-        return info
 
     @staticmethod
     def _cpp_terminal_name(
@@ -493,6 +497,7 @@ class CMetadataExtractor(BaseMetadataExtractor):
             ),
         )
         info["type"] = "constructor"
+        self._leave_out_template(info, name, source)
         return info
 
     def _extract_c_call_info(

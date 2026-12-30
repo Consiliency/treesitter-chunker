@@ -34,10 +34,11 @@ Before upgrading, note these changes:
 
 ### Added
 
-- Calls outside functions and classes have an edge. Its source is the smallest chunk
-  around the call, such as the variable, or else the new node of the file. That node has
-  the name `<module>`, and every parsed file with code has one, whether it owns a call or
-  not. Its ID depends only on the path and the language. See
+- Calls outside functions have an edge. Its source is the innermost class, other type or
+  namespace around the call, or else the smallest chunk, such as the variable, or else the
+  new node of the file. That node has the name `<module>`. In the languages above, every
+  parsed file with code has one, whether it owns a call or not. Its ID depends only on the
+  path and the language. See
   [Owners of calls](docs/interface-boundary-spec.md#owners-of-calls-and-the-node-of-a-file).
   (Consiliency/treesitter-chunker#1025)
 - More forms of calls are read. The

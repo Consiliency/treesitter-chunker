@@ -202,9 +202,12 @@ For call edges, see [What a resolved call means](call-resolution.md#what-a-resol
 Imports and dependencies remain deduplicated by source, target, relationship
 type and normalized reference. Calls instead preserve every recognized syntax
 site. The public symbol graph exposes resolution-independent `call_facts`; each
-fact contains its canonical caller and file, exact callee source slice, full-call
-and callee half-open UTF-8 byte spans, actual 1-based line bounds, call kind and
-deterministic full-SHA-1 `call:` ID. Identical calls at different sites and calls
+fact contains its canonical caller and file, the text of the callee as defined in
+[Calls](metadata-extraction.md#calls), full-call and callee half-open UTF-8 byte
+spans, actual 1-based line bounds, call kind and deterministic full-SHA-1 `call:` ID.
+The text is the exact source slice of the callee span, except where C++ has the keyword
+`template` before the name: for `o.template h<int>(1)`, the span covers `o.template h`
+and the text is `o.h`. Identical calls at different sites and calls
 whose heuristic target is their own source both survive. The resolved target and
 candidate set annotate a fact but do not participate in its identity.
 

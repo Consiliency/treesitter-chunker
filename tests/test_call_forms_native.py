@@ -530,3 +530,23 @@ def test_calls_through_pointers_keep_their_text(tmp_path: Path, language: str):
     ir = extract_boundary_ir(path, language)
     references = {e["reference"] for e in ir["edges"] if e["type"] == "calls"}
     assert references == {"(*p)", "(&g)"} | ({"(o.*m)"} if member else set())
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("new typename T::template Box<int>()", "T::Box"),
+        ("new typename T::template /* k */ Box<int>(1)", "T::Box"),
+        (
+            "new typename T::template Outer<int>::template Box<int>()",
+            "T::template Outer<int>::Box",
+        ),
+        ("new typename T::Box()", "T::Box"),
+        ("T::template make<int>(1)", "T::template make<int>"),
+    ],
+)
+def test_cpp_dependent_names(tmp_path: Path, source: str, expected: str):
+    path = tmp_path / "a.cpp"
+    path.write_text(f"template <class T> void f() {{ auto a = {source}; }}\n")
+    ir = extract_boundary_ir(path, "cpp")
+    assert [e["reference"] for e in ir["edges"] if e["type"] == "calls"] == [expected]

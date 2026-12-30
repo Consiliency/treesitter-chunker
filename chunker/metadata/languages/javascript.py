@@ -882,13 +882,14 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         self, new: Node, constructor: Node, end: int, source: bytes
     ) -> dict[str, Any] | None:
         constructor = self._without_non_null(constructor)
+        start = constructor.start_byte
         name = self._extract_member_name(constructor, source, constructor=True)
         if (
             not name
             and new.type == "new_expression"
             and (wrapped := self._wrapped_name(constructor)) is not None
         ):
-            constructor = wrapped
+            constructor, start = wrapped
             name = self._extract_member_name(constructor, source, constructor=True)
         if not name or (constructor.type == "identifier" and name == "new"):
             return None
@@ -897,8 +898,8 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             "start": new.start_byte,
             "end": end,
             "type": "constructor",
-            "raw_reference": self._get_node_text(constructor, source),
-            "callee_start": constructor.start_byte,
+            "raw_reference": source[start : constructor.end_byte].decode("utf-8"),
+            "callee_start": start,
             "callee_end": constructor.end_byte,
         }
 
@@ -1010,12 +1011,11 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             wrapped = self._wrapped_name(func_node)
             if wrapped is None:
                 return None
-            func_node = wrapped
-            callee_start = wrapped.start_byte
+            func_node, callee_start = wrapped
             name = self._extract_member_name(func_node, source)
             if not name:
                 return None
-            reference = self._get_node_text(func_node, source)
+            reference = source[callee_start : func_node.end_byte].decode("utf-8")
             if constructor_start is not None:
                 name = f"new {name}"
             elif (
@@ -1359,7 +1359,6 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             "satisfies_expression",
             "sequence_expression",
             "ternary_expression",
-            "type_assertion",
             "unary_expression",
             "update_expression",
             "yield_expression",
@@ -1367,8 +1366,11 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
     )
 
     @classmethod
-    def _wrapped_name(cls, node: Node) -> Node | None:
-        """Read a name inside parentheses and erased TypeScript wrappers."""
+    def _wrapped_name(cls, node: Node) -> tuple[Node, int] | None:
+        """Read a name inside parentheses and erased TypeScript wrappers.
+
+        The number is where the name starts. That can be after the start of the node.
+        """
         if node.type != "parenthesized_expression" or node.has_error:
             return None
         while node.type in {
@@ -1392,21 +1394,27 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                 return None
             node = inner
         if node.type == "identifier":
-            return node
-        # The grammar reads ``x && o!.f`` as a member of ``x && o``.
-        base: Node | None = node
-        while base is not None and base.type in {
-            "member_expression",
-            "non_null_expression",
-            "subscript_expression",
-            "call_expression",
-        }:
-            base = base.children[0]
-        if node.type != "member_expression" or (
-            base is not None and base.type in cls._OPERATIONS
-        ):
+            return node, node.start_byte
+        if node.type != "member_expression":
             return None
-        return node
+        # The grammar reads ``x && o!.f`` as a member of ``x && o``, and ``<T>o!.f`` as
+        # one of ``<T>o``.
+        base: Node | None = node
+        start = node.start_byte
+        while base is not None:
+            if base.type in {
+                "member_expression",
+                "non_null_expression",
+                "subscript_expression",
+                "call_expression",
+            }:
+                base = base.children[0]
+            elif base.type == "type_assertion":
+                base = cls._operand(base)
+                start = node.start_byte if base is None else base.start_byte
+            else:
+                break
+        return None if base is None or base.type in cls._OPERATIONS else (node, start)
 
     @staticmethod
     def _decorator_name(node: Node) -> bool:

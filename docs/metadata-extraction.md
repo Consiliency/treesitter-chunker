@@ -74,9 +74,8 @@ imports. Kotlin classes get no such edges, because their chunks have no name.
 
 ## Call Span Contract
 
-`call_spans` records have `name`, `start`, `end`, `raw_reference` (the callee as
-written, without the `!` after it in TypeScript and without the keyword `template` before
-its name in C++), `callee_start` and `callee_end` keys. `function_start`,
+`call_spans` records have `name`, `start`, `end`, `raw_reference` (the text of
+the callee as listed under [Calls](#calls)), `callee_start` and `callee_end` keys. `function_start`,
 `function_end`, `arguments_start` and `arguments_end` are optional: JavaScript
 and TypeScript records do not have them. `calls` is the list of the names alone.
 Offsets refer to the UTF-8 bytes **actually parsed**; ends are exclusive.
@@ -104,26 +103,30 @@ These forms are calls. The callee is the part of the source that `callee_start` 
 | JavaScript, TypeScript | `obj.make(1)`, `(obj.make)(1)` | `obj.make` | `method` |
 | JavaScript, TypeScript | `this.#make(1)` | `this.#make` | `method` |
 | Python, Rust | `(make)(1)` | `make` | `call` |
-| C, C++, Go | `(make)(1)` | `(make)` | `call` |
+| C, C++, Go | `(make)(1)`, `(obj.make)(1)` | `(make)`, `(obj.make)` | `call` |
 | Python, JavaScript, TypeScript | `@make`, `@a.b` | `make`, `a.b` | `decorator` |
 | JavaScript, TypeScript | `new X(1)`, `new X`, `new (X)(1)` | `X` | `constructor` |
 | JavaScript, TypeScript | ``make`text` `` | `make` | `tagged_template` |
-| Python | `make()(1)`, the outer call | `make()` | `call` |
-| JavaScript, TypeScript | `make()(1)`, the outer call | `make()` | `function` |
+| Python | `make()(1)`, `(make())(1)`, the outer call | `make()`, `(make())` | `call` |
+| JavaScript, TypeScript | `make()(1)`, `(make())(1)`, the outer call | `make()`, `(make())` | `function` |
+| JavaScript, TypeScript | `super(1)` | `super` | `super` |
 | C, C++ | `(*make)(1)`, `(&make)(1)` | `(*make)`, `(&make)` | `call` |
 | C++ | `(obj.*make)(1)` | `(obj.*make)` | `call` |
 | C++ | `make<int>(1)`, `obj.make<int>(1)` | `make`, `obj.make` | `call` |
 | C++ | `obj.template make<int>(1)` | `obj.make` | `call` |
 | C++ | `ns::make<int>(1)` | `ns::make<int>` | `call` |
+| C++ | `T::template make<int>(1)` | `T::template make<int>` | `call` |
 | C++ | `new X(1)`, `new X`, `X{1}` | `X` | `constructor` |
+| C++ | `new typename T::template X<int>()` | `T::X` | `constructor` |
 | Rust | `make::<i32>(1)`, `T::make::<i32>(1)` | `make`, `T::make` | `call` |
 | Rust | `make!(1)` | `make` | `macro` |
 | Go | `F[int](1)` | `F` | `call` |
 
 - In all other forms, the callee must end in a name. What is before the name stays as
   written: `(a or b).make(1)` in Python is a call of `(a or b).make`. The text of a
-  callee is always a part of the source, except for `obj.template make`, which is
-  `obj.make`.
+  callee is the part of the source from `callee_start` to `callee_end`. Only where the
+  table leaves out the C++ keyword `template`, the part of the source still has it. A `!`
+  after the name in TypeScript is in neither.
 - `@make(1)` is a call of `make`. That the result is called with the function below it
   has no record. A decorator without a call has one only if it is a name, with or without
   dots: `@(make)` and `@handlers[0]` have none.

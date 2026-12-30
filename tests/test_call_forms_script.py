@@ -564,3 +564,28 @@ def test_an_operation_in_parentheses_is_no_name(tmp_path, prefix):
     ir = extract_boundary_ir(path, "typescript")
     references = [e["reference"] for e in ir["edges"] if e["type"] == "calls"]
     assert sorted(references) == sorted([*named, "g"])
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("(<any>o!.f)(1);", ["o!.f"]),
+        ("new (<any>o!.C)(1);", ["o!.C"]),
+        ("(<any>o!.tag)`text`;", ["o!.tag"]),
+        ("(<any><T>o!.a.b)(1);", ["o!.a.b"]),
+        ("(<any>/* c */ (x && o)!.f)(1);", ["(x && o)!.f"]),
+        ("(<any>x && o!.f)(1);", []),
+        ("(<any>-o!.f)(1);", []),
+        ("new (<any>await o!.C)(1);", []),
+    ],
+)
+def test_a_type_assertion_before_a_name_is_erased(tmp_path, source, expected):
+    source = f"async function run(x: any, o: any) {{ {source} }}\n"
+    path = write(tmp_path, "ts", source)
+    raw = path.read_bytes()
+    ir = extract_boundary_ir(path, "typescript")
+    assert [e["reference"] for e in ir["edges"] if e["type"] == "calls"] == expected
+    for chunk in chunk_file(path, "typescript"):
+        for span in chunk.metadata.get("call_spans", []):
+            text = raw[span["callee_start"] : span["callee_end"]].decode()
+            assert text == span["raw_reference"]
