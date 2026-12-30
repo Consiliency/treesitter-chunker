@@ -1,11 +1,24 @@
 """C/C++-specific metadata extraction."""
 
+import re
+from bisect import bisect_right
 from typing import Any
 
 from tree_sitter import Node
 
 from chunker.interfaces.metadata import SignatureInfo
 from chunker.metadata.extractor import BaseMetadataExtractor
+
+_POINTER_TYPE = re.compile(rb"(?:\s|//[^\n]*\n|/\*.*?\*/)*\*", re.S)
+_MACRO_DEFINITION = re.compile(rb"^[ \t]*#[ \t]*define\b(?:\\\r?\n|[^\n])*", re.M)
+# Types of the language that the grammar reads as names of classes.
+_FUNDAMENTAL_TYPES = frozenset(
+    {"auto", "long", "short", "signed", "unsigned", "wchar_t", "char8_t"}
+)
+# The nodes around code that runs, or that declares something with a body.
+_CODE_NODES = frozenset(
+    {"compound_statement", "field_declaration_list", "function_definition"}
+)
 
 
 class CMetadataExtractor(BaseMetadataExtractor):
@@ -234,9 +247,17 @@ class CMetadataExtractor(BaseMetadataExtractor):
         """
         calls = []
         pending = [node]
+        definitions: list[tuple[int, int]] | None = None
+        if node.type == "translation_unit":
+            definitions = [m.span() for m in _MACRO_DEFINITION.finditer(source)]
         while pending:
             n = pending.pop()
+            if n.type == "attribute_specifier":
+                # ``__attribute__((format(printf, 1, 2)))`` calls no function.
+                continue
             pending.extend(reversed(n.named_children))
+            if definitions is not None and self._is_misread(n, definitions):
+                continue
             # C/C++ uses "call_expression" for function calls
             if n.type == "call_expression":
                 func_node = n.child(0)
@@ -260,6 +281,39 @@ class CMetadataExtractor(BaseMetadataExtractor):
 
         return calls
 
+    @staticmethod
+    def _is_misread(node: Node, definitions: list[tuple[int, int]]) -> bool:
+        """Say whether a call outside of functions is a declaration for a compiler.
+
+        After a syntax error, the parser reads the text of ``#define`` as code, and
+        ``Item *next(void);`` as a product. Outside of functions, a statement can only
+        be the call of a macro.
+        """
+        if node.type != "call_expression":
+            return False
+        index = bisect_right(definitions, (node.start_byte, node.end_byte)) - 1
+        if index >= 0 and node.start_byte < definitions[index][1]:
+            return True
+        child, parent = node, node.parent
+        while parent is not None and parent.type not in _CODE_NODES:
+            if parent.type == "expression_statement":
+                return child.type != "call_expression"
+            child, parent = parent, parent.parent
+        return False
+
+    @staticmethod
+    def _is_comparison(arguments: Node | None) -> bool:
+        """``a < b || c > (d)`` reads as a template with the argument ``b || c``."""
+        return arguments is not None and any(
+            child.type == "conditional_expression"
+            or (
+                child.type == "binary_expression"
+                and (operator := child.child_by_field_name("operator")) is not None
+                and operator.type in {"||", "&&", "or", "and"}
+            )
+            for child in arguments.named_children
+        )
+
     def _extract_cpp_template_call(
         self, node: Node, callee: Node, source: bytes
     ) -> dict[str, Any] | None:
@@ -278,7 +332,7 @@ class CMetadataExtractor(BaseMetadataExtractor):
         }:
             return None
         name = target.child_by_field_name("name")
-        if name is None:
+        if name is None or self._is_comparison(target.child_by_field_name("arguments")):
             return None
         func_name = self._get_node_text(name, source)
         if func_name in {
@@ -367,6 +421,13 @@ class CMetadataExtractor(BaseMetadataExtractor):
                 if node.type == "compound_literal_expression"
                 else node.child_by_field_name("arguments")
             )
+            if (
+                node.type == "new_expression"
+                and arguments is None
+                and _POINTER_TYPE.match(source, node.end_byte)
+            ):
+                # The grammar reads ``new X*(p)`` as a product. It allocates a pointer.
+                return None
 
         name = self._cpp_terminal_name(target)
         if (
@@ -378,6 +439,7 @@ class CMetadataExtractor(BaseMetadataExtractor):
                 "type_identifier",
                 "field_identifier",
             }
+            or self._get_node_text(name, source).split()[0] in _FUNDAMENTAL_TYPES
         ):
             return None
         info = self._create_call_info(

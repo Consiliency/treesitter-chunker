@@ -117,8 +117,11 @@ These forms are calls. The callee is the part of the source that `callee_start` 
   dots: `@(make)` and `@handlers[0]` have none.
 - In C++, `X(1)` can be a constructor or a function, so it has the kind `call`, and
   `X z(1);` has no record. In the list before the body of a constructor, only a template
-  such as `Base<int>(1)`, and the name of the class itself, count as constructors:
-  another name can be a field.
+  such as `Base<int>(1)`, a name with `::`, and the name of the class itself, count as
+  constructors: another name can be a field. `a < b || c > (d)` is a comparison, so a
+  template argument with `||`, `&&` or `?:` must be in parentheses to be read.
+- In C and C++, attributes such as `__attribute__((format(printf, 1, 2)))` are no calls.
+  A file with syntax errors for the parser can lack calls outside functions.
 - In Rust, the arguments of a macro are not code until the macro says so. Chunker reads
   the calls in the arguments of these macros of the standard library: `print`, `println`,
   `eprint`, `eprintln`, `format`, `write`, `writeln`, `panic`, `assert`, `assert_eq`,
@@ -126,7 +129,8 @@ These forms are calls. The callee is the part of the source that `callee_start` 
   `unimplemented` and `unreachable`.
 - In Go, `F[a](1)` can also call an element of a map or a slice, or convert to a type. It
   is a call of `F` only if the file shows it: `F` is a generic function of this file, or
-  `a` can only be a type.
+  `a` can only be a type. A conversion to a type of another file, such as `IDs(x)` or
+  `List[int](x)`, looks like a call, so it has a record too.
 
 [Owners of calls](interface-boundary-spec.md#owners-of-calls-and-the-node-of-a-file)
 lists the calls that have no edge.

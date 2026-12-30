@@ -90,6 +90,11 @@ callable, or code can replace one by monkeypatching, writing to a closure
 cell or frame, or modifying an object recovered from an exception. Compiler
 lowering and loader hooks can also change what runs.
 
+The edge also does not say that the call succeeds. It names the declaration that the
+name means in its scope, wherever the call is. A Python call or decorator before the
+`def` or the import of its name fails with a `NameError`, and a JavaScript class that is
+constructed before its declaration fails too, but their edges resolve to that declaration.
+
 When both `svc.js` and `svc.ts` could supply a renamed import,
 `imports` mode withholds alias substitution and keeps the existing result.
 Ordinary imports follow the Tier 2 rules below.

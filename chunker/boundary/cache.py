@@ -81,6 +81,8 @@ def _valid_symbol_facts(symbol_facts: object) -> bool:
     symbols, owners = symbol_facts.get("symbol_lookup"), symbol_facts.get("call_owners")
     if not isinstance(symbols, dict) or not isinstance(owners, dict):
         return False
+    if type(symbol_facts.get("source_bytes")) is not int:
+        return False
     return all(
         fact["from"] in symbols or fact["from"] in owners for fact in call_facts
     ) and all(

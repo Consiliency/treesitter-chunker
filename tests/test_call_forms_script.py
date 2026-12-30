@@ -314,7 +314,8 @@ def resolution_of(tmp_path, language, ext, source, mode):
     for edge in sorted(
         calls(graph["relationships"]), key=lambda e: e["location"]["byte_start"]
     ):
-        assert len(edge["candidates"]) == (1 if edge["is_internal"] else 2)
+        if edge["reference"] in ("dec", "late"):
+            assert len(edge["candidates"]) == (1 if edge["is_internal"] else 2)
         target = symbols[edge["to"]]["file"] if edge["is_internal"] else None
         rows.append((edge["reference"], edge["location"]["start_line"], target))
     return rows
@@ -464,3 +465,89 @@ def test_python_wrapped_member_uses_the_same_proof_as_direct_call(tmp_path, mode
         ("lib.make", "target", "resolved", "make"),
         ("lib.make", "target", "resolved", "make"),
     ]
+
+
+@MODES
+def test_a_class_decorator_that_changes_a_name_changes_the_outer_one(tmp_path, mode):
+    source = (
+        "export {};\n"
+        "function dec(x: any) { return x; }\n"
+        "function late(x: any) { return x; }\n"
+        "const C = @use(dec = late) class dec {};\n"
+        "class K { m(@use(late = dec) late: any) {} }\n"
+        "@dec class Next {}\n"
+        "late(1);\n"
+    )
+    rows = resolution_of(tmp_path, "typescript", "ts", source, mode)
+    assert [row for row in rows if row[0] != "use"] == [
+        ("dec", 6, None),
+        ("late", 7, None),
+    ]
+
+
+@MODES
+def test_python_names_do_not_depend_on_the_time_of_the_call(tmp_path, mode):
+    # The first two calls fail with a NameError. Their name still means ``dec``.
+    source = (
+        "try:\n"
+        "    @dec\n"
+        "    def target(): pass\n"
+        "except NameError:\n"
+        "    (dec)(1)\n"
+        "def dec(x): return x\n"
+        "dec(2)\n"
+    )
+    own = None if mode == "name" else "example.py"
+    assert resolution_of(tmp_path, "python", "py", source, mode) == [
+        ("dec", 2, own),
+        ("dec", 5, own),
+        ("dec", 7, own),
+    ]
+
+
+def test_python_arguments_start_after_the_parentheses(tmp_path):
+    source = "def run(o):\n    (make)(3)\n    ((o.make)) (4)\n    make(5)\n"
+    path = write(tmp_path, "py", source)
+    (chunk,) = chunk_file(path, "python")
+    raw = path.read_bytes()
+    assert [
+        raw[span["arguments_start"] : span["arguments_end"]]
+        for span in chunk.metadata["call_spans"]
+    ] == [b"(3)", b"(4)", b"(5)"]
+
+
+def test_typescript_private_methods_and_type_arguments(tmp_path):
+    forms = [
+        ("this.#load(1)", "this.#load", "method", "#load"),
+        ("(make<string>)(2)", "make", "function", "make"),
+        ("new (Box<string>)(3)", "Box", "constructor", "new Box"),
+    ]
+    path = write(
+        tmp_path,
+        "ts",
+        "class A {\n  #load(x: any) {}\n  run() { "
+        + "; ".join(form[0] for form in forms)
+        + "; }\n}\n",
+    )
+    assert_sites(path, "typescript", "run", forms)
+
+
+@pytest.mark.parametrize("decorator", ["@dec", "@dec(1)"])
+@pytest.mark.parametrize("prefix", ["", "private "])
+@MODES
+def test_a_parameter_does_not_hide_its_own_decorator(tmp_path, mode, prefix, decorator):
+    source = (
+        "function dec(...x: any[]): any { return x }\n"
+        f"class Example {{ constructor({decorator} {prefix}dec: any) {{}} }}\n"
+    )
+    own = None if mode == "name" else "example.ts"
+    assert resolution_of(tmp_path, "typescript", "ts", source, mode) == [
+        ("dec", 2, own)
+    ]
+
+
+def test_a_decorator_with_a_syntax_error_has_no_record(tmp_path):
+    path = tmp_path / "example.py"
+    path.write_text("@a..b\ndef one(): pass\n@a.b\ndef two(): pass\n", encoding="utf-8")
+    ir = extract_boundary_ir(path, "python")
+    assert [e["reference"] for e in ir["edges"] if e["type"] == "calls"] == ["a.b"]

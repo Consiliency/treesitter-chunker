@@ -873,6 +873,8 @@ def empty_symbol_facts(
         "chunk_records": [],
         "call_facts": [],
         "call_owners": {},
+        # The length of the text from which the owners come.
+        "source_bytes": 0,
         "errors": [],
         "scope_facts": scope_facts,
     }
@@ -1071,6 +1073,7 @@ def extract_symbol_facts_for_file(
         if owner_id in callers
     )
     facts["call_owners"] = call_owners
+    facts["source_bytes"] = len(source)
     if supported_family or call_resolution_on:
         facts["scope_facts"] = compute_scope_facts(
             language=detected_language,

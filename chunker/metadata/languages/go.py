@@ -1,5 +1,7 @@
 """Go-specific metadata extraction."""
 
+from collections import defaultdict
+from collections.abc import Iterable
 from functools import cache
 from typing import Any, NamedTuple
 
@@ -52,12 +54,46 @@ _COMPOSITE_TYPES = {
 }
 
 
+# The nodes that end the scope of a name that is declared in them.
+_PARAMETER_SCOPES = {
+    "func_literal",
+    "function_declaration",
+    "function_type",
+    "method_declaration",
+    "method_elem",
+    "type_alias",
+    "type_spec",
+}
+_LOCAL_SCOPES = {
+    "block",
+    "communication_case",
+    "default_case",
+    "expression_case",
+    "expression_switch_statement",
+    "for_statement",
+    "func_literal",
+    "if_statement",
+    "type_case",
+    "type_switch_statement",
+}
+
+
 class _GoCallBindings(NamedTuple):
-    types: set[str]
-    generic_functions: set[str]
-    other: set[str]
-    imports: set[str]
+    """What the names of a file mean: ``type``, ``generic``, ``import`` or ``other``."""
+
+    package: dict[str, str]
+    # The names inside of functions: where each is known and what it is.
+    local: dict[str, list[tuple[int, int, str]]]
     dot_import: bool
+
+    def meaning(self, name: str, at: int) -> str | None:
+        """What ``name`` means at a byte. The innermost declaration counts."""
+        scopes = [
+            (end - start, meaning != "other", meaning)
+            for start, end, meaning in self.local.get(name, ())
+            if start <= at < end
+        ]
+        return min(scopes)[2] if scopes else self.package.get(name)
 
 
 @cache
@@ -226,57 +262,65 @@ class GoMetadataExtractor(BaseMetadataExtractor):
             if cached_source is source and cached_root == root:
                 return bindings
 
-        types: set[str] = set()
-        generic_functions: set[str] = set()
-        other: set[str] = set()
-        imports: set[str] = set()
+        package: dict[str, str] = {}
+        local: defaultdict[str, list[tuple[int, int, str]]] = defaultdict(list)
         dot_import = False
+
+        def declare(names: Iterable[Node], meaning: str, scope: Node, at: int) -> None:
+            for name in names:
+                text = self._get_node_text(name, source)
+                if scope.type != "source_file":
+                    local[text].append((at, scope.end_byte, meaning))
+                elif package.setdefault(text, meaning) != meaning:
+                    package[text] = "other"
+
+        def around(inner: Node, kinds: set[str]) -> Node:
+            while inner.parent is not None and inner.type not in kinds:
+                inner = inner.parent
+            return inner
 
         binding_nodes = (
             QueryCursor(_go_query(bindings=True)).captures(root).get("binding", [])
         )
         for n in binding_nodes:
-            if n.type in {"type_spec", "type_alias", "function_declaration"}:
-                name = n.child_by_field_name("name")
-                if name is None:
-                    continue
-                text = self._get_node_text(name, source)
-                if n.type == "function_declaration":
-                    if n.parent == root and n.child_by_field_name("type_parameters"):
-                        generic_functions.add(text)
-                    else:
-                        other.add(text)
-                elif n.parent is not None and n.parent.parent == root:
-                    types.add(text)
-                else:
-                    other.add(text)
+            parent = n.parent or n
+            if n.type == "function_declaration":
+                generic = n.child_by_field_name("type_parameters") is not None
+                declare(
+                    n.children_by_field_name("name"),
+                    "generic" if generic else "other",
+                    root,
+                    0,
+                )
+            elif n.type in {"type_spec", "type_alias"}:
+                scope = around(parent, _LOCAL_SCOPES)
+                declare(n.children_by_field_name("name"), "type", scope, n.start_byte)
+            elif n.type in {"var_spec", "const_spec"}:
+                scope = around(parent, _LOCAL_SCOPES)
+                declare(n.children_by_field_name("name"), "other", scope, n.end_byte)
             elif n.type in _BINDING_DECLARATIONS:
-                other.update(
-                    self._get_node_text(name, source)
-                    for name in n.children_by_field_name("name")
+                scope = around(parent, _PARAMETER_SCOPES)
+                meaning = "type" if n.type == "type_parameter_declaration" else "other"
+                declare(
+                    n.children_by_field_name("name"), meaning, scope, scope.start_byte
                 )
             elif n.type in {
                 "short_var_declaration",
                 "range_clause",
                 "receive_statement",
             }:
-                if n.type == "short_var_declaration" or any(
-                    child.type == ":=" for child in n.children
+                left = n.child_by_field_name("left")
+                if left is not None and (
+                    n.type == "short_var_declaration"
+                    or any(child.type == ":=" for child in n.children)
                 ):
-                    left = n.child_by_field_name("left")
-                    if left is not None:
-                        other.update(
-                            self._get_node_text(name, source)
-                            for name in left.named_children
-                            if name.type == "identifier"
-                        )
+                    names = [c for c in left.named_children if c.type == "identifier"]
+                    scope = around(parent, _LOCAL_SCOPES)
+                    declare(names, "other", scope, n.end_byte)
             elif n.type == "type_switch_statement":
                 alias = n.child_by_field_name("alias")
                 if alias is not None:
-                    other.update(
-                        self._get_node_text(name, source)
-                        for name in alias.named_children
-                    )
+                    declare(alias.named_children, "other", n, alias.end_byte)
             elif n.type == "method_declaration":
                 receiver = n.child_by_field_name("receiver")
                 parameter = receiver.named_child(0) if receiver is not None else None
@@ -289,21 +333,21 @@ class GoMetadataExtractor(BaseMetadataExtractor):
                     receiver_type = receiver_type.named_child(0)
                 if receiver_type is not None and receiver_type.type == "generic_type":
                     args = receiver_type.child_by_field_name("type_arguments")
-                    if args is not None:
-                        other.update(
-                            self._get_node_text(type_parameter, source)
-                            for arg in args.named_children
-                            if arg.type == "type_elem"
-                            and (type_parameter := arg.named_child(0)) is not None
-                            and type_parameter.type == "type_identifier"
-                        )
+                    names = [
+                        name
+                        for arg in (args.named_children if args is not None else ())
+                        if arg.type == "type_elem"
+                        and (name := arg.named_child(0)) is not None
+                        and name.type == "type_identifier"
+                    ]
+                    declare(names, "type", n, n.start_byte)
             elif n.type == "import_spec":
                 name = n.child_by_field_name("name")
                 if name is not None:
                     if name.type == "dot":
                         dot_import = True
                     elif name.type == "package_identifier":
-                        imports.add(self._get_node_text(name, source))
+                        declare([name], "import", root, 0)
                 else:
                     path = n.child_by_field_name("path")
                     if path is not None:
@@ -314,9 +358,9 @@ class GoMetadataExtractor(BaseMetadataExtractor):
                             and (basename[-1][1:].isdigit())
                         ):
                             basename.pop()
-                        imports.add(basename[-1])
+                        package.setdefault(basename[-1], "import")
 
-        bindings = _GoCallBindings(types, generic_functions, other, imports, dot_import)
+        bindings = _GoCallBindings(package, dict(local), dot_import)
         self._call_bindings = root, source, bindings
         return bindings
 
@@ -329,13 +373,13 @@ class GoMetadataExtractor(BaseMetadataExtractor):
             part, certain = pending.pop()
             if part.type in {"identifier", "type_identifier"}:
                 name = source[part.start_byte : part.end_byte].decode("utf-8")
-                if name in bindings.other or name in bindings.imports:
-                    return False
-                if name in bindings.generic_functions or (
-                    not certain
-                    and name not in bindings.types
-                    and (bindings.dot_import or name not in _PREDECLARED_TYPES)
-                ):
+                meaning = bindings.meaning(name, part.start_byte)
+                if meaning is None:
+                    if not certain and (
+                        bindings.dot_import or name not in _PREDECLARED_TYPES
+                    ):
+                        return False
+                elif meaning != "type":
                     return False
             elif part.type in {"qualified_type", "selector_expression"}:
                 package = part.child_by_field_name(
@@ -352,11 +396,7 @@ class GoMetadataExtractor(BaseMetadataExtractor):
                 ):
                     return False
                 name = source[package.start_byte : package.end_byte].decode("utf-8")
-                if (
-                    name in bindings.other
-                    or name in bindings.types
-                    or (name in bindings.generic_functions)
-                ):
+                if bindings.meaning(name, package.start_byte) not in (None, "import"):
                     return False
             elif part.type in {
                 "type_elem",
@@ -425,14 +465,12 @@ class GoMetadataExtractor(BaseMetadataExtractor):
         known_generic = False
         if callee.type in {"identifier", "type_identifier"}:
             name = self._get_node_text(callee, source)
-            if (
-                name in bindings.types
-                or name in bindings.other
-                or name in bindings.imports
-                or bindings.dot_import
-            ):
+            meaning = bindings.meaning(name, callee.start_byte)
+            if meaning not in (None, "generic"):
                 return None
-            known_generic = name in bindings.generic_functions
+            if meaning is None and bindings.dot_import:
+                return None
+            known_generic = meaning == "generic"
         elif callee.type in {"qualified_type", "selector_expression"}:
             package = callee.child_by_field_name(
                 "package"
@@ -451,11 +489,7 @@ class GoMetadataExtractor(BaseMetadataExtractor):
             ):
                 return None
             qualifier = self._get_node_text(package, source)
-            if (
-                qualifier in bindings.other
-                or qualifier in bindings.types
-                or (qualifier in bindings.generic_functions)
-            ):
+            if bindings.meaning(qualifier, package.start_byte) not in (None, "import"):
                 return None
             name = self._get_node_text(member, source)
         else:

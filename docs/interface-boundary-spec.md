@@ -275,8 +275,17 @@ symbol graph. It is the first of these that contains the whole call:
    `const`, a Go `var` declaration or a TypeScript `export` statement. The innermost one;
 4. the file itself.
 
-A call in a decorator belongs to the function or class that it decorates. In JavaScript
-and TypeScript, a class decorator before `export` belongs to the `export` statement.
+A decorator, and a call in it, belongs to the function or class that it decorates, with
+these exceptions:
+
+- in TypeScript, a decorator of a method, field or accessor belongs to the class, because
+  the parser puts it beside the method. In JavaScript, one of a method or accessor belongs
+  to the method, and one of a field to the class;
+- a decorator of a parameter belongs to the method;
+- in JavaScript and TypeScript, a class decorator before `export` belongs to the `export`
+  statement, and one of a class expression, as in `const A = @make class {}`, to the
+  variable.
+
 The owner says where the call is in the source, not when it runs: a class owns the calls
 in the default values of its fields.
 
@@ -289,7 +298,7 @@ no such node.
 | Field | Value |
 | --- | --- |
 | `kind` | `module`, as for a namespace |
-| `symbol`, `qualified_name` | `<module>`. No declaration has this name, so test this field to find the node |
+| `symbol` (`name` in `symbol_lookup`), `qualified_name` | `<module>`. No declaration has this name, so test this field to find the node |
 | `id`, `definition_id` | Depend only on the path and the language. They stay the same when the content changes |
 | `node_id` | Changes with the content, as for every node |
 | `span` | The whole file |
@@ -306,7 +315,8 @@ return them. If such an owner has no name, `name` is empty in `symbol_lookup` an
 
 The following calls have no edge:
 
-- calls in other languages than those above;
+- calls in other languages than those above, except the calls of functions in
+  [PostgreSQL](#postgresql-extension);
 - in JavaScript and TypeScript, JSX elements such as `<Button />`: React decides later
   whether to call the component;
 - in Rust and Go, struct literals such as `Point { x: 1 }`, which call nothing;
@@ -316,8 +326,8 @@ The following calls have no edge:
 - calls whose callee has no name, such as `handlers[0]()` or `(first or second)()`;
 - in JavaScript and TypeScript, `import("./file.js")`, which loads a module.
 
-In a JavaScript or TypeScript file that is nested so deeply that Chunker cannot split it
-at its declarations, calls can be missing.
+In a file that is nested several hundred levels deep, calls outside functions and classes
+can be missing, and in JavaScript and TypeScript also those in functions.
 
 ### Call resolution extension (experimental)
 

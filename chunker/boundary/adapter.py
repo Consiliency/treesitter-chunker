@@ -257,21 +257,20 @@ def _node_record(
 
 def _module_node_records(
     owners: dict[str, dict[str, Any]],
-    file_path: Path,
+    byte_end: int,
     display_path: str,
     language: str | None,
     file_id: str,
 ) -> list[dict[str, Any]]:
     """Return the node of the whole file, if ``owners`` of the graph has it.
 
-    It has no text of the file: that is in the nodes of the chunks.
+    ``byte_end`` is the length of the decoded text, as for the offsets of all nodes.
+    The node has no text of the file: that is in the nodes of the chunks.
     """
     module_id = module_node_id(display_path, language or "")
     module = owners.get(module_id)
     if module is None:
         return []
-    # The offsets of all nodes fit the decoded text.
-    source = file_path.read_bytes().decode("utf-8", errors="replace").encode()
     return [
         {
             "id": module_id,
@@ -288,7 +287,7 @@ def _module_node_records(
             "semantic_path": module["semantic_path"],
             "signature": "",
             "span": {
-                "byte_end": len(source),
+                "byte_end": byte_end,
                 "byte_start": 0,
                 "end_line": module["end_line"],
                 "start_line": 1,
@@ -619,6 +618,11 @@ def _diagnostic(
     }
 
 
+def _decoded(path: Path) -> bytes:
+    """The same bytes as in chunk_file(), so that offsets fit the nodes."""
+    return path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")
+
+
 def _unread_code(
     path: Path, language: str | None, display_path: str
 ) -> list[dict[str, Any]]:
@@ -630,8 +634,7 @@ def _unread_code(
     """
     if language is None or language in {"postgres", "baml"}:
         return []
-    # The same bytes as in chunk_file(), so that the location fits the nodes
-    source = path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")
+    source = _decoded(path)
     copy = _lone_cr_parse_copy(source, language)
     root = parse_chunk_source(
         get_parser(language), source if copy is None else copy, language
@@ -1171,7 +1174,7 @@ def _extract_file_cache_record(
         node_records.extend(
             _module_node_records(
                 symbol_facts["call_owners"],
-                file_path,
+                symbol_facts["source_bytes"],
                 display_path,
                 detected_language,
                 file_id,
@@ -1693,11 +1696,15 @@ def _extract_boundary_ir_cold(
                 diagnostics.append(diagnostic)
                 file_diagnostics.append(str(diagnostic["id"]))
 
-        if status == "parsed":
+        owners = graph.get("symbol_lookup", {})
+        if (
+            status == "parsed"
+            and module_node_id(display_path, detected_language or "") in owners
+        ):
             node_records.extend(
                 _module_node_records(
-                    graph.get("symbol_lookup", {}),
-                    file_path,
+                    owners,
+                    len(_decoded(file_path)),
                     display_path,
                     detected_language,
                     file_id,

@@ -14,11 +14,13 @@ Before upgrading, note these changes:
 
 - **Extract stored graphs again:** symbol graphs and Boundary IR of Python, JavaScript,
   TypeScript, C, C++, Rust and Go have more calls, and one more node for each file with
-  code. The nodes and edges from before keep their IDs. Totals, clusters and digests
+  code. The nodes and calls from before keep their IDs. Totals, clusters and digests
   that you computed from them change. The Boundary IR schema versions do not change.
 - **A name no longer means a function in another language:** if your graphs hold more
-  than one language, some calls and dependencies change from `resolved` or `ambiguous` to
-  `unresolved`, or get fewer candidates.
+  than one language, some calls and dependencies become `unresolved`, get fewer
+  candidates, or resolve to a function in their own language instead. The ID of a
+  dependency contains its target, so the ID of such a dependency changes too. If the only
+  candidate that is left is the symbol itself, the dependency is gone.
 - **Chunk again** if you store `calls` or `call_spans` of chunks: they have more entries.
   Chunks and their IDs do not change.
 - **Boundary IR cache:** the first incremental run after the upgrade reads all files again.
@@ -36,11 +38,14 @@ Before upgrading, note these changes:
   (Consiliency/treesitter-chunker#1025)
   - Python, JavaScript and TypeScript: `(make)(3)`, and decorators without parentheses,
     such as `@make`, with the kind `decorator`.
-  - TypeScript: `(make as any)(3)` and other type assertions around the name.
+  - JavaScript and TypeScript: `this.#load()`.
+  - TypeScript: `(make as any)(3)`, `(make<string>)(3)` and other type syntax around the
+    name.
   - C++: `make<int>()`, and `new X()`, `new X` and `X{1}` with the kind `constructor`.
   - Rust: `make::<i32>(1)`, `(self.callback)(1)`, and calls in the arguments of macros of
     the standard library, such as `println!("{}", make())`.
-  - Go: `F[int](1)`, if the file shows that `F` is a function.
+  - Go: `F[int](1)`, if `F` is a generic function of the file, or if the index can only be
+    a type.
 
 ### Fixed
 
@@ -49,6 +54,12 @@ Before upgrading, note these changes:
   or in a related one: JavaScript with TypeScript, and C with C++. A Rust call of a C
   function through a foreign interface is therefore `unresolved` now.
   (Consiliency/treesitter-chunker#1113)
+- With `call_resolution` `structural` or `imports`, an assignment in a decorator of a
+  JavaScript or TypeScript class counts for the name outside of the class. Before, calls of
+  that name could resolve to a function that it no longer means.
+  (Consiliency/treesitter-chunker#1025)
+- C and C++ attributes such as `__attribute__((format(printf, 1, 2)))` are no longer calls
+  of a function `format`. (Consiliency/treesitter-chunker#1025)
 
 ## [10.1.0] - 2026-12-30
 

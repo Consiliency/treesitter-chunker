@@ -166,8 +166,8 @@ level resolves only when no other file of the run may declare the name as a
 global, and merged TS namespace bodies never resolve. For Python callers it
 resolves an edge when the LEGB scope chain proves one unconditional,
 undecorated definition (`t1.lexical`); redefinitions narrow to their group
-and never resolve. Elsewhere only the symbol-kind and language-family filters
-narrow. `imports` adds Tier 2 for bare calls: JavaScript, TypeScript and TSX
+and never resolve. Elsewhere only the filter by the kind of symbol
+narrows. `imports` adds Tier 2 for bare calls: JavaScript, TypeScript and TSX
 calls bound by a relative ES import resolve when the specifier names exactly one
 file of the run and its exports lead to one proven definition (`t2.import`);
 more than one file variant leaves the edge unchanged, unless a JavaScript

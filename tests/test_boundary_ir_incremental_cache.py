@@ -58,6 +58,7 @@ def _record(cache_key: str) -> BoundaryCacheRecord:
             "call_facts": [],
             "symbol_lookup": {},
             "call_owners": {},
+            "source_bytes": 4,
         },
         diagnostics=[],
         dependency_summary={"exports": ["build"], "references": []},

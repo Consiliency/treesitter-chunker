@@ -160,7 +160,13 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
             # reference stays unresolved.
             return self._create_call_info(call_node, func_node, source)
         if kind == "identifier":
-            return self._create_call_info(call_node, callee, source, callee_node=callee)
+            return self._create_call_info(
+                call_node,
+                callee,
+                source,
+                callee_node=callee,
+                arguments_start=self._arguments_start(call_node, func_node),
+            )
         if kind == "attribute":
             # Preserve the method name and use the entire attribute as the reference.
             identifiers = [
@@ -169,10 +175,23 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
             if identifiers:
                 name = self._get_node_text(identifiers[-1], source)
                 return self._create_call_info(
-                    call_node, callee, source, name, callee_node=callee
+                    call_node,
+                    callee,
+                    source,
+                    name,
+                    callee_node=callee,
+                    arguments_start=self._arguments_start(call_node, func_node),
                 )
 
         return None
+
+    @staticmethod
+    def _arguments_start(call_node: Node, func_node: Node) -> int:
+        """Where the arguments start, after the parentheses around the callee."""
+        if func_node.type != "parenthesized_expression":
+            return func_node.end_byte
+        arguments = call_node.child_by_field_name("arguments")
+        return func_node.end_byte if arguments is None else arguments.start_byte
 
     @staticmethod
     def _single_expression(node: Node) -> Node | None:
@@ -181,6 +200,8 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
 
     @staticmethod
     def _decorator_name(node: Node) -> bool:
+        if node.has_error:
+            return False
         while node.type == "attribute":
             receiver = node.child_by_field_name("object")
             if receiver is None:

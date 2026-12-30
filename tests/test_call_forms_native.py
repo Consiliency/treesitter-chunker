@@ -246,18 +246,14 @@ func use(x any, idx int, indexed []func(int)) {
         "func use(int int) { F[int](1) }",
         "func use() (int int) { F[int](1); return }",
         "func (int Receiver) use() { F[int](1) }",
-        "func (r Receiver[int]) use() { F[int](1) }",
-        "func use[int any]() { F[int](1) }",
         "func use() { var int = 1; F[int](1) }",
         "func use() { const int = 1; F[int](1) }",
-        "func use() { type int string; F[int](1) }",
         "func use() { int := 1; F[int](1) }",
         "func use() { for int := range m { F[int](1) } }",
         "func use() { switch int := x.(type) { default: F[int](1) } }",
         "func use() { select { case int := <-ch: F[int](1) } }",
         'import int "example.com/index"\nfunc use() { F[int](1) }',
         'import "example.com/int"\nfunc use() { F[int](1) }',
-        'import . "example.com/types"\nfunc use() { F[int](1) }',
         "func use(Element int) { F[Element](1) }",
         "func use(F []func(int), a int) { F[a](1) }",
         "func use(pkg Receiver) { pkg.F[int](1) }",
@@ -298,3 +294,123 @@ def test_rust_calls_of_a_name_in_parentheses(tmp_path: Path):
     )
     resolved = [e["reference"] for e in edges if e["resolution"] == "resolved"]
     assert resolved == ["make", "make"]
+
+
+def test_go_names_count_only_in_their_scope(tmp_path: Path):
+    edges = _assert_calls(
+        tmp_path / "a.go",
+        "go",
+        "package p\n"
+        'import "x/lib"\n'
+        "func F[T any](x T) T { return x }\n"
+        "func hides(F []func(int), i int) { F[i](1) }\n"
+        "func after(F int) { }\n"
+        "func whole[T any](x T) T { return F[T](x) }\n"
+        "func later() { F[int](2); F := []func(int){}; F[0](3) }\n"
+        "type L[K any] struct{}\n"
+        "func (l *L[K]) add(k K) { F[K](k); lib.G[K](k) }\n"
+        "func inner[T any](t []func(int)) { func(T []func(int)) { T[0](4) }(t) }\n"
+        "func local() { type U struct{}; F[U](U{}) }\n",
+        [
+            ("F[T](x)", "F", "F", "call"),
+            ("F[int](2)", "F", "F", "call"),
+            ("F[K](k)", "F", "F", "call"),
+            ("lib.G[K](k)", "lib.G", "G", "call"),
+            ("F[U](U{})", "F", "F", "call"),
+        ],
+    )
+    assert [e["resolution"] for e in edges].count("resolved") == 4
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "func (r Receiver[int]) use() { F[int](1) }",
+        "func use[int any]() { F[int](1) }",
+        "func use() { type int string; F[int](1) }",
+    ],
+)
+def test_go_a_new_type_with_a_known_name_is_still_a_type(
+    tmp_path: Path, declaration: str
+):
+    _assert_calls(
+        tmp_path / "a.go",
+        "go",
+        f"package p\n{declaration}\n",
+        [("F[int](1)", "F", "F", "call")],
+    )
+
+
+def test_cpp_allocation_of_a_pointer_constructs_no_object(tmp_path: Path):
+    _assert_calls(
+        tmp_path / "a.cpp",
+        "cpp",
+        "struct X {};\n"
+        "void f(void *b) {\n"
+        "  X **p = new X*(nullptr);\n"
+        "  X **q = new X /* c */ *(nullptr);\n"
+        "  X *s = new X[3];\n"
+        "  X *t = new (b) X(1);\n"
+        "}\n",
+        [
+            ("new X[3]", "X", "X", "constructor"),
+            ("new (b) X(1)", "X", "X", "constructor"),
+        ],
+    )
+
+
+def test_go_a_dot_import_does_not_hide_a_function_of_the_file(tmp_path: Path):
+    _assert_calls(
+        tmp_path / "a.go",
+        "go",
+        'package p\nimport . "example.com/types"\nfunc F[T any](v T) {}\n'
+        "func use() { F[int](1); G[int](2) }\n",
+        [("F[int](1)", "F", "F", "call")],
+    )
+
+
+def test_cpp_comparisons_and_fundamental_types_are_no_calls(tmp_path: Path):
+    _assert_calls(
+        tmp_path / "a.cpp",
+        "cpp",
+        "template <bool B> int pick(int);\n"
+        "bool outside(int x, int lo, int hi) { return x < lo || x > (hi - 1); }\n"
+        "bool inside(int x, int lo, int hi) { return x < lo && hi > (x); }\n"
+        "int choose(int x, int a, int b) { return x < a ? b : x > (a); }\n"
+        "auto n = unsigned{1};\nauto l = long{1};\n"
+        "int right() { return pick<true>(2); }\n",
+        [("pick<true>(2)", "pick", "pick", "call")],
+    )
+
+
+@pytest.mark.parametrize("language", ["c", "cpp"])
+def test_attributes_are_no_calls(tmp_path: Path, language: str):
+    _assert_calls(
+        tmp_path / f"a.{language}",
+        language,
+        "int format(int a) { return a; }\n"
+        "void report(const char *f, ...) __attribute__((format(printf, 1, 2)));\n"
+        '__attribute__((section("x"))) int value = 1;\n'
+        "__attribute__((aligned(8))) void run(void) { format(1); }\n",
+        [("format(1)", "format", "format", "call")],
+    )
+
+
+def test_c_text_that_the_parser_misreads_has_no_calls(tmp_path: Path):
+    source = (
+        'extern "C" {\n'
+        "#define FIRST(a) second(third(a)) \\\n"
+        "    fourth(a)\n"
+        "Item *next(void);\n"
+        'MODULE("name")\n'
+        "int value = make(1);\n"
+        "} } @ $\n"
+        "# define LAST(a) fifth(a)\n"
+        "Unknown * other(Kind kind) MACRO;\n"
+        "int run(void) { return go(1); }\n"
+    )
+    path = tmp_path / "a.h"
+    path.write_text(source, encoding="utf-8")
+    ir = extract_boundary_ir(path, "c")
+    references = {e["reference"] for e in ir["edges"] if e["type"] == "calls"}
+    assert references == {"MODULE", "make", "go"}

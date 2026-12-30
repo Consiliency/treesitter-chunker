@@ -348,6 +348,24 @@ def test_a_record_without_its_owners_is_read_again(tmp_path: Path, damage: str) 
     assert load_cache_record(cache, key) is not None
 
 
+def test_the_node_of_a_file_fits_the_text_of_its_graph(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _write(tmp_path / "project", {"a.py": "f()\n"})
+    expected = _modules(extract_boundary_ir(root))["a.py"]["span"]
+
+    def changed(path: Path) -> bytes:
+        return b"another text\n"
+
+    # The file changes after the graph is made. The record keeps one state.
+    monkeypatch.setattr("chunker.boundary.adapter._decoded", changed)
+    options: dict[str, Any] = {"incremental": True, "cache_dir": tmp_path / "cache"}
+    for _ in range(2):
+        assert (
+            _modules(extract_boundary_ir(root, **options))["a.py"]["span"] == expected
+        )
+
+
 def test_a_deep_file_keeps_its_calls(tmp_path: Path) -> None:
     # As deep as the chunks can go. The walk of the whole file must not fail.
     depth = 400

@@ -1359,6 +1359,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             "as_expression",
             "satisfies_expression",
             "type_assertion",
+            "instantiation_expression",
         }:
             if node.type in {"parenthesized_expression", "non_null_expression"}:
                 inner = cls._single_expression(node)
@@ -1548,8 +1549,12 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             # Get the property name
             property_node = None
             for child in current.children:
-                if child.type == "property_identifier" or (
-                    child.type == "identifier" and child != current.children[0]
+                if (
+                    child.type == "property_identifier"
+                    # The method that is called, as in ``this.#load()``.
+                    or child.type == "private_property_identifier"
+                    and current == member_node
+                    or (child.type == "identifier" and child != current.children[0])
                 ):
                     property_node = child
                     break
