@@ -59,9 +59,17 @@ Before upgrading, note these changes:
   gave text or a parse error can now yield chunks when they use
   `Fn@parse(...)` or `Fn@spec(...)`, assignment-style clients, unquoted model
   names with numbers after dots or with colon tags, or unquoted HTTP(S) URLs.
-  The grammar keeps identifiers named `type` and comments next to unquoted
-  values, handles named arguments consistently, and reads `Id<int>(1)` as a
-  call (Consiliency/treesitter-chunker#1023).
+  So can files with tuples, function values such as `let g = Id<int>;`, raw
+  quoted arguments such as `f(r"hi")`, or `spawn` with a name or several
+  modifiers. The grammar keeps identifiers named `type` and comments next to
+  unquoted values, handles named arguments consistently, and reads `Id<int>(1)`
+  as a call. A match arm `let const =>` is now a parse error, because `const`
+  is a reserved name there (Consiliency/treesitter-chunker#1023).
+- **Chunk again:** in TypeScript and TSX, a line that starts with `(` after a line
+  that ends with a cast, as in `const p = a as T`, is a statement of its own. The
+  reference and byte span of a call there no longer start at the cast. A mock of a
+  module there, as in `(jest as any).mock("./one")`, now counts, so calls into that
+  module are no longer linked.
 - Call resolution no longer takes an import type, as in `x is import("./a").T`,
   or an `import type` of a module such as `node:module` for an import that runs.
   More calls in TypeScript projects are linked to their target.
