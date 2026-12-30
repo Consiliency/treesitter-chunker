@@ -1048,10 +1048,8 @@ def test_js_hoist_end_to_end(tmp_path: Path) -> None:
     _write(shared, {"k.js": HOISTED_SCRIPT, "s.js": "var d;\n", **COMPANIONS})
     off, on = _edge(_edges(shared), "k.js", "d")
     assert off["resolution"] == "ambiguous"
-    # none(script-global) proves nothing; only t1.family drops p.py's ``d``.
-    assert on["resolution"] == "ambiguous"
-    assert on["provenance"]["call_rules"] == ["t1.family"]
-    assert len(on["candidates"]) == len(off["candidates"]) - 1
+    # none(script-global) proves nothing. p.py's ``d`` was never a candidate.
+    assert on == off
 
 
 def test_js_hoist_near_misses_end_to_end(tmp_path: Path) -> None:

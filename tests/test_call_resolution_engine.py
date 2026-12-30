@@ -45,7 +45,10 @@ HEAD_PR = 6
 # tables (10.6). Each later PR adds its own. ``stub`` left the vocabulary
 # when the Python analyzer landed (PR 4); ``unmapped`` and ``no-binding-fact``
 # are covered by the named tests below.
-LIVE_RULES = {"t1.kind", "t1.family", "t1.lexical", "t1.ts_overload", "t1.js_hoist"}
+# ``t1.family`` has only unit tests: bare names are looked up within the
+# language family of their user, so no candidate of another family reaches it
+# (treesitter-chunker#1113).
+LIVE_RULES = {"t1.kind", "t1.lexical", "t1.ts_overload", "t1.js_hoist"}
 # PR 5: Tier 2 for TS/JS, and PR 6: Tier 2 for Python, asserted in
 # ``imports`` mode.
 IMPORTS_MODE = "imports"

@@ -412,22 +412,36 @@ def _reference_candidates(reference: str) -> list[str]:
     return ordered
 
 
+# Languages whose code can use a function of the others by its bare name.
+_C_FAMILY = frozenset({"c", "cpp", "cuda", "objc"})
+
+
+def _name_family(language: str | None) -> str | None:
+    """The group of languages in which a bare name can mean the same declaration."""
+    family = call_resolution_engine.language_family(language)
+    return "c" if family in _C_FAMILY else family
+
+
 def _build_resolution_indexes(
     symbol_lookup: dict[str, dict[str, Any]],
-) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-    by_qualified: defaultdict[str, set[str]] = defaultdict(set)
-    by_name: defaultdict[str, set[str]] = defaultdict(set)
+) -> dict[str | None, tuple[dict[str, set[str]], dict[str, set[str]]]]:
+    """Index the symbols of each language family by qualified name and by name."""
+    indexes: defaultdict[
+        str | None,
+        tuple[defaultdict[str, set[str]], defaultdict[str, set[str]]],
+    ] = defaultdict(lambda: (defaultdict(set), defaultdict(set)))
     for symbol_id, symbol in symbol_lookup.items():
-        if symbol.get("language") == "postgres":
-            # A call in another language never means a function in the database.
-            continue
+        by_qualified, by_name = indexes[_name_family(symbol.get("language"))]
         qualified_name = symbol.get("qualified_name")
         if qualified_name:
             by_qualified[str(qualified_name)].add(symbol_id)
         name = symbol.get("name")
         if name:
             by_name[str(name)].add(symbol_id)
-    return dict(by_qualified), dict(by_name)
+    return {
+        family: (dict(by_qualified), dict(by_name))
+        for family, (by_qualified, by_name) in indexes.items()
+    }
 
 
 def _resolve_reference_candidates(
@@ -1023,7 +1037,9 @@ def assemble_symbol_graph(
         call_facts.extend(file_facts.get("call_facts", []))
         errors.extend(str(error) for error in file_facts.get("errors", []))
 
-    by_qualified, by_name = _build_resolution_indexes(symbol_lookup)
+    # A bare name means only a declaration in the language of its user or in a
+    # related one: the same name in another language is a coincidence.
+    indexes = _build_resolution_indexes(symbol_lookup)
     context = call_resolution_engine.build_run_context(
         context_facts,
         symbol_lookup,
@@ -1038,6 +1054,7 @@ def assemble_symbol_graph(
     def dependency_candidates(file_name: str, owner: str, reference: str) -> list[str]:
         file = context.files.get(file_name)
         language = symbol_lookup.get(owner, {}).get("language")
+        by_qualified, by_name = indexes.get(_name_family(language), ({}, {}))
         if call_resolution_engine.language_family(language) not in ("js", "python"):
             return (
                 []
@@ -1146,7 +1163,7 @@ def assemble_symbol_graph(
             )
         else:
             candidates = _resolve_call_reference_candidates(
-                reference, by_qualified, by_name
+                reference, *indexes.get(_name_family(language), ({}, {}))
             )
         resolution = _resolution_status(candidates)
         to_id = candidates[0] if resolution == "resolved" else reference
