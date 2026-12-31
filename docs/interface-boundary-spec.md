@@ -339,8 +339,8 @@ The following calls have no edge:
   exceptions, such as `(*pointer)()` in C;
 - in JavaScript and TypeScript, `import("./file.js")`, which loads a module.
 
-In a file that is nested several hundred levels deep, calls outside functions and classes
-can be missing, and in JavaScript and TypeScript also those in functions.
+If a file is nested too deeply to be read in full, calls can be missing too. The document
+then [has a diagnostic](#files-that-are-nested-too-deeply).
 
 ### Call resolution extension (experimental)
 

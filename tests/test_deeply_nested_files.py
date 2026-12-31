@@ -17,7 +17,6 @@ if TYPE_CHECKING:
 
 DEPTH = sys.getrecursionlimit() + 200
 SUM = " + ".join(["'a'"] * DEPTH)
-NL = "\n"
 OPEN, CLOSE = "(" * DEPTH, ")" * DEPTH
 
 DEEP = {
@@ -29,11 +28,6 @@ DEEP = {
     "chain.ts": (
         "typescript",
         f"function first() {{ g(){'.then()' * DEPTH}; }}\nfunction last() {{}}\n",
-    ),
-    "types.ts": (
-        "typescript",
-        f"a{' < T >{NL}[0]!' * DEPTH}(1);{NL}function first() {{ g(); }}{NL}"
-        "function last() {}\n",
     ),
     "callee.c": (
         "c",
@@ -88,6 +82,22 @@ def test_boundary_ir_has_the_symbols_of_a_deep_file(
     assert ir["diagnostics"] == []
     symbols = {str(node["symbol"]).split(".")[-1] for node in ir["nodes"]}
     assert {"first", "last"} <= symbols
+
+
+@pytest.mark.filterwarnings("error")
+def test_calls_after_a_deep_callee_with_types_are_found(tmp_path: Path) -> None:
+    # The grammar reads each ``< T >`` before a line end as two comparisons.
+    source = "a" + " < T >\n[0]!" * DEPTH + "(1);\nother();\nfunction f() { g(); }\n"
+    (tmp_path / "types.ts").write_text(source, encoding="utf-8", newline="\n")
+    ir = extract_boundary_ir(tmp_path)
+    assert ir["diagnostics"] == []
+    symbols = {node["id"]: node["symbol"] for node in ir["nodes"]}
+    calls = {
+        (symbols[edge["source"]], edge["reference"])
+        for edge in ir["edges"]
+        if edge["type"] == "calls"
+    }
+    assert {("<module>", "other"), ("f", "g")} <= calls
 
 
 @pytest.mark.filterwarnings("error")
