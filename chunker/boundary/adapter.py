@@ -7,6 +7,7 @@ import hashlib
 import json
 import time
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Literal
@@ -23,6 +24,7 @@ from chunker.core import (
     _chunk_postgres,
     _line_ending_offsets,
     _lone_cr_parse_copy,
+    _MetadataSyntax,
     _physical_row,
     chunk_file,
     ensure_regular_file,
@@ -619,28 +621,36 @@ def _diagnostic(
     }
 
 
-def _decoded(path: Path) -> bytes:
-    """The same bytes as in chunk_file(), so that offsets fit the nodes."""
-    return path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")
-
-
 def _unread_code(
-    path: Path, language: str | None, display_path: str, chunks: list[CodeChunk]
+    path: Path,
+    language: str | None,
+    display_path: str,
+    chunks: list[CodeChunk],
+    syntax: _MetadataSyntax | None,
 ) -> list[dict[str, Any]]:
     """Return a warning for each part of a file that may hide code.
 
     For a file with syntax errors, that is one warning, at the first of them. A file
     that is nested too deeply has only lines of text as `chunks`, and one warning.
-    PostgreSQL files have a report of their own, and BAML files with syntax errors do
-    not get here.
+    ``syntax`` is what the chunks come from, if that is known. PostgreSQL files have a
+    report of their own, and BAML files with syntax errors do not get here.
     """
     if language is None or language in {"postgres", "baml"}:
         return []
-    source = _decoded(path)
-    copy = _lone_cr_parse_copy(source, language)
-    root = parse_chunk_source(
-        get_parser(language), source if copy is None else copy, language
-    ).root_node
+    if syntax is not None and syntax.root is not None:
+        source, root = syntax.source, syntax.root
+    else:
+        raw = None if syntax is None else syntax.raw
+        # The same bytes as in chunk_file(), so that offsets fit the nodes.
+        source = (
+            (path.read_bytes() if raw is None else raw)
+            .decode("utf-8", errors="replace")
+            .encode("utf-8")
+        )
+        copy = _lone_cr_parse_copy(source, language)
+        root = parse_chunk_source(
+            get_parser(language), source if copy is None else copy, language
+        ).root_node
     diagnostics = []
     error = first_syntax_error(root)
     if error is not None:
@@ -697,6 +707,89 @@ def _unread_code(
         for location in unread_regexes(source, language, root)
     )
     return diagnostics
+
+
+@dataclass
+class _FileNodes:
+    """What Boundary IR has about the code of one file, apart from its edges."""
+
+    nodes: list[dict[str, Any]] = field(default_factory=list)
+    diagnostics: list[dict[str, Any]] = field(default_factory=list)
+    status: str = "parsed"
+    parse_failures: int = 0
+    metadata_failures: int = 0
+    content_hash: str | None = None
+
+
+def _file_nodes(
+    path: Path,
+    language: str | None,
+    display_path: str,
+    *,
+    fail_fast: bool,
+    timing_spans: dict[str, float],
+    source: bytes | Exception | None = None,
+    chunks: list[CodeChunk] | None = None,
+    syntax: _MetadataSyntax | None = None,
+) -> _FileNodes:
+    """Return the nodes and diagnostics of one file.
+
+    ``source`` is only for PostgreSQL. The file is read unless ``chunks`` and
+    ``syntax`` have what `extract_symbol_facts_for_file` read.
+    """
+    found = _FileNodes()
+    if syntax is not None and syntax.raw is not None:
+        found.content_hash = _content_hash(syntax.raw)
+    if not language:
+        found.status = "skipped"
+        return found
+    started_at = time.perf_counter()
+    try:
+        if chunks is None:
+            chunks = _chunk_source(path, language, display_path, source)
+        found.diagnostics = _unread_code(path, language, display_path, chunks, syntax)
+        _add_duration(timing_spans, "parse_ms", started_at)
+    except Exception as exc:  # pragma: no cover - parser dependent
+        _add_duration(timing_spans, "parse_ms", started_at)
+        if fail_fast:
+            raise
+        found.parse_failures += 1
+        found.status = "error"
+        found.diagnostics.append(
+            _diagnostic(
+                str(exc),
+                stage="parse",
+                code="boundary.parse_error",
+                path=display_path,
+                details={"exception": type(exc).__name__},
+            )
+        )
+
+    file_id = compute_file_id(display_path)
+    module = _module_name(display_path)
+    for chunk in chunks or ():
+        started_at = time.perf_counter()
+        try:
+            node = _node_record(chunk, display_path, file_id, module)
+            _add_duration(timing_spans, "metadata_normalization_ms", started_at)
+            found.nodes.append(node)
+        except Exception as exc:  # pragma: no cover - defensive normalization
+            _add_duration(timing_spans, "metadata_normalization_ms", started_at)
+            if fail_fast:
+                raise
+            found.metadata_failures += 1
+            found.status = "error"
+            found.diagnostics.append(
+                _diagnostic(
+                    str(exc),
+                    stage="metadata",
+                    code="boundary.metadata_error",
+                    path=display_path,
+                    location=_span(chunk),
+                    details={"exception": type(exc).__name__},
+                )
+            )
+    return found
 
 
 def _timings(include_timings: bool, spans: dict[str, float]) -> dict[str, float | None]:
@@ -1114,13 +1207,22 @@ def _extract_file_cache_record(
 ) -> tuple[BoundaryCacheRecord, int, int]:
     display_path = normalize_boundary_path(_display_path(file_path, root))
     file_id = compute_file_id(display_path)
-    file_diagnostics: list[str] = []
-    diagnostics: list[dict[str, Any]] = []
-    status = "parsed"
-    chunks: list[CodeChunk] = []
-    unread_code: list[dict[str, Any]] = []
-    parse_failures = 0
-    metadata_failures = 0
+    found: _FileNodes | None = None
+
+    def on_read(
+        path: Path, name: str, chunks: list[CodeChunk], syntax: _MetadataSyntax
+    ) -> None:
+        nonlocal found
+        found = _file_nodes(
+            path,
+            name,
+            display_path,
+            fail_fast=fail_fast,
+            timing_spans=timing_spans,
+            chunks=chunks,
+            syntax=syntax,
+        )
+
     if detected_language == "postgres":
         # As in extract_symbol_graph.
         symbol_facts = empty_symbol_facts(
@@ -1133,69 +1235,22 @@ def _extract_file_cache_record(
             detected_language,
             fail_fast=fail_fast,
             call_resolution=call_resolution,
+            _on_read=on_read,
         )
-    if detected_language:
-        try:
-            started_at = time.perf_counter()
-            chunks = _chunk_source(file_path, detected_language, display_path, source)
-            unread_code = _unread_code(
-                file_path, detected_language, display_path, chunks
-            )
-            _add_duration(timing_spans, "parse_ms", started_at)
-        except Exception as exc:  # pragma: no cover - parser dependent
-            _add_duration(timing_spans, "parse_ms", started_at)
-            if fail_fast:
-                raise
-            parse_failures += 1
-            status = "error"
-            diagnostic = _diagnostic(
-                str(exc),
-                stage="parse",
-                code="boundary.parse_error",
-                path=display_path,
-                details={"exception": type(exc).__name__},
-            )
-            diagnostics.append(diagnostic)
-            file_diagnostics.append(str(diagnostic["id"]))
-    else:
-        status = "skipped"
-    diagnostics.extend(unread_code)
-    file_diagnostics.extend(str(item["id"]) for item in unread_code)
-
-    module = _module_name(display_path)
-    node_records: list[dict[str, Any]] = []
-    for chunk in chunks:
-        try:
-            started_at = time.perf_counter()
-            node = _node_record(chunk, display_path, file_id, module)
-            _add_duration(
-                timing_spans,
-                "metadata_normalization_ms",
-                started_at,
-            )
-            node_records.append(node)
-        except Exception as exc:  # pragma: no cover - defensive normalization
-            _add_duration(
-                timing_spans,
-                "metadata_normalization_ms",
-                started_at,
-            )
-            if fail_fast:
-                raise
-            metadata_failures += 1
-            status = "error"
-            diagnostic = _diagnostic(
-                str(exc),
-                stage="metadata",
-                code="boundary.metadata_error",
-                path=display_path,
-                location=_span(chunk),
-                details={"exception": type(exc).__name__},
-            )
-            diagnostics.append(diagnostic)
-            file_diagnostics.append(str(diagnostic["id"]))
-
-    if status == "parsed":
+    if found is None:
+        found = _file_nodes(
+            file_path,
+            detected_language,
+            display_path,
+            fail_fast=fail_fast,
+            timing_spans=timing_spans,
+            source=source,
+        )
+    node_records = found.nodes
+    diagnostics = found.diagnostics
+    parse_failures = found.parse_failures
+    file_diagnostics = [str(item["id"]) for item in diagnostics]
+    if found.status == "parsed":
         node_records.extend(
             _module_node_records(
                 symbol_facts["call_owners"],
@@ -1212,7 +1267,7 @@ def _extract_file_cache_record(
         "language": detected_language,
         "content_hash": key_payload["content_hash"],
         "parser": f"tree-sitter-{detected_language}" if detected_language else None,
-        "status": status,
+        "status": found.status,
         "diagnostics": sorted(dict.fromkeys(file_diagnostics)),
     }
     if detected_language == "postgres":
@@ -1237,7 +1292,7 @@ def _extract_file_cache_record(
         diagnostics=diagnostics,
         dependency_summary=_dependency_summary(symbol_facts, node_records),
     )
-    return record, parse_failures, metadata_failures
+    return record, parse_failures, found.metadata_failures
 
 
 def _dedupe_node_identities(node_records: list[dict[str, Any]]) -> None:
@@ -1618,6 +1673,26 @@ def _extract_boundary_ir_cold(
     graph: dict[str, Any] = {}
     source_bytes: dict[Path, int] = {}
     languages = [_detect_language(path, language, root, sql) for path in files]
+    # What the graph extraction read, so that no file is read and parsed again.
+    found_nodes: dict[Path, _FileNodes] = {}
+    nodes_seconds = 0.0
+
+    def on_read(
+        path: Path, name: str, chunks: list[CodeChunk], syntax: _MetadataSyntax
+    ) -> None:
+        nonlocal nodes_seconds
+        read_at = time.perf_counter()
+        found_nodes[path] = _file_nodes(
+            path,
+            name,
+            normalize_boundary_path(_display_path(path, root)),
+            fail_fast=fail_fast,
+            timing_spans=timing_spans,
+            chunks=chunks,
+            syntax=syntax,
+        )
+        nodes_seconds += time.perf_counter() - read_at
+
     # The graph has nothing about PostgreSQL files, but would open them.
     if not files or any(name != "postgres" for name in languages):
         graph = extract_symbol_graph(
@@ -1630,8 +1705,9 @@ def _extract_boundary_ir_cold(
             _boundary_sql=sql,
             _include_dirs=include_dirs,
             _source_bytes=source_bytes,
+            _on_read=on_read,
         )
-    _add_duration(timing_spans, "graph_assembly_ms", started_at)
+    _add_duration(timing_spans, "graph_assembly_ms", started_at + nodes_seconds)
     file_records: list[dict[str, Any]] = []
     node_records: list[dict[str, Any]] = []
     edge_records: list[dict[str, Any]] = []
@@ -1655,77 +1731,29 @@ def _extract_boundary_ir_cold(
         # every path through the same total normalization before any ID.
         display_path = normalize_boundary_path(_display_path(file_path, root))
         file_id = compute_file_id(display_path)
-        file_diagnostics: list[str] = []
-        status = "parsed"
-        chunks: list[CodeChunk] = []
-        unread_code: list[dict[str, Any]] = []
         source: bytes | Exception | None = None
         if detected_language == "postgres":
             source = _read_postgres(file_path)
-        if detected_language:
-            try:
-                started_at = time.perf_counter()
-                chunks = _chunk_source(
-                    file_path, detected_language, display_path, source
-                )
-                unread_code = _unread_code(
-                    file_path, detected_language, display_path, chunks
-                )
-                _add_duration(timing_spans, "parse_ms", started_at)
-            except Exception as exc:  # pragma: no cover - parser dependent
-                _add_duration(timing_spans, "parse_ms", started_at)
-                if fail_fast:
-                    raise
-                parse_failures += 1
-                status = "error"
-                diagnostic = _diagnostic(
-                    str(exc),
-                    stage="parse",
-                    code="boundary.parse_error",
-                    path=display_path,
-                    details={"exception": type(exc).__name__},
-                )
-                diagnostics.append(diagnostic)
-                file_diagnostics.append(str(diagnostic["id"]))
-        else:
-            status = "skipped"
-        diagnostics.extend(unread_code)
-        file_diagnostics.extend(str(item["id"]) for item in unread_code)
-
-        module = _module_name(display_path)
+        found = found_nodes.pop(file_path, None) or _file_nodes(
+            file_path,
+            detected_language,
+            display_path,
+            fail_fast=fail_fast,
+            timing_spans=timing_spans,
+            source=source,
+        )
+        parse_failures += found.parse_failures
+        metadata_failures += found.metadata_failures
+        diagnostics.extend(found.diagnostics)
         first_node = len(node_records)
-        for chunk in chunks:
-            try:
-                started_at = time.perf_counter()
-                node = _node_record(chunk, display_path, file_id, module)
-                _add_duration(
-                    timing_spans,
-                    "metadata_normalization_ms",
-                    started_at,
-                )
-                node_records.append(node)
-            except Exception as exc:  # pragma: no cover - defensive normalization
-                _add_duration(
-                    timing_spans,
-                    "metadata_normalization_ms",
-                    started_at,
-                )
-                if fail_fast:
-                    raise
-                metadata_failures += 1
-                status = "error"
-                diagnostic = _diagnostic(
-                    str(exc),
-                    stage="metadata",
-                    code="boundary.metadata_error",
-                    path=display_path,
-                    location=_span(chunk),
-                    details={"exception": type(exc).__name__},
-                )
-                diagnostics.append(diagnostic)
-                file_diagnostics.append(str(diagnostic["id"]))
+        node_records.extend(found.nodes)
+        content_hash = (
+            found.content_hash or _content_hash(file_path.read_bytes())
+            if source is None
+            else _postgres_identity(source)[0]
+        )
 
-        if status == "parsed" and file_path in source_bytes:
+        if found.status == "parsed" and file_path in source_bytes:
             node_records.extend(
                 _module_node_records(
                     graph.get("symbol_lookup", {}),
@@ -1740,16 +1768,14 @@ def _extract_boundary_ir_cold(
                 "id": file_id,
                 "path": display_path,
                 "language": detected_language,
-                "content_hash": (
-                    _content_hash(file_path.read_bytes())
-                    if source is None
-                    else _postgres_identity(source)[0]
-                ),
+                "content_hash": content_hash,
                 "parser": (
                     f"tree-sitter-{detected_language}" if detected_language else None
                 ),
-                "status": status,
-                "diagnostics": sorted(dict.fromkeys(file_diagnostics)),
+                "status": found.status,
+                "diagnostics": sorted(
+                    dict.fromkeys(str(item["id"]) for item in found.diagnostics)
+                ),
             }
         )
         if detected_language == "postgres":

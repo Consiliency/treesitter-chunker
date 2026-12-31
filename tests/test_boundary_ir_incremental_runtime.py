@@ -388,11 +388,8 @@ def test_force_rebuild_refreshes_valid_cache_records(tmp_path: Path, monkeypatch
 def test_incremental_fail_fast_parser_failure_raises(tmp_path: Path, monkeypatch):
     (tmp_path / "app.py").write_text("def ok():\n    return 1\n", encoding="utf-8")
 
-    from chunker.boundary import adapter
-
     monkeypatch.setattr(
-        adapter,
-        "chunk_file",
+        "chunker.symbol_graph.chunk_file",
         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("parse boom")),
     )
 
@@ -408,14 +405,14 @@ def test_transient_extraction_error_is_retried_without_source_change(
 
     (tmp_path / "app.py").write_text("def ok():\n    return 1\n", encoding="utf-8")
     cache_dir = tmp_path / ".boundary-cache"
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("temporary extraction failure")
+
     with monkeypatch.context() as patch:
-        patch.setattr(
-            adapter,
-            failing_operation,
-            lambda *args, **kwargs: (_ for _ in ()).throw(
-                RuntimeError("temporary extraction failure")
-            ),
-        )
+        patch.setattr(adapter, failing_operation, fail)
+        if failing_operation == "chunk_file":
+            patch.setattr("chunker.symbol_graph.chunk_file", fail)
         failed = extract_boundary_ir(
             tmp_path, "python", incremental=True, cache_dir=cache_dir, fail_fast=False
         )

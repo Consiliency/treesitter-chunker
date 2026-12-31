@@ -112,13 +112,17 @@ def problematic_function():
             return original_chunk_file(file_path, *args, **kwargs)
 
         monkeypatch.setattr(adapter, "chunk_file", fail_one_file)
+        monkeypatch.setattr("chunker.symbol_graph.chunk_file", fail_one_file)
 
         ir = extract_boundary_ir(tmp_path, "python")
 
         assert ir["metrics"]["files_processed"] == 2
         assert ir["metrics"]["files_failed"] == 1
         assert ir["metrics"]["parse_failures"] == 1
-        assert ir["metrics"]["failure_buckets"] == {"boundary.parse_error": 1}
+        assert ir["metrics"]["failure_buckets"] == {
+            "boundary.graph_error": 1,
+            "boundary.parse_error": 1,
+        }
         assert any(node["path"] == "good.py" for node in ir["nodes"])
         failed_file = next(file for file in ir["files"] if file["path"] == "bad.py")
         assert failed_file["status"] == "error"

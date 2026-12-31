@@ -10,7 +10,7 @@ import re
 import stat
 from bisect import bisect_left
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from fnmatch import fnmatchcase
 from heapq import heappop, heappush
 from pathlib import Path
@@ -35,6 +35,7 @@ from .types import (
     CALL_RESOLUTION_MODES,
     RESOLUTION_MODES,
     CallResolution,
+    CodeChunk,
     ResolutionMode,
     ResolutionStatus,
     compute_definition_id,
@@ -872,6 +873,10 @@ def empty_symbol_facts(
     }
 
 
+# Gets the path of a file, its language, its chunks and its syntax.
+_OnRead = Callable[[Path, str, list[CodeChunk], _MetadataSyntax], None]
+
+
 def extract_symbol_facts_for_file(
     file_path: Path,
     root: Path,
@@ -879,9 +884,11 @@ def extract_symbol_facts_for_file(
     *,
     fail_fast: bool = False,
     call_resolution: CallResolution = "name",
+    _on_read: _OnRead | None = None,
 ) -> dict[str, Any]:
     """Extract deterministic per-file symbol facts used by graph assembly.
 
+    ``_on_read`` gets what was read of the file, after the facts are complete.
     Private scope facts retain the exact metadata nodes' read occurrences.
     All modes collect qualifier evidence. Scoped modes also index bare callees.
     """
@@ -898,7 +905,8 @@ def extract_symbol_facts_for_file(
     if not detected_language:
         return facts
     call_extractor = _call_extractor(detected_language)
-    syntax = _MetadataSyntax() if call_extractor is not None else None
+    read = _MetadataSyntax()
+    syntax = read if call_extractor is not None else None
     try:
         chunks = chunk_file(
             file_path,
@@ -906,7 +914,7 @@ def extract_symbol_facts_for_file(
             extract_metadata=True,
             include_retrieval_metadata=True,
             identity_path=display_file,
-            **({"_syntax": syntax} if syntax is not None else {}),
+            _syntax=read,
         )
     except Exception as exc:  # pragma: no cover - defensive around parser failures
         if fail_fast:
@@ -914,11 +922,11 @@ def extract_symbol_facts_for_file(
         facts["errors"].append(f"Error extracting symbols from {file_path}: {exc}")
         return facts
 
-    source = (
-        syntax.source
-        if syntax is not None and syntax.root is not None
-        else file_path.read_bytes().decode("utf-8", errors="replace").encode("utf-8")
-    )
+    if syntax is not None and syntax.root is not None:
+        source = syntax.source
+    else:
+        raw = file_path.read_bytes() if read.raw is None else read.raw
+        source = raw.decode("utf-8", errors="replace").encode("utf-8")
     reads: dict[str, Any] = {}
     symbol_lookup: dict[str, dict[str, Any]] = {}
     fact_import_strings: list[str] = []
@@ -1093,6 +1101,8 @@ def extract_symbol_facts_for_file(
             root=syntax.root if syntax is not None else None,
             reads=reads,
         )
+    if _on_read is not None:
+        _on_read(file_path, detected_language, chunks, read)
     return facts
 
 
@@ -1393,6 +1403,7 @@ def extract_symbol_graph(
     _boundary_sql: SqlSetting | None = None,
     _include_dirs: tuple[str, ...] = (),
     _source_bytes: dict[Path, int] | None = None,
+    _on_read: _OnRead | None = None,
 ) -> dict[str, Any]:
     """Extract a language-agnostic symbol graph from chunk metadata.
 
@@ -1448,6 +1459,7 @@ def extract_symbol_graph(
                 detected_language,
                 fail_fast=fail_fast,
                 call_resolution=call_resolution,
+                _on_read=_on_read,
             )
         )
         if _source_bytes is not None:
