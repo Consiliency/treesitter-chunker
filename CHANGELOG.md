@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `parity_digest` and `extract_boundary_ir` need much less memory for a large repository.
+  The digest is calculated one node or edge at a time, instead of from the whole text of
+  the Boundary IR. Extraction holds two copies of the IR at its end, instead of up to
+  four. In a test with 929,892 edges, peak memory fell from 12.1 to 3.7 GB for the
+  digest, and from 5.7 to 3.7 GB for the extraction. Digests and results are the same.
+  (Consiliency/treesitter-chunker#1133)
+
 ## [11.0.1] - 2026-12-31
 
 Large files are read faster, and files with very deeply nested code are read in full.
