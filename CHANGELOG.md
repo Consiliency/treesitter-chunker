@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Large JavaScript and TypeScript files with many declarations, such as those from API
+  generators, are read faster. The time no longer grows with the square of the number of
+  declarations on one level. The results are the same.
+  (Consiliency/treesitter-chunker#1122)
+
 ## [11.0.0] - 2026-12-31
 
 The map of calls has the calls that it missed before, most of all those outside

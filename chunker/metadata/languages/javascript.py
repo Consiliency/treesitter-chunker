@@ -419,16 +419,13 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
     def extract_docstring(self, node: Node, source: bytes) -> str | None:
         """Extract JSDoc comment from a node."""
-        if node.parent:
-            siblings = node.parent.children
-            node_index = siblings.index(node) if node in siblings else -1
-            if node_index > 0:
-                prev_node = siblings[node_index - 1]
-                if prev_node.type == "comment" and self._is_jsdoc_comment(
-                    prev_node,
-                    source,
-                ):
-                    return self._parse_jsdoc(prev_node, source)
+        prev_node = node.prev_sibling
+        if (
+            prev_node is not None
+            and prev_node.type == "comment"
+            and self._is_jsdoc_comment(prev_node, source)
+        ):
+            return self._parse_jsdoc(prev_node, source)
         comment = self._extract_leading_comment(node, source)
         if comment and comment.strip().startswith("/**"):
             return self._clean_jsdoc_comment(comment)
@@ -605,13 +602,9 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
     def _has_async_modifier(self, node: Node, source: bytes) -> bool:
         """Check if function has async modifier."""
-        if node.parent:
-            siblings = node.parent.children
-            node_index = siblings.index(node) if node in siblings else -1
-            if node_index > 0:
-                prev_sibling = siblings[node_index - 1]
-                if prev_sibling.type == "async":
-                    return True
+        prev_sibling = node.prev_sibling
+        if prev_sibling is not None and prev_sibling.type == "async":
+            return True
         text = self._get_node_text(node, source)
         return text.strip().startswith("async ")
 
