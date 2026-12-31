@@ -493,7 +493,8 @@ def test_cpp_an_assignment_in_an_initializer_has_its_calls(tmp_path: Path):
     assert references == ["make", "make", "slot", "slot"]
 
 
-def test_cpp_the_keyword_template_is_not_part_of_a_callee(tmp_path: Path):
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_cpp_the_keyword_template_is_not_part_of_a_callee(tmp_path: Path, newline: str):
     path = tmp_path / "a.cpp"
     path.write_text(
         "template <class T> struct S { void run(T o, T *p) {\n"
@@ -501,10 +502,11 @@ def test_cpp_the_keyword_template_is_not_part_of_a_callee(tmp_path: Path):
         "  o.\n  template /* a */ k<int>(3); o.a.template b<int>().template c<int>();\n"
         "  o.h<int>(4);\n} };\nauto x = value.template get<0>();\n",
         encoding="utf-8",
+        newline=newline,
     )
     raw = path.read_bytes()
     ir = extract_boundary_ir(path, "cpp")
-    expected = {"o.h", "p->h", "this->g", "o.\n  k", "o.a.b", "value.get"}
+    expected = {"o.h", "p->h", "this->g", f"o.{newline}  k", "o.a.b", "value.get"}
     expected.add("o.a.template b<int>().c")  # The receiver stays as written.
     references = [e["reference"] for e in ir["edges"] if e["type"] == "calls"]
     assert set(references) == expected
