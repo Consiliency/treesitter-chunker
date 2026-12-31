@@ -672,10 +672,14 @@ def resolve_chunk_predicates(
 
 @dataclass
 class _MetadataSyntax:
-    """Keep the source and exact metadata nodes for a single graph extraction."""
+    """Keep the source and exact metadata nodes for a single graph extraction.
+
+    ``raw`` has the bytes of the file, and ``source`` the text of the chunks.
+    """
 
     root: Node | None = None
     source: bytes = b""
+    raw: bytes | None = None
     nodes: dict[int, Node] = field(default_factory=dict)
 
 
@@ -1446,15 +1450,11 @@ def chunk_file(
     # Read file contents with robust decoding
     p = Path(path)
     identity = identity_path if identity_path is not None else str(path)
-    if language == "baml":
-        src = p.read_bytes().decode("utf-8")
-    else:
-        try:
-            with p.open("r", encoding="utf-8", newline="") as file:
-                src = file.read()
-        except UnicodeDecodeError:
-            # Fallback: avoid crashing on bad encodings
-            src = p.read_bytes().decode("utf-8", errors=_decode_errors(language))
+    raw = p.read_bytes()
+    # Avoid crashing on bad encodings, except in BAML.
+    src = raw.decode("utf-8", errors=_decode_errors(language))
+    if _syntax is not None:
+        _syntax.raw = raw
 
     return _chunk_file_text(
         src,

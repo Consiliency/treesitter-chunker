@@ -19,6 +19,7 @@ def test_parse_failure_records_diagnostic_and_continues(tmp_path: Path, monkeypa
         return original_chunk_file(file_path, *args, **kwargs)
 
     monkeypatch.setattr(adapter, "chunk_file", fail_one_file)
+    monkeypatch.setattr("chunker.symbol_graph.chunk_file", fail_one_file)
 
     first = extract_boundary_ir(tmp_path, "python")
     second = extract_boundary_ir(tmp_path, "python")
@@ -26,11 +27,14 @@ def test_parse_failure_records_diagnostic_and_continues(tmp_path: Path, monkeypa
     assert dumps_boundary_ir(first) == dumps_boundary_ir(second)
     assert first["metrics"]["files_failed"] == 1
     assert first["metrics"]["parse_failures"] == 1
-    assert first["metrics"]["failure_buckets"] == {"boundary.parse_error": 1}
+    assert first["metrics"]["failure_buckets"] == {
+        "boundary.graph_error": 1,
+        "boundary.parse_error": 1,
+    }
     assert any(node["path"] == "good.py" for node in first["nodes"])
 
     failed_file = next(file for file in first["files"] if file["path"] == "bad.py")
-    diagnostic = first["diagnostics"][0]
+    (diagnostic,) = (d for d in first["diagnostics"] if d["path"] == "bad.py")
     assert failed_file["status"] == "error"
     assert failed_file["diagnostics"] == [diagnostic["id"]]
     assert diagnostic["stage"] == "parse"

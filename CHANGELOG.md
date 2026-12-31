@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   metadata. If only the calls outside functions cannot be read, the symbol graph and
   Boundary IR have an error that names the file.
   (Consiliency/treesitter-chunker#1125)
+- Boundary IR reuses the symbol graph's chunks and syntax tree for nodes and diagnostics.
+  This removes two full-file parses in most languages. Without a cache, the content hash
+  also comes from the same bytes when graph extraction succeeds. PostgreSQL handling and
+  retries after graph extraction failures are unchanged.
+  (Consiliency/treesitter-chunker#1123)
 - Large JavaScript and TypeScript files with many declarations, such as those from API
   generators, are read faster. The metadata no longer needs a search through all
   declarations of a file, class or block for each of them. Inside a syntax error in
