@@ -1,6 +1,7 @@
 """JavaScript/TypeScript-specific metadata extraction."""
 
 import re
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from tree_sitter import Node
@@ -8,6 +9,7 @@ from tree_sitter import Node
 from chunker.interfaces.metadata import SignatureInfo
 from chunker.metadata.extractor import BaseMetadataExtractor
 from chunker.metadata.metrics import BaseComplexityAnalyzer
+from chunker.metadata.subtree import NodeKey, Readers, node_key
 
 
 def has_js_line_terminator(source: bytes) -> bool:
@@ -328,8 +330,98 @@ def previous_end(node: Node) -> int | None:
     return None if before is None else before.end_byte
 
 
+class _Claimed(list[int]):
+    """The start of each ``new`` that receives arguments, in the order of the tree."""
+
+    add = list.append
+    update = list.extend
+
+
+class _CallSites:
+    """The calls in a node, and the range of those in each chunk inside it.
+
+    See `SubtreeFacts`. The walk for calls is a separate one because it also has to know
+    each ``new`` directly before a node.
+    """
+
+    def __init__(
+        self,
+        extractor: "JavaScriptMetadataExtractor",
+        root: Node,
+        source: bytes,
+        is_chunk: Callable[[str], bool] | None = None,
+    ) -> None:
+        self._root = root  # The IDs of its nodes stay unique while the tree exists.
+        # For each chunk, its range in each of the three lists.
+        self._ranges: dict[NodeKey, tuple[slice, slice, slice]] = {}
+        # A ``new`` without arguments is pending. If its start is claimed, then another
+        # call has its arguments.
+        self._calls: list[dict[str, Any]] = []
+        self._pending: list[dict[str, Any]] = []
+        self._claimed = _Claimed()
+        calls, pending, claimed = self._calls, self._pending, self._claimed
+        extract, chain = extractor._extract_calls_at, extractor._CHAIN
+        types: dict[str, bool] = {}
+        opened: list[tuple[NodeKey, tuple[int, int, int]]] = []
+        # An entry without a node ends the last range in ``opened``.
+        todo: list[tuple[Node | None, tuple[int, ...]]] = [(root, ())]
+        while todo:
+            node, outer_new = todo.pop()
+            if node is None:
+                key, firsts = opened.pop()
+                self._ranges[key] = (
+                    slice(firsts[0], len(self._calls)),
+                    slice(firsts[1], len(self._pending)),
+                    slice(firsts[2], len(self._claimed)),
+                )
+                continue
+            kind = node.type
+            can_be_chunk = types.get(kind)
+            if can_be_chunk is None:
+                can_be_chunk = types[kind] = is_chunk is not None and is_chunk(kind)
+            # On its own, a node has no ``new`` before it.
+            if (can_be_chunk and not outer_new) or node is root:
+                firsts = len(self._calls), len(self._pending), len(self._claimed)
+                opened.append((node_key(node), firsts))
+                todo.append((None, ()))
+            extract(node, source, calls, pending, claimed, outer_new)
+            children = node.children
+            if not children:
+                continue
+            if kind == "new_expression":
+                first = node.child_by_field_name("constructor")
+                outer_new = (*outer_new, node.start_byte)
+            else:
+                first = children[0] if kind in chain else None
+            if first is None:
+                todo.extend([(child, ()) for child in reversed(children)])
+            else:
+                todo.extend(
+                    [
+                        (child, outer_new if child == first else ())
+                        for child in reversed(children)
+                    ]
+                )
+
+    def within(self, node: Node) -> list[dict[str, Any]] | None:
+        """Return the calls in ``node``, or None if this walk did not note its range."""
+        ranges = self._ranges.get(node_key(node))
+        if ranges is None:
+            return None
+        calls, pending, claimed = ranges
+        # Drop a ``new`` without arguments only if another record is about it.
+        starts = set(self._claimed[claimed])
+        dropped = {
+            id(call) for call in self._pending[pending] if call["start"] in starts
+        }
+        return [dict(call) for call in self._calls[calls] if id(call) not in dropped]
+
+
 class JavaScriptMetadataExtractor(BaseMetadataExtractor):
     """JavaScript/TypeScript-specific metadata extraction implementation."""
+
+    # The calls that ``_read_ahead`` found.
+    _read_ahead_calls: _CallSites | None = None
 
     def __init__(self, language: str = "javascript"):
         """Initialize the JavaScript metadata extractor."""
@@ -431,27 +523,50 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             return self._clean_jsdoc_comment(comment)
         return None
 
+    def _readers(self) -> Readers:
+        return {
+            **super()._readers(),
+            "imports": (
+                frozenset({"call_expression", "import_clause", "import_statement"}),
+                self._read_import,
+            ),
+            "definitions": (
+                frozenset(
+                    {
+                        "class_declaration",
+                        "const_declaration",
+                        "formal_parameters",
+                        "function_declaration",
+                        "variable_declarator",
+                    }
+                ),
+                self._read_definitions,
+            ),
+            "exports": (frozenset({"export_statement"}), self._read_exports),
+        }
+
+    def _read_import(self, node: Node, source: bytes) -> Iterable[str]:
+        if node.type == "call_expression":
+            function = self._find_child_by_type(node, "identifier")
+            if function is None or self._get_node_text(function, source) != "require":
+                return ()
+        return self._read_stripped_text(node, source)
+
+    def _read_ahead(
+        self, node: Node, source: bytes, is_chunk: Callable[[str], bool]
+    ) -> None:
+        """Read the facts and calls of ``node`` and of the chunks inside it."""
+        super()._read_ahead(node, source, is_chunk)
+        self._read_ahead_calls = _CallSites(self, node, source, is_chunk)
+
+    def _forget(self) -> None:
+        """Drop what ``_read_ahead`` found."""
+        super()._forget()
+        self._read_ahead_calls = None
+
     def extract_imports(self, node: Node, source: bytes) -> list[str]:
         """Extract import statements used within a node."""
-        imports = []
-
-        def collect_imports(n: Node, _depth: int):
-            if n.type in {"import_statement", "import_clause"}:
-                imports.append(self._get_node_text(n, source).strip())
-            elif n.type == "call_expression":
-                func_node = self._find_child_by_type(n, "identifier")
-                if (
-                    func_node
-                    and self._get_node_text(
-                        func_node,
-                        source,
-                    )
-                    == "require"
-                ):
-                    imports.append(self._get_node_text(n, source).strip())
-
-        self._walk_tree(node, collect_imports)
-        return imports
+        return self._within("imports", node, source)
 
     def extract_dependencies(self, node: Node, source: bytes) -> set[str]:
         """Extract symbols that this chunk depends on."""
@@ -641,33 +756,25 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
     def _extract_defined_symbols(self, node: Node, source: bytes) -> set[str]:
         """Extract symbols defined within this node."""
-        defined = set()
+        return set(self._within("definitions", node, source))
 
-        def collect_definitions(n: Node, _depth: int):
-            if n.type in {"function_declaration", "class_declaration"}:
-                name_node = self._find_child_by_type(n, "identifier")
-                if name_node:
-                    defined.add(self._get_node_text(name_node, source))
-            elif n.type in {"variable_declarator", "const_declaration"}:
-                id_node = self._find_child_by_type(n, "identifier")
-                if id_node:
-                    defined.add(self._get_node_text(id_node, source))
-            elif n.type == "formal_parameters":
-                for param in n.children:
-                    if param.type == "identifier":
-                        defined.add(self._get_node_text(param, source))
+    def _read_definitions(self, node: Node, source: bytes) -> Iterable[str]:
+        """Read the symbols that this node itself defines."""
+        if node.type != "formal_parameters":
+            yield from self._read_child(node, source, "identifier")
+            return
+        for parameter in node.children:
+            if parameter.type == "identifier":
+                yield self._get_node_text(parameter, source)
 
-        self._walk_tree(node, collect_definitions)
-        return defined
+    def _read_exports(self, node: Node, source: bytes) -> Iterable[str]:
+        exports: set[str] = set()
+        self._process_export_statement(node, source, exports)
+        return exports
 
     def _extract_export_symbols(self, node: Node, source: bytes, exports: set[str]):
         """Extract exported symbols."""
-
-        def collect_exports(n: Node, _depth: int):
-            if n.type == "export_statement":
-                self._process_export_statement(n, source, exports)
-
-        self._walk_tree(node, collect_exports)
+        exports.update(self._within("exports", node, source))
 
     def _process_export_statement(self, node: Node, source: bytes, exports: set[str]):
         """Process an export statement node."""
@@ -700,34 +807,11 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
 
     def extract_calls(self, node: Node, source: bytes) -> list[dict[str, Any]]:
         """Extract function/method calls with their byte spans."""
-        calls = []
-        pending: list[dict[str, Any]] = []
-        claimed: set[int] = set()
-
-        # Traverse the tree to find all call expressions. The list has the nodes that
-        # come next, so a deep tree cannot exceed Python's recursion limit.
-        todo: list[tuple[Node, tuple[int, ...]]] = [(node, ())]
-        while todo:
-            current, outer_new = todo.pop()
-            self._extract_calls_at(current, source, calls, pending, claimed, outer_new)
-            if current.type == "new_expression":
-                first = current.child_by_field_name("constructor")
-                outer_new = (*outer_new, current.start_byte)
-            else:
-                first = current.children[0] if current.type in self._CHAIN else None
-            if first is None:
-                todo.extend([(child, ()) for child in reversed(current.children)])
-            else:
-                todo.extend(
-                    [
-                        (child, outer_new if child == first else ())
-                        for child in reversed(current.children)
-                    ]
-                )
-
-        # Drop a ``new`` without arguments only if another record is about it.
-        dropped = {id(call) for call in pending if call["start"] in claimed}
-        return [call for call in calls if id(call) not in dropped]
+        ahead = self._read_ahead_calls
+        found = None if ahead is None else ahead.within(node)
+        if found is None:
+            found = _CallSites(self, node, source).within(node)
+        return found or []
 
     def _extract_calls_at(
         self,
@@ -735,7 +819,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         source: bytes,
         calls: list,
         pending: list[dict[str, Any]],
-        claimed: set[int],
+        claimed: _Claimed,
         outer_new: tuple[int, ...],
     ) -> None:
         """Extract the calls that ``node`` itself is, without those of its children.
@@ -833,7 +917,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         node: Node,
         source: bytes,
         outer_new: tuple[int, ...],
-        claimed: set[int],
+        claimed: _Claimed,
     ) -> tuple[dict[str, Any] | None, bool]:
         """Return the record of a ``new``, and whether outer arguments may be its own."""
         constructor = node.child_by_field_name("constructor")

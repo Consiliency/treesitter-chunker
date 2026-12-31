@@ -1,13 +1,14 @@
 """Rust-specific metadata extraction."""
 
 from array import array
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from tree_sitter import Node
 
 from chunker.interfaces.metadata import SignatureInfo
 from chunker.metadata.extractor import BaseMetadataExtractor
+from chunker.metadata.subtree import Readers
 from chunker.parser import get_parser
 
 
@@ -111,16 +112,28 @@ class RustMetadataExtractor(BaseMetadataExtractor):
             return comment.strip("/").strip()
         return None
 
+    def _readers(self) -> Readers:
+        return {
+            **super()._readers(),
+            "imports": (frozenset({"use_declaration"}), self._read_stripped_text),
+            "definitions": (
+                frozenset(
+                    {
+                        "const_item",
+                        "enum_item",
+                        "function_item",
+                        "let_declaration",
+                        "static_item",
+                        "struct_item",
+                    }
+                ),
+                self._read_name,
+            ),
+        }
+
     def extract_imports(self, node: Node, source: bytes) -> list[str]:
         """Extract use statements."""
-        imports = []
-
-        def collect_imports(n: Node, _depth: int):
-            if n.type == "use_declaration":
-                imports.append(self._get_node_text(n, source).strip())
-
-        self._walk_tree(node, collect_imports)
-        return imports
+        return self._within("imports", node, source)
 
     def extract_calls(self, node: Node, source: bytes) -> list[dict[str, Any]]:
         """
@@ -491,22 +504,10 @@ class RustMetadataExtractor(BaseMetadataExtractor):
 
     def _extract_defined_symbols(self, node: Node, source: bytes) -> set[str]:
         """Extract symbols defined within this node."""
-        defined = set()
+        return set(self._within("definitions", node, source))
 
-        def collect_definitions(n: Node, _depth: int):
-            if n.type in {"let_declaration", "const_item", "static_item"}:
-                # Variable/constant definitions
-                pattern_node = self._find_child_by_type(n, "identifier")
-                if pattern_node:
-                    defined.add(self._get_node_text(pattern_node, source))
-            elif n.type in {"function_item", "struct_item", "enum_item"}:
-                # Type/function definitions
-                name_node = self._find_child_by_type(n, "identifier")
-                if name_node:
-                    defined.add(self._get_node_text(name_node, source))
-
-        self._walk_tree(node, collect_definitions)
-        return defined
+    def _read_name(self, node: Node, source: bytes) -> Iterable[str]:
+        return self._read_child(node, source, "identifier")
 
     def _has_const_modifier(self, node: Node, source: bytes) -> bool:
         """Check if node has const modifier."""

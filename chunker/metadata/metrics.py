@@ -1,14 +1,145 @@
 """Code complexity metrics implementation."""
 
 from abc import ABC
+from bisect import bisect_left
+from collections.abc import Callable
 
 from tree_sitter import Node
 
 from chunker.interfaces.metadata import ComplexityAnalyzer, ComplexityMetrics
 
+from .subtree import NodeKey, node_key
+
+
+_FUNCTIONS = frozenset(
+    {"function_declaration", "function_definition", "method_definition"}
+)
+_CALLS = frozenset({"call_expression", "function_call", "method_call"})
+# As the node itself, these do not count for the nesting depth.
+_UNCOUNTED = frozenset({"class_definition", "function_definition", "method_definition"})
+
+
+def _is_decision(analyzer: "BaseComplexityAnalyzer", node: Node) -> bool:
+    """Check if a node with the type of a decision point is one."""
+    if node.type not in {"binary_expression", "logical_expression"}:
+        return True
+    operator_node = analyzer._find_operator_node(node)
+    return operator_node is not None and operator_node.type in {"and", "or", "&&", "||"}
+
+
+class _Complexity:
+    """What counts for the complexity of a node and of each chunk inside it.
+
+    The nodes have their numbers in the order of the syntax tree, so what is in a chunk
+    is one range of each list.
+    """
+
+    def __init__(
+        self,
+        analyzer: "BaseComplexityAnalyzer",
+        root: Node,
+        is_chunk: Callable[[str], bool] | None = None,
+    ) -> None:
+        self._root = root  # The IDs of its nodes stay unique while the tree exists.
+        # For each chunk, its first node, its end, the two levels around it, and whether
+        # it counts for its own nesting depth.
+        self._chunks: dict[NodeKey, tuple[int, int, int, int, bool]] = {}
+        self._decisions: list[int] = []
+        self._weighted: list[int] = []
+        self._weights: list[int] = []
+        # Each call of a name in a function whose name has the same type, and the first
+        # node of the innermost such function.
+        self._recursive: list[int] = []
+        self._callers: list[int] = []
+        self._nesting: list[int] = []
+        self._depths: list[int] = []
+        opened: list[tuple[NodeKey, int, int, int, bool]] = []
+        place = 0
+        # For each type of node: can it be a chunk, is it a decision, its weight, and
+        # does it increase the nesting?
+        types: dict[str, tuple[bool, bool, int, bool]] = {}
+        # Each node with its cognitive level, its nesting depth, and the first nodes of
+        # the functions around it, by the type of their name. An entry without a node
+        # ends the last chunk in ``opened``.
+        pending: list[tuple[Node | None, int, int, dict[str, int]]] = [(root, 0, 0, {})]
+        while pending:
+            node, level, depth, functions = pending.pop()
+            if node is None:
+                key, first, level, depth, counts = opened.pop()
+                self._chunks[key] = (first, place, level, depth, counts)
+                continue
+            kind = node.type
+            known = types.get(kind)
+            if known is None:
+                known = types[kind] = (
+                    is_chunk is not None and is_chunk(kind),
+                    kind in analyzer._decision_points and kind != "else_clause",
+                    analyzer._cognitive_factors.get(kind, 0),
+                    analyzer._increases_nesting(kind),
+                )
+            can_be_chunk, decides, weight, nests = known
+            if can_be_chunk or place == 0:
+                counts = nests and kind not in _UNCOUNTED
+                opened.append((node_key(node), place, level, depth, counts))
+                pending.append((None, 0, 0, functions))
+            if decides and _is_decision(analyzer, node):
+                self._decisions.append(place)
+            if weight > 0:
+                self._weighted.append(place)
+                self._weights.append(weight + level)
+                level += nests
+            if nests:
+                depth += 1
+                self._nesting.append(place)
+                self._depths.append(depth)
+            if kind in _CALLS and (name := analyzer._find_name_node(node)) is not None:
+                caller = functions.get(name.type)
+                if caller is not None:
+                    self._recursive.append(place)
+                    self._callers.append(caller)
+            elif (
+                kind in _FUNCTIONS
+                and (name := analyzer._find_name_node(node)) is not None
+            ):
+                functions = {**functions, name.type: place}
+            place += 1
+            pending.extend(
+                [(child, level, depth, functions) for child in reversed(node.children)]
+            )
+        self._recursion = analyzer._cognitive_factors.get("recursive_call", 1)
+
+    def within(self, node: Node) -> tuple[int, int, int] | None:
+        """Return the cyclomatic and cognitive complexity and the nesting depth."""
+        chunk = self._chunks.get(node_key(node))
+        if chunk is None:
+            return None
+        first, end, level, depth, counts = chunk
+
+        def part(places: list[int]) -> slice:
+            return slice(bisect_left(places, first), bisect_left(places, end))
+
+        decisions = part(self._decisions)
+        weights = self._weights[part(self._weighted)]
+        callers = self._callers[part(self._recursive)]
+        nesting = part(self._nesting)
+        depths = self._depths[nesting]
+        if depths and not counts and self._nesting[nesting.start] == first:
+            del depths[0]
+            depth += 1
+        return (
+            1 + decisions.stop - decisions.start,
+            sum(weights)
+            - len(weights) * level
+            + self._recursion * sum(caller >= first for caller in callers),
+            max(depths, default=depth) - depth,
+        )
+
 
 class BaseComplexityAnalyzer(ComplexityAnalyzer, ABC):
     """Base implementation for calculating code complexity metrics."""
+
+    # What ``_read_ahead`` found.
+    _read_ahead_complexity: _Complexity | None = None
 
     def __init__(self, language: str):
         """
@@ -20,6 +151,25 @@ class BaseComplexityAnalyzer(ComplexityAnalyzer, ABC):
         self.language = language
         self._decision_points = self._get_decision_point_types()
         self._cognitive_factors = self._get_cognitive_complexity_factors()
+
+    def _read_ahead(
+        self, node: Node, _source: bytes, is_chunk: Callable[[str], bool]
+    ) -> None:
+        """Read what counts in ``node`` and in the chunks inside it in one walk.
+
+        Without this, each method walks through all nodes of each chunk again. Call
+        ``_forget`` before using this object for another tree.
+        """
+        self._read_ahead_complexity = _Complexity(self, node, is_chunk)
+
+    def _forget(self) -> None:
+        """Drop what ``_read_ahead`` found."""
+        self._read_ahead_complexity = None
+
+    def _numbers_read_ahead(self, node: Node) -> tuple[int, int, int] | None:
+        """Return the three numbers of ``node`` if they were read ahead."""
+        ahead = self._read_ahead_complexity
+        return None if ahead is None else ahead.within(node)
 
     @staticmethod
     def _get_decision_point_types() -> set[str]:
@@ -102,6 +252,8 @@ class BaseComplexityAnalyzer(ComplexityAnalyzer, ABC):
         Returns:
             Cyclomatic complexity score
         """
+        if (found := self._numbers_read_ahead(node)) is not None:
+            return found[0]
         complexity = 1
         # In these walks a list has the nodes that come next, so a deep tree cannot
         # exceed Python's recursion limit.
@@ -137,6 +289,8 @@ class BaseComplexityAnalyzer(ComplexityAnalyzer, ABC):
         Returns:
             Cognitive complexity score
         """
+        if (found := self._numbers_read_ahead(node)) is not None:
+            return found[1]
         complexity = 0
         pending: list[tuple[Node, int, set[str]]] = [(node, 0, set())]
         while pending:
@@ -174,6 +328,8 @@ class BaseComplexityAnalyzer(ComplexityAnalyzer, ABC):
         Returns:
             Maximum nesting level
         """
+        if (found := self._numbers_read_ahead(node)) is not None:
+            return found[2]
         max_depth = 0
         is_root = node.type in {
             "function_definition",

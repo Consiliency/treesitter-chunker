@@ -2,12 +2,14 @@
 
 import re
 from bisect import bisect_right
+from collections.abc import Iterable
 from typing import Any
 
 from tree_sitter import Node
 
 from chunker.interfaces.metadata import SignatureInfo
 from chunker.metadata.extractor import BaseMetadataExtractor
+from chunker.metadata.subtree import Readers
 
 _POINTER_TYPE = re.compile(rb"(?:\s|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*\*")
 _MACRO_DEFINITION = re.compile(rb"^[ \t]*#[ \t]*define\b(?:\\\r?\n|[^\n])*", re.M)
@@ -236,16 +238,27 @@ class CMetadataExtractor(BaseMetadataExtractor):
                 return comment.strip("/*").strip("*/").strip()
         return None
 
+    def _readers(self) -> Readers:
+        return {
+            **super()._readers(),
+            "imports": (frozenset({"preproc_include"}), self._read_stripped_text),
+            "definitions": (
+                frozenset(
+                    {
+                        "declaration",
+                        "enum_specifier",
+                        "function_definition",
+                        "struct_specifier",
+                        "union_specifier",
+                    }
+                ),
+                self._read_definitions,
+            ),
+        }
+
     def extract_imports(self, node: Node, source: bytes) -> list[str]:
         """Extract include statements."""
-        imports = []
-
-        def collect_imports(n: Node, _depth: int):
-            if n.type == "preproc_include":
-                imports.append(self._get_node_text(n, source).strip())
-
-        self._walk_tree(node, collect_imports)
-        return imports
+        return self._within("imports", node, source)
 
     def extract_calls(self, node: Node, source: bytes) -> list[dict[str, Any]]:
         """
@@ -679,28 +692,23 @@ class CMetadataExtractor(BaseMetadataExtractor):
 
     def _extract_defined_symbols(self, node: Node, source: bytes) -> set[str]:
         """Extract symbols defined within this node."""
-        defined = set()
+        return set(self._within("definitions", node, source))
 
-        def collect_definitions(n: Node, _depth: int):
-            if n.type == "declaration":
-                # Variable declarations
-                declarators = self._find_all_declarators(n)
-                for decl in declarators:
-                    if decl.type == "identifier":
-                        defined.add(self._get_node_text(decl, source))
-            elif n.type == "function_definition":
-                # Function definitions
-                sig = self.extract_signature(n, source)
-                if sig and sig.name:
-                    defined.add(sig.name)
-            elif n.type in {"struct_specifier", "union_specifier", "enum_specifier"}:
-                # Type definitions
-                name_node = self._find_child_by_type(n, "type_identifier")
-                if name_node:
-                    defined.add(self._get_node_text(name_node, source))
-
-        self._walk_tree(node, collect_definitions)
-        return defined
+    def _read_definitions(self, node: Node, source: bytes) -> Iterable[str]:
+        """Read the symbols that this node itself defines."""
+        if node.type == "declaration":
+            # Variable declarations
+            for declarator in self._find_all_declarators(node):
+                if declarator.type == "identifier":
+                    yield self._get_node_text(declarator, source)
+        elif node.type == "function_definition":
+            # Function definitions
+            signature = self.extract_signature(node, source)
+            if signature and signature.name:
+                yield signature.name
+        else:
+            # Type definitions
+            yield from self._read_child(node, source, "type_identifier")
 
     def _find_all_declarators(self, node: Node) -> list[Node]:
         """Find all declarators in a declaration node."""

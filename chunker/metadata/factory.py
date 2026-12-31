@@ -1,6 +1,6 @@
 """Factory for creating language-specific metadata extractors."""
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from chunker.interfaces.metadata import ComplexityAnalyzer, MetadataExtractor
 
@@ -22,6 +22,27 @@ from .languages import (
     TypeScriptComplexityAnalyzer,
     TypeScriptMetadataExtractor,
 )
+
+
+# These read what they need for a chunk and for the chunks inside it in the same walks. A
+# class of another package can replace the methods that this depends on, so it does not.
+_READING_AHEAD: tuple[type, ...] = (
+    CMetadataExtractor,
+    CppMetadataExtractor,
+    GoMetadataExtractor,
+    JavaScriptComplexityAnalyzer,
+    JavaScriptMetadataExtractor,
+    PythonComplexityAnalyzer,
+    PythonMetadataExtractor,
+    RustMetadataExtractor,
+    TypeScriptComplexityAnalyzer,
+    TypeScriptMetadataExtractor,
+)
+
+
+def reading_ahead(*parts: Any) -> list[Any]:
+    """Return those of the extractors and analyzers that can read ahead."""
+    return [part for part in parts if any(type(part) is c for c in _READING_AHEAD)]
 
 
 class MetadataExtractorFactory:

@@ -26,7 +26,7 @@ __all__ = [
 
 # Imported lazily below to avoid circular import with multi_language
 from .exceptions import NonRegularFileError
-from .metadata import MetadataExtractorFactory
+from .metadata.factory import MetadataExtractorFactory, reading_ahead
 from .parser import get_parser
 from .types import (
     CodeChunk,
@@ -759,6 +759,9 @@ def _walk(
         # Walk children with current chunk as parent
         pending.extend([(child, inner) for child in reversed(current.children)])
 
+    for part in reading_ahead(extractor, analyzer):
+        part._forget()
+
     # MATLAB-specific post-processing: detect scripts
     if language == "matlab" and not predicates[1](node.type):
         chunks = _detect_matlab_scripts(chunks, node, source, parent_chunk)
@@ -906,6 +909,10 @@ def _walk_node(
 
         # Extract metadata if extractors are available
         if extractor or analyzer:
+            if parent_chunk is None:
+                # The chunks inside this one then need no walks of their own.
+                for part in reading_ahead(extractor, analyzer):
+                    part._read_ahead(node, source, should_chunk)
             metadata: dict[str, Any] = {}
 
             if extractor:
