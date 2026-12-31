@@ -111,11 +111,24 @@ class _Text(str):
         return str.__gt__(self, other)
 
 
+class _AnyCase(str):
+    """A string that is equal to others, but also not equal to them."""
+
+    __slots__ = ()
+
+    def __eq__(self, other: object) -> bool:
+        return self.casefold() == str(other).casefold()
+
+    def __hash__(self) -> int:
+        return hash(self.casefold())
+
+
 def test_the_canonical_copy_shares_nothing_that_can_change() -> None:
     inner = {"b": [1], "a": 2}
     node = {"id": "n", "relationships": ["b", "a"], "metadata": {"pair": (inner,)}}
     text = _Text("x")
     text.notes = []
+    assert canonicalize_boundary_ir({"text": text})["text"] is not text
     for fields in ({}, {"nodes": (node,), "extra": bytearray(b"a"), "text": text}):
         ir = _ir(**fields)
         before = copy.deepcopy(ir)
@@ -144,6 +157,10 @@ def test_values_that_are_not_from_json_keep_their_digest() -> None:
     view = canonicalize_for_parity(ir)
     assert canonicalize_for_parity_bytes(ir) == _canon.canonical_bytes(view)
     assert parity_digest(ir) == _canon.digest(view, PROFILE)
+    # _canon.digest leaves out only a key for which `key != "digest"` is false.
+    assert parity_digest({_AnyCase("DIGEST"): 1}) == (
+        "de9d7473df731fc7f6a10aa17521e4d623a3fcd51975ba31fa9f88775c6f004a"
+    )
     ir = {_Text("z"): {1}, _Text("a"): "\ud800"}
     with pytest.raises(_canon.CanonError, match="unpaired surrogate"):
         parity_digest(ir)

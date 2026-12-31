@@ -291,9 +291,7 @@ def parity_digest(ir: dict[str, Any]) -> str:
 
     This is ``_canon.digest`` of the view, but without its whole text in memory.
     """
-    view = canonicalize_for_parity(ir)
-    # As in _canon.digest: a digest never covers itself.
-    view.pop("digest", None)
+    view = _canon._strip_top_level_digest(canonicalize_for_parity(ir))
     digest = hashlib.sha256(_PARITY_DIGEST_PREFIX)
     for piece in _canonical_pieces(view):
         digest.update(piece)

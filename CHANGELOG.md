@@ -11,10 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `parity_digest` and `extract_boundary_ir` need much less memory for a large repository.
   The digest hashes the parity view one top-level list item at a time, such as a node or
-  an edge, instead of from the whole canonical text of that view. Extraction holds two
-  copies of the IR at its end, instead of up to four. In a test with 929,892 edges, peak
-  memory fell from 12.1 to 3.7 GB for the digest, and from 5.7 to 3.7 GB for the
-  extraction. Digests and results are the same.
+  an edge, instead of its whole canonical text at once. Extraction holds two copies of
+  the IR at its end, instead of up to four. In a test with 929,892 edges, peak memory
+  fell from 12.1 to 3.7 GB for the digest, and from 5.7 to 3.7 GB for the extraction.
+  Digests and results are the same.
   (Consiliency/treesitter-chunker#1133)
 
 ## [11.0.1] - 2026-12-31
