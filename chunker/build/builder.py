@@ -326,6 +326,7 @@ _REQUIRED_WHEEL_PAYLOAD = frozenset(
         "chunker/metadata/languages/swift.py",
         "chunker/metadata/languages/typescript.py",
         "chunker/metadata/metrics.py",
+        "chunker/metadata/subtree.py",
         "chunker/multi_language.py",
         "chunker/optimization.py",
         "chunker/packing.py",

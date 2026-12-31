@@ -3,9 +3,12 @@
 This module extends the JavaScript extractor to handle TypeScript-specific features.
 """
 
+from collections.abc import Iterable
+
 from tree_sitter import Node
 
 from chunker.interfaces.metadata import SignatureInfo
+from chunker.metadata.subtree import Readers
 
 from .javascript import JavaScriptComplexityAnalyzer, JavaScriptMetadataExtractor
 
@@ -117,6 +120,19 @@ class TypeScriptMetadataExtractor(JavaScriptMetadataExtractor):
             and node.parent.parent.type == "interface_declaration"
         )
 
+    def _readers(self) -> Readers:
+        return {
+            **super()._readers(),
+            "type_imports": (
+                frozenset({"import_statement"}),
+                self._read_type_imports,
+            ),
+            "type_references": (
+                frozenset({"generic_type", "type_identifier"}),
+                self._read_type_reference,
+            ),
+        }
+
     def extract_dependencies(self, node: Node, source: bytes) -> set[str]:
         """Extract dependencies with TypeScript type imports."""
         dependencies = super().extract_dependencies(node, source)
@@ -194,13 +210,11 @@ class TypeScriptMetadataExtractor(JavaScriptMetadataExtractor):
 
     def _extract_type_imports(self, node: Node, source: bytes) -> set[str]:
         """Extract type-only imports."""
-        type_imports = set()
+        return set(self._within("type_imports", node, source))
 
-        def collect_type_imports(n: Node, _depth: int):
-            if n.type == "import_statement":
-                self._process_type_import(n, source, type_imports)
-
-        self._walk_tree(node, collect_type_imports)
+    def _read_type_imports(self, node: Node, source: bytes) -> Iterable[str]:
+        type_imports: set[str] = set()
+        self._process_type_import(node, source, type_imports)
         return type_imports
 
     def _process_type_import(self, node: Node, source: bytes, type_imports: set[str]):
@@ -236,18 +250,12 @@ class TypeScriptMetadataExtractor(JavaScriptMetadataExtractor):
 
     def _extract_type_references(self, node: Node, source: bytes) -> set[str]:
         """Extract referenced type names."""
-        type_refs = set()
+        return set(self._within("type_references", node, source))
 
-        def collect_type_refs(n: Node, _depth: int):
-            if n.type == "type_identifier":
-                type_refs.add(self._get_node_text(n, source))
-            elif n.type == "generic_type":
-                type_id = self._find_child_by_type(n, "type_identifier")
-                if type_id:
-                    type_refs.add(self._get_node_text(type_id, source))
-
-        self._walk_tree(node, collect_type_refs)
-        return type_refs
+    def _read_type_reference(self, node: Node, source: bytes) -> Iterable[str]:
+        if node.type == "type_identifier":
+            return self._read_text(node, source)
+        return self._read_child(node, source, "type_identifier")
 
 
 class TypeScriptComplexityAnalyzer(JavaScriptComplexityAnalyzer):

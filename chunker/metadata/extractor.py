@@ -1,14 +1,22 @@
 """Base metadata extraction implementation."""
 
+import sys
 from abc import ABC
+from collections.abc import Callable, Iterable
+from typing import Any
 
 from tree_sitter import Node
 
 from chunker.interfaces.metadata import MetadataExtractor
 
+from .subtree import Readers, SubtreeFacts
+
 
 class BaseMetadataExtractor(MetadataExtractor, ABC):
     """Base implementation for metadata extraction."""
+
+    # What ``_read_ahead`` found.
+    _read_ahead_facts: SubtreeFacts | None = None
 
     def __init__(self, language: str):
         """Initialize the metadata extractor.
@@ -17,6 +25,40 @@ class BaseMetadataExtractor(MetadataExtractor, ABC):
             language: Programming language name
         """
         self.language = language
+
+    def _read_ahead(
+        self, node: Node, source: bytes, is_chunk: Callable[[str], bool]
+    ) -> None:
+        """Read the facts of ``node`` and of the chunks inside it in one walk.
+
+        Without this, each method walks through all nodes of each chunk again. Call
+        ``_forget`` before using this object for another tree.
+        """
+        self._read_ahead_facts = SubtreeFacts(node, source, self._readers(), is_chunk)
+
+    def _forget(self) -> None:
+        """Drop what ``_read_ahead`` found."""
+        self._read_ahead_facts = None
+
+    def _readers(self) -> Readers:
+        """Return what to read from which nodes, for each kind of fact."""
+        return {"identifiers": (frozenset({"identifier"}), self._read_text)}
+
+    def _within(self, kind: str, node: Node, source: bytes) -> list[Any]:
+        """Return the facts of this kind in ``node``, in the order of the tree."""
+        ahead = self._read_ahead_facts
+        found = None if ahead is None else ahead.within(kind, node)
+        if found is not None:
+            return found
+        types, read = self._readers()[kind]
+        values: list[Any] = []
+
+        def collect(n: Node, _depth: int) -> None:
+            if n.type in types:
+                values.extend(read(n, source))
+
+        self._walk_tree(node, collect)
+        return values
 
     def extract_calls(self, node: Node, source: bytes) -> list[dict]:
         """Extract function calls from the AST node."""
@@ -579,14 +621,18 @@ class BaseMetadataExtractor(MetadataExtractor, ABC):
 
     def _extract_identifiers(self, node: Node, source: bytes) -> set[str]:
         """Extract all identifiers from a node."""
-        identifiers = set()
+        return set(self._within("identifiers", node, source))
 
-        def collect_identifiers(n: Node, _depth: int):
-            if n.type == "identifier":
-                identifiers.add(self._get_node_text(n, source))
+    def _read_text(self, node: Node, source: bytes) -> Iterable[str]:
+        return (sys.intern(self._get_node_text(node, source)),)
 
-        self._walk_tree(node, collect_identifiers)
-        return identifiers
+    def _read_stripped_text(self, node: Node, source: bytes) -> Iterable[str]:
+        return (self._get_node_text(node, source).strip(),)
+
+    def _read_child(self, node: Node, source: bytes, child_type: str) -> Iterable[str]:
+        """Read the text of the first child with this type."""
+        child = self._find_child_by_type(node, child_type)
+        return () if child is None else (self._get_node_text(child, source),)
 
     def _extract_leading_comment(self, node: Node, source: bytes) -> str | None:
         """Extract comment immediately before a node."""

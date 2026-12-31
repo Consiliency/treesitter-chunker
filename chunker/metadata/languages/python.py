@@ -1,5 +1,6 @@
 """Python-specific metadata extraction."""
 
+from collections.abc import Iterable
 from typing import Any
 
 from tree_sitter import Node
@@ -7,6 +8,7 @@ from tree_sitter import Node
 from chunker.interfaces.metadata import SignatureInfo
 from chunker.metadata.extractor import BaseMetadataExtractor
 from chunker.metadata.metrics import BaseComplexityAnalyzer
+from chunker.metadata.subtree import Readers
 
 
 class PythonMetadataExtractor(BaseMetadataExtractor):
@@ -84,16 +86,40 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
             return comment.strip("#").strip()
         return None
 
+    _COMPREHENSIONS = frozenset(
+        {
+            "dictionary_comprehension",
+            "generator_expression",
+            "list_comprehension",
+            "set_comprehension",
+        }
+    )
+
+    def _readers(self) -> Readers:
+        return {
+            **super()._readers(),
+            "imports": (
+                frozenset({"import_from_statement", "import_statement"}),
+                self._read_stripped_text,
+            ),
+            "calls": (frozenset({"call", "decorator"}), self._read_call),
+            "definitions": (
+                self._COMPREHENSIONS
+                | {
+                    "assignment",
+                    "class_definition",
+                    "for_statement",
+                    "function_definition",
+                    "method_definition",
+                    "parameters",
+                },
+                self._read_definitions,
+            ),
+        }
+
     def extract_imports(self, node: Node, source: bytes) -> list[str]:
         """Extract import statements used within a node."""
-        imports = []
-
-        def collect_imports(n: Node, _depth: int):
-            if n.type in {"import_statement", "import_from_statement"}:
-                imports.append(self._get_node_text(n, source).strip())
-
-        self._walk_tree(node, collect_imports)
-        return imports
+        return self._within("imports", node, source)
 
     def extract_calls(self, node: Node, source: bytes) -> list[dict[str, Any]]:
         """
@@ -105,34 +131,29 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
         - Decorator calls: @decorator and @decorator()
         - Built-in calls: print(), len()
         """
-        calls = []
-        has_errors = node.has_error
+        return [dict(call) for call in self._within("calls", node, source)]
 
-        def collect_calls(n: Node, _depth: int):
-            # Python uses "call" for function calls
-            kind = n.type
-            if kind == "call":
-                func_node: Node | None
-                if has_errors and n.has_error:
-                    # Keep the legacy selection for recovered call syntax.
-                    func_node = self._find_child_by_type(n, "attribute") or n.child(0)
-                else:
-                    func_node = n.child_by_field_name("function")
-
-                if func_node:
-                    call_info = self._extract_python_call_info(n, func_node, source)
-                    if call_info:
-                        calls.append(call_info)
-            elif kind == "decorator":
-                expr = self._single_expression(n)
-                if expr is not None and self._decorator_name(expr):
-                    info = self._extract_python_call_info(n, expr, source)
-                    if info is not None:
-                        info["end"] = info["arguments_end"] = expr.end_byte
-                        calls.append({**info, "type": "decorator"})
-
-        self._walk_tree(node, collect_calls)
-        return calls
+    def _read_call(self, node: Node, source: bytes) -> Iterable[dict[str, Any]]:
+        """Read the call that this node itself is."""
+        if node.type == "decorator":
+            expr = self._single_expression(node)
+            if expr is not None and self._decorator_name(expr):
+                info = self._extract_python_call_info(node, expr, source)
+                if info is not None:
+                    info["end"] = info["arguments_end"] = expr.end_byte
+                    yield {**info, "type": "decorator"}
+            return
+        # Python uses "call" for function calls
+        func_node: Node | None
+        if node.has_error:
+            # Keep the legacy selection for recovered call syntax.
+            func_node = self._find_child_by_type(node, "attribute") or node.child(0)
+        else:
+            func_node = node.child_by_field_name("function")
+        if func_node:
+            call_info = self._extract_python_call_info(node, func_node, source)
+            if call_info:
+                yield call_info
 
     def _extract_python_call_info(
         self,
@@ -405,30 +426,21 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
 
     def _extract_defined_symbols(self, node: Node, source: bytes) -> set[str]:
         """Extract symbols defined within this node."""
-        defined = set()
+        return set(self._within("definitions", node, source))
 
-        def collect_definitions(n: Node, _depth: int):
-            if n.type in {
-                "function_definition",
-                "method_definition",
-                "class_definition",
-            }:
-                self._add_named_definition(n, source, defined)
-            elif n.type == "assignment":
-                self._add_assignment_definition(n, source, defined)
-            elif n.type == "parameters":
-                self._add_parameter_definitions(n, source, defined)
-            elif n.type == "for_statement":
-                self._add_for_loop_variable(n, source, defined)
-            elif n.type in {
-                "list_comprehension",
-                "dictionary_comprehension",
-                "set_comprehension",
-                "generator_expression",
-            }:
-                self._add_comprehension_variables(n, source, defined)
-
-        self._walk_tree(node, collect_definitions)
+    def _read_definitions(self, node: Node, source: bytes) -> Iterable[str]:
+        """Read the symbols that this node itself defines."""
+        defined: set[str] = set()
+        if node.type == "assignment":
+            self._add_assignment_definition(node, source, defined)
+        elif node.type == "parameters":
+            self._add_parameter_definitions(node, source, defined)
+        elif node.type == "for_statement":
+            self._add_for_loop_variable(node, source, defined)
+        elif node.type in self._COMPREHENSIONS:
+            self._add_comprehension_variables(node, source, defined)
+        else:
+            self._add_named_definition(node, source, defined)
         return defined
 
     def _add_named_definition(self, node: Node, source: bytes, defined: set[str]):

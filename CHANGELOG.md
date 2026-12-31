@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also comes from the same bytes when graph extraction succeeds. PostgreSQL handling and
   retries after graph extraction failures are unchanged.
   (Consiliency/treesitter-chunker#1123)
+- Metadata extraction is faster for nested chunks, especially in bundled or minified
+  JavaScript. The extractor and complexity analyzer share the results of several
+  syntax-tree walks across nested chunks. Python, JavaScript and TypeScript also reuse
+  call information where possible. All chunks of 2,967 compared files are the same as
+  before.
+  (Consiliency/treesitter-chunker#1127)
 - Large JavaScript and TypeScript files with many declarations, such as those from API
   generators, are read faster. The metadata no longer needs a search through all
   declarations of a file, class or block for each of them. Inside a syntax error in

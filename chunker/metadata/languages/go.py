@@ -2,15 +2,16 @@
 
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Iterable
 from functools import cache
 from heapq import heappop, heappush
+from collections.abc import Iterable
 from typing import Any, NamedTuple
 
 from tree_sitter import Node, Query, QueryCursor
 
 from chunker.interfaces.metadata import SignatureInfo
 from chunker.metadata.extractor import BaseMetadataExtractor
+from chunker.metadata.subtree import Readers
 from chunker.parser import get_parser
 
 _PREDECLARED_TYPES = {
@@ -203,21 +204,36 @@ class GoMetadataExtractor(BaseMetadataExtractor):
                 return comment.strip("/*").strip("*/").strip()
         return None
 
+    def _readers(self) -> Readers:
+        return {
+            **super()._readers(),
+            "imports": (
+                frozenset({"import_declaration", "import_spec"}),
+                self._read_import,
+            ),
+            "definitions": (
+                frozenset(
+                    {
+                        "const_spec",
+                        "function_declaration",
+                        "method_declaration",
+                        "short_var_declaration",
+                        "var_spec",
+                    }
+                ),
+                self._read_definitions,
+            ),
+            "types": (frozenset({"type_spec"}), self._read_type_name),
+        }
+
+    def _read_import(self, node: Node, source: bytes) -> Iterable[str]:
+        text = self._get_node_text(node, source).strip()
+        # An ``import_spec`` is an individual import within an import block.
+        return (text,) if text or node.type == "import_declaration" else ()
+
     def extract_imports(self, node: Node, source: bytes) -> list[str]:
         """Extract import statements."""
-        imports = []
-
-        def collect_imports(n: Node, _depth: int):
-            if n.type == "import_declaration":
-                imports.append(self._get_node_text(n, source).strip())
-            elif n.type == "import_spec":
-                # Individual import within an import block
-                import_text = self._get_node_text(n, source).strip()
-                if import_text:
-                    imports.append(import_text)
-
-        self._walk_tree(node, collect_imports)
-        return imports
+        return self._within("imports", node, source)
 
     def extract_calls(self, node: Node, source: bytes) -> list[dict[str, Any]]:
         """
@@ -632,15 +648,11 @@ class GoMetadataExtractor(BaseMetadataExtractor):
                     exports.append(name)
 
         # Handle type specs within type declarations
-        def collect_type_exports(n: Node, _depth: int):
-            if n.type == "type_spec":
-                name_node = self._find_child_by_type(n, "type_identifier")
-                if name_node:
-                    name = self._get_node_text(name_node, source)
-                    if name and name[0].isupper():
-                        exports.append(name)
-
-        self._walk_tree(node, collect_type_exports)
+        exports.extend(
+            name
+            for name in self._within("types", node, source)
+            if name and name[0].isupper()
+        )
 
         return exports
 
@@ -658,31 +670,27 @@ class GoMetadataExtractor(BaseMetadataExtractor):
 
     def _extract_defined_symbols(self, node: Node, source: bytes) -> set[str]:
         """Extract symbols defined within this node."""
-        defined = set()
+        return {
+            *self._within("definitions", node, source),
+            *self._within("types", node, source),
+        }
 
-        def collect_definitions(n: Node, _depth: int):
-            if n.type == "short_var_declaration":
-                # := declarations
-                left_node = n.children[0] if n.children else None
-                if left_node and left_node.type == "expression_list":
-                    for child in left_node.children:
-                        if child.type == "identifier":
-                            defined.add(self._get_node_text(child, source))
-            elif n.type in {"var_spec", "const_spec"}:
-                # var and const declarations
-                for child in n.children:
-                    if child.type == "identifier":
-                        defined.add(self._get_node_text(child, source))
-            elif n.type in {"function_declaration", "method_declaration"}:
-                # Function/method names
-                name_node = self._find_child_by_type(n, "identifier")
-                if name_node:
-                    defined.add(self._get_node_text(name_node, source))
-            elif n.type == "type_spec":
-                # Type definitions
-                name_node = self._find_child_by_type(n, "type_identifier")
-                if name_node:
-                    defined.add(self._get_node_text(name_node, source))
+    def _read_definitions(self, node: Node, source: bytes) -> Iterable[str]:
+        """Read the symbols that this node itself defines."""
+        if node.type == "short_var_declaration":
+            # := declarations
+            left = node.children[0] if node.children else None
+            names = left.children if left and left.type == "expression_list" else []
+        elif node.type in {"var_spec", "const_spec"}:
+            # var and const declarations
+            names = node.children
+        else:
+            # Function/method names
+            yield from self._read_child(node, source, "identifier")
+            return
+        for child in names:
+            if child.type == "identifier":
+                yield self._get_node_text(child, source)
 
-        self._walk_tree(node, collect_definitions)
-        return defined
+    def _read_type_name(self, node: Node, source: bytes) -> Iterable[str]:
+        return self._read_child(node, source, "type_identifier")
