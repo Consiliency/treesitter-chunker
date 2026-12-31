@@ -704,23 +704,41 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         pending: list[dict[str, Any]] = []
         claimed: set[int] = set()
 
-        # Traverse the tree to find all call expressions
-        self._extract_calls_recursive(node, source, calls, pending, claimed)
+        # Traverse the tree to find all call expressions. The list has the nodes that
+        # come next, so a deep tree cannot exceed Python's recursion limit.
+        todo: list[tuple[Node, tuple[int, ...]]] = [(node, ())]
+        while todo:
+            current, outer_new = todo.pop()
+            self._extract_calls_at(current, source, calls, pending, claimed, outer_new)
+            if current.type == "new_expression":
+                first = current.child_by_field_name("constructor")
+                outer_new = (*outer_new, current.start_byte)
+            else:
+                first = current.children[0] if current.type in self._CHAIN else None
+            if first is None:
+                todo.extend([(child, ()) for child in reversed(current.children)])
+            else:
+                todo.extend(
+                    [
+                        (child, outer_new if child == first else ())
+                        for child in reversed(current.children)
+                    ]
+                )
 
         # Drop a ``new`` without arguments only if another record is about it.
         dropped = {id(call) for call in pending if call["start"] in claimed}
         return [call for call in calls if id(call) not in dropped]
 
-    def _extract_calls_recursive(
+    def _extract_calls_at(
         self,
         node: Node,
         source: bytes,
         calls: list,
         pending: list[dict[str, Any]],
         claimed: set[int],
-        outer_new: tuple[int, ...] = (),
+        outer_new: tuple[int, ...],
     ) -> None:
-        """Recursively extract calls from the AST.
+        """Extract the calls that ``node`` itself is, without those of its children.
 
         ``outer_new`` has the start of each ``new`` directly before ``node``.
         ``pending`` gets each constructor record that seems to have its arguments
@@ -809,22 +827,6 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                             "callee_end": tag_node.end_byte,
                         },
                     )
-
-        # Recurse into children
-        if kind == "new_expression":
-            first = node.child_by_field_name("constructor")
-            outer_new = (*outer_new, node.start_byte)
-        else:
-            first = node.children[0] if kind in self._CHAIN else None
-        for child in node.children:
-            self._extract_calls_recursive(
-                child,
-                source,
-                calls,
-                pending,
-                claimed,
-                outer_new if child == first else (),
-            )
 
     def _extract_constructor_site(
         self,
@@ -1216,13 +1218,29 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
     @classmethod
     def _asserted(cls, node: Node) -> Node:
         """Return what ``!`` after an expression, or a call with types, applies to."""
+        # Comparisons that are only calls with types if their callee takes some. The
+        # search goes on in the callee of the last one.
+        undecided: list[Node] = []
         while True:
             if node.type == "non_null_expression":
                 node = node.children[0]
-            elif (operand := cls._operand(node)) is not None:
-                node = operand
+                continue
+            if (callee := cls._callee_before_types(node)) is not None:
+                undecided.append(node)
+                node = callee
+                continue
+            if node.type == "binary_expression":
+                operand = node.child_by_field_name("right")
             else:
+                operand = cls._operand(node)
+            while operand is None and undecided:
+                takes_types = cls._takes_types(node)
+                node = undecided.pop()
+                if not takes_types:
+                    operand = node.child_by_field_name("right")
+            if operand is None:
                 return node
+            node = operand
 
     @classmethod
     def _operand(cls, node: Node) -> Node | None:
@@ -1467,7 +1485,26 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         source. The grammar puts ``!`` around ``a + b`` in ``new a + b!``, but
         ``new`` is only about ``a``.
         """
-        found: list[tuple[Node, int, bool, int]] = []
+        found = []
+        for operand, end, inside_new, rest in cls._callee_operands(
+            node, source, constructed=constructed
+        ):
+            # ``new a + b<T>!(x).c()`` calls ``(x).c``.
+            while not isinstance(rest, int):
+                right = cls._callee_operands(rest, source, constructed=False)
+                rest = right[0][3] if right else rest.start_byte
+            found.append((operand, end, inside_new, rest))
+        return found
+
+    @classmethod
+    def _callee_operands(
+        cls, node: Node, source: bytes, *, constructed: bool
+    ) -> list[tuple[Node, int, bool, int | Node]]:
+        """Find what `_callee_boundaries` returns.
+
+        Instead of where the rest starts, there can be the operand that has the rest.
+        """
+        found: list[tuple[Node, int, bool, int | Node]] = []
         inside_new = False
         while node.children:
             operand = node.children[0]
@@ -1484,10 +1521,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
                 last = node.children[-1]
                 while last.type in cls._INFIX:
                     last = last.children[-1]
-                # ``new a + b<T>!(x).c()`` calls ``(x).c``.
-                right = cls._callee_boundaries(last, source, constructed=False)
-                rest = right[0][3] if right else last.start_byte
-                found.append((operand, operand.end_byte, inside_new, rest))
+                found.append((operand, operand.end_byte, inside_new, last))
                 node = operand
                 continue
             elif (last_operand := cls._operand(node)) is not None:
@@ -1510,6 +1544,21 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
         The grammar compares there. In TypeScript a line terminator after ``>`` makes
         ``<T>`` type arguments, and ``[b]`` reads an element of ``f<T>``.
         """
+        callee = cls._callee_before_types(node)
+        if callee is None or not cls._takes_types(cls._asserted(callee)):
+            return None
+        return callee
+
+    @staticmethod
+    def _takes_types(callee: Node) -> bool:
+        return callee.type not in _TAKES_NO_TYPES and (
+            callee.child_by_field_name("type_arguments") is None
+            or callee.child_by_field_name("arguments") is not None
+        )
+
+    @staticmethod
+    def _callee_before_types(node: Node) -> Node | None:
+        """Return ``f`` for ``f<T>`` and ``[b]``, whether ``f`` takes types or not."""
         if node.type != "binary_expression" or len(node.children) != 3:
             return None
         inner, operator, element = node.children
@@ -1520,12 +1569,7 @@ class JavaScriptMetadataExtractor(BaseMetadataExtractor):
             and inner.type == "binary_expression"
             and [child.type for child in inner.children[1:]] == ["<", "identifier"]
         ):
-            callee = cls._asserted(inner.children[0])
-            if callee.type not in _TAKES_NO_TYPES and (
-                callee.child_by_field_name("type_arguments") is None
-                or callee.child_by_field_name("arguments") is not None
-            ):
-                return inner.children[0]
+            return inner.children[0]
         return None
 
     @staticmethod

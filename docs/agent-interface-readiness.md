@@ -223,8 +223,8 @@ reject `ambiguous` and `unresolved` edges themselves. `fail_fast` only stops on
 extraction failures. A file with syntax errors still counts as `parsed` and has a
 `boundary.syntax_error` warning, or `boundary.sql_unread` warnings for PostgreSQL. In
 BAML, a syntax error is an extraction failure. When Chunker
-detects TypeScript code that the parser probably takes for a regular expression, it adds a
-`boundary.code_unread` warning.
+detects TypeScript code that the parser probably takes for a regular expression, or a file
+is nested too deeply to be read, it adds a `boundary.code_unread` warning.
 
 ### 2) First-class IR export mode
 

@@ -19,6 +19,7 @@ from chunker._internal.unread_regex import unread_regexes
 from chunker.call_resolution.facts import fact_version
 from chunker.core import (
     _LONE_CR,
+    NESTED_TOO_DEEP,
     _chunk_postgres,
     _line_ending_offsets,
     _lone_cr_parse_copy,
@@ -624,11 +625,12 @@ def _decoded(path: Path) -> bytes:
 
 
 def _unread_code(
-    path: Path, language: str | None, display_path: str
+    path: Path, language: str | None, display_path: str, chunks: list[CodeChunk]
 ) -> list[dict[str, Any]]:
     """Return a warning for each part of a file that may hide code.
 
-    For a file with syntax errors, that is one warning, at the first of them.
+    For a file with syntax errors, that is one warning, at the first of them. A file
+    that is nested too deeply has only lines of text as `chunks`, and one warning.
     PostgreSQL files have a report of their own, and BAML files with syntax errors do
     not get here.
     """
@@ -657,6 +659,27 @@ def _unread_code(
                     ),
                     "start_line": _physical_row(line_ends, error.start_byte),
                 },
+                severity="warning",
+            )
+        )
+    if any(
+        chunk.metadata.get("fallback_reason") == NESTED_TOO_DEEP for chunk in chunks
+    ):
+        diagnostics.append(
+            _diagnostic(
+                "The code is nested too deeply, so the file is only split into lines",
+                stage="parse",
+                code="boundary.code_unread",
+                path=display_path,
+                location={
+                    "byte_end": len(source),
+                    "byte_start": 0,
+                    "end_line": _physical_row(
+                        _line_ending_offsets(source), max(0, len(source) - 1)
+                    ),
+                    "start_line": 1,
+                },
+                details={"reason": NESTED_TOO_DEEP},
                 severity="warning",
             )
         )
@@ -1115,7 +1138,9 @@ def _extract_file_cache_record(
         try:
             started_at = time.perf_counter()
             chunks = _chunk_source(file_path, detected_language, display_path, source)
-            unread_code = _unread_code(file_path, detected_language, display_path)
+            unread_code = _unread_code(
+                file_path, detected_language, display_path, chunks
+            )
             _add_duration(timing_spans, "parse_ms", started_at)
         except Exception as exc:  # pragma: no cover - parser dependent
             _add_duration(timing_spans, "parse_ms", started_at)
@@ -1643,7 +1668,9 @@ def _extract_boundary_ir_cold(
                 chunks = _chunk_source(
                     file_path, detected_language, display_path, source
                 )
-                unread_code = _unread_code(file_path, detected_language, display_path)
+                unread_code = _unread_code(
+                    file_path, detected_language, display_path, chunks
+                )
                 _add_duration(timing_spans, "parse_ms", started_at)
             except Exception as exc:  # pragma: no cover - parser dependent
                 _add_duration(timing_spans, "parse_ms", started_at)

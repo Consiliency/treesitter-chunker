@@ -783,6 +783,18 @@ Chunker checks up to 20 candidates per file: regular expressions after the opera
 check. The check is a heuristic. It can miss hidden code, and it can report a real regular
 expression, also within the first 20 candidates.
 
+### Files that are nested too deeply
+
+The walk over the syntax tree has no fixed depth limit. If chunk extraction still exceeds
+Python's recursion limit, Chunker splits the file into lines. The resulting chunks have
+`fallback_reason: nested_too_deep` in their metadata. In Boundary IR, the corresponding
+nodes have the kind `fallback_lines`. The file has a `boundary.code_unread` warning with
+the whole file as `location` and `nested_too_deep` in `details.reason`. The `status` of the
+file stays `parsed`.
+
+If only the calls outside functions cannot be read for this reason, the document has a
+`boundary.graph_error` that names the file. With `fail_fast`, the extraction stops there.
+
 ### Observability extension
 
 Deterministic metrics keys, fixed `run.timings` keys, structured diagnostics,

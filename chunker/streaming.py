@@ -130,8 +130,9 @@ class StreamingChunker:
         a ``bytes`` object — ``vfs_chunker`` calls this directly as
         ``chunker._walk_streaming(root, content, path)``). ``should_chunk`` is
         the per-language chunk predicate. Both predicates are resolved at the
-        top of the walk and threaded through recursion; ignored nodes stop
-        traversal just as they do in ``chunk_file``.
+        top of the walk; ignored nodes stop traversal just as they do in
+        ``chunk_file``. A list has the nodes that come next, so a deep tree
+        cannot exceed Python's recursion limit.
         """
         if line_offsets is None:
             line_offsets = _chunk_line_offsets(mmap_data, self.language)
@@ -141,90 +142,89 @@ class StreamingChunker:
                 should_chunk = default_chunk
             if should_ignore is None:
                 should_ignore = default_ignore
-        if self.language == "svelte" and node.type in {"document", "source_file"}:
-            for marker in _svelte_control_flow_chunks(
-                mmap_data, bool(line_offsets), file_path
+        context = (
+            parent_ctx,
+            parent_chunk,
+            parent_route or [],
+            parent_qualified_route or [],
+        )
+        pending = [(node, context)]
+        while pending:
+            node, context = pending.pop()
+            parent_ctx, parent_chunk, parent_route, parent_qualified_route = context
+            if self.language == "svelte" and node.type in {"document", "source_file"}:
+                for marker in _svelte_control_flow_chunks(
+                    mmap_data, bool(line_offsets), file_path
+                ):
+                    if include_retrieval_metadata:
+                        marker.metadata = _build_retrieval_metadata(marker)
+                        marker.symbol_id = compute_symbol_id(
+                            self.language, file_path, "template"
+                        )
+                    yield marker
+            if should_ignore(node.type) or (
+                self.language in {"ruby", "python"} and not node.is_named
             ):
+                continue
+
+            selection = _select_declaration(
+                node, mmap_data, self.language, should_chunk
+            )
+            if selection is not None:
+                kind, end_node = selection
+                # Extract content from the memory-mapped (or bytes) source.
+                text = mmap_data[node.start_byte : end_node.end_byte].decode(
+                    "utf-8",
+                    errors="strict" if self.language == "baml" else "replace",
+                )
+                current_route = [*parent_route, kind]
+                start_line = node.start_point[0] + 1
+                def_name = _extract_definition_name(node, mmap_data, self.language)
+                if def_name:
+                    qualified_name = f"{kind}:{def_name}"
+                else:
+                    qualified_name = f"{kind}:anon@{start_line}"
+                current_qualified_route = [*parent_qualified_route, qualified_name]
+                chunk = CodeChunk(
+                    language=self.language,
+                    file_path=file_path,
+                    node_type=kind,
+                    start_line=(
+                        _physical_row(line_offsets, node.start_byte)
+                        if line_offsets
+                        else start_line
+                    ),
+                    end_line=(
+                        _physical_row(line_offsets, end_node.end_byte)
+                        if line_offsets
+                        else end_node.end_point[0] + 1
+                    ),
+                    byte_start=node.start_byte,
+                    byte_end=end_node.end_byte,
+                    parent_context=parent_ctx or "",
+                    content=text,
+                    parent_chunk_id=(parent_chunk.node_id if parent_chunk else None),
+                    parent_route=current_route,
+                    qualified_route=current_qualified_route,
+                )
                 if include_retrieval_metadata:
-                    marker.metadata = _build_retrieval_metadata(marker)
-                    marker.symbol_id = compute_symbol_id(
-                        self.language, file_path, "template"
-                    )
-                yield marker
-        if should_ignore(node.type) or (
-            self.language in {"ruby", "python"} and not node.is_named
-        ):
-            return
+                    chunk.metadata = _build_retrieval_metadata(chunk)
+                    name = self._symbol_name(node, mmap_data, chunk)
+                    if name:
+                        chunk.symbol_id = compute_symbol_id(
+                            self.language, file_path, name
+                        )
+                yield chunk
+                # Pre-order: this chunk is the parent of its own descendants, so
+                # parent links are resolved in a single pass (no second materialized
+                # pass needed).
+                parent_ctx = node.type
+                parent_chunk = chunk
+                parent_route = current_route
+                parent_qualified_route = current_qualified_route
 
-        parent_route = (parent_route or []).copy()
-        parent_qualified_route = (parent_qualified_route or []).copy()
-
-        selection = _select_declaration(node, mmap_data, self.language, should_chunk)
-        if selection is not None:
-            kind, end_node = selection
-            # Extract content from the memory-mapped (or bytes) source.
-            text = mmap_data[node.start_byte : end_node.end_byte].decode(
-                "utf-8",
-                errors="strict" if self.language == "baml" else "replace",
-            )
-            current_route = [*parent_route, kind]
-            start_line = node.start_point[0] + 1
-            def_name = _extract_definition_name(node, mmap_data, self.language)
-            if def_name:
-                qualified_name = f"{kind}:{def_name}"
-            else:
-                qualified_name = f"{kind}:anon@{start_line}"
-            current_qualified_route = [*parent_qualified_route, qualified_name]
-            chunk = CodeChunk(
-                language=self.language,
-                file_path=file_path,
-                node_type=kind,
-                start_line=(
-                    _physical_row(line_offsets, node.start_byte)
-                    if line_offsets
-                    else start_line
-                ),
-                end_line=(
-                    _physical_row(line_offsets, end_node.end_byte)
-                    if line_offsets
-                    else end_node.end_point[0] + 1
-                ),
-                byte_start=node.start_byte,
-                byte_end=end_node.end_byte,
-                parent_context=parent_ctx or "",
-                content=text,
-                parent_chunk_id=(parent_chunk.node_id if parent_chunk else None),
-                parent_route=current_route,
-                qualified_route=current_qualified_route,
-            )
-            if include_retrieval_metadata:
-                chunk.metadata = _build_retrieval_metadata(chunk)
-                name = self._symbol_name(node, mmap_data, chunk)
-                if name:
-                    chunk.symbol_id = compute_symbol_id(self.language, file_path, name)
-            yield chunk
-            # Pre-order: this chunk is the parent of its own descendants, so
-            # parent links are resolved in a single pass (no second materialized
-            # pass needed).
-            parent_ctx = node.type
-            parent_chunk = chunk
-            parent_route = current_route
-            parent_qualified_route = current_qualified_route
-
-        for child in node.children:
-            yield from self._walk_streaming(
-                child,
-                mmap_data,
-                file_path,
-                parent_ctx,
-                parent_chunk,
-                parent_route,
-                parent_qualified_route,
-                include_retrieval_metadata,
-                should_chunk,
-                should_ignore,
-                line_offsets,
-            )
+            context = (parent_ctx, parent_chunk, parent_route, parent_qualified_route)
+            pending.extend([(child, context) for child in reversed(node.children)])
 
     def _symbol_name(
         self, node: Node, source: mmap.mmap | bytes, chunk: CodeChunk

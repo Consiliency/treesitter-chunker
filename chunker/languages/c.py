@@ -43,9 +43,15 @@ _TEMPLATE_HEAD = frozenset({"template_parameter_list", "requires_clause", "comme
 
 def _tokens(node: Node) -> list[Node]:
     """Return the tokens of a node. A literal is one token."""
-    if not node.children or node.type in _LITERALS:
-        return [node]
-    return [token for child in node.children for token in _tokens(child)]
+    tokens = []
+    pending = [node]
+    while pending:
+        current = pending.pop()
+        if not current.children or current.type in _LITERALS:
+            tokens.append(current)
+        else:
+            pending.extend(reversed(current.children))
+    return tokens
 
 
 def _text(source: bytes, first: Node, last: Node | None = None, end: int = -1) -> str:
@@ -327,18 +333,19 @@ def _type_name(node: Node, source: bytes) -> str | None:
 
 def _template_name(node: Node, source: bytes) -> str | None:
     """Return the name of what a template declares."""
-    declared = next(
-        (
-            child
-            for child in reversed(node.named_children)
-            if child.type not in _TEMPLATE_HEAD
-        ),
-        None,
-    )
+    declared: Node | None = node
+    while declared is not None and declared.type == "template_declaration":
+        # `template<class T> template<class U> void K<T>::f(U);`
+        declared = next(
+            (
+                child
+                for child in reversed(declared.named_children)
+                if child.type not in _TEMPLATE_HEAD
+            ),
+            None,
+        )
     if declared is None:
         return None
-    if declared.type == "template_declaration":
-        return _template_name(declared, source)
     if declared.type == "friend_declaration":
         # `friend class B;` has the name itself as its child.
         friends = [n for n in declared.named_children if n.type != "comment"]

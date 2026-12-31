@@ -103,9 +103,11 @@ class BaseComplexityAnalyzer(ComplexityAnalyzer, ABC):
             Cyclomatic complexity score
         """
         complexity = 1
-
-        def count_decision_points(n: Node):
-            nonlocal complexity
+        # In these walks a list has the nodes that come next, so a deep tree cannot
+        # exceed Python's recursion limit.
+        pending = [node]
+        while pending:
+            n = pending.pop()
             if n.type in self._decision_points:
                 if n.type == "else_clause":
                     pass
@@ -120,10 +122,7 @@ class BaseComplexityAnalyzer(ComplexityAnalyzer, ABC):
                         complexity += 1
                 else:
                     complexity += 1
-            for child in n.children:
-                count_decision_points(child)
-
-        count_decision_points(node)
+            pending.extend(n.children)
         return complexity
 
     def calculate_cognitive_complexity(self, node: Node) -> int:
@@ -139,9 +138,9 @@ class BaseComplexityAnalyzer(ComplexityAnalyzer, ABC):
             Cognitive complexity score
         """
         complexity = 0
-
-        def calculate_recursive(n: Node, nesting_level: int, parent_types: set[str]):
-            nonlocal complexity
+        pending: list[tuple[Node, int, set[str]]] = [(node, 0, set())]
+        while pending:
+            n, nesting_level, parent_types = pending.pop()
             current_nesting = nesting_level
             increment = 0
             if n.type in self._cognitive_factors:
@@ -153,7 +152,7 @@ class BaseComplexityAnalyzer(ComplexityAnalyzer, ABC):
                         current_nesting += 1
             if self._is_recursive_call(n, parent_types):
                 complexity += self._cognitive_factors.get("recursive_call", 1)
-            current_types = parent_types.copy()
+            current_types = parent_types
             if n.type in {
                 "function_definition",
                 "method_definition",
@@ -161,11 +160,8 @@ class BaseComplexityAnalyzer(ComplexityAnalyzer, ABC):
             }:
                 name_node = self._find_name_node(n)
                 if name_node:
-                    current_types.add(name_node.type)
-            for child in n.children:
-                calculate_recursive(child, current_nesting, current_types)
-
-        calculate_recursive(node, 0, set())
+                    current_types = {*parent_types, name_node.type}
+            pending.extend([(c, current_nesting, current_types) for c in n.children])
         return complexity
 
     def calculate_nesting_depth(self, node: Node) -> int:
@@ -179,21 +175,19 @@ class BaseComplexityAnalyzer(ComplexityAnalyzer, ABC):
             Maximum nesting level
         """
         max_depth = 0
-
-        def calculate_depth(n: Node, current_depth: int, is_root: bool = False):
-            nonlocal max_depth
-            if self._increases_nesting(n.type) and not is_root:
-                current_depth += 1
-                max_depth = max(max_depth, current_depth)
-            for child in n.children:
-                calculate_depth(child, current_depth, False)
-
-        is_root_node = node.type in {
+        is_root = node.type in {
             "function_definition",
             "method_definition",
             "class_definition",
         }
-        calculate_depth(node, 0, is_root_node)
+        pending = [(node, 0)]
+        while pending:
+            n, current_depth = pending.pop()
+            if self._increases_nesting(n.type) and not is_root:
+                current_depth += 1
+                max_depth = max(max_depth, current_depth)
+            is_root = False
+            pending.extend([(child, current_depth) for child in n.children])
         return max_depth
 
     def count_logical_lines(self, node: Node, source: bytes) -> int:

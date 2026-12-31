@@ -542,6 +542,11 @@ class GoMetadataExtractor(BaseMetadataExtractor):
         source: bytes,
     ) -> dict[str, Any] | None:
         """Extract Go-specific call information."""
+        while func_node.type == "parenthesized_expression":
+            # Function in parentheses: (func)()
+            if len(func_node.children) < 2:
+                return None
+            func_node = func_node.children[1]
         if func_node.type == "identifier":
             # Simple function call or built-in
             return self._create_call_info(call_node, func_node, source)
@@ -552,11 +557,6 @@ class GoMetadataExtractor(BaseMetadataExtractor):
             if field_node:
                 func_name = self._get_node_text(field_node, source)
                 return self._create_call_info(call_node, func_node, source, func_name)
-        elif func_node.type == "parenthesized_expression":
-            # Function in parentheses: (func)()
-            inner_node = func_node.children[1] if len(func_node.children) > 1 else None
-            if inner_node:
-                return self._extract_go_call_info(call_node, inner_node, source)
 
         return None
 

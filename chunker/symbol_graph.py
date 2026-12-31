@@ -582,16 +582,6 @@ def _has_code(root: Any) -> bool:
     )
 
 
-def _file_calls(extractor: Any, syntax: _MetadataSyntax) -> list[dict[str, Any]]:
-    """The calls of a whole file, also those that no chunk contains."""
-    try:
-        return list(extractor.extract_calls(syntax.root, syntax.source))
-    except RecursionError:
-        # The calls in chunks are known already.
-        logger.debug("The calls outside the chunks of a deeply nested file are missing")
-        return []
-
-
 def _innermost_owners(
     observations: list[dict[str, Any]], owners: list[dict[str, Any]]
 ) -> dict[int, dict[str, Any]]:
@@ -1040,10 +1030,24 @@ def extract_symbol_facts_for_file(
     module = None
     file_calls: list[dict[str, Any]] = []
     call_owners: dict[str, dict[str, Any]] = {}
-    if syntax is not None and syntax.root is not None and _has_code(syntax.root):
+    if (
+        call_extractor is not None
+        and syntax is not None
+        and syntax.root is not None
+        and _has_code(syntax.root)
+    ):
         module_id = module_node_id(display_file, detected_language)
         module = {"id": module_id, "order": len(chunks)}
-        file_calls = _file_calls(call_extractor, syntax)
+        try:
+            file_calls = list(call_extractor.extract_calls(syntax.root, source))
+        except RecursionError:
+            if fail_fast:
+                raise
+            # The calls in the chunks are known already.
+            facts["errors"].append(
+                f"The code of {display_file} is nested too deeply to read its calls "
+                "outside functions"
+            )
         call_owners[module_id] = {
             "name": MODULE_SYMBOL,
             "kind": "module",

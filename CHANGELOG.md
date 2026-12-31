@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Chunker now reads deeply nested code that previously triggered line-based fallback at
+  about 900 syntax-tree levels, such as a sum of 900 strings. Boundary IR could lose
+  declarations and calls or assign calls to the wrong owner without a warning. Streaming
+  could also fail with `RecursionError`. The results for these files change. In languages
+  without chunk rules, such as JSON, `chunk_file` returns no chunks for such a file, as
+  for any other. The automatic mode still splits it into lines. If chunk extraction still
+  exceeds Python's recursion limit, Boundary IR now has a `boundary.code_unread` warning
+  with the reason `nested_too_deep`, and the chunks have `fallback_reason` in their
+  metadata. If only the calls outside functions cannot be read, the symbol graph and
+  Boundary IR have an error that names the file.
+  (Consiliency/treesitter-chunker#1125)
 - Large JavaScript and TypeScript files with many declarations, such as those from API
   generators, are read faster. The metadata no longer needs a search through all
   declarations of a file, class or block for each of them. Inside a syntax error in
