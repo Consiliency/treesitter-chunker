@@ -58,15 +58,35 @@ def _canonicalize_value(value: Any) -> Any:
         # in canonicalize_boundary_ir() (top-level files/nodes/edges/diagnostics,
         # plus candidates / relationships / failure_buckets / file diagnostics).
         return [_canonicalize_value(item) for item in value]
-    if value is None or isinstance(value, (str, int, float)):
+    return value
+
+
+class _NotPlainError(Exception):
+    """A value has a type that does not come from JSON."""
+
+
+def _canonicalize_plain(value: Any) -> Any:
+    """Return what ``_canonicalize_value(deepcopy(value))`` returns, with one copy.
+
+    Only for the types that ``json.loads`` returns. Others, such as tuples and
+    subclasses of ``str``, can have a state or an order of their own.
+    """
+    kind = type(value)
+    if kind is str or value is None or kind is int or kind is bool or kind is float:
         return value
-    # Such as a tuple. The copy must not share a mutable object with the input.
-    return deepcopy(value)
+    if kind is list:
+        return [_canonicalize_plain(item) for item in value]
+    if kind is dict and all(type(key) is str for key in value):
+        return {key: _canonicalize_plain(value[key]) for key in sorted(value)}
+    raise _NotPlainError
 
 
 def canonicalize_boundary_ir(ir: dict[str, Any]) -> dict[str, Any]:
     """Return a canonicalized copy of a Boundary IR dictionary."""
-    canonical = _canonicalize_value(ir)
+    try:
+        canonical = _canonicalize_plain(ir)
+    except _NotPlainError:
+        canonical = _canonicalize_value(deepcopy(ir))
     if not isinstance(canonical, dict):
         msg = "Boundary IR must be a dictionary"
         raise TypeError(msg)
@@ -236,7 +256,7 @@ def _canonical_pieces(value: dict[str, Any]) -> Iterator[bytes]:
     text of a whole repository is large, and one emoji in it makes Python store it with
     four bytes for each character.
     """
-    if not all(isinstance(key, str) and key.isascii() for key in value):
+    if not all(type(key) is str and key.isascii() for key in value):
         # Other keys may need normalization before they are sorted, or be refused.
         yield _canon.canonical_bytes(value)
         return

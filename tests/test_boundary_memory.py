@@ -11,11 +11,13 @@ import pytest
 
 from chunker.boundary import (
     _canon,
+    adapter,
     canonicalize_boundary_ir,
     canonicalize_for_parity,
     canonicalize_for_parity_bytes,
     extract_boundary_ir,
     parity_digest,
+    serialization,
 )
 
 if TYPE_CHECKING:
@@ -100,20 +102,76 @@ def test_the_digest_does_not_hold_the_whole_text() -> None:
     assert peak < 1_000_000
 
 
+class _Text(str):
+    """A string with a state and an order of its own."""
+
+    __slots__ = ("notes",)
+
+    def __lt__(self, other: str) -> bool:
+        return str.__gt__(self, other)
+
+
 def test_the_canonical_copy_shares_nothing_that_can_change() -> None:
     inner = {"b": [1], "a": 2}
     node = {"id": "n", "relationships": ["b", "a"], "metadata": {"pair": (inner,)}}
-    ir = _ir(nodes=(node,), extra=bytearray(b"a"))
-    before = copy.deepcopy(ir)
+    text = _Text("x")
+    text.notes = []
+    for fields in ({}, {"nodes": (node,), "extra": bytearray(b"a"), "text": text}):
+        ir = _ir(**fields)
+        before = copy.deepcopy(ir)
 
-    canonical = canonicalize_boundary_ir(ir)
-    assert ir == before
-    assert canonical["nodes"][0]["relationships"] == ["a", "b"]
-    canonical["nodes"][0]["metadata"]["pair"][0]["b"].append(2)
-    canonical["extra"].append(1)
-    canonical["run"]["options"]["flag"] = False
-    canonical["files"][0]["diagnostics"].append("c")
-    assert ir == before
+        canonical = canonicalize_boundary_ir(ir)
+        assert ir == before
+        canonical["run"]["options"]["flag"] = False
+        canonical["files"][0]["diagnostics"].append("c")
+        canonical["edges"][0]["candidates"].append("n3")
+        if fields:
+            assert canonical["nodes"][0]["relationships"] == ["a", "b"]
+            canonical["nodes"][0]["metadata"]["pair"][0]["b"].append(2)
+            canonical["extra"].append(1)
+            canonical["text"].notes.append("changed")
+        assert ir == before
+        assert text.notes == []
+
+
+def test_values_that_are_not_from_json_keep_their_digest() -> None:
+    # The same dictionary in two tuples stays the same one, so both are sorted.
+    node = {"id": "n", "relationships": ["z", "a"]}
+    assert parity_digest({"nodes": (node,), "extra": (node,)}) == (
+        "701ce654e22bc1c62a08c3ee772b58ca93d71fec70c23e631ae8ddd8aca60287"
+    )
+    ir = {_Text("z"): 0, _Text("a"): 2}
+    view = canonicalize_for_parity(ir)
+    assert canonicalize_for_parity_bytes(ir) == _canon.canonical_bytes(view)
+    assert parity_digest(ir) == _canon.digest(view, PROFILE)
+    ir = {_Text("z"): {1}, _Text("a"): "\ud800"}
+    with pytest.raises(_canon.CanonError, match="unpaired surrogate"):
+        parity_digest(ir)
+    with pytest.raises(_canon.CanonError, match="object keys must be strings"):
+        parity_digest({1: "a"})
+
+
+def test_extraction_copies_the_ir_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.py").write_text("def f():\n    f()\n", encoding="utf-8")
+    copies = []
+
+    def count(ir: dict[str, Any]) -> dict[str, Any]:
+        copies.append(ir)
+        return canonicalize_boundary_ir(ir)
+
+    def refuse(_value: Any) -> None:
+        pytest.fail("the IR is copied before it is canonicalized")
+
+    monkeypatch.setattr(adapter, "canonicalize_boundary_ir", count)
+    monkeypatch.setattr(serialization, "deepcopy", refuse)
+    options = {"incremental": True, "cache_dir": tmp_path / "cache"}
+    for settings in ({}, options, options):
+        copies.clear()
+        ir = extract_boundary_ir(tmp_path / "a.py", fail_fast=True, **settings)
+        assert len(copies) == 1
+        assert parity_digest(ir)
 
 
 @pytest.mark.parametrize("incremental", [False, True])
