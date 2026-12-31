@@ -507,6 +507,20 @@ class CMetadataExtractor(BaseMetadataExtractor):
         source: bytes,
     ) -> dict[str, Any] | None:
         """Extract C/C++-specific call information."""
+        while func_node.type == "parenthesized_expression":
+            # Function pointer call: (*func_ptr)()
+            inner_node = func_node.children[1] if len(func_node.children) > 1 else None
+            if inner_node is None:
+                return None
+            if inner_node.type == "pointer_expression":
+                # Dereference pointer
+                ptr_node = inner_node.children[-1] if inner_node.children else None
+                if ptr_node and ptr_node.type == "identifier":
+                    func_name = self._get_node_text(ptr_node, source)
+                    return self._create_call_info(
+                        call_node, func_node, source, func_name
+                    )
+            func_node = inner_node
         if func_node.type == "identifier":
             # Simple function call or macro
             return self._create_call_info(call_node, func_node, source)
@@ -516,22 +530,6 @@ class CMetadataExtractor(BaseMetadataExtractor):
             if field_node:
                 func_name = self._get_node_text(field_node, source)
                 return self._create_call_info(call_node, func_node, source, func_name)
-        elif func_node.type == "parenthesized_expression":
-            # Function pointer call: (*func_ptr)()
-            inner_node = func_node.children[1] if len(func_node.children) > 1 else None
-            if inner_node:
-                if inner_node.type == "pointer_expression":
-                    # Dereference pointer
-                    ptr_node = inner_node.children[-1] if inner_node.children else None
-                    if ptr_node and ptr_node.type == "identifier":
-                        func_name = self._get_node_text(ptr_node, source)
-                        return self._create_call_info(
-                            call_node,
-                            func_node,
-                            source,
-                            func_name,
-                        )
-                return self._extract_c_call_info(call_node, inner_node, source)
         elif func_node.type == "qualified_identifier" and self.is_cpp:
             # C++ qualified calls: namespace::function()
             # Get the last identifier
@@ -707,39 +705,29 @@ class CMetadataExtractor(BaseMetadataExtractor):
     def _find_all_declarators(self, node: Node) -> list[Node]:
         """Find all declarators in a declaration node."""
         declarators = []
-
-        def find_declarators(n: Node):
-            if n.type in {
+        pending = [(child, False) for child in reversed(node.children)]
+        while pending:
+            current, in_declarator = pending.pop()
+            if in_declarator and current.type == "identifier":
+                declarators.append(current)
+            elif current.type in {
                 "init_declarator",
                 "declarator",
                 "pointer_declarator",
                 "array_declarator",
                 "function_declarator",
             }:
-                # Look for identifier within declarator
-                for child in n.children:
-                    if child.type == "identifier":
-                        declarators.append(child)
-                    else:
-                        find_declarators(child)
-
-        for child in node.children:
-            find_declarators(child)
-
+                pending.extend([(child, True) for child in reversed(current.children)])
         return declarators
 
     def _get_all_descendants(self, node: Node) -> list[Node]:
         """Get all descendant nodes."""
         descendants = []
-
-        def collect(n: Node):
-            descendants.append(n)
-            for child in n.children:
-                collect(child)
-
-        for child in node.children:
-            collect(child)
-
+        pending = list(reversed(node.children))
+        while pending:
+            current = pending.pop()
+            descendants.append(current)
+            pending.extend(reversed(current.children))
         return descendants
 
 

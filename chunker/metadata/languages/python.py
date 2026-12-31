@@ -395,12 +395,12 @@ class PythonMetadataExtractor(BaseMetadataExtractor):
 
     def _find_string_node(self, node: Node) -> Node | None:
         """Find string node in expression."""
-        for child in node.children:
-            if child.type in {"string", "concatenated_string"}:
-                return child
-            result = self._find_string_node(child)
-            if result:
-                return result
+        pending = list(reversed(node.children))
+        while pending:
+            current = pending.pop()
+            if current.type in {"string", "concatenated_string"}:
+                return current
+            pending.extend(reversed(current.children))
         return None
 
     def _extract_defined_symbols(self, node: Node, source: bytes) -> set[str]:

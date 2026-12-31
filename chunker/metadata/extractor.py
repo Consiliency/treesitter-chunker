@@ -513,19 +513,21 @@ class BaseMetadataExtractor(MetadataExtractor, ABC):
         identifiers: list[str],
         source: bytes,
     ):
-        """Recursively collect all identifiers in order (left to right)."""
-        if node.type in {
-            "identifier",
-            "property_identifier",
-            "field_identifier",
-            "name",
-            "simple_identifier",
-            "value_name",
-            "sym_name",
-        }:
-            identifiers.append(self._get_node_text(node, source))
-        for child in node.children:
-            self._collect_identifiers_recursive(child, identifiers, source)
+        """Collect all identifiers in the node in order (left to right)."""
+        pending = [node]
+        while pending:
+            current = pending.pop()
+            if current.type in {
+                "identifier",
+                "property_identifier",
+                "field_identifier",
+                "name",
+                "simple_identifier",
+                "value_name",
+                "sym_name",
+            }:
+                identifiers.append(self._get_node_text(current, source))
+            pending.extend(reversed(current.children))
 
     def _is_actual_function_call(self, call_node: Node, func_node: Node) -> bool:
         """Check if this is actually a function call vs property access."""

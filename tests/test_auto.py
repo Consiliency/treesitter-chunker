@@ -614,29 +614,19 @@ def test_unruled_file_snapshot(real_api, tmp_path, token_limit, extractor):
 
 
 @pytest.mark.parametrize("limit", [None, 4096])
-def test_nested_json_preserves_existing_extraction(real_api, tmp_path, limit):
+def test_deeply_nested_json_is_read_like_other_json(real_api, tmp_path, limit):
     path = tmp_path / "deep.json"
-    source = "[" * 901 + "\r\n0\r" + "]" * 901
+    source = "[" * 1201 + "\r\n0\r" + "]" * 1201
     path.write_bytes(source.encode())
     assert not parser.get_parser("json").parse(source.encode()).root_node.has_error
-    expected = (
+    extracted = (
         chunk_file_with_token_limit(path, "json", limit)
         if limit
         else core.chunk_file(path, "json")
     )
-    assert expected
+    assert extracted == []
     result = real_api.auto_chunk_file(path, token_limit=limit)
-    assert not result.fallback_used
-    assert result.chunks == [
-        {
-            "content": c.content,
-            "type": c.node_type,
-            "start_line": c.start_line,
-            "end_line": c.end_line,
-            **({"metadata": c.metadata} if c.metadata else {}),
-        }
-        for c in expected
-    ]
+    assert_line_fallback(result, "json", [(1, 3, source)], path)
 
 
 def test_unruled_active_provider(real_api, tmp_path):

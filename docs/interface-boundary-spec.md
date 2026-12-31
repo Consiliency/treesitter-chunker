@@ -339,8 +339,8 @@ The following calls have no edge:
   exceptions, such as `(*pointer)()` in C;
 - in JavaScript and TypeScript, `import("./file.js")`, which loads a module.
 
-In a file that is nested several hundred levels deep, calls outside functions and classes
-can be missing, and in JavaScript and TypeScript also those in functions.
+If a file is nested too deeply to be read in full, calls can be missing too. The document
+then [has a diagnostic](#files-that-are-nested-too-deeply).
 
 ### Call resolution extension (experimental)
 
@@ -782,6 +782,18 @@ Chunker checks up to 20 candidates per file: regular expressions after the opera
 `>>` or `>>>`, except those that start with `/=`. Later candidates are reported without a
 check. The check is a heuristic. It can miss hidden code, and it can report a real regular
 expression, also within the first 20 candidates.
+
+### Files that are nested too deeply
+
+The walk over the syntax tree has no fixed depth limit. If chunk extraction still exceeds
+Python's recursion limit, Chunker splits the file into lines. The resulting chunks have
+`fallback_reason: nested_too_deep` in their metadata. In Boundary IR, the corresponding
+nodes have the kind `fallback_lines`. The file has a `boundary.code_unread` warning with
+the whole file as `location` and `nested_too_deep` in `details.reason`. The `status` of the
+file stays `parsed`.
+
+If only the calls outside functions cannot be read for this reason, the document has a
+`boundary.graph_error` that names the file. With `fail_fast`, the extraction stops there.
 
 ### Observability extension
 

@@ -159,8 +159,8 @@ def _record_filename(cache_key: str) -> str:
 
 # Raise this when the same version of Chunker gives the same file another record, and
 # the cache key stays the same. 1: boundary.syntax_error. 2: the node of the file.
-# 3: ``o.h`` as the text of ``o.template h<int>(1)``.
-_RECORD_VERSION = 3
+# 3: ``o.h`` as the text of ``o.template h<int>(1)``. 4: files with deeply nested code.
+_RECORD_VERSION = 4
 
 
 @dataclass

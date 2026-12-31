@@ -174,7 +174,9 @@ def _extract_c_member_name(node: Node, source: bytes) -> str | None:
     ``pointer_declarator`` / ``reference_declarator`` nodes (``int *next;``).
     ``CConfig.get_definition_name`` resolves functions and methods.
     """
-    for child in getattr(node, "children", []) or []:
+    pending = list(reversed(getattr(node, "children", []) or []))
+    while pending:
+        child = pending.pop()
         child_type = getattr(child, "type", "")
         if child_type == "field_identifier":
             return source[child.start_byte : child.end_byte].decode(
@@ -184,9 +186,7 @@ def _extract_c_member_name(node: Node, source: bytes) -> str | None:
         # Pointer/reference data members wrap the field_identifier in a
         # (possibly nested) pointer_declarator / reference_declarator.
         if child_type in {"pointer_declarator", "reference_declarator"}:
-            name = _extract_c_member_name(child, source)
-            if name is not None:
-                return name
+            pending.extend(reversed(getattr(child, "children", []) or []))
     return None
 
 
@@ -679,6 +679,13 @@ class _MetadataSyntax:
     nodes: dict[int, Node] = field(default_factory=dict)
 
 
+# The value of `fallback_reason` in the metadata of chunks that are only lines of text.
+NESTED_TOO_DEEP = "nested_too_deep"
+
+# The type and chunk of the parent, its route and its qualified route.
+_WalkContext = tuple[str | None, CodeChunk | None, list[str], list[str]]
+
+
 def _walk(
     node: Node,
     source: bytes,
@@ -689,11 +696,13 @@ def _walk(
     analyzer=None,
     parent_route: list[str] | None = None,
     parent_qualified_route: list[str] | None = None,
-    depth: int = 0,
-    line_offsets: Sequence[int] = (),
     syntax: _MetadataSyntax | None = None,
 ) -> list[CodeChunk]:
-    """Walk the AST and extract chunks based on language configuration."""
+    """Walk the AST and extract chunks based on language configuration.
+
+    A list has the nodes that come next, so a deep tree cannot exceed Python's
+    recursion limit.
+    """
     if language == "postgres":
         from ._internal.postgres.chunks import postgres_chunks
 
@@ -701,15 +710,91 @@ def _walk(
         if node.parent is not None:
             raise ValueError("PostgreSQL is chunked by file: pass the root node")
         return postgres_chunks(source, extract_metadata=extractor is not None)
-    if depth >= 900:
-        raise RecursionError("chunk tree exceeds safe traversal depth")
     # Get language configuration + the chunk/ignore predicates (shared with the
     # streaming walker so streaming selects the SAME per-language node types).
-    should_chunk, should_ignore = resolve_chunk_predicates(language)
-
-    if depth == 0:
-        line_offsets = _chunk_line_offsets(source, language)
+    predicates = resolve_chunk_predicates(language)
+    line_offsets = _chunk_line_offsets(source, language)
     chunks: list[CodeChunk] = []
+    context: _WalkContext = (
+        parent_ctx,
+        parent_chunk,
+        parent_route or [],
+        parent_qualified_route or [],
+    )
+    # An entry without a node ends the subtree whose first chunk is the last one in
+    # `firsts`.
+    pending: list[tuple[Node | None, _WalkContext]] = [(node, context)]
+    firsts: list[int] = []
+    while pending:
+        current, context = pending.pop()
+        if current is None:
+            first = firsts.pop()
+            # Julia-specific post-processing: merge preceding comments with definitions
+            chunks[first:] = _merge_julia_comments_with_definitions(
+                chunks[first:], source if line_offsets else None
+            )
+            continue
+        first = len(chunks)
+        inner = _walk_node(
+            current,
+            source,
+            language,
+            context,
+            chunks,
+            predicates,
+            extractor,
+            analyzer,
+            line_offsets,
+            syntax,
+        )
+        if inner is None:
+            continue
+        if language == "julia":
+            firsts.append(first)
+            pending.append((None, context))
+        # Walk children with current chunk as parent
+        pending.extend([(child, inner) for child in reversed(current.children)])
+
+    # MATLAB-specific post-processing: detect scripts
+    if language == "matlab" and not predicates[1](node.type):
+        chunks = _detect_matlab_scripts(chunks, node, source, parent_chunk)
+
+    if line_offsets:
+        # Selection, Julia merging and anonymous identity use parser rows.
+        for chunk in chunks:
+            if (
+                language == "svelte"
+                and not chunk.qualified_route
+                and (
+                    chunk.parent_context == "template"
+                    or chunk.node_type == "reactive_statement"
+                )
+            ):
+                continue  # Synthetic rows use the source line that produced them.
+            chunk.start_line = _physical_row(line_offsets, chunk.byte_start)
+            chunk.end_line = _physical_row(line_offsets, chunk.byte_end)
+
+    return chunks
+
+
+def _walk_node(
+    node: Node,
+    source: bytes,
+    language: str,
+    context: _WalkContext,
+    chunks: list[CodeChunk],
+    predicates: tuple[Callable[[str], bool], Callable[[str], bool]],
+    extractor: Any,
+    analyzer: Any,
+    line_offsets: Sequence[int],
+    syntax: _MetadataSyntax | None,
+) -> _WalkContext | None:
+    """Add the chunks of ``node`` itself, and return the context of its children.
+
+    The result is None if the children are not part of the walk.
+    """
+    parent_ctx, parent_chunk, parent_route, parent_qualified_route = context
+    should_chunk, should_ignore = predicates
     is_svelte_root = language == "svelte" and node.type in {"document", "source_file"}
     if is_svelte_root:
         chunks.extend(_svelte_control_flow_chunks(source, bool(line_offsets)))
@@ -720,11 +805,7 @@ def _walk(
     if should_ignore(node.type) or (
         language in {"ruby", "python"} and not node.is_named
     ):
-        return chunks
-
-    # Ensure route lists
-    parent_route = (parent_route or []).copy()
-    parent_qualified_route = (parent_qualified_route or []).copy()
+        return None
 
     selection = _select_declaration(node, source, language, should_chunk)
     if selection is not None:
@@ -1022,51 +1103,12 @@ def _walk(
         parent_route = current_route
         parent_qualified_route = current_qualified_route
 
-    # Walk children with current chunk as parent
-    for child in node.children:
-        chunks.extend(
-            _walk(
-                child,
-                source,
-                language,
-                parent_ctx,
-                current_chunk or parent_chunk,
-                extractor,
-                analyzer,
-                parent_route=parent_route,
-                parent_qualified_route=parent_qualified_route,
-                depth=depth + 1,
-                line_offsets=line_offsets,
-                syntax=syntax,
-            ),
-        )
-
-    # Julia-specific post-processing: merge preceding comments with definitions
-    if language == "julia":
-        chunks = _merge_julia_comments_with_definitions(
-            chunks, source if line_offsets else None
-        )
-
-    # MATLAB-specific post-processing: detect scripts
-    if language == "matlab":
-        chunks = _detect_matlab_scripts(chunks, node, source, parent_chunk)
-
-    if depth == 0 and line_offsets:
-        # Selection, Julia merging and anonymous identity use parser rows.
-        for chunk in chunks:
-            if (
-                language == "svelte"
-                and not chunk.qualified_route
-                and (
-                    chunk.parent_context == "template"
-                    or chunk.node_type == "reactive_statement"
-                )
-            ):
-                continue  # Synthetic rows use the source line that produced them.
-            chunk.start_line = _physical_row(line_offsets, chunk.byte_start)
-            chunk.end_line = _physical_row(line_offsets, chunk.byte_end)
-
-    return chunks
+    return (
+        parent_ctx,
+        current_chunk or parent_chunk,
+        parent_route,
+        parent_qualified_route,
+    )
 
 
 def _merge_julia_comments_with_definitions(
@@ -1252,6 +1294,8 @@ def chunk_text(
         from .fallback.sliding_window_fallback import SlidingWindowFallback
 
         chunks = SlidingWindowFallback().chunk_text(text, file_path)
+        for chunk in chunks:
+            chunk.metadata["fallback_reason"] = NESTED_TOO_DEEP
     return _finish_chunks(chunks, language, file_path, include_retrieval_metadata)
 
 

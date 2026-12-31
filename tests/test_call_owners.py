@@ -372,7 +372,18 @@ def test_a_deep_file_keeps_its_calls(tmp_path: Path) -> None:
     assert _owners(root) == {"f": MODULE, "g": ("function", "run")}
 
 
-def test_a_file_that_is_too_deep_for_chunks_still_works(tmp_path: Path) -> None:
+@pytest.mark.parametrize("too_deep", [False, True])
+def test_a_deep_file_still_works(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, too_deep: bool
+) -> None:
+    from chunker import core
+
+    def fail(*_args: Any, **_kwargs: Any) -> Any:
+        raise RecursionError
+
+    if too_deep:
+        # The file has only lines of text as chunks, which own no calls.
+        monkeypatch.setattr(core, "_walk", fail)
     depth = 1200
     source = "const a = " + "(" * depth + "f()" + ")" * depth + ";\n"
     root = _write(tmp_path, {"a.js": source, "b.js": "g();\n"})
@@ -380,7 +391,7 @@ def test_a_file_that_is_too_deep_for_chunks_still_works(tmp_path: Path) -> None:
     names = {
         graph["symbol_lookup"][edge["from"]]["name"] for edge in graph["relationships"]
     }
-    assert names == {MODULE_SYMBOL}
+    assert names == ({MODULE_SYMBOL} if too_deep else {"a", MODULE_SYMBOL})
     assert set(_modules(extract_boundary_ir(root))) == {"a.js", "b.js"}
 
 
