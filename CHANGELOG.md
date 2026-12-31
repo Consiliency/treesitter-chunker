@@ -5,7 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [11.0.1] - 2026-12-31
+
+Large files are read faster, and files with very deeply nested code are read in full.
+No function or option was removed.
+
+Chunk deeply nested files again. Rebuild stored symbol graphs and Boundary IR for
+projects containing them, because calls and dependencies in other files can also resolve
+differently.
+
+The first incremental run of Boundary IR after the upgrade reads all files again.
+`DefaultChunkCache` ignores entries from earlier versions and cannot import a nonempty
+backup from one. Rebuild those caches from source.
 
 ### Fixed
 
@@ -17,8 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for any other. The automatic mode still splits it into lines. If chunk extraction still
   exceeds Python's recursion limit, Boundary IR now has a `boundary.code_unread` warning
   with the reason `nested_too_deep`, and the chunks have `fallback_reason` in their
-  metadata. If only the calls outside functions cannot be read, the symbol graph and
-  Boundary IR have an error that names the file.
+  metadata. If only the calls outside functions cannot be read because of the recursion
+  limit, the symbol graph and Boundary IR report an error naming the file. With
+  `fail_fast=True`, extraction raises `RecursionError` instead.
   (Consiliency/treesitter-chunker#1125)
 - Boundary IR reuses the symbol graph's chunks and syntax tree for nodes and diagnostics.
   This removes two full-file parses in most languages. Without a cache, the content hash
