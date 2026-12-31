@@ -139,14 +139,30 @@ class TypeScriptMetadataExtractor(JavaScriptMetadataExtractor):
                 exports.add(self._get_node_text(name_node, source))
         return exports
 
-    @staticmethod
-    def _is_abstract_method(node: Node, _source: bytes) -> bool:
+    # The nodes that can have the keyword ``abstract`` as a direct child.
+    _WITH_ABSTRACT = frozenset(
+        {
+            "ERROR",
+            "abstract_class_declaration",
+            "abstract_method_signature",
+            "construct_signature",
+            "constructor_type",
+            "public_field_definition",
+        }
+    )
+
+    @classmethod
+    def _is_abstract_method(cls, node: Node, _source: bytes) -> bool:
         """Check if method is abstract."""
-        if node.parent:
-            for sibling in node.parent.children:
-                if sibling.type == "abstract" and sibling.end_byte <= node.start_byte:
-                    return True
-        return False
+        parent = node.parent
+        # A search in a file or class with thousands of functions, for each of them,
+        # would take quadratic time.
+        if parent is None or parent.type not in cls._WITH_ABSTRACT:
+            return False
+        return any(
+            sibling.type == "abstract" and sibling.end_byte <= node.start_byte
+            for sibling in parent.children
+        )
 
     def _is_overload_signature(self, node: Node, source: bytes) -> bool:
         """Check if this is a function or class method overload signature."""

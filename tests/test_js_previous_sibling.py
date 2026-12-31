@@ -1,4 +1,4 @@
-"""The node before a declaration, without a search through all of its siblings."""
+"""The neighbours of a declaration, without a search through all of them each time."""
 
 from types import SimpleNamespace
 
@@ -83,3 +83,46 @@ def test_no_search_through_the_siblings():
     node = Node(type="identifier", start_byte=12, end_byte=13, prev_sibling=comment)
     assert extractor.extract_docstring(node, source) == "/** Doc. */"
     assert not extractor._has_async_modifier(node, source)
+
+
+@pytest.mark.parametrize("language", ["typescript", "tsx"])
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("abstract class A { abstract a(): void; abstract b() {} c() {} }", 0),
+        ("class A { abstract x = function () {}; abstract y = () => 1; }", 2),
+        ("type C = abstract new () => A; function f() {}", 0),
+        ("interface I { abstract new (): A; m(): void }", 0),
+        ("abstract\nfunction f() {}", 0),
+        ("const o = { abstract a() {}, b() {} };", 0),
+        (
+            "abstract bar(): void; foo() {} function f() {} "
+            "abstract export get x() { return 1; }",
+            1,
+        ),
+    ],
+)
+def test_abstract_is_found_where_a_search_finds_it(language, source, found):
+    raw = source.encode()
+    functions = 0
+    for parent in nodes(get_parser(language).parse(raw).root_node):
+        after = False
+        for node in parent.children:
+            answer = TypeScriptMetadataExtractor._is_abstract_method(node, raw)
+            assert answer == after, (parent.type, node.type)
+            after = after or node.type == "abstract"
+            functions += answer and any(
+                kind in node.type for kind in ("function_", "arrow", "method_def")
+            )
+    assert functions >= found
+
+
+def test_no_search_for_abstract_in_a_file_or_class():
+    class Parent(SimpleNamespace):
+        @property
+        def children(self):
+            raise AssertionError("The siblings are read again for every declaration.")
+
+    for kind in ("program", "class_body", "statement_block", "object"):
+        node = SimpleNamespace(parent=Parent(type=kind), start_byte=9)
+        assert not TypeScriptMetadataExtractor._is_abstract_method(node, b"")
