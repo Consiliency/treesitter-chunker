@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>chunker.parser &#8212; TreeSitter Chunker Documentation</title>
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=27fed22d" />
+    <script src="../../_static/documentation_options.js?v=5da9b9d1"></script>
+    <script src="../../_static/doctools.js?v=9bcbadda"></script>
+    <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" />
+   
+  <link rel="stylesheet" href="../../_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <h1>Source code for chunker.parser</h1><div class="highlight"><pre>
+<span></span><span class="sd">&quot;&quot;&quot;Parser module for tree-sitter chunker with dynamic language discovery.&quot;&quot;&quot;</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">threading</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">._internal.factory</span><span class="w"> </span><span class="kn">import</span> <span class="n">ParserConfig</span><span class="p">,</span> <span class="n">ParserFactory</span><span class="p">,</span> <span class="n">ParserLease</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">._internal.language_pack</span><span class="w"> </span><span class="kn">import</span> <span class="n">REQUIRED_GRAMMARS</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">._internal.registry</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">LanguageMetadata</span><span class="p">,</span>
+    <span class="n">LanguageRegistry</span><span class="p">,</span>
+    <span class="n">default_library_path</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">._internal.trusted_artifacts</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_user_config_pins</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">LanguageNotFoundError</span><span class="p">,</span>
+    <span class="n">ParserConfigError</span><span class="p">,</span>
+    <span class="n">ParserError</span><span class="p">,</span>
+    <span class="n">ParserInitError</span><span class="p">,</span>
+    <span class="n">TrustedArtifactsError</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">tree_sitter</span><span class="w"> </span><span class="kn">import</span> <span class="n">Parser</span>
+
+<span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
+
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">&quot;ParserConfig&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;ParserLease&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;acquire_parser&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;clear_cache&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;get_language_info&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;get_parser&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;list_languages&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;return_parser&quot;</span><span class="p">,</span>
+<span class="p">]</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_ParserState</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Singleton state holder for parser module.&quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">registry</span><span class="p">:</span> <span class="n">LanguageRegistry</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">factory</span><span class="p">:</span> <span class="n">ParserFactory</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_init_lock</span> <span class="o">=</span> <span class="n">threading</span><span class="o">.</span><span class="n">Lock</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_pin_warning_emitted</span> <span class="o">=</span> <span class="kc">False</span>
+        <span class="c1"># Prefer in-package built artifacts when present (for wheels with prebuilt grammars)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">default_library_path</span> <span class="o">=</span> <span class="n">default_library_path</span><span class="p">()</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_user_config_pins</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">library_path</span><span class="p">:</span> <span class="n">Path</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Read the user-config pin file once; a defective file grants no trust.&quot;&quot;&quot;</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">load_user_config_pins</span><span class="p">(</span><span class="n">library_path</span><span class="o">=</span><span class="n">library_path</span><span class="p">),</span> <span class="kc">None</span>
+        <span class="k">except</span> <span class="n">TrustedArtifactsError</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pin_warning_emitted</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_pin_warning_emitted</span> <span class="o">=</span> <span class="kc">True</span>
+                <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                    <span class="s2">&quot;</span><span class="si">%s</span><span class="s2">. It grants no local trust: package-supplied grammars &quot;</span>
+                    <span class="s2">&quot;keep working and local grammars that need a pin are not used.&quot;</span><span class="p">,</span>
+                    <span class="n">error</span><span class="p">,</span>
+                <span class="p">)</span>
+            <span class="k">return</span> <span class="kc">None</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">error</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">initialize</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">library_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Lazy initialization of registry and factory.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            library_path: Optional path to the compiled library</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="c1"># Guard the whole init under a lock and use `factory` (set LAST) as the</span>
+        <span class="c1"># initialized sentinel, so a concurrent cold-start thread can never observe</span>
+        <span class="c1"># registry-set-but-factory-None and fail with &quot;factory not initialized&quot;.</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">factory</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_init_lock</span><span class="p">:</span>
+            <span class="c1"># Double-checked locking: another thread may have initialized the</span>
+            <span class="c1"># factory between the first check and acquiring the lock. mypy narrows</span>
+            <span class="c1"># self.factory to None from the check above (it assumes single-thread)</span>
+            <span class="c1"># and flags this re-check as unreachable — but it is load-bearing.</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">factory</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">return</span>  <span class="c1"># type: ignore[unreachable]</span>
+            <span class="n">path</span> <span class="o">=</span> <span class="n">library_path</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">default_library_path</span>
+            <span class="c1"># If the compiled library doesn&#39;t exist or fails to load, initialize registry</span>
+            <span class="c1"># with no shared library so that list_languages() can still function for tests</span>
+            <span class="c1"># Always initialize the registry; it now tolerates missing combined library</span>
+            <span class="c1"># The parse path is the only reader of the user-config pin file;</span>
+            <span class="c1"># it is read once, when this registry is built.</span>
+            <span class="n">pins</span><span class="p">,</span> <span class="n">defect</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_user_config_pins</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+            <span class="n">registry</span> <span class="o">=</span> <span class="n">LanguageRegistry</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">trusted_artifacts</span><span class="o">=</span><span class="n">pins</span><span class="p">)</span>
+            <span class="n">registry</span><span class="o">.</span><span class="n">record_pin_file_defect</span><span class="p">(</span><span class="n">defect</span><span class="p">)</span>
+            <span class="n">factory</span> <span class="o">=</span> <span class="n">ParserFactory</span><span class="p">(</span><span class="n">registry</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">registry</span> <span class="o">=</span> <span class="n">registry</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">factory</span> <span class="o">=</span> <span class="n">factory</span>  <span class="c1"># published last; the sentinel above gates on it</span>
+            <span class="n">languages</span> <span class="o">=</span> <span class="n">registry</span><span class="o">.</span><span class="n">list_languages</span><span class="p">()</span>
+
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+                <span class="s2">&quot;Initialized parser with </span><span class="si">%d</span><span class="s2"> languages: </span><span class="si">%s</span><span class="s2">&quot;</span><span class="p">,</span>
+                <span class="nb">len</span><span class="p">(</span><span class="n">languages</span><span class="p">),</span>
+                <span class="s2">&quot;, &quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">languages</span><span class="p">),</span>
+            <span class="p">)</span>
+
+
+<span class="n">_state</span> <span class="o">=</span> <span class="n">_ParserState</span><span class="p">()</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_initialize</span><span class="p">(</span><span class="n">library_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Lazy initialization of registry and factory.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        library_path: Optional path to the compiled library</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">_state</span><span class="o">.</span><span class="n">initialize</span><span class="p">(</span><span class="n">library_path</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_grammar_name</span><span class="p">(</span><span class="n">language</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="k">return</span> <span class="s2">&quot;csharp&quot;</span> <span class="k">if</span> <span class="n">language</span> <span class="o">==</span> <span class="s2">&quot;c_sharp&quot;</span> <span class="k">else</span> <span class="n">language</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_required_grammar_error</span><span class="p">(</span><span class="n">language</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ParserInitError</span><span class="p">:</span>
+    <span class="n">required</span> <span class="o">=</span> <span class="n">REQUIRED_GRAMMARS</span><span class="p">[</span><span class="n">language</span><span class="p">]</span>
+    <span class="k">return</span> <span class="n">ParserInitError</span><span class="p">(</span>
+        <span class="n">language</span><span class="p">,</span>
+        <span class="sa">f</span><span class="s2">&quot;Required </span><span class="si">{</span><span class="n">required</span><span class="o">.</span><span class="n">distribution</span><span class="si">}</span><span class="s2">==</span><span class="si">{</span><span class="n">required</span><span class="o">.</span><span class="n">version</span><span class="si">}</span><span class="s2"> is unavailable; &quot;</span>
+        <span class="s2">&quot;reinstall the declared grammar distribution.&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<div class="viewcode-block" id="get_parser">
+<a class="viewcode-back" href="../../api/chunker.html#chunker.get_parser">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_parser</span><span class="p">(</span><span class="n">language</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">ParserConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Parser</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Get a parser for the specified language with optional configuration.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        language: Language name (e.g., &#39;python&#39;, &#39;rust&#39;)</span>
+<span class="sd">        config: Optional parser configuration</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Configured Parser instance</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        LanguageNotFoundError: If language is not available</span>
+<span class="sd">        ParserError: If parser initialization fails</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">_initialize</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">_state</span><span class="o">.</span><span class="n">factory</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ParserError</span><span class="p">(</span><span class="s2">&quot;Parser factory not initialized&quot;</span><span class="p">)</span>
+    <span class="n">normalized</span> <span class="o">=</span> <span class="n">_grammar_name</span><span class="p">(</span><span class="n">language</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">_state</span><span class="o">.</span><span class="n">factory</span><span class="o">.</span><span class="n">get_parser</span><span class="p">(</span><span class="n">normalized</span><span class="p">,</span> <span class="n">config</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">LanguageNotFoundError</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">normalized</span> <span class="ow">in</span> <span class="n">REQUIRED_GRAMMARS</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">_required_grammar_error</span><span class="p">(</span><span class="n">normalized</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
+        <span class="c1"># On-demand fetch-and-build is retired (treesitter-chunker#362, F1):</span>
+        <span class="c1"># a miss never clones or compiles a grammar.</span>
+        <span class="k">raise</span>
+    <span class="k">except</span> <span class="n">ParserConfigError</span><span class="p">:</span>
+        <span class="k">raise</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">IndexError</span><span class="p">,</span> <span class="ne">KeyError</span><span class="p">,</span> <span class="ne">SyntaxError</span><span class="p">)</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="s2">&quot;Failed to get parser for </span><span class="si">%s</span><span class="s2">: </span><span class="si">%s</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">language</span><span class="p">,</span> <span class="n">e</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="n">ParserError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Parser initialization failed: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">acquire_parser</span><span class="p">(</span><span class="n">language</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">ParserConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ParserLease</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Exclusively lease a parser for the duration of a context manager.</span>
+
+<span class="sd">    The leased parser is not available to another lease until the context exits.</span>
+<span class="sd">    Prefer this API for work that needs a parser only temporarily.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">_initialize</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">_state</span><span class="o">.</span><span class="n">factory</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ParserError</span><span class="p">(</span><span class="s2">&quot;Parser factory not initialized&quot;</span><span class="p">)</span>
+    <span class="n">normalized</span> <span class="o">=</span> <span class="n">_grammar_name</span><span class="p">(</span><span class="n">language</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">_state</span><span class="o">.</span><span class="n">factory</span><span class="o">.</span><span class="n">acquire_parser</span><span class="p">(</span><span class="n">normalized</span><span class="p">,</span> <span class="n">config</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">LanguageNotFoundError</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">normalized</span> <span class="ow">in</span> <span class="n">REQUIRED_GRAMMARS</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">_required_grammar_error</span><span class="p">(</span><span class="n">normalized</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
+        <span class="c1"># On-demand fetch-and-build is retired (treesitter-chunker#362, F1).</span>
+        <span class="k">raise</span>
+
+
+<div class="viewcode-block" id="list_languages">
+<a class="viewcode-back" href="../../api/chunker.html#chunker.list_languages">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">list_languages</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;List all available languages.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Sorted list of language names</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">_initialize</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">_state</span><span class="o">.</span><span class="n">registry</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ParserError</span><span class="p">(</span><span class="s2">&quot;Language registry not initialized&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">_state</span><span class="o">.</span><span class="n">registry</span><span class="o">.</span><span class="n">list_languages</span><span class="p">()</span></div>
+
+
+
+<div class="viewcode-block" id="get_language_info">
+<a class="viewcode-back" href="../../api/chunker.html#chunker.get_language_info">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_language_info</span><span class="p">(</span><span class="n">language</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">LanguageMetadata</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Get metadata for the selected grammar. The alias `c_sharp` returns `csharp` metadata.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        language: Language name</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Language metadata</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        LanguageNotFoundError: If language is not available</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">_initialize</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">_state</span><span class="o">.</span><span class="n">registry</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ParserError</span><span class="p">(</span><span class="s2">&quot;Language registry not initialized&quot;</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">_state</span><span class="o">.</span><span class="n">registry</span><span class="o">.</span><span class="n">get_metadata</span><span class="p">(</span><span class="n">_grammar_name</span><span class="p">(</span><span class="n">language</span><span class="p">))</span>
+    <span class="k">except</span> <span class="n">LanguageNotFoundError</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">language</span> <span class="ow">in</span> <span class="n">REQUIRED_GRAMMARS</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">_required_grammar_error</span><span class="p">(</span><span class="n">language</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
+        <span class="k">raise</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">return_parser</span><span class="p">(</span><span class="n">language</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">parser</span><span class="p">:</span> <span class="n">Parser</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Keep the legacy return call safe for thread-owned parser instances.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        language: Language name</span>
+<span class="sd">        parser: Parser instance to return</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">_initialize</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">_state</span><span class="o">.</span><span class="n">factory</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ParserError</span><span class="p">(</span><span class="s2">&quot;Parser factory not initialized&quot;</span><span class="p">)</span>
+    <span class="n">_state</span><span class="o">.</span><span class="n">factory</span><span class="o">.</span><span class="n">return_parser</span><span class="p">(</span><span class="n">language</span><span class="p">,</span> <span class="n">parser</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">clear_cache</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Clear the parser cache.</span>
+
+<span class="sd">    This forces recreation of parsers on next request.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">_initialize</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">_state</span><span class="o">.</span><span class="n">factory</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">_state</span><span class="o">.</span><span class="n">factory</span><span class="o">.</span><span class="n">clear_cache</span><span class="p">()</span>
+
+
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">&quot;LanguageMetadata&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;ParserConfig&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;ParserLease&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;acquire_parser&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;clear_cache&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;get_language_info&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;get_parser&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;list_languages&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;return_parser&quot;</span><span class="p">,</span>
+<span class="p">]</span>
+</pre></div>
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="../../index.html">TreeSitter Chunker</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="../../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../api/chunker.html">Chunker Module</a></li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="../../index.html">Documentation overview</a><ul>
+  <li><a href="../index.html">Module code</a><ul>
+  <li><a href="../chunker.html">chunker</a><ul>
+  </ul></li>
+  </ul></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2025, ViperJuice.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 8.2.3</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+    </div>
+
+    
+
+    
+  </body>
+</html>
