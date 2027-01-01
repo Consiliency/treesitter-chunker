@@ -83,7 +83,7 @@ except ImportError:
     # Fallback when package metadata is unavailable (editable import without an
     # installed dist). Must match pyproject.toml `version` — the single source of
     # truth — so an uninstalled import does not report a stale version (IFACE).
-    __version__ = "11.0.1"
+    __version__ = "11.0.2"
 
 
 # Simple text chunking

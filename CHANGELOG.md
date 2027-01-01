@@ -5,7 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [11.0.2] - 2027-01-01
+
+Boundary IR and its digest need much less memory for large repositories. All results are
+the same as with 11.0.1, except for the tool version that Boundary IR records. That
+version isn't part of the digest. No function or option was removed.
+
+As after every upgrade, the first incremental run of Boundary IR reads all files again.
+`DefaultChunkCache` ignores entries from earlier versions and cannot import a nonempty
+backup from one. Rebuild those caches from source.
 
 ### Fixed
 
