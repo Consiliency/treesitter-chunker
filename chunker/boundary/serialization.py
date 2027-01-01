@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+from collections.abc import Iterator
 from copy import deepcopy
 from typing import Any
 
@@ -23,6 +25,7 @@ _PARITY_EXCLUDED_RUN_FIELDS = (
 )
 # canon profile for Boundary-IR semantic content (the meaning-bearing structure).
 _PARITY_DIGEST_PROFILE = "semantic-content"
+_PARITY_DIGEST_PREFIX = f"{_canon._DOMAIN_PREFIX}{_PARITY_DIGEST_PROFILE}\n".encode()
 
 
 def _location_start_line(record: dict[str, Any]) -> int:
@@ -58,9 +61,32 @@ def _canonicalize_value(value: Any) -> Any:
     return value
 
 
+class _NotPlainError(Exception):
+    """A value has a type that does not come from JSON."""
+
+
+def _canonicalize_plain(value: Any) -> Any:
+    """Return what ``_canonicalize_value(deepcopy(value))`` returns, with one copy.
+
+    Only for the types that ``json.loads`` returns. Others, such as tuples and
+    subclasses of ``str``, can have a state or an order of their own.
+    """
+    kind = type(value)
+    if kind is str or value is None or kind is int or kind is bool or kind is float:
+        return value
+    if kind is list:
+        return [_canonicalize_plain(item) for item in value]
+    if kind is dict and all(type(key) is str for key in value):
+        return {key: _canonicalize_plain(value[key]) for key in sorted(value)}
+    raise _NotPlainError
+
+
 def canonicalize_boundary_ir(ir: dict[str, Any]) -> dict[str, Any]:
     """Return a canonicalized copy of a Boundary IR dictionary."""
-    canonical = _canonicalize_value(deepcopy(ir))
+    try:
+        canonical = _canonicalize_plain(ir)
+    except _NotPlainError:
+        canonical = _canonicalize_value(deepcopy(ir))
     if not isinstance(canonical, dict):
         msg = "Boundary IR must be a dictionary"
         raise TypeError(msg)
@@ -223,6 +249,33 @@ def canonicalize_for_parity(ir: dict[str, Any]) -> dict[str, Any]:
     return _floats_to_strings(canonical)
 
 
+def _canonical_pieces(value: dict[str, Any]) -> Iterator[bytes]:
+    """Yield the bytes of ``_canon.canonical_bytes(value)`` in pieces.
+
+    There is a piece for each item of a top-level list, such as a node or an edge. The
+    text of a whole repository is large, and one emoji in it makes Python store it with
+    four bytes for each character.
+    """
+    if not all(type(key) is str and key.isascii() for key in value):
+        # Other keys may need normalization before they are sorted, or be refused.
+        yield _canon.canonical_bytes(value)
+        return
+    yield b"{"
+    for index, key in enumerate(sorted(value)):
+        yield (b"," if index else b"") + _canon.canonical_bytes(key) + b":"
+        item = value[key]
+        if isinstance(item, list):
+            yield b"["
+            for position, record in enumerate(item):
+                if position:
+                    yield b","
+                yield _canon.canonical_bytes(record)
+            yield b"]"
+        else:
+            yield _canon.canonical_bytes(item)
+    yield b"}"
+
+
 def canonicalize_for_parity_bytes(ir: dict[str, Any]) -> bytes:
     """canon canonical UTF-8 bytes of the parity view (cross-tool byte-identity).
 
@@ -230,9 +283,16 @@ def canonicalize_for_parity_bytes(ir: dict[str, Any]) -> bytes:
     byte-identical to every other canon consumer (spec, greenfield, codegraph-de)
     -- not merely self-consistent JSON.
     """
-    return _canon.canonical_bytes(canonicalize_for_parity(ir))
+    return b"".join(_canonical_pieces(canonicalize_for_parity(ir)))
 
 
 def parity_digest(ir: dict[str, Any]) -> str:
-    """Lowercase-hex SHA-256 canon digest of the Boundary IR parity view (BUG-2)."""
-    return _canon.digest(canonicalize_for_parity(ir), _PARITY_DIGEST_PROFILE)
+    """Lowercase-hex SHA-256 canon digest of the Boundary IR parity view (BUG-2).
+
+    This is ``_canon.digest`` of the view, but without its whole text in memory.
+    """
+    view = _canon._strip_top_level_digest(canonicalize_for_parity(ir))
+    digest = hashlib.sha256(_PARITY_DIGEST_PREFIX)
+    for piece in _canonical_pieces(view):
+        digest.update(piece)
+    return digest.hexdigest()

@@ -1539,8 +1539,10 @@ def _assemble_boundary_ir(
             canonical_ir = canonicalize_boundary_ir(ir)
             _add_duration(timing_spans, "serialization_ms", started_at)
             timing_spans["total_ms"] = (time.perf_counter() - total_started_at) * 1000
-            canonical_ir["run"]["timings"] = _timings(include_timings, timing_spans)
-            return canonicalize_boundary_ir(canonical_ir)
+            # Only the timings are new, so there is no need to copy the whole IR again.
+            timings = _timings(include_timings, timing_spans)
+            canonical_ir["run"]["timings"] = dict(sorted(timings.items()))
+            return canonical_ir
         except Exception:
             if fail_fast:
                 raise
@@ -1923,8 +1925,10 @@ def _extract_boundary_ir_cold(
             canonical_ir = canonicalize_boundary_ir(ir)
             _add_duration(timing_spans, "serialization_ms", started_at)
             timing_spans["total_ms"] = (time.perf_counter() - total_started_at) * 1000
-            canonical_ir["run"]["timings"] = _timings(include_timings, timing_spans)
-            return canonicalize_boundary_ir(canonical_ir)
+            # Only the timings are new, so there is no need to copy the whole IR again.
+            timings = _timings(include_timings, timing_spans)
+            canonical_ir["run"]["timings"] = dict(sorted(timings.items()))
+            return canonical_ir
         except Exception:
             if fail_fast:
                 raise
