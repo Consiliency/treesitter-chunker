@@ -15,7 +15,7 @@ platform details.
 ```bash
 python -m venv .venv
 # On Windows, use .venv\Scripts\python.exe instead.
-.venv/bin/python -m pip install --only-binary=:all: "treesitter-chunker==11.0.1"
+.venv/bin/python -m pip install --only-binary=:all: "treesitter-chunker==11.0.2"
 .venv/bin/python -m pip check
 .venv/bin/python -c "from importlib.metadata import version; print(version('treesitter-chunker'))"
 .venv/bin/treesitter-chunker --help
@@ -84,7 +84,7 @@ Python image with compatible wheels:
 
 ```dockerfile
 FROM python:3.14-slim
-RUN pip install --no-cache-dir --only-binary=:all: treesitter-chunker==11.0.1
+RUN pip install --no-cache-dir --only-binary=:all: treesitter-chunker==11.0.2
 # Python, JavaScript, TypeScript and TSX need no prefetch. List the other languages you use.
 RUN python -c "import tree_sitter_language_pack as p; p.prefetch(['rust', 'go'])"
 WORKDIR /workspace
@@ -92,8 +92,8 @@ ENTRYPOINT ["treesitter-chunker"]
 ```
 
 ```bash
-docker build -t chunker-cli:11.0.1 -f Dockerfile.cli .
-docker run --rm -v "$(pwd):/workspace:ro" chunker-cli:11.0.1 chunk /workspace/example.py --lang python --json
+docker build -t chunker-cli:11.0.2 -f Dockerfile.cli .
+docker run --rm -v "$(pwd):/workspace:ro" chunker-cli:11.0.2 chunk /workspace/example.py --lang python --json
 ```
 
 Save the recipe as `Dockerfile.cli`. This is an example for your deployment,

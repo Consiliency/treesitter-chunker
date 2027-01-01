@@ -2329,7 +2329,7 @@ def _refuse_linked_installation(
         f"{point.path / ROLLBACK_MANIFEST_NAME} "
         "with the procedure for a retained rollback point in "
         "https://github.com/Consiliency/treesitter-chunker/blob/"
-        "v11.0.1/"
+        "v11.0.2/"
         "docs/development/cache-transaction-contract.md"
         "#crash-states-and-operator-recovery"
     )
